@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  acpPermissionResponse, acpUsage, findConfigOption, flattenConfigOptions, isPublicHttpUrl, isWebLookupTool,
-  pickFallbackEffort, runAcpPrompt,
+  acpPermissionResponse, acpUsage, createAcpSessionPool, findConfigOption, flattenConfigOptions, isPublicHttpUrl,
+  isWebLookupTool, pickFallbackEffort, runAcpPrompt,
 } from '../src/acp.js';
 
 const PERM_OPTIONS = [
@@ -162,6 +162,9 @@ const record = (entry) => {
 
 let buf = '';
 let nextReqId = 100;
+let nextSessionNum = 0;
+let dropNextSession = false;
+const activeSessions = new Set();
 const pendingClient = new Map();
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
 const callClient = (method, params) => new Promise((resolve) => {
@@ -188,13 +191,17 @@ process.stdin.on('data', async (chunk) => {
       send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: 'FakeACP', version: '1.0' } } });
     } else if (msg.method === 'session/new') {
       if (mode === 'legacy') {
+        activeSessions.add('s-legacy');
         send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's-legacy', models: { currentModelId: 'default-model', availableModels: [] } } });
       } else {
+        const sid = 's-' + (++nextSessionNum);
+        activeSessions.add(sid);
+        if (mode === 'expire-second' && nextSessionNum === 1) dropNextSession = true;
         send({
           jsonrpc: '2.0',
           id: msg.id,
           result: {
-            sessionId: 's-1',
+            sessionId: sid,
             configOptions: [
               { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'm-default', options: [{ value: 'm-default', name: 'Default' }, { value: 'm-fast', name: 'Fast' }] },
               { id: 'thought_level', name: 'Thinking', category: 'thought_level', type: 'select', currentValue: 'medium', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }] },
@@ -217,6 +224,14 @@ process.stdin.on('data', async (chunk) => {
       send({ jsonrpc: '2.0', id: msg.id, result: {} });
     } else if (msg.method === 'session/prompt') {
       if (mode === 'hang') continue;
+      if (dropNextSession && msg.params.sessionId === 's-1' && !activeSessions.has('s-1')) {
+        dropNextSession = false;
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown session: s-1' } });
+        continue;
+      }
+      if (dropNextSession && msg.params.sessionId === 's-1') {
+        activeSessions.delete('s-1');
+      }
       // Split metadata: tool_call announces kind/rawInput, permission request omits them.
       send({
         jsonrpc: '2.0',
@@ -251,6 +266,7 @@ process.stdin.on('data', async (chunk) => {
     }
   }
 });
+process.stdin.on('end', () => process.exit(0));
 `;
 
 test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cleans up on timeout', async (t) => {
@@ -319,4 +335,126 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
   );
   const calls3 = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   assert.ok(calls3.some((c) => c.method === 'session/cancel' && c.params.sessionId === 's-1'));
+});
+
+test('createAcpSessionPool reuses server and per-chat sessions, handles context switches and stale session recovery', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-acp-pool-'));
+  const script = path.join(dir, 'fake-acp.mjs');
+  const logFile = path.join(dir, 'calls.json');
+  fs.writeFileSync(script, FAKE_GENERIC_ACP);
+  process.env.FAKE_ACP_TEST_LOG = logFile;
+  const pool = createAcpSessionPool({ idleTimeoutMs: 60000, maxSessions: 10 });
+  t.after(async () => {
+    await pool.close();
+    delete process.env.FAKE_ACP_TEST_LOG;
+    delete process.env.FAKE_ACP_TEST_MODE;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const baseOpts = { bin: process.execPath, args: [script], cwd: dir, timeoutMs: 10000 };
+
+  // 1. Turn 1 in chat A initializes server and opens s-1.
+  const a1 = await pool.prompt({
+    ...baseOpts,
+    sessionKey: 'chat-A',
+    contextKey: 'ctx-v1',
+    model: 'm-fast',
+    effort: 'low',
+    webSearch: true,
+    buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat A turn 1' : 'INC: chat A turn 1'),
+  });
+  assert.equal(a1.sessionId, 's-1');
+  assert.equal(a1.reusedSession, false);
+  assert.equal(a1.text, 'Hello world.');
+  assert.deepEqual(pool.stats(), { servers: 1, sessions: 1 });
+
+  // 2. Turn 2 in chat A reuses server + s-1 with incremental prompt and live webSearch=false gating.
+  const a2 = await pool.prompt({
+    ...baseOpts,
+    sessionKey: 'chat-A',
+    contextKey: 'ctx-v1',
+    model: 'm-fast',
+    effort: 'low',
+    webSearch: false,
+    buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat A turn 2' : 'INC: chat A turn 2'),
+  });
+  assert.equal(a2.sessionId, 's-1');
+  assert.equal(a2.reusedSession, true);
+
+  // 3. Chat B opens s-2 on the SAME warm server (no second initialize).
+  const b1 = await pool.prompt({
+    ...baseOpts,
+    sessionKey: 'chat-B',
+    contextKey: 'ctx-v1',
+    webSearch: true,
+    buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat B turn 1' : 'INC: chat B turn 1'),
+  });
+  assert.equal(b1.sessionId, 's-2');
+  assert.equal(b1.reusedSession, false);
+  assert.deepEqual(pool.stats(), { servers: 1, sessions: 2 });
+
+  // 4. Context change on chat A starts a fresh session s-3 with seeded prompt.
+  const a3 = await pool.prompt({
+    ...baseOpts,
+    sessionKey: 'chat-A',
+    contextKey: 'ctx-v2',
+    webSearch: true,
+    buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat A ctx-v2' : 'INC: chat A ctx-v2'),
+  });
+  assert.equal(a3.sessionId, 's-3');
+  assert.equal(a3.reusedSession, false);
+
+  const calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  assert.equal(calls.filter((c) => c.method === 'initialize').length, 1, 'server initialized only once');
+  assert.equal(calls.filter((c) => c.method === 'session/new').length, 3, 'one session/new per new chat/context');
+  const prompts = calls.filter((c) => c.method === 'session/prompt');
+  assert.deepEqual(
+    prompts.map((p) => [p.params.sessionId, p.params.prompt[0].text]),
+    [
+      ['s-1', 'SEED: chat A turn 1'],
+      ['s-1', 'INC: chat A turn 2'],
+      ['s-2', 'SEED: chat B turn 1'],
+      ['s-3', 'SEED: chat A ctx-v2'],
+    ],
+  );
+  const perms = calls.filter((c) => c.permDecision).map((c) => c.permDecision.outcome.optionId);
+  assert.deepEqual(perms, ['allow-once', 'reject-once', 'allow-once', 'allow-once']);
+
+  // 5. Stale/unknown session error on reuse transparently re-seeds once with session/new.
+  await pool.close();
+  assert.deepEqual(pool.stats(), { servers: 0, sessions: 0 });
+  fs.writeFileSync(logFile, '[]');
+  process.env.FAKE_ACP_TEST_MODE = 'expire-second';
+  const e1 = await pool.prompt({
+    ...baseOpts,
+    sessionKey: 'chat-exp',
+    buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: exp 1' : 'INC: exp 1'),
+  });
+  assert.equal(e1.sessionId, 's-1');
+  const e2 = await pool.prompt({
+    ...baseOpts,
+    sessionKey: 'chat-exp',
+    buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: exp 2' : 'INC: exp 2'),
+  });
+  assert.equal(e2.sessionId, 's-2');
+  assert.equal(e2.reusedSession, false);
+  const expPrompts = JSON.parse(fs.readFileSync(logFile, 'utf8')).filter((c) => c.method === 'session/prompt');
+  assert.deepEqual(
+    expPrompts.map((p) => [p.params.sessionId, p.params.prompt[0].text]),
+    [
+      ['s-1', 'SEED: exp 1'],
+      ['s-1', 'INC: exp 2'],
+      ['s-2', 'SEED: exp 2'],
+    ],
+  );
+
+  // 6. Idle timeout closes the background ACP server automatically.
+  await pool.close();
+  delete process.env.FAKE_ACP_TEST_MODE;
+  const idlePool = createAcpSessionPool({ idleTimeoutMs: 80 });
+  t.after(() => idlePool.close());
+  await idlePool.prompt({ ...baseOpts, sessionKey: 'idle-chat', prompt: 'Hi' });
+  assert.equal(idlePool.stats().servers, 1);
+  await new Promise((r) => setTimeout(r, 180));
+  assert.equal(idlePool.stats().servers, 0);
 });

@@ -10,7 +10,7 @@ import {
   CODEX_DISABLE, CODEX_MODELS, CODEX_MUST_DISABLE, codexArgs, codexAuthStatus, findCodex, friendlyCodexError, parseCodexEvents,
   rejectedCodexFeatures, shellQuote,
 } from './codex.js';
-import { runAcpPrompt } from './acp.js';
+import { createAcpSessionPool } from './acp.js';
 import {
   ANTIGRAVITY_NOTE, antigravityAcpArgs, antigravityAuthStatus, fallbackAntigravityEffort, findAntigravity,
   friendlyAntigravityError, isAntigravityAuthError, prettyAntigravityModel, resolveAntigravityModel,
@@ -350,9 +350,29 @@ async function codex(cfg, system, messages) {
 }
 
 let antigravityLogin = { ok: false, at: 0, bin: null };
+const acpSessions = createAcpSessionPool();
 
-// Antigravity CLI (`agy`): uses the Google account / Google AI plan you are signed into via ACP.
-async function antigravity(cfg, system, messages) {
+// Splits per-question WoW Forever topic details out of the system prompt so
+// persistent ACP sessions can keep a stable base-context fingerprint and only
+// send newly matched topic details on follow-up turns.
+const QUESTION_DETAILS_RE = /\n*## WoW Forever details for this question[^\n]*\n[\s\S]*?<\/forever-guide>\n*/;
+
+export function splitSystemDetails(system) {
+  const text = String(system || '');
+  const m = QUESTION_DETAILS_RE.exec(text);
+  if (!m) return { baseSystem: text.trim(), questionDetails: '' };
+  const questionDetails = m[0].trim();
+  const baseSystem = `${text.slice(0, m.index)}\n\n${text.slice(m.index + m[0].length)}`.replace(/\n{3,}/g, '\n\n').trim();
+  return { baseSystem, questionDetails };
+}
+
+export function closeProviderSessions() {
+  return acpSessions.close();
+}
+
+// Antigravity CLI (`agy`): wraps the official binary over ACP (`agy acp --stdio`),
+// keeping one ACP session per in-game chat thread for incremental turns.
+async function antigravity(cfg, system, messages, req = {}) {
   const c = cfg.antigravity;
   const found = findAntigravity(c.bin);
   if (!found) {
@@ -364,24 +384,43 @@ async function antigravity(cfg, system, messages) {
     if (!s.loggedIn && !s.error) throw new Error(friendlyAntigravityError('not signed in'));
     if (s.loggedIn) antigravityLogin = { ok: true, at: Date.now(), bin: found.path };
   }
-  const prompt = flattenPrompt(`${system}\n\n${ANTIGRAVITY_NOTE}`, messages);
+
+  const sessionKey = req?.chat?.id && !req?.proactive ? String(req.chat.id) : null;
+  const { baseSystem, questionDetails } = splitSystemDetails(system);
+  const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
   const env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 
   let result;
   try {
-    result = await runAcpPrompt({
+    result = await acpSessions.prompt({
+      sessionKey,
+      contextKey: baseSystem,
       bin: found.path,
       args: antigravityAcpArgs(c),
       cwd: sandboxDir(),
       env,
-      clientInfo: { name: 'forever-ai-companion', version: '1.13.0' },
-      prompt,
+      clientInfo: { name: 'forever-ai-companion', version: '1.13.1' },
+      buildPrompt({ isNewSession, state }) {
+        if (isNewSession) {
+          state.sentDetails = new Set(questionDetails ? [questionDetails] : []);
+          return flattenPrompt(`${system}\n\n${ANTIGRAVITY_NOTE}`, messages);
+        }
+        const parts = [];
+        if (questionDetails && !state.sentDetails?.has(questionDetails)) {
+          if (!state.sentDetails) state.sentDetails = new Set();
+          state.sentDetails.add(questionDetails);
+          parts.push(questionDetails);
+        }
+        parts.push(String(lastUserMessage));
+        return parts.join('\n\n');
+      },
       model: c.model,
       effort: c.effort,
       webSearch: canSearch(cfg),
       resolveModel: resolveAntigravityModel,
       fallbackEffort: fallbackAntigravityEffort,
       timeoutMs: cfg.timeoutMs,
+      shouldResetOnError: isAntigravityAuthError,
     });
   } catch (e) {
     if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_SPAWN_ERROR') throw e;

@@ -15,7 +15,7 @@ import {
 } from '../src/antigravity.js';
 import { ROOT, applyPreset, env, loadConfig } from '../src/config.js';
 import { runInLang, t } from '../src/i18n.js';
-import { ask, canSearch, sandboxDir } from '../src/providers.js';
+import { ask, canSearch, closeProviderSessions, sandboxDir, splitSystemDetails } from '../src/providers.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
 
@@ -237,6 +237,7 @@ if (args.includes('models')) {
 if (args[0] === 'acp' && args.includes('--stdio')) {
   let buf = '';
   let nextReqId = 500;
+  let nextSessionNum = 0;
   let activeModel = process.env.FAKE_AGY_ORCHESTRATOR === '1' ? 'gemini-pro-orchestrator-neon' : 'gemini-4-hydrogen';
   let activeEffort = 'medium';
   const pendingClient = new Map();
@@ -294,7 +295,7 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
       } else if (msg.method === 'session/new') {
         record({ cmd: 'acp-new', params: msg.params });
         if (process.env.FAKE_AGY_NO_LOW_EFFORT === '1') activeEffort = 'high';
-        send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-1', configOptions: currentConfigOptions() } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-' + (++nextSessionNum), configOptions: currentConfigOptions() } });
       } else if (msg.method === 'session/set_config_option') {
         record({ cmd: 'acp-config', params: msg.params });
         if (msg.params?.configId === 'model') {
@@ -502,6 +503,142 @@ test('asking through Antigravity end to end (fake agy in a folder with spaces)',
   assert.deepEqual(calls.at(-2).args, ['--output-format', 'json', 'models']);
   assert.deepEqual(calls.at(-1).args, ['models']);
   delete process.env.FAKE_AGY_LEGACY_MODELS;
+});
+
+test('splitSystemDetails separates per-question topic details from stable base system instructions', () => {
+  const details = [
+    '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
+    'Reference preamble.',
+    '<forever-guide>',
+    '### Deadmines',
+    'Level 18-23 dungeon.',
+    '</forever-guide>',
+  ].join('\n');
+  const full = `You are Fizzi.\n\n## Base guide\n<forever-guide>\nCore info\n</forever-guide>\n\n${details}\n\n## Server knowledge\nCustom rules.`;
+  const split = splitSystemDetails(full);
+  assert.equal(split.questionDetails, details);
+  assert.ok(split.baseSystem.includes('You are Fizzi.'));
+  assert.ok(split.baseSystem.includes('Core info'));
+  assert.ok(split.baseSystem.includes('Custom rules.'));
+  assert.ok(!split.baseSystem.includes('### Deadmines'));
+
+  const noDetails = splitSystemDetails('You are Fizzi.');
+  assert.equal(noDetails.baseSystem, 'You are Fizzi.');
+  assert.equal(noDetails.questionDetails, '');
+});
+
+test('Antigravity keeps persistent ACP sessions per in-game chat and sends incremental turns', { skip: !isWin }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-agy-chat-'));
+  fs.writeFileSync(path.join(dir, 'fake-agy.mjs'), FAKE_AGY);
+  const bin = path.join(dir, 'agy.cmd');
+  fs.writeFileSync(bin, '@node "%~dp0fake-agy.mjs" %*\r\n');
+  const logFile = path.join(dir, 'chat-calls.json');
+  process.env.FAKE_AGY_LOG = logFile;
+  t.after(async () => {
+    await closeProviderSessions();
+    delete process.env.FAKE_AGY_LOG;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', timeoutMs: 30000 });
+  cfg.antigravity = { ...cfg.antigravity, bin };
+
+  const deadminesDetails = [
+    '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
+    '<forever-guide>',
+    '### Deadmines',
+    '</forever-guide>',
+  ].join('\n');
+  const wailingDetails = [
+    '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
+    '<forever-guide>',
+    '### Wailing Caverns',
+    '</forever-guide>',
+  ].join('\n');
+  const baseFizzi = 'You are Fizzi.\n\n## Base guide\n<forever-guide>\nCore guide\n</forever-guide>';
+  const baseRizzik = 'You are Rizzik.\n\n## Base guide\n<forever-guide>\nCore guide\n</forever-guide>';
+
+  // Turn 1 in chat c1: initializes server, creates sess-1, sends full system + question 1.
+  await runInLang('en', () => ask(
+    cfg,
+    `${baseFizzi}\n\n${deadminesDetails}`,
+    [{ role: 'user', content: 'State 1\n\nQuestion: What level is Deadmines?' }],
+    { chat: { id: 'c1', title: 'Deadmines' } },
+  ));
+
+  // Turn 2 in chat c1 with same topic details and prior history in messages:
+  // reuses warm server + sess-1, sends ONLY incremental Turn 2 message (no history replay or duplicate guide).
+  await runInLang('en', () => ask(
+    cfg,
+    `${baseFizzi}\n\n${deadminesDetails}`,
+    [
+      { role: 'user', content: 'What level is Deadmines?' },
+      { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
+      { role: 'user', content: 'State 2\n\nQuestion: Who is the last boss there?' },
+    ],
+    { chat: { id: 'c1', title: 'Deadmines' } },
+  ));
+
+  // Turn 3 in chat c1 with NEW topic details: reuses sess-1 and prepends ONLY the new topic section.
+  await runInLang('en', () => ask(
+    cfg,
+    `${baseFizzi}\n\n${wailingDetails}`,
+    [
+      { role: 'user', content: 'What level is Deadmines?' },
+      { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
+      { role: 'user', content: 'State 3\n\nQuestion: What about Wailing Caverns?' },
+    ],
+    { chat: { id: 'c1', title: 'Deadmines' } },
+  ));
+
+  // Turn 4 in a DIFFERENT chat c2: reuses SAME warm server (no new initialize), opens sess-2.
+  await runInLang('en', () => ask(
+    cfg,
+    baseFizzi,
+    [{ role: 'user', content: 'State 4\n\nQuestion: Best hunter pet?' }],
+    { chat: { id: 'c2', title: 'Hunter pet' } },
+  ));
+
+  // Turn 5 in chat c1 after persona change (Fizzi -> Rizzik): starts fresh sess-3 seeded with history.
+  await runInLang('en', () => ask(
+    cfg,
+    baseRizzik,
+    [
+      { role: 'user', content: 'What level is Deadmines?' },
+      { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
+      { role: 'user', content: 'State 5\n\nQuestion: Summarize our chat.' },
+    ],
+    { chat: { id: 'c1', title: 'Deadmines' } },
+  ));
+
+  const calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  assert.equal(calls.filter((c) => c.cmd === 'acp-init').length, 1, 'warm ACP server initialized once across chats');
+  assert.equal(calls.filter((c) => c.cmd === 'acp-new').length, 3, 'sess-1 (c1), sess-2 (c2), sess-3 (c1 persona switch)');
+
+  const prompts = calls.filter((c) => c.cmd === 'acp-prompt');
+  assert.equal(prompts.length, 5);
+  assert.equal(prompts[0].params.sessionId, 'sess-1');
+  assert.ok(prompts[0].params.prompt[0].text.includes('You are Fizzi.'));
+  assert.ok(prompts[0].params.prompt[0].text.includes('### Deadmines'));
+
+  // Turn 2 is purely incremental: no base guide, no duplicate Deadmines section, no ASSISTANT replay.
+  assert.equal(prompts[1].params.sessionId, 'sess-1');
+  assert.equal(prompts[1].params.prompt[0].text, 'State 2\n\nQuestion: Who is the last boss there?');
+
+  // Turn 3 sends only newly matched topic details + incremental question.
+  assert.equal(prompts[2].params.sessionId, 'sess-1');
+  assert.ok(prompts[2].params.prompt[0].text.includes('### Wailing Caverns'));
+  assert.ok(!prompts[2].params.prompt[0].text.includes('You are Fizzi.'));
+  assert.ok(!prompts[2].params.prompt[0].text.includes('ASSISTANT:'));
+
+  // Turn 4 opens sess-2 for chat c2.
+  assert.equal(prompts[3].params.sessionId, 'sess-2');
+  assert.ok(prompts[3].params.prompt[0].text.includes('Best hunter pet?'));
+
+  // Turn 5 resets c1 to sess-3 with new persona + replayed history so continuity is preserved.
+  assert.equal(prompts[4].params.sessionId, 'sess-3');
+  assert.ok(prompts[4].params.prompt[0].text.includes('You are Rizzik.'));
+  assert.ok(prompts[4].params.prompt[0].text.includes('ASSISTANT:'));
 });
 
 test('controller and server expose antigravity status and preset flow', { skip: !isWin }, async (t) => {

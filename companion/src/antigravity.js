@@ -1,7 +1,6 @@
 // Google Antigravity CLI (`agy`): lets players use their Google account or
 // Google AI Pro / Ultra subscription. Finds it on this PC, checks the sign-in,
-// helps install it and sign in, and runs it via `agy acp --stdio` as a plain
-// chat model.
+// helps install it and sign in, and wraps it via `agy acp --stdio`.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
