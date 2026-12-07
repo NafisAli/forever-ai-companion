@@ -1,6 +1,7 @@
 // Files the app needs at runtime. In development they are read from disk;
 // scripts/build.js replaces this whole module with embedded copies so the
 // packaged ForeverAICompanion.exe is self-contained.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ADDON_SRC, ROOT } from './config.js';
@@ -45,6 +46,19 @@ export function appIconIco() {
 
 export function trayCsSource() {
   return fs.readFileSync(path.join(ROOT, 'tray', 'Tray.cs'), 'utf8');
+}
+
+// Native Windows Pixel Strip capture helper (dist/ForeverAICompanionCapture.exe).
+// In packaged Windows builds bundle.js embeds the bytes + SHA-256; on macOS both return null.
+export function captureHelperExe() {
+  if (process.platform !== 'win32') return null;
+  const file = path.join(ROOT, 'dist', 'ForeverAICompanionCapture.exe');
+  return fs.existsSync(file) ? fs.readFileSync(file) : null;
+}
+
+export function captureHelperSha256() {
+  const bytes = captureHelperExe();
+  return bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : null;
 }
 
 // Built-in guides about WoW Forever for the AI (knowledge-builtin/): the base
