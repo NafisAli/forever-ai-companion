@@ -15,17 +15,39 @@
 //
 // Nothing outside the test folders is left behind (the uninstall step removes
 // the voice registration). Exits with an error at the first step that fails.
+import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
-import { adler32 } from '../src/grid.js';
+import { adler32, decodeGrid } from '../src/grid.js';
+import { CAPTURE_EXE_NAME, parseHelperLine } from '../src/screen-reader.js';
+import { findForbiddenCrtImports, readPeImports } from './build-capture.mjs';
 
 const exe = path.resolve(process.argv[2] || 'dist/ForeverAICompanion.exe');
 const out = path.resolve(process.argv[3] || 'smoke-out');
-fs.mkdirSync(out, { recursive: true });
+if (process.argv[2] !== '--pixel-strip-only') fs.mkdirSync(out, { recursive: true });
+
+if (process.argv[2] === '--pixel-strip-only') {
+  const capExe = path.resolve(process.argv[3] || `dist/${CAPTURE_EXE_NAME}`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-strip-smoke-'));
+  try {
+    const imports = readPeImports(fs.readFileSync(capExe));
+    const forbidden = findForbiddenCrtImports(imports);
+    if (forbidden.length) throw new Error(`Forbidden dynamic CRT imports: ${forbidden.join(', ')}`);
+    const { backend } = await verifyOccludedPixelStrip(capExe, tmp);
+    console.log(`  OK  occluded-window Pixel Strip decoded (${backend}), 0 dynamic CRT imports`);
+  } catch (e) {
+    console.error(`  FAIL ${e.stack || e}`);
+    process.exitCode = 1;
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* best-effort */ }
+  }
+  process.exit(process.exitCode || 0);
+}
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-smoke-'));
 const dataDir = path.join(root, 'data');
@@ -40,6 +62,257 @@ const HEADER = { 'x-forever-ai-companion': '1', 'content-type': 'application/jso
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (msg) => console.log(`\n=== ${msg}`);
 const ok = (msg) => console.log(`  OK  ${msg}`);
+
+// Encodes a JSON request into a genuine Uplink.lua v1 Pixel Strip (3 px cells,
+// dark gray levels [0, 40, 80, 120]) and returns an uncompressed 24-bit BMP.
+function buildUplinkStripBmp(reqObj, { width = 300, height = 240 } = {}) {
+  const CELL_PX = 3;
+  const LEVELS = [0, 40, 80, 120];
+  const payload = Buffer.from(JSON.stringify(reqObj), 'utf8');
+  const head = Buffer.alloc(8);
+  head.write('FAIC', 0, 'latin1');
+  head[4] = 1;
+  head[5] = (payload.length >> 16) & 255;
+  head[6] = (payload.length >> 8) & 255;
+  head[7] = payload.length & 255;
+  const sum = Buffer.alloc(4);
+  sum.writeUInt32BE(adler32(payload) >>> 0);
+  const frame = Buffer.concat([head, payload, sum]);
+
+  const symbols = [];
+  for (let i = 0; i < frame.length; i += 3) {
+    const b1 = frame[i];
+    const b2 = frame[i + 1] || 0;
+    const b3 = frame[i + 2] || 0;
+    const n = (b1 << 16) | (b2 << 8) | b3;
+    symbols.push((n >> 18) & 63, (n >> 12) & 63, (n >> 6) & 63, n & 63);
+  }
+
+  const W = Math.floor(width / CELL_PX);
+  const dataCols = W - 1;
+  const H = 2 + Math.ceil(symbols.length / dataCols);
+  if (H * CELL_PX > height) throw new Error(`Strip height ${H * CELL_PX} exceeds test window ${height}`);
+
+  const rgb = Buffer.alloc(width * height * 3, 24);
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      let v;
+      if (r === 0) v = c % 2 === 0 ? 63 : 0;
+      else if (c === 0) v = r % 2 === 0 ? 63 : 0;
+      else if (r === 1) {
+        if (c === 5) v = Math.floor(W / 64) % 64;
+        else if (c === 6) v = W % 64;
+        else if (c === 7) v = Math.floor(H / 64) % 64;
+        else if (c === 8) v = H % 64;
+        else v = ((c - 1) % 4) * 21;
+      } else {
+        v = symbols[(r - 2) * dataCols + (c - 1)] || 0;
+      }
+      const cr = LEVELS[(v >> 4) & 3];
+      const cg = LEVELS[(v >> 2) & 3];
+      const cb = LEVELS[v & 3];
+      for (let dy = 0; dy < CELL_PX; dy++) {
+        for (let dx = 0; dx < CELL_PX; dx++) {
+          const idx = ((r * CELL_PX + dy) * width + (c * CELL_PX + dx)) * 3;
+          rgb[idx] = cr;
+          rgb[idx + 1] = cg;
+          rgb[idx + 2] = cb;
+        }
+      }
+    }
+  }
+
+  // Self-verify the rendered strip against grid.js before displaying it.
+  const check = decodeGrid({ width, height, channels: 3, data: rgb });
+  assert.deepEqual(JSON.parse(check.toString('utf8')), reqObj, 'in-memory strip self-check failed');
+
+  // Top-down 24-bit uncompressed BMP (biHeight = -height).
+  const rowStride = Math.ceil((width * 3) / 4) * 4;
+  const pixelBytes = rowStride * height;
+  const bmp = Buffer.alloc(54 + pixelBytes);
+  bmp.write('BM', 0, 'latin1');
+  bmp.writeUInt32LE(54 + pixelBytes, 2);
+  bmp.writeUInt32LE(54, 10);
+  bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(width, 18);
+  bmp.writeInt32LE(-height, 22);
+  bmp.writeUInt16LE(1, 26);
+  bmp.writeUInt16LE(24, 28);
+  bmp.writeUInt32LE(pixelBytes, 34);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const s = (y * width + x) * 3;
+      const d = 54 + y * rowStride + x * 3;
+      bmp[d] = rgb[s + 2];
+      bmp[d + 1] = rgb[s + 1];
+      bmp[d + 2] = rgb[s];
+    }
+  }
+  return bmp;
+}
+
+// Spawns a test window rendering a genuine Uplink.lua Pixel Strip completely
+// covered by a topmost window, runs ForeverAICompanionCapture.exe against it,
+// and verifies grid.js decodeGrid() recovers the exact JSON request.
+async function verifyOccludedPixelStrip(captureExePath, tempDir) {
+  const stripReq = {
+    id: 'smoke-strip-1',
+    question: 'Occluded Pixel Strip smoke test',
+    lang: 'en',
+    context: {
+      character: { name: 'Smoke', class: 'Mage', level: 60, race: 'Human' },
+      zone: 'Stormwind City',
+    },
+    history: [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: 'Ready.' }],
+  };
+  const width = 300;
+  const height = 240;
+  const bmpPath = path.join(tempDir, 'smoke-strip.bmp');
+  fs.writeFileSync(bmpPath, buildUplinkStripBmp(stripReq, { width, height }));
+  const title = `FAIC-Smoke-Strip-${process.pid}-${Date.now()}`;
+
+  const psScript = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -Namespace FaicSmoke -Name Win32 -MemberDefinition @'
+  [System.Runtime.InteropServices.DllImport("user32.dll")]
+  public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
+  [System.Runtime.InteropServices.DllImport("user32.dll")]
+  public static extern bool SetProcessDPIAware();
+  [System.Runtime.InteropServices.DllImport("user32.dll")]
+  public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);
+'@
+try {
+  if (-not [FaicSmoke.Win32]::SetProcessDpiAwarenessContext([System.IntPtr](-4))) {
+    [void][FaicSmoke.Win32]::SetProcessDPIAware()
+  }
+} catch {
+  [void][FaicSmoke.Win32]::SetProcessDPIAware()
+}
+$bmpBytes = [System.IO.File]::ReadAllBytes($env:FAIC_SMOKE_BMP)
+$bmpStream = New-Object System.IO.MemoryStream(,$bmpBytes)
+$bmp = [System.Drawing.Image]::FromStream($bmpStream)
+$target = New-Object System.Windows.Forms.Form
+$target.Text = $env:FAIC_SMOKE_TITLE
+$target.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::Sizable
+$target.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$target.Location = New-Object System.Drawing.Point(80, 80)
+$target.ClientSize = New-Object System.Drawing.Size(${width}, ${height})
+$target.BackgroundImage = $bmp
+$target.BackgroundImageLayout = [System.Windows.Forms.ImageLayout]::None
+
+$occluder = New-Object System.Windows.Forms.Form
+$occluder.Text = 'FAIC-Smoke-Occluder'
+$occluder.TopMost = $true
+$occluder.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$occluder.Location = New-Object System.Drawing.Point(40, 40)
+$occluder.Size = New-Object System.Drawing.Size(520, 420)
+$occluder.BackColor = [System.Drawing.Color]::LimeGreen
+
+$target.Add_Shown({
+  [void][FaicSmoke.Win32]::ShowWindow($target.Handle, 4)
+  $occluder.Show()
+  [void][FaicSmoke.Win32]::ShowWindow($occluder.Handle, 4)
+  $occluder.BringToFront()
+  $target.Refresh()
+  $occluder.Refresh()
+  [Console]::Out.WriteLine('WINDOWS_READY')
+  [Console]::Out.Flush()
+})
+
+$watchdog = New-Object System.Threading.Thread([System.Threading.ThreadStart]{
+  while ($null -ne [Console]::In.ReadLine()) {}
+  try { $target.BeginInvoke([Action]{ [System.Windows.Forms.Application]::Exit() }) | Out-Null } catch {}
+})
+$watchdog.IsBackground = $true
+$watchdog.Start()
+
+[System.Windows.Forms.Application]::Run($target)
+$occluder.Dispose()
+$target.Dispose()
+$bmp.Dispose()
+$bmpStream.Dispose()
+`;
+
+  const winHost = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+    {
+      env: { ...process.env, FAIC_SMOKE_BMP: bmpPath, FAIC_SMOKE_TITLE: title },
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
+  let capture = null;
+  const hostErr = [];
+  const capErr = [];
+  winHost.stderr.on('data', (d) => hostErr.push(String(d).trim()));
+
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Test window did not become ready (${hostErr.join(' ')})`)), 20000);
+      const rl = readline.createInterface({ input: winHost.stdout, crlfDelay: Infinity });
+      rl.on('line', (line) => {
+        if (line.trim() === 'WINDOWS_READY') {
+          clearTimeout(timer);
+          rl.close();
+          resolve();
+        }
+      });
+      winHost.once('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Test window exited early (code ${code}): ${hostErr.join(' ')}`));
+      });
+    });
+
+    capture = spawn(captureExePath, ['--capture', '160', '--title', title], {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    capture.stderr.on('data', (d) => {
+      for (const l of String(d).split(/\r?\n/)) if (l.trim()) capErr.push(l.trim());
+    });
+
+    const decoded = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`No valid FRAME received within 15 s (stderr: ${capErr.join('; ')})`)), 15000);
+      const rl = readline.createInterface({ input: capture.stdout, crlfDelay: Infinity });
+      rl.on('line', (line) => {
+        const parsed = parseHelperLine(line);
+        if (parsed?.type !== 'frame') return;
+        try {
+          const payload = decodeGrid(parsed.frame);
+          if (!payload) return;
+          const obj = JSON.parse(payload.toString('utf8'));
+          clearTimeout(timer);
+          rl.close();
+          resolve(obj);
+        } catch {
+          // Wait for subsequent attempts if a frame arrived mid-paint.
+        }
+      });
+      capture.once('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Capture helper exited early (code ${code}, stderr: ${capErr.join('; ')})`));
+      });
+    });
+
+    assert.deepEqual(decoded, stripReq, 'Decoded occluded Pixel Strip JSON mismatch');
+    return { backend: capErr.find((l) => l.includes('capture backend:')) || capErr.join('; ') || 'unknown' };
+  } finally {
+    if (capture) {
+      try { capture.stdin.end(); } catch { /* ignore */ }
+      setTimeout(() => { try { capture.kill(); } catch { /* ignore */ } }, 1000).unref?.();
+    }
+    try { winHost.stdin.end(); } catch { /* ignore */ }
+    if (winHost.exitCode === null && winHost.signalCode === null) {
+      await new Promise((r) => {
+        const t = setTimeout(() => { try { winHost.kill(); } catch { /* ignore */ } r(); }, 1500);
+        winHost.once('exit', () => { clearTimeout(t); r(); });
+      });
+    }
+  }
+}
 
 function fail(msg) {
   console.error(`  FAIL ${msg}`);
@@ -174,6 +447,21 @@ if (!s.wow.addonInstalled) fail('the addon is not installed');
 if (!fs.existsSync(path.join(addons, 'ForeverAICompanion', 'ForeverAICompanion.toc'))) fail('addon files missing');
 if (!fs.existsSync(path.join(addons, 'ForeverAICompanion_S50', 'Inbox.lua'))) fail('inboxes missing');
 ok(`addon ${s.wow.addonVersion} and its 50 inboxes installed (wowRunning=${inst.wowRunning})`);
+
+// 2b. Native Pixel Strip capture helper -----------------------------------------
+step('2b. Native Pixel Strip capture helper: extracted, zero dynamic CRT, occluded capture');
+const captureExe = path.join(installDir, CAPTURE_EXE_NAME);
+await until(`${CAPTURE_EXE_NAME} extracted and active`, () => fs.existsSync(captureExe) && log().includes('Screen reader active.'), 30000);
+const captureImports = readPeImports(fs.readFileSync(captureExe));
+const forbiddenImports = findForbiddenCrtImports(captureImports);
+if (forbiddenImports.length) fail(`${CAPTURE_EXE_NAME} imports dynamic CRT DLL(s): ${forbiddenImports.join(', ')}`);
+if (log().includes('FaicReader')) fail('legacy PowerShell screen reader was referenced in log');
+const captureRunning = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${CAPTURE_EXE_NAME}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' });
+if (!captureRunning.includes(CAPTURE_EXE_NAME)) fail(`${CAPTURE_EXE_NAME} is not running`);
+ok(`${CAPTURE_EXE_NAME} extracted in installDir, running, 0 dynamic CRT imports, log reports "Screen reader active."`);
+
+const stripCheck = await verifyOccludedPixelStrip(captureExe, root).catch((e) => fail(`occluded Pixel Strip check: ${e.message}`));
+ok(`occluded-window Pixel Strip decoded to exact JSON request (${stripCheck.backend})`);
 
 // 3. Invisible sending, end to end ----------------------------------------------
 step('3. Invisible sending: silent voice + a question spoken like WoW does');
