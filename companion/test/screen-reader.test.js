@@ -222,6 +222,7 @@ if (n === 4) {
   const devExe = path.join(dir, CAPTURE_EXE_NAME);
   fs.writeFileSync(devExe, 'placeholder');
   const spawnTimes = [];
+  const exitTimes = [];
   const logs = [];
 
   const reader = startScreenReader({
@@ -230,10 +231,12 @@ if (n === 4) {
     platform: 'win32',
     packaged: false,
     devExePath: devExe,
-    windowsBackoffMs: [40, 120, 240],
+    windowsBackoffMs: [40, 200, 400],
     spawnImpl: (_exe, args, opts) => {
       spawnTimes.push(Date.now());
-      return spawn(process.execPath, [script, ...args], opts);
+      const child = spawn(process.execPath, [script, ...args], opts);
+      child.on('exit', () => exitTimes.push(Date.now()));
+      return child;
     },
   });
   t.after(() => reader.stop());
@@ -243,11 +246,12 @@ if (n === 4) {
 
   const exitLogs = logs.filter((l) => l.startsWith('The screen reader exited'));
   assert.equal(exitLogs.length, 4);
-  // Runs 1->2 (40ms), 2->3 (120ms), 3->4 (240ms), 4->5 (reset to 40ms after READY).
-  const gap12 = spawnTimes[1] - spawnTimes[0];
-  const gap23 = spawnTimes[2] - spawnTimes[1];
-  const gap34 = spawnTimes[3] - spawnTimes[2];
-  const gap45 = spawnTimes[4] - spawnTimes[3];
+  // Measure pure restart timer delay (exit -> next spawn) without process startup jitter.
+  // Runs 1->2 (40ms), 2->3 (200ms), 3->4 (400ms), 4->5 (reset to 40ms after READY).
+  const gap12 = spawnTimes[1] - exitTimes[0];
+  const gap23 = spawnTimes[2] - exitTimes[1];
+  const gap34 = spawnTimes[3] - exitTimes[2];
+  const gap45 = spawnTimes[4] - exitTimes[3];
   assert.ok(gap23 > gap12, `second backoff (${gap23}ms) should exceed first (${gap12}ms)`);
   assert.ok(gap34 > gap23, `third backoff (${gap34}ms) should exceed second (${gap23}ms)`);
   assert.ok(gap45 < gap34, `backoff after READY (${gap45}ms) should reset below cap (${gap34}ms)`);
