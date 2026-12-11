@@ -8,7 +8,7 @@ Issues and specs live as GitHub Issues on `NafisAli/forever-ai-companion` (`orig
 
 ## Conventions
 
-- **Create ("publish to the issue tracker"):** `gh issue create --title "..." --body "..."` (use a heredoc for multi-line bodies).
+- **Create ("publish to the issue tracker"):** `gh issue create --title "..." --body "..."` (for multi-line bodies in PowerShell 5.1, pipe a here-string: `@' ... '@ | gh issue create --title "..." --body-file -`).
 - **Read ("fetch the relevant ticket"):** `gh issue view <n> --json number,title,body,labels,comments`.
 - **List:** `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` (add `--label` / `--state` as needed).
 - **Sub-issues:** `gh issue create --parent <parent> ...` or `gh issue edit <parent> --add-sub-issue <child>`.
@@ -22,5 +22,5 @@ Issues and specs live as GitHub Issues on `NafisAli/forever-ai-companion` (`orig
 - **Map:** One issue labelled `wayfinder:map` holding Notes / Decisions-so-far / Fog (`gh issue create --label wayfinder:map`).
 - **Child ticket:** Linked as a sub-issue (`--parent <map>`) with label `wayfinder:<type>` (`research` / `prototype` / `grilling` / `task`).
 - **Frontier:** Open child issues of the map with `0` open blockers and no assignee; first in map order wins.
-- **Claim:** `gh issue edit <n> --add-assignee @me` as the session's first write.
+- **Claim:** `gh issue edit <n> --add-assignee '@me'` as the session's first write.
 - **Resolve:** `gh issue comment <n> --body "<answer>"`, `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
