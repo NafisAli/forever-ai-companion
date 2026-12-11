@@ -24,6 +24,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
 import { adler32 } from '../src/codec.js';
+import { decodeSlotFont } from '../src/downlink.js';
+import { FRAME_TYPE } from '../src/downlink-frame.js';
 import { decodeGrid } from '../src/grid.js';
 import { CAPTURE_EXE_NAME, parseHelperLine } from '../src/screen-reader.js';
 import { findForbiddenCrtImports, readPeImports } from './build-capture.mjs';
@@ -446,8 +448,14 @@ const inst = await api(base, 'install-addon');
 s = await status(base);
 if (!s.wow.addonInstalled) fail('the addon is not installed');
 if (!fs.existsSync(path.join(addons, 'ForeverAICompanion', 'ForeverAICompanion.toc'))) fail('addon files missing');
-if (!fs.existsSync(path.join(addons, 'ForeverAICompanion_S50', 'Inbox.lua'))) fail('inboxes missing');
-ok(`addon ${s.wow.addonVersion} and its 50 inboxes installed (wowRunning=${inst.wowRunning})`);
+const sentinelPath = path.join(addons, 'ForeverAICompanion', 'slots', 'sentinel.ttf');
+const slot2000Path = path.join(addons, 'ForeverAICompanion', 'slots', '2000.ttf');
+if (!fs.existsSync(sentinelPath) || fs.statSync(sentinelPath).size === 0) fail('slots/sentinel.ttf missing or empty');
+if (!fs.existsSync(slot2000Path)) fail('slots/2000.ttf missing');
+if (!decodeSlotFont(fs.readFileSync(sentinelPath)).isSentinel) fail('slots/sentinel.ttf is not a valid Sentinel Font');
+if (fs.existsSync(path.join(addons, 'ForeverAICompanion_S50'))) fail('legacy S50 mailbox folder should not be installed');
+if (fs.existsSync(path.join(addons, 'ForeverAICompanion', 'sig'))) fail('legacy sig/ folder should not be installed');
+ok(`addon ${s.wow.addonVersion} and 2,000-slot Metric Font pool installed (wowRunning=${inst.wowRunning})`);
 
 // 2b. Native Pixel Strip capture helper -----------------------------------------
 step('2b. Native Pixel Strip capture helper: extracted, zero dynamic CRT, occluded capture');
@@ -501,11 +509,21 @@ $v.Volume = 0
 $fs.Close()
 'spoken'`], { env: { ...process.env, FAIC_MSG: message, FAIC_WAV: path.join(root, 'spoken.wav') }, encoding: 'utf8', timeout: 120000 });
 console.log(`  voices: ${voices.trim().replace(/\s*\r?\n\s*/g, ' | ')}`);
-const answered = await until('the answer reached the addon inboxes', () => {
-  const file = path.join(addons, 'ForeverAICompanion_S01', 'Inbox.lua');
-  return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('smoke-voice-1');
+const slotsDir = path.join(addons, 'ForeverAICompanion', 'slots');
+const answered = await until('the decoded .ttf reply reached slots/', () => {
+  for (let i = 1; i <= 20; i++) {
+    const file = path.join(slotsDir, `${String(i).padStart(4, '0')}.ttf`);
+    if (!fs.existsSync(file) || fs.statSync(file).size === 0) continue;
+    try {
+      const frame = decodeSlotFont(fs.readFileSync(file));
+      if (!frame.isSentinel && frame.type === FRAME_TYPE.REPLY && frame.payload?.id === 'smoke-voice-1' && frame.payload?.ok === true) {
+        return { file, frame };
+      }
+    } catch { /* still being written */ }
+  }
+  return null;
 }, 60000);
-if (answered) ok('question received through the silent voice and answered into the inboxes');
+if (answered) ok(`question received through the silent voice and decoded .ttf reply from ${path.basename(answered.file)}`);
 if (!log().includes('Hola desde la prueba de Windows')) fail('the question is not in the app log');
 
 // The window opened and closed right after the first start.
@@ -551,13 +569,13 @@ step('6. Uninstalling');
 await api(base2, 'uninstall', {}, 600000);
 await until('the app closes', async () => !(await findApp()), 60000);
 if (fs.existsSync(path.join(addons, 'ForeverAICompanion'))) fail('the addon is still there');
-if (fs.existsSync(path.join(addons, 'ForeverAICompanion_S01'))) fail('the inboxes are still there');
+if (fs.existsSync(path.join(addons, 'ForeverAICompanion_S01'))) fail('legacy mailbox folders are still there');
 let voiceLeft = true;
 try {
   execFileSync('reg.exe', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\ForeverAICompanion', '/reg:64'], { stdio: 'ignore' });
 } catch { voiceLeft = false; }
 if (voiceLeft) fail('the voice is still registered');
-ok('addon, inboxes, voice and settings removed; app closed');
+ok('addon, slots, voice and settings removed; app closed');
 
 gh.close();
 console.log('\nAll steps passed.');

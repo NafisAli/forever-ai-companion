@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LEGACY_NAME, envVar, loadConfig, wowPaths } from '../src/config.js';
+import { createDownlink, decodeSlotFont } from '../src/downlink.js';
 import {
   bundledAddonVersion, ensureAddon, finishLegacyMigration, hasLegacyAddon, installedAddonVersion, isAddonInstalled,
+  writeAddonFiles,
 } from '../src/install.js';
-import { publishInbox, ringSignal } from '../src/inbox.js';
 import {
   DATA_MIGRATED_MARK, LEGACY_VOICE_DLL, SAVED_VARIABLE_RENAMES, SV_COPY_MARK, migrateDataDir, migrateSavedVariables,
   removeLegacyInstallDir, tidyLegacyDataDir,
@@ -106,48 +107,58 @@ test('saved chats and settings are copied to the new addon name, account and cha
   }
 });
 
-test('updating from before the rename installs the new addon; the old one goes once the game is closed', () => {
+test('updating from before the rename or from S01..S50/sig installs the Slot Pool and defers legacy cleanup until WoW closes', () => {
   const { wow, files, newFile } = fakeWtf();
-  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir: wow, slots: 3, signals: 5, keepAnswers: 30 };
-  const old = wowPaths(wow).legacy();
+  const dataDir = tmp('faic-state-');
+  const stateFile = path.join(dataDir, 'state.json');
+  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir: wow };
+  const p = wowPaths(wow);
+  const old = p.legacy();
   try {
-    // What version 1.5.0 installed.
+    // What legacy installs had: AzerothIA* + ForeverAICompanion_S01..S03 + sig/.
     write(path.join(old.addonDir, `${LEGACY_NAME}.toc`), '## Interface: 16001\n## Version: 1.7.0\n');
-    write(old.signal(1), '');
-    for (let i = 1; i <= 3; i++) write(path.join(old.slotDir(i), 'Inbox.lua'), `${LEGACY_NAME}_Inbox = {}\n`);
-    assert.equal(installedAddonVersion(wow), null, 'only the old addon: needs installing');
-    assert.equal(isAddonInstalled(wow, cfg), false);
+    write(path.join(old.sigDir, '001.wav'), '');
+    for (let i = 1; i <= 3; i++) {
+      write(path.join(old.slotDir(i), 'Inbox.lua'), `${LEGACY_NAME}_Inbox = {}\n`);
+      write(path.join(p.slotDir(i), 'Inbox.lua'), 'ForeverAICompanion_Inbox = {}\n');
+    }
+    write(path.join(p.sigDir, 'ok.wav'), 'RIFF');
+    assert.equal(installedAddonVersion(wow), null, 'only legacy folders: needs installing');
+    assert.equal(isAddonInstalled(wow, { poolSize: 10 }), false);
 
-    // The game is running (with the old addon loaded): install, copy chats, keep the old folders.
+    // While WoW is running: install creates ForeverAICompanion/ + slots/ non-destructively,
+    // copies SavedVariables, and keeps legacy folders untouched until WoW exits.
     const logs = [];
-    assert.equal(ensureAddon(cfg, { wowDir: wow, wowRunning: true, log: (m) => logs.push(m) }), true);
-    assert.ok(isAddonInstalled(wow, cfg));
+    assert.equal(ensureAddon(cfg, { wowDir: wow, wowRunning: true, poolSize: 10, stateFile, log: (m) => logs.push(m) }), true);
+    assert.ok(isAddonInstalled(wow, { poolSize: 10 }));
     assert.equal(installedAddonVersion(wow), bundledAddonVersion());
     assert.match(installedAddonVersion(wow), /^\d+\.\d+\.\d+$/);
-    const toc = fs.readFileSync(path.join(wowPaths(wow).slotDir(2), 'ForeverAICompanion_S02.toc'), 'utf8');
-    assert.match(toc, /## Dependencies: ForeverAICompanion\n## Group: ForeverAICompanion\n/);
+    assert.ok(fs.existsSync(p.sentinelFont) && fs.statSync(p.sentinelFont).size > 0);
+    assert.ok(fs.existsSync(p.downlinkSlot(10)));
     assert.ok(fs.existsSync(newFile(files.account)) && fs.existsSync(newFile(files.character)));
-    assert.ok(hasLegacyAddon(wow), 'kept while the game may have it loaded');
+    assert.ok(hasLegacyAddon(wow), 'legacy AzerothIA*, S01..S03 and sig/ kept while WoW runs');
+    assert.ok(fs.existsSync(p.slotDir(1)) && fs.existsSync(p.sigDir));
 
-    // Meanwhile answers reach both addons, each under its own global name.
-    publishInbox(wowPaths(wow), cfg, [{ id: 'q1', ok: true, answer: 'hola' }]);
-    ringSignal(wowPaths(wow), 1);
-    const read = (file, global) => runLua(`assert(load(S))() RESULT = ${global}.answers[1].answer`, { S: fs.readFileSync(file, 'utf8') }, []);
-    assert.equal(read(path.join(wowPaths(wow).slotDir(3), 'Inbox.lua'), 'ForeverAICompanion_Inbox'), 'hola');
-    assert.equal(read(path.join(old.slotDir(3), 'Inbox.lua'), `${LEGACY_NAME}_Inbox`), 'hola');
-    assert.ok(fs.statSync(wowPaths(wow).signal(1)).size > 44 && fs.statSync(old.signal(1)).size > 44);
+    // Live Lua-only update (writeAddonFiles / ensureAddon) never truncates active slots/.
+    const dl = createDownlink({ wowDir: wow, stateFile, poolSize: 10 });
+    dl.sendReply({ id: 'q1', ok: true, text: 'hola' });
+    const liveSlotSize = fs.statSync(p.downlinkSlot(1)).size;
+    assert.ok(liveSlotSize > 0);
+    writeAddonFiles(wow);
+    assert.equal(fs.statSync(p.downlinkSlot(1)).size, liveSlotSize, 'writeAddonFiles must never touch slots/');
+    assert.equal(decodeSlotFont(fs.readFileSync(p.downlinkSlot(1))).payload.text, 'hola');
 
-    // Game closed: the old addon and its slots are removed; the new one stays.
+    // Game closed: AzerothIA*, ForeverAICompanion_S01..S03, and sig/ are removed; slots/ stays intact.
     assert.equal(finishLegacyMigration(wow, { wowRunning: false }), true);
     assert.ok(!hasLegacyAddon(wow));
     assert.ok(!fs.existsSync(old.addonDir) && !fs.existsSync(old.slotDir(1)));
-    assert.ok(isAddonInstalled(wow, cfg));
+    assert.ok(!fs.existsSync(p.slotDir(1)) && !fs.existsSync(p.slotDir(3)));
+    assert.ok(!fs.existsSync(p.sigDir));
+    assert.ok(isAddonInstalled(wow, { poolSize: 10 }));
     assert.ok(fs.existsSync(files.account), 'saved variables backup stays');
-    // Answers keep working with only the new addon.
-    publishInbox(wowPaths(wow), cfg, [{ id: 'q2', ok: true, answer: 'adiós' }]);
-    assert.equal(read(path.join(wowPaths(wow).slotDir(1), 'Inbox.lua'), 'ForeverAICompanion_Inbox'), 'adiós');
   } finally {
     fs.rmSync(wow, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 

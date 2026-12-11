@@ -26,7 +26,6 @@ local SETTLE = 3        -- seconds after a loading screen before anything is sen
 local ZONE_STAY = 20    -- seconds in a new zone before it counts (not just flying through)
 local MAX_QUEUE = 3
 local EXPIRE = 600      -- a tip that waited this long (seconds) is no longer relevant
-local APP_CHECKS = 3    -- app status checks in a row before trusting "ready"
 local DEFAULT_COOLDOWN_MIN = 3
 local DEFAULT_MAX_LEVEL = 60
 
@@ -46,7 +45,7 @@ for _, name in ipairs({
   "Kürschnerei", "Schneiderei", "Kochkunst", "Erste Hilfe", "Angeln",
 }) do PROFESSIONS[name:lower()] = true end
 -- App states in which a tip would go nowhere: the queue is emptied.
-local APP_DOWN = { closed = true, stuck = true, restart = true, nosound = true, ["need-ai"] = true, ["need-login"] = true, problem = true }
+local APP_DOWN = { closed = true, stuck = true, restart = true, ["need-ai"] = true, ["need-login"] = true, problem = true }
 
 -- Pure rules ------------------------------------------------------------------
 
@@ -305,18 +304,31 @@ function Proactive:Quiet()
   return ns.Personas:Chosen() and true or false
 end
 
--- Whether the app is open and ready, from a few checks in a row (the app's
--- status is only watched while the window is open, see Live:CheckApp). Returns
--- true / false, and nil when the answer is not known yet.
+-- Whether the app is open and ready, via one on-demand 2-poll drain (since
+-- BACKGROUND_IDLE performs zero background polling). Returns true / false, and
+-- nil while checking or waiting for the probe to finish.
 function Proactive:AppReady()
   local live = ns.Live
   if not live then return false end
-  live:CheckApp()
-  self.appChecks = (self.appChecks or 0) + 1
-  if self.appChecks < APP_CHECKS then return nil end
+  if self.probingApp then return nil end
+  if not self.appProbed then
+    if live.PollNow then
+      self.probingApp = true
+      local done = false
+      live:PollNow(function()
+        done = true
+        self.probingApp = false
+        self.appProbed = true
+      end)
+      if not done then return nil end
+    else
+      self.appProbed = true
+    end
+  end
   local state = live:AppState()
-  if state == "ready" or state == "unknown" then return true end
+  if state == "ready" then return true end
   if APP_DOWN[state] then return false end
+  self.appProbed = nil
   return nil
 end
 
@@ -328,7 +340,7 @@ function Proactive:Tick()
   end
   local cooldown = (ns.db.proactive and ns.db.proactive.cooldownMin or DEFAULT_COOLDOWN_MIN) * 60
   if #queue == 0 or (self.lastSent and now - self.lastSent < cooldown) or not self:Quiet() then
-    self.appChecks = 0
+    self.appProbed = nil
     return
   end
   -- The best tip for this moment: level-ups first; in an instance only the
@@ -345,6 +357,7 @@ function Proactive:Tick()
   local ready = self:AppReady()
   if ready == false then
     self.queue = {} -- the app is not there: these would only be stale later
+    self.appProbed = nil
     return
   end
   if not ready then return end
@@ -355,7 +368,7 @@ function Proactive:Tick()
   end
   self:Store().seen[best.key] = true
   self.lastSent = now
-  self.appChecks = 0
+  self.appProbed = nil
 end
 
 -- Events ----------------------------------------------------------------------------
@@ -411,11 +424,6 @@ function Proactive:Init()
   end)
   C_Timer.NewTicker(TICK, function() pcall(Proactive.Tick, Proactive) end)
   self:EnsureSettings()
-  -- A game session that starts without having asked anything still reads the
-  -- inbox once, so an answer that arrived while the game was closed shows up.
-  C_Timer.After(10, function()
-    if ns.Live and not ns.Live.usedSlots then pcall(ns.Live.LoadNextSlot, ns.Live) end
-  end)
 end
 
 -- /ai proactive [on|off] (or /ia): what is going on, or the master switch of

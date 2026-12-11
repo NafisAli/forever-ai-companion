@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULTS } from '../src/config.js';
+import { DEFAULTS, wowPaths } from '../src/config.js';
+import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink.js';
 import { buildMessages, buildSystem } from '../src/prompt.js';
 import { handleRequest } from '../src/watcher.js';
-import { wowPaths } from '../src/config.js';
 import { runLua } from './helpers.js';
 
 // App side ------------------------------------------------------------------------
@@ -26,26 +26,28 @@ test('the prompt asks for a short tip and leaves out the player\'s chat history'
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-pro-'));
-  const paths = wowPaths(dir);
-  fs.mkdirSync(paths.sigDir, { recursive: true });
-  for (let i = 1; i <= 2; i++) fs.mkdirSync(paths.slotDir(i), { recursive: true });
-  return { dir, paths, state: { processed: [], answers: [], nextSig: 1 } };
+  const wowDir = path.join(dir, '_forever_');
+  const stateFile = path.join(dir, 'state.json');
+  ensurePool(wowDir, { poolSize: 10 });
+  const paths = wowPaths(wowDir);
+  const downlink = createDownlink({ wowDir, stateFile, poolSize: 10 });
+  return { dir, paths, downlink };
 }
 
 test('an unknown tip is dropped; a known one is answered (the game decides which moments are on)', async (t) => {
-  const { dir, paths, state } = setup();
+  const { dir, paths, downlink } = setup();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const calls = [];
-  const cfg = { ...DEFAULTS, provider: 'echo', slots: 2, signals: 5, keepAnswers: 10 };
+  const cfg = { ...DEFAULTS, provider: 'echo' };
   const system = () => { calls.push('system'); return ''; };
-  const base = { cfg, paths, state, system, save: () => {}, log: () => {} };
+  const base = { cfg, downlink, system, log: () => {} };
 
   const unknown = await handleRequest({ id: 'a1', question: 'x', proactive: { kind: 'nope' } }, base);
   assert.equal(unknown, null);
   assert.deepEqual(calls, [], 'no AI call');
-  assert.deepEqual(state.answers.at(-1), { id: 'a1', ok: false, answer: '', skipped: true });
-  const inbox = fs.readFileSync(`${paths.slotDir(1)}/Inbox.lua`, 'utf8');
-  assert.match(inbox, /skipped = true/);
+  const slot1 = decodeSlotFont(fs.readFileSync(paths.downlinkSlot(1)));
+  assert.equal(slot1.payload.id, 'a1');
+  assert.equal(slot1.payload.skipped, true);
 
   const events = [];
   const answered = await handleRequest({ id: 'a2', question: 'We entered Westfall', proactive: { kind: 'zone', key: 'zone:Westfall' } }, { ...base, onEvent: (e) => events.push(e) });
@@ -239,27 +241,40 @@ const SEND_SETUP = `
   VOICE = true
   ns.Voice = { Available = function() return VOICE end }
   ns.Personas = { Chosen = function() return true end }
-  ns.Live = { CheckApp = function() CHECKS = CHECKS + 1 end, AppState = function() return STATE end }
+  ns.Live = {
+    PollNow = function(_, cb)
+      CHECKS = CHECKS + 1
+      if ASYNC_PROBE then
+        PENDING_PROBE_CB = cb
+      elseif cb then
+        cb(STATE)
+      end
+    end,
+    AppState = function() return STATE end,
+  }
   ns.Proactive.readyAt = 0
   local function tick(n) for _ = 1, n or 1 do NOW = NOW + 2; ns.Proactive:Tick() end end
 `;
 const send = (script) => runLua(SETUP + SEND_SETUP + script, {}, LUA_FILES, LUA_STUBS + SEND_STUBS);
 
-test('a queued tip waits for the app, goes out silently once, and then for the cooldown', () => {
+test('a queued tip waits for one on-demand probe, goes out silently once, and then for the cooldown', () => {
   const out = send(`
+    ASYNC_PROBE = true
     ns.Proactive:Enqueue("level", "level:12", "q")
-    tick(2)
-    local early = #ASKED                       -- the app is still being checked
+    tick(1)
+    local early = #ASKED                       -- waiting for the single 2-poll probe to finish
+    PENDING_PROBE_CB(STATE)                    -- probe finished (~0.1 s later)
     tick(1)
     local sent = ASKED[1]
+    ASYNC_PROBE = false
     ns.Proactive:Enqueue("zone", "zone:Westfall", "q")
     tick(5)                                    -- 10 s: inside the 3 minute cooldown
     local cooling = #ASKED
     NOW = NOW + 200
-    tick(3)
-    RESULT = table.concat({ early, sent, cooling, #ASKED, ASKED[2], tostring(ns.db.char.proactive.seen["level:12"]) }, "|")
+    tick(1)
+    RESULT = table.concat({ early, sent, cooling, #ASKED, ASKED[2], tostring(ns.db.char.proactive.seen["level:12"]), CHECKS }, "|")
   `);
-  assert.equal(out, '0|level:12:true|1|2|zone:Westfall:true|true');
+  assert.equal(out, '0|level:12:true|1|2|zone:Westfall:true|true|2');
 });
 
 test('nothing is sent in combat, dead, on a flight path, in a loading screen or while a question is pending', () => {

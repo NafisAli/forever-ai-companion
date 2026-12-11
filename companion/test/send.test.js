@@ -139,7 +139,7 @@ const PRELUDE_DRIVE = `
   end
 `;
 
-const FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Core.lua'];
+const FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Core.lua'];
 
 // Renders a DUMP() like the screen would show it (UIParent: 768 units = 1440 px)
 // and decodes it with the companion's decoder.
@@ -192,7 +192,7 @@ test('second question only sends what changed (after the first was answered)', (
     RUN_FRAMES(40)
     -- the companion answers the first question
     local msgs = ns.Chats:Current().messages; local id = msgs[#msgs].id
-    ns.Core:ApplyInbox({ answers = { { id = id, ok = true, answer = "ok" } } })
+    ns.Core:ApplyReply({ id = id, ok = true, text = "ok" })
     -- one quest changes, everything else stays the same
     C_QuestLog.GetQuestObjectives = function(qid)
       if qid == 1005 then return { { text = "Algo: 4/10", finished = false } } end
@@ -256,25 +256,26 @@ test('/ia probar-canales runs every probe, undoes it and reports through the str
     local before = #CALLS
     UNTIL_SENT()
     -- 2. The app answers (it is recording): the probes run, then the report is sent.
-    ns.Core:ApplyInbox({ answers = { { id = ns.Probe.waiting.id, ok = true, answer = "Recording." } } })
+    ns.Core:ApplyReply({ id = ns.Probe.waiting.id, ok = true, text = "Recording." })
     RUN_TIMERS(25)
     UNTIL_STRIP()
     RESULT = start .. "#" .. before .. "#" .. DUMP() .. "#" .. table.concat(CALLS, ",") .. "#" .. tostring(LoggingChat())
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE + probeApis);
   const [startDump, callsBeforeAnswer, dump, calls, loggingAfter] = out.split('#');
   const start = decodeDump(startDump).req;
   assert.match(start.probeStart, /^\d+$/);
   assert.equal(start.probe, undefined);
   assert.equal(callsBeforeAnswer, '0', 'nothing is probed before the app is recording');
-  for (const c of ['SetCVar:faicProbe=FAIC-PROBE-', 'DisableAddOn', 'SaveAddOns', 'CreateMacro', 'SendAddonMessage', 'SpeakText', 'EnableAddOn', 'SetCVar:faicProbe=']) {
+  for (const c of ['SetCVar:faicProbe=FAIC-PROBE-', 'CreateMacro', 'SendAddonMessage', 'SpeakText', 'SetCVar:faicProbe=']) {
     assert.ok(calls.includes(c), `missing ${c} in ${calls}`);
   }
+  assert.ok(!calls.includes('DisableAddOn'), 'retired _S50 AddOns.txt check must not run');
   assert.equal(loggingAfter, 'false', 'chat logging restored');
   const { req } = decodeDump(dump);
   assert.equal(req.question, 'Invisible channel test');
   assert.equal(req.probe.results.cvar, 'ok');
-  assert.equal(req.probe.results.addons, 'ok');
+  assert.equal(req.probe.results.addons, undefined);
   assert.equal(req.probe.ttsVoices[0].name, 'Microsoft Helena Desktop');
   assert.match(req.probe.token, /^\d+$/);
   assert.equal(req.probe.token, start.probeStart, 'same test');
@@ -291,7 +292,7 @@ test('/ia probe gives up when the app never starts recording', () => {
     ns.Probe:Run()
     for _, t in ipairs(TIMERS) do if t.d == 60 then t.fn() end end
     RESULT = tostring(ns.Probe.running) .. "#" .. STATUS
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [running, status] = out.split('#');
   assert.equal(running, 'false');
@@ -319,7 +320,7 @@ test('chats: each chat keeps its own history, answers land in the right chat', (
     local dumpA1 = ASK("¿Qué mazmorra hago?")
     RUN_FRAMES(40)
     local idA1 = a.messages[1].id
-    ns.Core:ApplyInbox({ answers = { { id = idA1, ok = true, answer = "Gnomeregan" } } })
+    ns.Core:ApplyReply({ id = idA1, ok = true, text = "Gnomeregan" })
 
     local b = ns.Chats:New()
     local dumpB1 = ASK("¿Cómo va mi equipo?")
@@ -328,7 +329,7 @@ test('chats: each chat keeps its own history, answers land in the right chat', (
 
     -- B's answer arrives while A is open: B gets the "new" mark.
     ns.Chats:Select(a.id)
-    ns.Core:ApplyInbox({ answers = { { id = idB1, ok = true, answer = "Cambia las botas" } } })
+    ns.Core:ApplyReply({ id = idB1, ok = true, text = "Cambia las botas" })
     local bUnread = tostring(b.unread)
 
     local dumpA2 = ASK("¿Y después de Gnomeregan?")
@@ -342,7 +343,7 @@ test('chats: each chat keeps its own history, answers land in the right chat', (
     RESULT = migrated.title .. "|" .. #migrated.messages .. "#" .. dumpA1 .. "#" .. dumpB1 .. "#" .. dumpA2
       .. "#" .. a.title .. "|" .. tostring(a.messages[1].answer) .. "|" .. tostring(b.messages[1].answer) .. "|" .. bUnread
       .. "#" .. table.concat(titles, ",")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [migrated, dA1, dB1, dA2, summary, titles] = out.split('#');
   assert.equal(migrated, 'Previous conversation|1');
@@ -403,7 +404,7 @@ test('floating button: opens the chats, new chat, unread badge, drag, hide', () 
     local hidden = tostring(b.shown) .. "," .. tostring(ns.db.button.shown)
 
     RESULT = table.concat({ shownAtStart, openedByClick, closedBySecondClick, newChat, badge, thinking, saved, hidden }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [shownAtStart, opened, closed, newChat, badge, thinking, saved, hidden] = out.split('#');
   assert.equal(shownAtStart, 'true');
@@ -433,7 +434,7 @@ test('window: welcome suggestions, bubbles, copy, retry, font size and sidebar',
     local asked = current.messages[1].question
 
     -- Answer arrives: user bubble + AI bubble with "Copy".
-    ns.Core:ApplyInbox({ answers = { { id = current.messages[1].id, ok = true, answer = "Ve a Gnomeregan" } } })
+    ns.Core:ApplyReply({ id = current.messages[1].id, ok = true, text = "Ve a Gnomeregan" })
     ui:Refresh()
     local shownBubbles = 0
     for _, b in ipairs(ui.bubbles) do if b.shown then shownBubbles = shownBubbles + 1 end end
@@ -454,7 +455,7 @@ test('window: welcome suggestions, bubbles, copy, retry, font size and sidebar',
     local sidebar = tostring(ui.side.shown) .. "," .. tostring(ns.db.ui.sidebar)
 
     RESULT = table.concat({ welcomeShown, chips, asked, shownBubbles, copyOpen, retried, size, sidebar }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [welcome, chips, asked, bubbles, copyOpen, retried, size, sidebar] = out.split('#');
   assert.equal(welcome, 'true', 'empty chat shows the welcome screen');
@@ -504,7 +505,7 @@ test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes ev
 
     RESULT = table.concat({ chooserShown, welcomeHidden, cards, back, suggested, chosen, afterPick,
       accent, hello, pending, reopened, accent2, ns.Personas:Current().id }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI.replace('GetStringHeight" then return function() return 10 end end',
     'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end') + PRELUDE_DRIVE);
   const [chooser, welcomeHidden, cards, back, suggested, chosen, afterPick, accent, hello, pending, reopened, accent2, final] = out.split('#');
@@ -555,7 +556,7 @@ test('every texture of the window is anchored (no invisible backgrounds)', () =>
       if t.parent ~= ns.Uplink.grid and not rawget(t, "anchored") then missing[#missing + 1] = i end
     end
     RESULT = #missing .. "/" .. #TEXTURES
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [missing, total] = out.split('/').map(Number);
   assert.ok(total > 20, `expected many textures, got ${total}`);
@@ -570,7 +571,7 @@ test('notification card: preview, click opens the chat, fades away', () => {
     ns.UI.frame.shown = false                 -- window closed while waiting
     ns.Chats:New()                            -- and another chat is open
     local id = chatA.messages[1].id
-    ns.Core:ApplyInbox({ answers = { { id = id, ok = true, answer = "Ve a Gnomeregan con tu grupo, es la mejor opción para tu nivel." } } })
+    ns.Core:ApplyReply({ id = id, ok = true, text = "Ve a Gnomeregan con tu grupo, es la mejor opción para tu nivel." })
     local card = ns.Notify.cards[1]
     local shown = tostring(card.shown)
     local body = card.body.textValue or ""
@@ -585,7 +586,7 @@ test('notification card: preview, click opens the chat, fades away', () => {
     RUN_FRAMES(200)
     local chatB = ns.Chats:Current()
     ns.Chats:New()
-    ns.Core:ApplyInbox({ answers = { { id = chatB.messages[#chatB.messages].id, ok = false, answer = "Error: sin conexión" } } })
+    ns.Core:ApplyReply({ id = chatB.messages[#chatB.messages].id, ok = false, text = "Error: sin conexión" })
     local card2 = ns.Notify.cards[1].shown and ns.Notify.cards[1] or ns.Notify.cards[2]
     local before = tostring(card2.shown)
     NOW = NOW + 11
@@ -593,7 +594,7 @@ test('notification card: preview, click opens the chat, fades away', () => {
     local after = tostring(card2.shown)
 
     RESULT = table.concat({ shown, hop, badge, opened, before, after }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [shown, hop, badge, opened, before, after] = out.split('#');
   assert.equal(shown, 'true', 'a card appears when the answer lands in a chat you are not viewing');
@@ -620,7 +621,7 @@ test('portraits: race icon atlas when the game has it, icon files or the gadget 
     GetFileIDFromPath = function() return nil end
     local c = P.PortraitName(fresh("rizzik"))
     RESULT = a .. "#" .. b .. "#" .. c
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [a, b, c] = out.split('#');
   assert.equal(a, 'atlas raceicon128-goblin-male|atlas raceicon128-gnome-female');
@@ -630,7 +631,7 @@ test('portraits: race icon atlas when the game has it, icon files or the gadget 
 
 // --- Languages ---------------------------------------------------------------
 // GetLocale() picks the texts: esES / esMX -> Spanish, anything else -> English.
-const ALL_FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'];
+const ALL_FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'DownlinkCodec.lua', 'Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'];
 const RECORD_TEXT = FAKE_UI.replace('GetStringHeight" then return function() return 10 end end',
   'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end');
 const inLocale = (locale) => `LOCALE = ${JSON.stringify(locale)}\n` + RECORD_TEXT + PRELUDE_DRIVE;
@@ -770,165 +771,57 @@ test('German has every English text, with the same placeholders', () => {
   assert.match(help, /\/ia/);
 });
 // --- App status in the chat header -------------------------------------------
-// The app keeps sig/*.wav files that play or not (beacon.js); the addon reads
-// them with PlaySoundFile and shows the result under the chat title.
-const STATUS_UI = RECORD_TEXT + PRELUDE_DRIVE + `
-  PLAYING = {}
-  PlaySoundFile = function(path) return PLAYING[path:match("sig\\\\([%w%-]+)%.wav$") or ""] == true end
-`;
-
-test('chat header shows whether the app is open, ready, and why not', () => {
+// The app emits CONTROL(status) Metric Font frames (beacon.js); the addon reads
+// them through Live.lua and shows the state + detail tooltip under the chat title.
+test('chat header shows whether the app is open, ready, why not, and tooltip detail', () => {
   const out = runLua(`
+    local epoch = 1700000000
+    ns.Live:SetHooks({
+      sentinelProbe = function() return true end,
+      slotReader = function(_, cb) cb({ status = "empty" }) end,
+      clock = { getTime = function() return NOW end, epoch = function() return epoch end, after = function() end },
+    })
     START()
     ns.Personas:Set("fizzi")
     ns.UI:Show()
     local states = {}
-    local function check(note)
-      NOW = NOW + 2
-      states[#states + 1] = (note or "") .. ns.Live:CheckApp()
+    local function pushStatus(st, detail)
+      ns.Live:DispatchFrame({
+        type = 2, seq = 0, fin = true, messageId = 1,
+        payload = { kind = "status", gen = 1, ts = epoch, state = st, detail = detail },
+      })
+      ns.UI:RefreshStatusBar()
+      states[#states + 1] = ns.Live:AppState()
     end
-    PLAYING = { ok = true, st = true }
-    check(); check()                          -- nothing beats: closed
+    states[#states + 1] = ns.Live:AppState()               -- checking during 15 s grace
+    NOW = NOW + 16; epoch = epoch + 16
+    ns.UI:RefreshStatusBar()
+    states[#states + 1] = ns.Live:AppState()               -- closed after grace
     local closedText = ns.UI.channel.textValue
-    PLAYING.beat1 = true; check()             -- the app starts: still closed until it switches
-    PLAYING.beat1, PLAYING.beat2 = nil, true; check()   -- it switches: ready
+    pushStatus("ready")
     local readyText = ns.UI.channel.textValue
-    PLAYING["need-login"] = true; PLAYING.beat1, PLAYING.beat2 = true, nil; check()
+    pushStatus("need-login")
     local loginText = ns.UI.channel.textValue
-    PLAYING["need-login"] = nil; PLAYING.beat1, PLAYING.beat2 = nil, true; check()
-    PLAYING.beat1, PLAYING.beat2 = nil, nil; check("1:")  -- one silent check: maybe switching
-    PLAYING.beat1 = true; check()
-    for i = 1, 8 do check() end               -- the same beat for 16 s: stuck
-    PLAYING.beat1, PLAYING.beat2 = nil, true; check()   -- alive again
-    -- Window closed for a minute: no "stuck" right after reopening.
-    NOW = NOW + 60; check("gap:")
-    PLAYING.st = nil; check()                 -- files newer than the game
-    PLAYING.ok = nil; check()                 -- game sound off
-    PLAYING = { ok = true, st = true, beat1 = true, beat2 = true }
-    check(); check(); check(); check()        -- both always play: can't tell
-    local tip = select(1, ns.UI:AppStatusHelp())
-    RESULT = table.concat(states, ",") .. "#" .. closedText .. "#" .. readyText .. "#" .. loginText .. "#" .. tip
-  `, {}, ALL_FILES, STATUS_UI);
-  const [states, closedText, readyText, loginText, tip] = out.split('#');
-  assert.equal(states, [
-    'checking', 'closed', 'closed', 'ready', 'need-login', 'ready', '1:ready', 'ready',
-    // 2..14 s on the same beat is fine; 16 s is more than STALE (15).
-    'ready', 'ready', 'ready', 'ready', 'ready', 'ready', 'ready', 'stuck', 'ready',
-    'gap:ready', 'restart', 'nosound', 'ready', 'ready', 'ready', 'unknown',
-  ].join(','));
+    pushStatus("problem", "API key expired")
+    local tipTitle, tipText = ns.UI:AppStatusHelp()
+    pushStatus("ready")
+    epoch = epoch + 661                                    -- > 11 min STALE -> stuck
+    ns.UI:RefreshStatusBar()
+    states[#states + 1] = ns.Live:AppState()
+    pushStatus("closed")
+    pushStatus("restart", "All 2,000 slots used. Restart WoW.")
+    local restartTitle, restartTip = ns.UI:AppStatusHelp()
+    RESULT = table.concat(states, ",") .. "#" .. closedText .. "#" .. readyText .. "#" .. loginText
+      .. "#" .. tostring(tipTitle) .. "|" .. tostring(tipText)
+      .. "#" .. tostring(restartTitle) .. "|" .. tostring(restartTip)
+  `, {}, ALL_FILES, RECORD_TEXT + PRELUDE_DRIVE);
+  const [states, closedText, readyText, loginText, problemTip, restartTip] = out.split('#');
+  assert.equal(states, 'checking,closed,ready,need-login,problem,ready,stuck,closed,restart');
   assert.match(closedText, /\|cffff6060Forever AI Companion is closed/);
   assert.match(readyText, /Fizzi .* invisible link|Fizzi .* on-screen strip/);
   assert.match(loginText, /sign in/);
-  assert.equal(tip, 'App status unknown');
-});
-
-// --- macOS: sound files are checked a moment later ------------------------------
-// WoW for Mac says PlaySoundFile will play any file that exists, empty or not;
-// only C_Sound.IsPlaying a moment later tells them apart. Trusting the first
-// answer took every signal as rung and used up the 50 mailboxes in ~5 questions.
-const MAC_SOUND = RECORD_TEXT + PRELUDE_DRIVE + `
-  IsMacClient = function() return true end
-  REAL = { ok = true, st = true }   -- sound files with real content
-  HANDLES = {}
-  PlaySoundFile = function(path)
-    HANDLES[#HANDLES + 1] = path:match("sig\\\\([%w%-]+)%.wav$") or ""
-    return true, #HANDLES          -- "will play", like the Mac client says for every file
-  end
-  StopSound = function() end
-  C_Sound = { IsPlaying = function(h) return REAL[HANDLES[h]] == true end }
-  TIMERS = {}
-  C_Timer.After = function(_, fn) TIMERS[#TIMERS + 1] = fn end
-  function FLUSH() local list = TIMERS; TIMERS = {}; for _, fn in ipairs(list) do fn() end end
-  LOADS, LOADED = 0, {}
-  C_AddOns = {
-    IsAddOnLoaded = function(n) return LOADED[n] end,
-    LoadAddOn = function(n) LOADED[n] = true; LOADS = LOADS + 1; return true end,
-    EnableAddOn = function() end,
-  }
-`;
-
-test('Mac: a mailbox is opened only when the app really rings, not on every check', () => {
-  const out = runLua(`
-    START()
-    FLUSH()                                   -- the start-up scan finds nothing rung
-    ns.Core.HasPending = function() return true end
-    local first = ns.db.nextSig
-    for i = 1, 15 do ns.Live:Tick(); FLUSH() end   -- 30 s waiting for an answer
-    local idle = LOADS .. "/" .. ns.db.nextSig
-    REAL[string.format("%03d", ns.db.nextSig)] = true   -- the app rings
-    ns.Live:Tick(); FLUSH()
-    local rung = LOADS .. "/" .. ns.db.nextSig
-    for i = 1, 5 do ns.Live:Tick(); FLUSH() end    -- the next signal is still empty
-    RESULT = first .. "#" .. idle .. "#" .. rung .. "#" .. LOADS .. "#" .. tostring(ns.Live.deferred)
-  `, {}, ALL_FILES, MAC_SOUND);
-  const [first, idle, rung, after, deferred] = out.split('#');
-  assert.equal(deferred, 'true');
-  assert.equal(idle, `0/${first}`, 'no mailbox used and no signal skipped while nothing rang');
-  assert.equal(rung, `1/${Number(first) + 1}`, 'one ring, one mailbox');
-  assert.equal(after, '1');
-});
-
-test('Mac: signals rung while the game was closed are skipped at start, one check at a time', () => {
-  const out = runLua(`
-    REAL["001"], REAL["002"], REAL["003"] = true, true, true
-    START()
-    local during = tostring(ns.Live.scanning)
-    for i = 1, 5 do FLUSH() end
-    RESULT = during .. "#" .. ns.db.nextSig .. "#" .. tostring(ns.Live.scanning)
-  `, {}, ALL_FILES, MAC_SOUND);
-  assert.equal(out, 'true#4#false');
-});
-
-test('Mac: the chat header tells closed from ready (not "unknown")', () => {
-  const out = runLua(`
-    START()
-    ns.Personas:Set("fizzi")
-    ns.UI:Show()
-    FLUSH()
-    local states = {}
-    local function check() NOW = NOW + 2; ns.Live:CheckApp(); FLUSH(); states[#states + 1] = ns.Live:AppState() end
-    check(); check()                                   -- nothing beats: closed
-    REAL.beat1 = true; check()
-    REAL.beat1, REAL.beat2 = nil, true; check()        -- it switches: ready
-    REAL["need-ai"] = true; REAL.beat1, REAL.beat2 = true, nil; check()
-    RESULT = table.concat(states, ",")
-  `, {}, ALL_FILES, MAC_SOUND);
-  assert.equal(out.split(',').slice(-4).join(','), 'closed,closed,ready,need-ai');
-});
-
-test('Mac without C_Sound.IsPlaying: signals are not trusted, mailboxes go by the timer', () => {
-  const out = runLua(`
-    START()
-    ns.Core.HasPending = function() return true end
-    for i = 1, 10 do ns.Live:Tick() end
-    RESULT = LOADS .. "#" .. tostring(ns.Live.soundOK) .. "#" .. ns.Live:CheckApp()
-  `, {}, ALL_FILES, MAC_SOUND + 'C_Sound = nil\n');
-  assert.equal(out, '0#false#unknown');
-});
-
-// --- Windows: the client can also say "will play" for an empty file ------------------
-// Seen on WoW Forever for Windows: PlaySoundFile returns willPlay = true for an
-// empty sig\NNN.wav (it stops at once). Trusting it opened a mailbox on every
-// Tick (every 2 s) while an answer was pending: 7-12 mailboxes per question with
-// a slow model. The deferred check now runs wherever C_Sound.IsPlaying exists.
-test('Windows that accepts empty files: a mailbox only when the app really rings', () => {
-  const out = runLua(`
-    START()
-    FLUSH()
-    ns.Core.HasPending = function() return true end
-    local first = ns.db.nextSig
-    for i = 1, 15 do ns.Live:Tick(); FLUSH() end   -- 30 s waiting for an answer
-    local idle = LOADS .. "/" .. ns.db.nextSig
-    REAL[string.format("%03d", ns.db.nextSig)] = true   -- the app rings
-    ns.Live:Tick(); FLUSH()
-    local rung = LOADS .. "/" .. ns.db.nextSig
-    RESULT = first .. "#" .. idle .. "#" .. rung .. "#" .. tostring(ns.Live.deferred) .. "#" .. tostring(ns.Live.noSignals)
-  `, {}, ALL_FILES, MAC_SOUND + 'IsMacClient = function() return false end\n');
-  const [first, idle, rung, deferred, noSignals] = out.split('#');
-  assert.equal(deferred, 'true');
-  assert.equal(noSignals, 'false');
-  assert.equal(idle, `0/${first}`, 'no mailbox used and no signal skipped while nothing rang');
-  assert.equal(rung, `1/${Number(first) + 1}`, 'one ring, one mailbox');
+  assert.match(problemTip, /API key expired/);
+  assert.match(restartTip, /All 2,000 slots used\. Restart WoW\./);
 });
 
 // --- A slow answer through the invisible voice ------------------------------------
@@ -947,8 +840,9 @@ const VOICE_ON = RECORD_TEXT + PRELUDE_DRIVE + `
   end
 `;
 
-test('a slow answer through the voice: sent again as the same question, and the voice stays on', () => {
+test('unacked voice question falls back to strip after 8 s; CONTROL(ack) suppresses fallback', () => {
   const out = runLua(`
+    ns.Live:SetHooks({ sentinelProbe = function() return false end })
     START()
     ns.Personas:Set("fizzi")
     local id = ns.Core:Ask("¿Qué mazmorra me conviene?")
@@ -956,7 +850,7 @@ test('a slow answer through the voice: sent again as the same question, and the 
     local chat = ns.Chats:Current()
     local entry = chat.messages[#chat.messages]
     local spoke = #SPOKEN
-    entry.t = time() - 46                       -- no answer after 45 s (a slow first answer)
+    entry.t = time() - 9                        -- no ack after 8 s -> strip fallback
     ns.Core:HasPending()
     UNTIL_IDLE()
     local again = (ns.Uplink.last and ns.Uplink.last.bytes or 0) > 0
@@ -965,26 +859,39 @@ test('a slow answer through the voice: sent again as the same question, and the 
     ns.Core:HasPending()                        -- only once
     UNTIL_IDLE()
     -- The answer to the first copy arrives (the app answers an id once).
-    ns.Core:ApplyInbox({ answers = { { id = id, ok = true, answer = "Las Minas de la Muerte." } } })
+    ns.Core:ApplyReply({ id = id, ok = true, text = "Las Minas de la Muerte." })
+
+    -- Second question: CONTROL(ack) arrives before 8 s -> strip fallback is suppressed!
+    ns.Uplink.last = nil
+    local id2 = ns.Core:Ask("Segunda")
+    UNTIL_IDLE()
+    local entry2 = chat.messages[#chat.messages]
+    ns.Core:OnAck(id2)
+    entry2.t = time() - 20
+    ns.Core:HasPending()
+    UNTIL_IDLE()
+    local suppressed = tostring(ns.Uplink.last == nil and not entry2.resent)
+
     RESULT = table.concat({ spoke, tostring(again), count, stillPending, entry.id == id and "same-id" or "new-id",
-      entry.status, tostring(ns.Voice.broken), tostring(ns.Voice:Available()) }, "#")
+      entry.status, tostring(ns.Voice.broken), tostring(ns.Voice:Available()), suppressed }, "#")
   `, {}, ALL_FILES, VOICE_ON);
-  assert.equal(out, '1#true#1#pending#same-id#done#nil#true');
+  assert.equal(out, '1#true#1#pending#same-id#done#nil#true#true');
 });
 
 test('no answer at all through the voice: the question fails and the voice is given up, until an answer still arrives', () => {
   const out = runLua(`
+    ns.Live:SetHooks({ sentinelProbe = function() return false end })
     START()
     ns.Personas:Set("fizzi")
     ns.Core:Ask("¿Hola?")
     UNTIL_IDLE()
     local chat = ns.Chats:Current()
     local entry = chat.messages[#chat.messages]
-    entry.t = time() - 46; ns.Core:HasPending(); UNTIL_IDLE()
+    entry.t = time() - 9; ns.Core:HasPending(); UNTIL_IDLE()
     entry.t = time() - 151; ns.Core:HasPending()
     local given = entry.status .. "#" .. tostring(ns.Voice.broken)
     -- The answer still arrives later: it is shown, and the voice is back.
-    ns.Core:ApplyInbox({ answers = { { id = entry.id, ok = true, answer = "Hola, aventurera." } } })
+    ns.Core:ApplyReply({ id = entry.id, ok = true, text = "Hola, aventurera." })
     RESULT = given .. "#" .. entry.status .. "#" .. tostring(entry.answer) .. "#" .. tostring(ns.Voice.broken)
   `, {}, ALL_FILES, VOICE_ON);
   assert.equal(out, 'error#true#done#Hola, aventurera.#nil');
@@ -992,6 +899,7 @@ test('no answer at all through the voice: the question fails and the voice is gi
 
 test('a proactive tip lost through the voice is removed and does not give the voice up', () => {
   const out = runLua(`
+    ns.Live:SetHooks({ sentinelProbe = function() return false end })
     START()
     ns.Personas:Set("fizzi")
     ns.Core:Ask("We've hit level 12.", { proactive = { kind = "level", key = "level:12" } }, nil, nil, { silent = true })
@@ -1000,7 +908,7 @@ test('a proactive tip lost through the voice is removed and does not give the vo
     for _, c in ipairs(ns.db.chats) do if c.proactive then tip = c.messages[1] end end
     local via = tostring(tip.viaVoice)
     -- No strip resend for a tip, and no answer ever comes back.
-    tip.t = time() - 46; ns.Core:HasPending(); UNTIL_IDLE()
+    tip.t = time() - 9; ns.Core:HasPending(); UNTIL_IDLE()
     local resent = tostring(tip.resent)
     tip.t = time() - 151; ns.Core:HasPending()
     local left = 0
@@ -1171,10 +1079,10 @@ test('each answer shows the tokens it used, and the chat total sits under the te
       ns.Core:Ask("primera")
       RUN_FRAMES(200)
       local chat = ns.Chats:Current()
-      ns.Core:ApplyInbox({ answers = { { id = chat.messages[1].id, ok = true, answer = "uno", tokens = { i = 18000, c = 12000, o = 234 } } } })
+      ns.Core:ApplyReply({ id = chat.messages[1].id, ok = true, text = "uno", tokens = { i = 18000, c = 12000, o = 234 } })
       ns.Core:Ask("segunda")
       RUN_FRAMES(200)
-      ns.Core:ApplyInbox({ answers = { { id = chat.messages[2].id, ok = true, answer = "dos" } } })
+      ns.Core:ApplyReply({ id = chat.messages[2].id, ok = true, text = "dos" })
       ns.UI:Refresh()
       local b = ns.UI.bubbles[2]
       b.metaHover.scripts.OnEnter(b.metaHover)
@@ -1253,10 +1161,11 @@ test('a proactive tip goes out silently by the voice to its own chat, and a tip 
     ns.Chats:Select(mine.id)
     -- The player turned tips on in Options → AddOns. An answer must not overwrite that.
     ns.Proactive:SetSettings({ enabled = true, level = true, zone = false })
-    ns.Core:ApplyInbox({ answers = {}, proactive = { enabled = false, zone = true } })
+    ns.Core:ApplyControl({ kind = "status", state = "ready" })
     local settings = tostring(ns.db.proactive.enabled) .. tostring(ns.db.proactive.zone)
     -- A level-up: queued, then sent once the app is seen ready.
-    ns.Live.CheckApp = function() end
+    ns.Live:SetHooks({ sentinelProbe = function() return false end })
+    ns.Live.PollNow = function(_, cb) if cb then cb("ready") end end
     ns.Live.AppState = function() return "ready" end
     ns.Proactive.readyAt = 0
     FIRE("PLAYER_LEVEL_UP", 12)
@@ -1286,7 +1195,7 @@ test('a proactive tip goes out silently by the voice to its own chat, and a tip 
     }, "#")
     -- The app turned it down: the tip disappears without an error or a card.
     ns.Core.working, ns.Uplink.busy = false, false
-    ns.Core:ApplyInbox({ answers = { { id = tip.id, ok = false, answer = "", skipped = true } } })
+    ns.Core:ApplyReply({ id = tip.id, ok = false, text = "", skipped = true })
     TIPS_AFTER = #tips.messages
     RESULT = RESULT .. "#" .. TIPS_AFTER .. "#" .. tostring(tips.unread)
   `, {}, files, VOICE_ON + `

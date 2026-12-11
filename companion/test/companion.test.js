@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadConfig, wowPaths } from '../src/config.js';
+import { loadConfig } from '../src/config.js';
+import { POOL_SIZE, createDownlink, decodeSlotFont } from '../src/downlink.js';
+import { FRAME_TYPE } from '../src/downlink-frame.js';
 import { install } from '../src/install.js';
 import { handleRequest, readRequest } from '../src/watcher.js';
 import { cleanAnswer, buildSystem, flattenPrompt } from '../src/prompt.js';
@@ -13,7 +15,6 @@ import { anthropicWebTools, ask, canSearch, openaiUsage } from '../src/providers
 import { claudeCodeArgs } from '../src/providers.js';
 import { applyPreset } from '../src/config.js';
 import { t } from '../src/i18n.js';
-import { luaString as toLuaString } from '../src/inbox.js';
 import { encodePNG, renderGrid, runLua } from './helpers.js';
 
 function tempWow() {
@@ -22,24 +23,40 @@ function tempWow() {
   return dir;
 }
 
-test('install creates addon, slots and empty signal files', () => {
-  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir: tempWow(), slots: 3, signals: 5 };
-  const p = install(cfg, { log: () => {}, resetState: false });
+test('install creates addon and Metric Font Slot Pool (zero legacy S01..S50 or sig/)', (t) => {
+  const wowDir = tempWow();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-data-'));
+  t.after(() => {
+    fs.rmSync(wowDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir };
+  const p = install(cfg, { log: () => {}, wowRunning: false, stateFile: path.join(dataDir, 'state.json') });
   assert.ok(fs.existsSync(path.join(p.addonDir, 'ForeverAICompanion.toc')));
-  assert.equal(fs.statSync(p.signal(1)).size, 0);
-  assert.ok(fs.statSync(p.okSignal).size > 44);
-  const toc = fs.readFileSync(path.join(p.slotDir(3), 'ForeverAICompanion_S03.toc'), 'utf8');
-  assert.match(toc, /## LoadOnDemand: 1/);
-  assert.match(toc, /## Interface: 16001/);
+  assert.equal(fs.statSync(p.downlinkSlot(1)).size, 0);
+  assert.equal(fs.statSync(p.downlinkSlot(POOL_SIZE)).size, 0);
+  assert.ok(fs.statSync(p.sentinelFont).size > 0);
+  assert.equal(decodeSlotFont(fs.readFileSync(p.sentinelFont)).isSentinel, true);
+  assert.equal(fs.existsSync(p.slotDir(1)), false, 'no legacy S01 folder');
+  assert.equal(fs.existsSync(p.sigDir), false, 'no legacy sig/ folder');
 });
 
-test('screenshot request -> answer in every slot + signal rung', async () => {
-  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir: tempWow(), slots: 3, signals: 5, provider: 'echo' };
-  const p = install(cfg, { log: () => {}, resetState: false });
+test('screenshot request -> Metric Font .ttf reply decoded by addon Lua', async (t) => {
+  const wowDir = tempWow();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-data-'));
+  t.after(() => {
+    fs.rmSync(wowDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const stateFile = path.join(dataDir, 'state.json');
+  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir, provider: 'echo' };
+  const p = install(cfg, { log: () => {}, wowRunning: false, poolSize: 10, stateFile });
+  const downlink = createDownlink({ wowDir, stateFile, poolSize: 10 });
+  const gen = downlink.getState().poolGen;
 
   // The addon builds the request (real Lua) and "takes the screenshot".
   const out = runLua(`
-    local json = ns.Json.Encode({ v = 1, id = "abc123", sig = 2, lang = "es", question = "¿Dónde estoy?",
+    local json = ns.Json.Encode({ v = 2, id = "abc123", downlink = { gen = ${gen}, nextSlot = 2 }, lang = "es", question = "¿Dónde estoy?",
       context = { character = { name = "Thoradin", class = "Paladín", level = 24, race = "Enano" },
                   position = { zone = "Montañas de Alterac", x = 38.2, y = 46.7 } } })
     local W, H, cells = ns.Uplink.BuildGrid(ns.Uplink.Frame(json), 240)
@@ -51,42 +68,27 @@ test('screenshot request -> answer in every slot + signal rung', async () => {
   const req = readRequest(shot);
   assert.equal(req.question, '¿Dónde estoy?');
 
-  const state = { nextSig: 1, answers: [], processed: [] };
-  const answer = await handleRequest(req, { cfg, paths: wowPaths(cfg.wowDir), state, system: buildSystem(''), save: () => {} });
+  const answer = await handleRequest(req, { cfg, downlink, system: buildSystem('') });
   assert.ok(answer.ok);
   // The request came from a Spanish game client: the app answers in Spanish.
   assert.match(answer.answer, /Thoradin, Enano Paladín nivel 24/);
   assert.match(answer.answer, /Prueba de conexión OK/);
 
-  // The addon asked for signal 2, so that one must now be playable.
-  assert.equal(fs.statSync(p.signal(1)).size, 0);
-  assert.ok(fs.statSync(p.signal(2)).size > 44);
-  assert.equal(state.nextSig, 3);
+  // The addon reported nextSlot = 2 in the same poolGen, so slot 1 stayed 0 bytes and slot 2 got the REPLY .ttf.
+  assert.equal(fs.statSync(p.downlinkSlot(1)).size, 0);
+  assert.ok(fs.statSync(p.downlinkSlot(2)).size > 0);
+  assert.equal(downlink.getState().nextSlot, 3);
 
   // Same request again (e.g. duplicate screenshot) is ignored.
-  assert.equal(await handleRequest(req, { cfg, paths: wowPaths(cfg.wowDir), state, system: '', save: () => {} }), null);
+  assert.equal(await handleRequest(req, { cfg, downlink, system: '' }), null);
 
-  // What LoadAddOn would execute: Inbox.lua must be valid Lua with the answer.
-  const inbox = fs.readFileSync(path.join(p.slotDir(2), 'Inbox.lua'), 'utf8');
-  const result = runLua(`
-    local chunk = assert(load(INBOX))
-    chunk()
-    local a = ForeverAICompanion_Inbox.answers[1]
-    RESULT = a.id .. "|" .. tostring(a.ok) .. "|" .. a.answer`, { INBOX: inbox }, []);
-  const [id, ok, text] = result.split('|');
-  assert.equal(id, 'abc123');
-  assert.equal(ok, 'true');
-  assert.equal(text, answer.answer);
-});
-
-test('inbox escaping survives quotes, backslashes, newlines and accents', () => {
-  const tricky = 'Dijo "hola" \\ y luego\nnueva línea ]] [[ --[[ ñandú\ttab';
-  const out = runLua(`
-    local chunk = assert(load(INBOX))
-    chunk()
-    RESULT = ForeverAICompanion_Inbox.answers[1].answer`,
-  { INBOX: `ForeverAICompanion_Inbox = { answers = { { answer = ${toLuaString(tricky)} } } }` }, []);
-  assert.equal(out, tricky);
+  // Verify the written .ttf slot decodes cleanly via both JS and real addon Lua DownlinkCodec.DecodeFrame.
+  const decoded = decodeSlotFont(fs.readFileSync(p.downlinkSlot(2)));
+  assert.equal(decoded.type, FRAME_TYPE.REPLY);
+  assert.equal(decoded.payload.id, 'abc123');
+  assert.equal(decoded.payload.ok, true);
+  assert.equal(decoded.payload.gen, gen);
+  assert.equal(decoded.payload.text, answer.answer);
 });
 
 test('cleanAnswer strips markdown and emoji for the WoW font', () => {

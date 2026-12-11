@@ -3,13 +3,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EFFORTS, PRESETS, env, presetEffort, envVar, loadConfig, readUserConfig, saveConfig, wowPaths } from '../config.js';
+import { EFFORTS, PRESETS, env, presetEffort, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
 import { startBeacon } from '../beacon.js';
 import { findWowDirs, isWowRunning, isWowRunningAsync, normalizeWowDir } from '../detect.js';
+import { createDownlink } from '../downlink.js';
 import {
   bundledAddonVersion, ensureAddon, finishLegacyMigration, hasLegacyAddon, install, installedAddonVersion, isAddonInstalled,
   uninstall as uninstallAddon,
 } from '../install.js';
+import { normalizeStateKey } from '../state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
 import { ask, canSearch, closeProviderSessions, sandboxDir } from '../providers.js';
@@ -55,6 +57,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
   setAppLang(cfg.language && cfg.language !== 'auto' ? cfg.language : null);
   let watcher = null;
   let watcherError = null;
+  let downlink = null;   // sole owner of Downlink Slot Pool & cursor for cfg.wowDir
   let beacon = null;     // app status for the game (see beacon.js)
   let loginTimer = null;
   let autostart; // cached: reading it spawns reg.exe
@@ -100,7 +103,20 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
   };
 
   const wowDirValid = () => Boolean(cfg.wowDir && fs.existsSync(cfg.wowDir));
-  const addonOk = () => wowDirValid() && isAddonInstalled(cfg.wowDir, cfg);
+  const addonOk = () => wowDirValid() && isAddonInstalled(cfg.wowDir);
+
+  function getDownlink() {
+    if (!addonOk()) { downlink = null; return null; }
+    if (downlink && normalizeStateKey(downlink.wowDir) === normalizeStateKey(cfg.wowDir)) {
+      return downlink;
+    }
+    downlink = createDownlink({
+      wowDir: cfg.wowDir,
+      onFrameWritten: () => beacon?.noteFrameWritten(),
+      log,
+    });
+    return downlink;
+  }
 
   function addEvent(e) {
     if (e.type === 'problem') {
@@ -154,9 +170,9 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
       log(`Could not update the addon: ${e.message}`);
     }
     watchLegacyAddon();
-    if (!addonOk()) { watcherError = t('needAddon'); return; }
+    if (!addonOk()) { watcherError = t('needAddon'); downlink = null; return; }
     try {
-      watcher = startWatcher({ cfg, wowDir: cfg.wowDir, log, onEvent: addEvent, guides });
+      watcher = startWatcher({ cfg, wowDir: cfg.wowDir, downlink: getDownlink(), log, onEvent: addEvent, guides });
       log(`Waiting for questions (${cfg.provider}) in ${cfg.wowDir}`);
     } catch (e) {
       watcherError = e.message;
@@ -229,6 +245,11 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     return null;
   }
 
+  function notReadyDetail() {
+    if (watcherError) return watcherError;
+    return null;
+  }
+
   // (Re)compiles the silent voice when its source changed (app updates).
   // Registration stays the same, so no administrator prompt is needed.
   async function refreshVoiceDll(force = false) {
@@ -270,8 +291,11 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
 
   // Tells the game whether this app is open and ready (the addon's chat header).
   beacon = startBeacon({
-    paths: () => (addonOk() ? wowPaths(cfg.wowDir) : null),
+    downlink: getDownlink,
     reason: notReadyReason,
+    detail: notReadyDetail,
+    provider: () => cfg.preset || cfg.provider,
+    version: VERSION,
     log,
   });
   checkLogin();
@@ -381,9 +405,12 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
 
     installAddon() {
       if (!wowDirValid()) throw err('needGameFolder');
-      install(cfg, { wowDir: cfg.wowDir, log });
+      const wowRunning = isWowRunning();
+      install(cfg, { wowDir: cfg.wowDir, log, wowRunning });
+      downlink = null;
       restartWatcher();
-      return { wowRunning: isWowRunning() };
+      beacon?.refresh();
+      return { wowRunning };
     },
 
     setAI({ preset, apiKey, model, effort }) {

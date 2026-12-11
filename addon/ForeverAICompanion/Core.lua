@@ -16,14 +16,20 @@ function Core:FindEntry(id)
   return ns.Chats:FindEntry(id)
 end
 
--- A question sent through the invisible voice with no answer after this
--- long is also sent through the strip, as the same question (same id): the
--- app answers it once, whichever copy it got. A slow answer (the AI taking a
--- while, a first start) is not a lost question: the voice is only given up
--- for the session when no answer comes back at all (PENDING_TIMEOUT). Giving
--- it up after these 45 s left a Mac without the Screen Recording permission
--- (the strip can't be read there) with no answers until /reload.
-local VOICE_TIMEOUT = 45
+-- A question sent through the invisible voice with no CONTROL(ack) after this
+-- long is also sent through the strip, as the same question (same id): the app
+-- answers it once, whichever copy it got. Once CONTROL(ack) arrives, fallback
+-- is suppressed while the AI thinks. The voice is only given up for the session
+-- when no answer comes back at all (PENDING_TIMEOUT).
+local VOICE_TIMEOUT = 8
+
+function Core:HasUnackedPending()
+  local unacked = false
+  ns.Chats:EachEntry(function(e)
+    if e.status == "pending" and not e.acked then unacked = true end
+  end)
+  return unacked
+end
 
 function Core:HasPending()
   local now = time()
@@ -44,7 +50,7 @@ function Core:HasPending()
       end
       e.status = "error"
       e.answer = L.NO_ANSWER
-      e.timedOut = true -- an answer that still arrives is shown (see ApplyInbox)
+      e.timedOut = true -- an answer that still arrives is shown (see ApplyReply)
       -- Sent through the voice and nothing came back, not even after the strip:
       -- the voice isn't working this session.
       if e.viaVoice then ns.Voice.broken = true end
@@ -52,7 +58,7 @@ function Core:HasPending()
       return
     end
     any = true
-    if e.viaVoice and not e.proactive and not e.resent and not resend and not self.working and now - (e.t or now) > VOICE_TIMEOUT then
+    if e.viaVoice and not e.proactive and not e.resent and not e.acked and not resend and not self.working and now - (e.t or now) > VOICE_TIMEOUT then
       e.resent = true
       resend = { entry = e, question = e.shown or e.question, chatId = c.id }
     end
@@ -394,13 +400,11 @@ function Core:Ask(question, extra, chatId, again, opts)
   if silent and not ns.Voice:Available() then return end
   local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:NewProactive(question)) or ns.Chats:Current()
   local id = again and again.id or string.format("%d%04d", time(), math.random(0, 9999))
-  local sig, resetSignals = ns.Live:RequestFields()
   local req = {
     v = 2,
     id = id,
     question = question,
-    sig = sig,
-    resetSignals = resetSignals,
+    downlink = ns.Live:RequestFields(),
     charKey = (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?"),
     assistant = ns.Personas:Current().id,
     lang = L.code,                  -- the app writes its error messages in this language
@@ -479,79 +483,113 @@ function Core:Ask(question, extra, chatId, again, opts)
 end
 
 
-function Core:ApplyInbox(inbox)
-  if type(inbox) ~= "table" or type(inbox.answers) ~= "table" then return end
-  local arrived = 0
-  local toNotify = {}
-  local answered = {}
-  local dropped = {}
-  local data = self:CharData()
-  for _, a in ipairs(inbox.answers) do
-    local entry, owner
-    if type(a) == "table" then entry, owner = self:FindEntry(a.id) end
-    -- Pending, or given up waiting: an answer that arrives late is still shown.
-    if entry and (entry.status == "pending" or entry.timedOut) then
-      entry.timedOut = nil
-      -- It came back: the app got the question, so the voice works after all.
-      if entry.viaVoice then ns.Voice.broken = nil end
-      entry.status = a.ok and "done" or "error"
-      entry.answer = a.answer
-      -- Tokens the answer used (read, of which cached, written), if the AI said.
-      if type(a.tokens) == "table" then
-        entry.tokens = { i = tonumber(a.tokens.i) or 0, c = tonumber(a.tokens.c) or 0, o = tonumber(a.tokens.o) or 0 }
-      end
-      answered[#answered + 1] = { id = a.id, ok = a.ok and true or false }
-      if entry.proactive and (a.skipped or not a.ok) then
-        -- The app turned the tip down or the AI failed: nothing to show.
-        dropped[#dropped + 1] = entry.id
-      else
-        arrived = arrived + 1
-        -- Chats with news the player is not looking at: mark and notify.
-        owner.updated = time()
-        if owner.id ~= ns.db.currentChat or not ns.UI:IsShown() then
-          owner.unread = true
-          toNotify[#toNotify + 1] = { entry = entry, chat = owner }
-        end
-      end
-      -- The companion has now cached these sections: next time, skip them.
-      data.acked = data.acked or {}
-      for k, h in pairs(entry.sent or {}) do data.acked[k] = h end
-      entry.sent = nil
-    end
+function Core:OnAck(id)
+  if not id then return end
+  local entry = self:FindEntry(id)
+  if entry then
+    entry.acked = true
+    if entry.viaVoice then ns.Voice.broken = nil end
   end
-  for _, id in ipairs(dropped) do ns.Chats:RemoveEntry(id) end
-  if #dropped > 0 then ns.UI:Refresh() end
-  -- The companion lost its cache: send everything next time.
-  if inbox.resync and tonumber(inbox.resync) and tonumber(inbox.resync) > (data.resyncSeen or 0) then
-    data.resyncSeen = tonumber(inbox.resync)
+  if ns.Live and ns.Live.OnAck then ns.Live:OnAck(id) end
+  if ns.UI and ns.UI.RefreshStatusBar then ns.UI:RefreshStatusBar() end
+end
+
+local function applyResync(data, resync)
+  local ts = tonumber(resync)
+  if ts and ts > (data.resyncSeen or 0) then
+    data.resyncSeen = ts
     data.acked = nil
   end
-  -- The companion saw our screenshot but could not read it: fail the
-  -- questions sent shortly before that instead of waiting forever.
-  local failedAt = tonumber(inbox.failedAt)
-  if failedAt then
-    ns.Chats:EachEntry(function(e)
-      if e.status == "pending" and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
-        e.status = "error"
-        e.answer = (inbox.failMessage or L.READ_FAILED) .. " " .. L.TRY_AGAIN
-        arrived = arrived + 1
-      end
-    end)
+end
+
+function Core:ApplyReply(reply)
+  if type(reply) ~= "table" then return end
+  local data = self:CharData()
+  if reply.resync then applyResync(data, reply.resync) end
+
+  local entry, owner = self:FindEntry(reply.id)
+  -- Pending, or given up waiting: an answer that arrives late is still shown.
+  if not entry or (entry.status ~= "pending" and not entry.timedOut) then
+    return
   end
-  if arrived > 0 then
+
+  entry.timedOut = nil
+  entry.acked = true
+  -- It came back: the app got the question, so the voice works after all.
+  if entry.viaVoice then ns.Voice.broken = nil end
+  entry.status = reply.ok and "done" or "error"
+  entry.answer = reply.text ~= nil and reply.text or reply.answer
+  -- Tokens the answer used (read, of which cached, written), if the AI said.
+  if type(reply.tokens) == "table" then
+    entry.tokens = {
+      i = tonumber(reply.tokens.i) or 0,
+      c = tonumber(reply.tokens.c) or 0,
+      o = tonumber(reply.tokens.o) or 0,
+    }
+  end
+
+  -- The companion has now cached these sections: next time, skip them.
+  data.acked = data.acked or {}
+  for k, h in pairs(entry.sent or {}) do data.acked[k] = h end
+  entry.sent = nil
+
+  if entry.proactive and (reply.skipped or not reply.ok) then
+    -- The app turned the tip down or the AI failed: nothing to show.
+    ns.Chats:RemoveEntry(entry.id)
+    ns.Live:OnAnswer()
+    ns.UI:Refresh()
+  else
+    -- Chats with news the player is not looking at: mark and notify.
+    owner.updated = time()
+    local notify = nil
+    if owner.id ~= ns.db.currentChat or not ns.UI:IsShown() then
+      owner.unread = true
+      notify = { entry = entry, chat = owner }
+    end
     ns.Live:OnAnswer()
     ns.UI:SetStatus("")
     ns.UI:Refresh()
     if ns.Button then ns.Button:Update() end
-    if #toNotify > 0 and ns.Notify then
-      for _, n in ipairs(toNotify) do ns.Notify:Show(n.entry, n.chat) end
+    if notify and ns.Notify then
+      ns.Notify:Show(notify.entry, notify.chat)
     elseif ns.Button and ns.Button.Celebrate then
       ns.Button:Celebrate() -- answer in the open chat: no card, just the hop
     end
   end
+
   -- The channel test waits for the app's answer before it starts.
   if ns.Probe and ns.Probe.OnAnswer then
-    for _, a in ipairs(answered) do ns.Probe:OnAnswer(a.id, a.ok) end
+    ns.Probe:OnAnswer(reply.id, reply.ok and true or false)
+  end
+end
+
+function Core:ApplyControl(ctrl)
+  if type(ctrl) ~= "table" then return end
+  local data = self:CharData()
+  if ctrl.resync then applyResync(data, ctrl.resync) end
+
+  if ctrl.kind == "ack" then
+    if ctrl.id then self:OnAck(ctrl.id) end
+  elseif ctrl.kind == "failed" then
+    -- The companion saw our strip/screenshot but could not read it: fail
+    -- unacknowledged pending questions sent shortly before that.
+    local failedAt = tonumber(ctrl.failedAt)
+    local failed = 0
+    if failedAt then
+      ns.Chats:EachEntry(function(e)
+        if e.status == "pending" and not e.acked and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
+          e.status = "error"
+          e.answer = (ctrl.message or L.READ_FAILED) .. " " .. L.TRY_AGAIN
+          failed = failed + 1
+        end
+      end)
+    end
+    if failed > 0 then
+      ns.Live:OnAnswer()
+      ns.UI:SetStatus("")
+      ns.UI:Refresh()
+      if ns.Button then ns.Button:Update() end
+    end
   end
 end
 
@@ -664,7 +702,7 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
   elseif cmd == "data" and rest == "" then
     ns.UI:ShowContext()
   elseif cmd == "inbox" and rest == "" then
-    ns.Live:LoadNextSlot()
+    ns.Live:PollNow()
   elseif cmd == "status" and rest == "" then
     chat(ns.Live:Status())
   elseif cmd == "probe" and rest == "" then

@@ -127,6 +127,7 @@ const MESSAGES = {
     unreadable: 'The request could not be read: something was covering the top-left corner of the screen.',
     unreadableScreen: 'I could not read the question on the screen: something was covering the top edge of the game window.',
     unreadableQuestion: '(unreadable question)',
+    slotsExhausted: 'This WoW session has used all 2,000 message slots. Restart WoW completely to continue (a /reload is not enough).',
     pickFolder: 'Choose the World of Warcraft folder (or the _forever_ folder inside it)',
 
     echoIntro: 'Connection test OK. This is not an AI: the app received your question and this data.',
@@ -234,6 +235,7 @@ const MESSAGES = {
     unreadable: 'La captura con la pregunta no se pudo leer: algo tapaba la esquina superior izquierda de la pantalla.',
     unreadableScreen: 'No pude leer la pregunta en la pantalla: algo tapaba el borde superior de la ventana del juego.',
     unreadableQuestion: '(pregunta ilegible)',
+    slotsExhausted: 'Esta sesión de WoW usó los 2.000 espacios de mensajes. Reinicia WoW por completo para continuar (un /reload no basta).',
     pickFolder: 'Elige la carpeta de World of Warcraft (o la carpeta _forever_ dentro de ella)',
 
     echoIntro: 'Prueba de conexión OK. Esto no es una IA: la app recibió tu pregunta y estos datos.',
@@ -340,6 +342,7 @@ const MESSAGES = {
     unreadable: 'Die Anfrage konnte nicht gelesen werden: Etwas hat die obere linke Ecke des Bildschirms verdeckt.',
     unreadableScreen: 'Ich konnte die Frage auf dem Bildschirm nicht lesen: Etwas hat den oberen Rand des Spielfensters verdeckt.',
     unreadableQuestion: '(unlesbare Frage)',
+    slotsExhausted: 'Diese WoW-Sitzung hat alle 2.000 Nachrichten-Slots verbraucht. Starte WoW komplett neu, um fortzufahren (ein /reload reicht nicht).',
     pickFolder: 'Wähl den Ordner von World of Warcraft (oder den Ordner _forever_ darin)',
 
     echoIntro: 'Verbindungstest OK. Das ist keine KI: Die App hat deine Frage und diese Daten empfangen.',

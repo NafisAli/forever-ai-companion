@@ -2,7 +2,7 @@
 -- data to the companion app, and lets the app measure which ones work here.
 --
 -- Each probe writes a marker "FAIC-PROBE-<token>" somewhere the WoW client
--- may save to disk (a custom CVar, a macro, the addon list, the chat log) and
+-- may save to disk (a custom CVar, a macro, the chat log) and
 -- reports what the text-to-speech API offers. The companion app watches those
 -- files; after WAIT seconds the addon undoes its changes and sends the results
 -- through the normal channel, and the app answers with the verdict.
@@ -17,7 +17,6 @@ ns.Probe = Probe
 local WAIT = 25
 local START_TIMEOUT = 60 -- seconds to wait for the app to start recording
 local MACRO = "FAICPROBE"
-local SLOT = "ForeverAICompanion_S50"
 local PREFIX = "FAICPROBE"
 
 local function try(fn, ...)
@@ -33,15 +32,6 @@ local function api(path)
     v = type(v) == "table" and v[part] or nil
   end
   return v
-end
-
-local function enableAddOn(name, on)
-  local fn = on and (api("C_AddOns.EnableAddOn") or EnableAddOn) or (api("C_AddOns.DisableAddOn") or DisableAddOn)
-  local ok, err = try(fn, name, UnitName("player"))
-  if not ok then ok, err = try(fn, name) end
-  local save = api("C_AddOns.SaveAddOns") or SaveAddOns
-  local saved, serr = try(save)
-  return ok and saved, err or serr
 end
 
 function Probe:Run()
@@ -73,7 +63,7 @@ function Probe:Run()
   end)
 end
 
--- Core:ApplyInbox calls this for every answer that arrives: the app's answer
+-- Core:ApplyReply calls this for every answer that arrives: the app's answer
 -- to the start request means it is recording.
 function Probe:OnAnswer(id, ok)
   local w = self.waiting
@@ -101,10 +91,7 @@ function Probe:Start(token)
   local setCVar = api("C_CVar.SetCVar") or SetCVar
   did("cvar", try(setCVar, "faicProbe", marker))
 
-  -- 2. Addon list (AddOns.txt): disable the last mailbox and save.
-  did("addons", enableAddOn(SLOT, false))
-
-  -- 3. A macro (macros-cache.txt).
+  -- 2. A macro (macros-cache.txt).
   local body = "-- " .. marker
   local index = GetMacroIndexByName and GetMacroIndexByName(MACRO) or 0
   if index and index > 0 then
@@ -148,7 +135,6 @@ function Probe:Start(token)
 
   C_Timer.After(WAIT, function()
     -- Undo everything.
-    enableAddOn(SLOT, true)
     local idx = GetMacroIndexByName and GetMacroIndexByName(MACRO) or 0
     if idx and idx > 0 then try(DeleteMacro, idx) end
     try(setCVar, "faicProbe", "")

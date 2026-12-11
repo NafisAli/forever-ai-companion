@@ -1,22 +1,20 @@
-// Installs the addon into WoW Forever and creates the slot addons and signal
-// files. WoW must be fully restarted afterwards: it only discovers files that
-// exist when it starts.
+// Installs the addon into WoW Forever and delegates Slot Pool creation / reset
+// to downlink.js. WoW must be fully restarted after slots/ is newly created:
+// it only discovers files that exist when it starts.
 //
-// Installs from before the rename have the addon under the project's previous
-// name (see config.LEGACY_NAME). Installing or updating moves the player to the
-// current addon: their saved chats and settings are copied over (migrate.js)
-// and the old folders are removed once the game is closed (a game started
-// before the update keeps the old addon loaded and still gets its answers,
-// see inbox.js).
+// Subsequent Lua-only updates write only top-level addon source files (*.lua,
+// .toc) and never touch slots/, so they need only /reload.
+//
+// Legacy installs (AzerothIA* before the rename, or ForeverAICompanion_S01..S50
+// and ForeverAICompanion/sig/ from the mailbox transport) are cleaned up once
+// WoW is closed (finishLegacyMigration).
 import fs from 'node:fs';
 import path from 'node:path';
 import { ADDON_NAME, LEGACY_NAME, wowPaths } from './config.js';
 import { addonFiles } from './assets.js';
 import { isWowRunning } from './detect.js';
-import { inboxSource, silentWav, writeAtomic } from './inbox.js';
-import { createStatusFiles } from './beacon.js';
+import { POOL_SIZE, ensurePool, isPoolReady, resetPool } from './downlink.js';
 import { migrateSavedVariables } from './migrate.js';
-import { saveState, loadState } from './state.js';
 
 export const TOC_NAME = `${ADDON_NAME}.toc`;
 
@@ -34,26 +32,35 @@ export function installedAddonVersion(wowDir) {
   return fs.existsSync(toc) ? addonVersion(fs.readFileSync(toc, 'utf8')) : null;
 }
 
-export function isAddonInstalled(wowDir, cfg) {
+export function isAddonInstalled(wowDir, { poolSize = POOL_SIZE } = {}) {
   const p = wowPaths(wowDir);
-  return fs.existsSync(path.join(p.addonDir, TOC_NAME)) &&
-    fs.existsSync(path.join(p.slotDir(cfg.slots), 'Inbox.lua')) &&
-    fs.existsSync(p.signal(cfg.signals));
+  return fs.existsSync(path.join(p.addonDir, TOC_NAME)) && isPoolReady(wowDir, { poolSize });
 }
 
-// Folders of the addon under the previous name: the addon and its slots.
-const LEGACY_FOLDER = new RegExp(`^${LEGACY_NAME}(_S\\d+)?$`, 'i');
+// Legacy folders to clean up once WoW is closed:
+//   - AzerothIA / AzerothIA_S01..S50 (before the rename)
+//   - ForeverAICompanion_S01..S50 (retired LoadOnDemand mailbox slots)
+//   - ForeverAICompanion/sig (retired .wav signal & beacon files)
+const LEGACY_RENAMED_FOLDER = new RegExp(`^${LEGACY_NAME}(_S\\d+)?$`, 'i');
+const LEGACY_SLOT_FOLDER = new RegExp(`^${ADDON_NAME}_S\\d+$`, 'i');
+
 export function legacyAddonFolders(wowDir) {
-  const { addons } = wowPaths(wowDir);
+  const p = wowPaths(wowDir);
   let names = [];
-  try { names = fs.readdirSync(addons); } catch { /* no AddOns folder */ }
-  return names.filter((n) => LEGACY_FOLDER.test(n)).map((n) => path.join(addons, n));
+  try { names = fs.readdirSync(p.addons); } catch { /* no AddOns folder */ }
+  const found = names
+    .filter((n) => LEGACY_RENAMED_FOLDER.test(n) || LEGACY_SLOT_FOLDER.test(n))
+    .map((n) => path.join(p.addons, n));
+  if (fs.existsSync(p.sigDir)) {
+    found.push(p.sigDir);
+  }
+  return found;
 }
 
 export const hasLegacyAddon = (wowDir) => legacyAddonFolders(wowDir).length > 0;
 
-// Removes the addon under the previous name (best effort). Returns true when
-// nothing of it is left. Never while the game runs: it may have it loaded.
+// Removes retired legacy addon folders and sig/ (best effort). Returns true when
+// nothing of them is left. Never call while the game runs: it may have them loaded.
 export function removeLegacyAddon(wowDir) {
   let left = 0;
   for (const dir of legacyAddonFolders(wowDir)) {
@@ -62,103 +69,91 @@ export function removeLegacyAddon(wowDir) {
   return left === 0 && !hasLegacyAddon(wowDir);
 }
 
-// Copies the saved chats to the current addon and, when the game is closed,
-// removes the addon under the previous name. Safe to call often.
-// wowRunning: true / false, or undefined to check (only when needed).
+// Copies saved chats from the previous addon name and, when the game is closed,
+// removes legacy AzerothIA*, ForeverAICompanion_S01..S50, and sig/ directories.
+// Safe to call often. wowRunning: true / false, or undefined to check.
 export function finishLegacyMigration(wowDir, { wowRunning, log = () => {} } = {}) {
   if (!hasLegacyAddon(wowDir)) return true;
   const copied = migrateSavedVariables(wowDir);
   if (copied.length) log(`Saved chats and settings copied to the new addon name (${copied.length} file${copied.length === 1 ? '' : 's'}).`);
-  if (wowRunning ?? isWowRunning({ unknown: true })) return false; // the running game may still use it
+  if (wowRunning ?? isWowRunning({ unknown: true })) return false; // the running game may still use them
   const removed = removeLegacyAddon(wowDir);
-  log(removed ? 'Removed the addon folders with the previous name.' : 'Could not remove every addon folder with the previous name yet; will retry.');
+  log(removed ? 'Removed legacy addon folders and signal files.' : 'Could not remove every legacy addon folder yet; will retry.');
   return removed;
 }
 
-// Copies only the addon's own files (Lua/toc). Used to update an existing install.
+// Copies only top-level addon source files (*.lua, .toc). Never touches slots/,
+// preserving live Lua-only /reload updates while WoW is running.
 export function writeAddonFiles(wowDir, files = addonFiles()) {
   const p = wowPaths(wowDir);
   fs.mkdirSync(p.addonDir, { recursive: true });
   for (const [name, content] of Object.entries(files)) {
+    if (name.includes('/') || name.includes('\\')) continue;
     fs.writeFileSync(path.join(p.addonDir, name), content);
   }
 }
 
-export function install(cfg, { wowDir = cfg.wowDir, files = addonFiles(), log = console.log, resetState = true, wowRunning } = {}) {
+export function install(cfg, {
+  wowDir = cfg.wowDir,
+  files = addonFiles(),
+  log = console.log,
+  resetState = true,
+  wowRunning,
+  stateFile,
+  poolSize = POOL_SIZE,
+} = {}) {
   const p = wowPaths(wowDir);
   fs.mkdirSync(p.addons, { recursive: true });
   fs.mkdirSync(p.screenshots, { recursive: true });
 
-  const iface = (files[TOC_NAME].match(/^## Interface:\s*(.+)$/m) || [])[1]?.trim() || '16001';
-
   writeAddonFiles(wowDir, files);
-  fs.mkdirSync(p.sigDir, { recursive: true });
-  writeAtomic(p.okSignal, silentWav());
-  for (let i = 1; i <= cfg.signals; i++) writeAtomic(p.signal(i), Buffer.alloc(0));
-  createStatusFiles(p);
 
-  for (let i = 1; i <= cfg.slots; i++) {
-    const dir = p.slotDir(i);
-    fs.mkdirSync(dir, { recursive: true });
-    const num = String(i).padStart(2, '0');
-    fs.writeFileSync(path.join(dir, `${p.slotName(i)}.toc`), [
-      `## Interface: ${iface}`,
-      `## Title: |cff888888Forever AI Companion · inbox ${num}|r`,
-      `## Title-esES: |cff888888Forever AI Companion · buzón ${num}|r`,
-      `## Title-esMX: |cff888888Forever AI Companion · buzón ${num}|r`,
-      `## Title-deDE: |cff888888Forever AI Companion · Postfach ${num}|r`,
-      '## Notes: Internal file of Forever AI Companion. Do not disable it.',
-      '## Notes-esES: Archivo interno de Forever AI Companion. No lo desactives.',
-      '## Notes-esMX: Archivo interno de Forever AI Companion. No lo desactives.',
-      '## Notes-deDE: Interne Datei von Forever AI Companion. Nicht deaktivieren.',
-      '## LoadOnDemand: 1',
-      `## Dependencies: ${ADDON_NAME}`,
-      `## Group: ${ADDON_NAME}`,
-      '',
-      'Inbox.lua',
-      '',
-    ].join('\n'));
-    writeAtomic(path.join(dir, 'Inbox.lua'), inboxSource([], {}, p.inboxGlobal));
+  const running = wowRunning ?? isWowRunning({ unknown: true });
+  const hadPool = isPoolReady(wowDir, { poolSize });
+  if (running || !resetState) {
+    // Non-destructive while WoW is running (or when resetState is false):
+    // never truncate live slots.
+    ensurePool(wowDir, { poolSize });
+  } else {
+    resetPool(wowDir, { stateFile, poolSize, log });
   }
 
-  if (resetState) {
-    // All signal files are empty again, so numbering restarts.
-    const state = loadState();
-    state.nextSig = 1;
-    saveState(state);
-  }
-
-  finishLegacyMigration(wowDir, { wowRunning, log });
+  finishLegacyMigration(wowDir, { wowRunning: running, log });
   log(`Addon installed in: ${p.addonDir}`);
-  return p;
+  return { ...p, poolCreated: !hadPool };
 }
 
-// Installs the addon when it is missing but the addon under the previous name
-// is there (an update from before the rename), updates its files when this app
-// bundles another version, and finishes moving away from the previous name.
+// Installs the addon when it is missing but legacy addon folders exist (upgrade
+// from AzerothIA* or from mailbox S01..S50/sig/), updates top-level source files
+// without touching slots/, and finishes legacy cleanup once WoW exits.
 // Returns true when the addon is ready.
-export function ensureAddon(cfg, { wowDir = cfg.wowDir, files = addonFiles(), log = () => {}, wowRunning } = {}) {
+export function ensureAddon(cfg, {
+  wowDir = cfg.wowDir,
+  files = addonFiles(),
+  log = () => {},
+  wowRunning,
+  stateFile,
+  poolSize = POOL_SIZE,
+} = {}) {
   const bundled = bundledAddonVersion(files);
-  if (!isAddonInstalled(wowDir, cfg)) {
-    if (!hasLegacyAddon(wowDir)) return false;
-    // Same signal numbering as before, so it matches the copied saved variables.
-    install(cfg, { wowDir, files, log, resetState: false, wowRunning });
-    log(`Addon ${bundled} installed under its new name (Forever AI Companion).`);
+  const running = wowRunning ?? isWowRunning({ unknown: true });
+  if (!isAddonInstalled(wowDir, { poolSize })) {
+    const hasToc = fs.existsSync(path.join(wowPaths(wowDir).addonDir, TOC_NAME));
+    if (!hasLegacyAddon(wowDir) && !hasToc) return false;
+    install(cfg, { wowDir, files, log, resetState: !running, wowRunning: running, stateFile, poolSize });
+    log(`Addon ${bundled} installed with Metric Font Downlink slot pool.`);
     return true;
   }
   if (installedAddonVersion(wowDir) !== bundled) {
     writeAddonFiles(wowDir, files);
     log(`Addon updated to ${bundled}`);
   }
-  // Installs from before the app status in the game (addon 1.9.0) lack them.
-  createStatusFiles(wowPaths(wowDir));
-  finishLegacyMigration(wowDir, { wowRunning, log });
+  finishLegacyMigration(wowDir, { wowRunning: running, log });
   return true;
 }
 
 export function uninstall(cfg, wowDir = cfg.wowDir) {
   const p = wowPaths(wowDir);
   fs.rmSync(p.addonDir, { recursive: true, force: true });
-  for (let i = 1; i <= cfg.slots; i++) fs.rmSync(p.slotDir(i), { recursive: true, force: true });
   removeLegacyAddon(wowDir);
 }

@@ -4,9 +4,10 @@
 //   node scripts/curseforge.mjs upload <zip>        uploads it as a new release file
 //
 // The zip is made by the app's own installer (src/install.js), so it holds
-// what a player's AddOns folder gets: the addon, its signal files (sig/) and
-// the 50 inboxes. CurseForge replaces the folders of the previous file when it
-// updates players' addons: a zip without the inboxes would remove them.
+// what a player's AddOns folder gets: one addon folder (ForeverAICompanion/)
+// containing its Lua/TOC files and the 2,000-Slot Slot Pool (slots/0001.ttf..
+// 2000.ttf + slots/sentinel.ttf). Omitting legacy ForeverAICompanion_S01..S50
+// causes the CurseForge client to remove old mailbox folders on update.
 //
 // Uploading uses CurseForge's upload API. Environment:
 //   CURSEFORGE_TOKEN       an API token of the project's author (never printed)
@@ -26,6 +27,53 @@ import { bundledAddonVersion, install } from '../src/install.js';
 const API = 'https://wow.curseforge.com/api';
 const PROJECT_ID = process.env.CURSEFORGE_PROJECT_ID || '1809113';
 
+function createZip(srcDir, zipPath) {
+  if (process.platform === 'win32') {
+    const ps = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$src = [System.IO.Path]::GetFullPath($env:FAIC_ZIP_SRC)
+$dst = [System.IO.Path]::GetFullPath($env:FAIC_ZIP_DST)
+$fs = [System.IO.File]::Create($dst)
+try {
+  $arch = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+  try {
+    Get-ChildItem -LiteralPath $src -Recurse -File | Where-Object { $_.Name -ne '.DS_Store' } | ForEach-Object {
+      $rel = $_.FullName.Substring($src.Length).TrimStart('\\', '/').Replace('\\', '/')
+      [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($arch, $_.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+  } finally { $arch.Dispose() }
+} finally { $fs.Dispose() }`;
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      env: { ...process.env, FAIC_ZIP_SRC: srcDir, FAIC_ZIP_DST: zipPath },
+      windowsHide: true,
+    });
+    return;
+  }
+  execFileSync('zip', ['-q', '-r', '-X', zipPath, '.', '-x', '*.DS_Store'], { cwd: srcDir });
+}
+
+function listZipEntries(zipPath) {
+  if (process.platform === 'win32') {
+    const ps = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$arch = [System.IO.Compression.ZipFile]::OpenRead($env:FAIC_ZIP_DST)
+try {
+  foreach ($e in $arch.Entries) {
+    if (-not $e.FullName.EndsWith('/')) { [Console]::Out.WriteLine($e.FullName) }
+  }
+} finally { $arch.Dispose() }`;
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      env: { ...process.env, FAIC_ZIP_DST: zipPath },
+      encoding: 'utf8',
+      windowsHide: true,
+    }).split(/\r?\n/).filter(Boolean);
+  }
+  return execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' }).split('\n').filter((l) => l && !l.endsWith('/'));
+}
+
 function buildZip(outDir = path.join(ROOT, 'dist')) {
   const version = bundledAddonVersion();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-curseforge-'));
@@ -38,9 +86,24 @@ function buildZip(outDir = path.join(ROOT, 'dist')) {
     fs.mkdirSync(outDir, { recursive: true });
     const zip = path.resolve(outDir, `ForeverAICompanion-${version}.zip`);
     fs.rmSync(zip, { force: true });
-    execFileSync('zip', ['-q', '-r', '-X', zip, '.', '-x', '*.DS_Store'], { cwd: path.join(wowDir, 'Interface', 'AddOns') });
-    const files = execFileSync('unzip', ['-Z1', zip], { encoding: 'utf8' }).split('\n').filter((l) => l && !l.endsWith('/')).length;
-    if (files < 600) throw new Error(`the zip has only ${files} files (expected the addon, sig/ and 50 inboxes)`);
+    createZip(path.join(wowDir, 'Interface', 'AddOns'), zip);
+    const entries = listZipEntries(zip);
+    const files = entries.length;
+    if (files < 2000) throw new Error(`the zip has only ${files} files (expected the addon and 2,000-slot Metric Font pool)`);
+    if (!entries.some((e) => e === 'ForeverAICompanion/slots/sentinel.ttf')) {
+      throw new Error('the zip is missing ForeverAICompanion/slots/sentinel.ttf');
+    }
+    if (!entries.some((e) => e === 'ForeverAICompanion/slots/2000.ttf')) {
+      throw new Error('the zip is missing ForeverAICompanion/slots/2000.ttf');
+    }
+    const legacy = entries.filter((e) => /^ForeverAICompanion_S\d+\//i.test(e) || /^ForeverAICompanion\/sig\//i.test(e));
+    if (legacy.length) {
+      throw new Error(`the zip still contains legacy entries: ${legacy.slice(0, 5).join(', ')}`);
+    }
+    const topDirs = [...new Set(entries.map((e) => e.split('/')[0]))];
+    if (topDirs.length !== 1 || topDirs[0] !== 'ForeverAICompanion') {
+      throw new Error(`expected 1 top-level addon folder (ForeverAICompanion), got: ${topDirs.join(', ')}`);
+    }
     return { zip, version, files };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

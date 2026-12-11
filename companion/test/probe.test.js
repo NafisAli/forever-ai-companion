@@ -15,30 +15,27 @@ test('probe monitor sees which files the game wrote, and how fast', async () => 
   fs.mkdirSync(charDir, { recursive: true });
   fs.mkdirSync(path.join(wow, 'Logs'), { recursive: true });
   const config = path.join(wow, 'WTF', 'Config.wtf');
-  const addons = path.join(charDir, 'AddOns.txt');
   const macros = path.join(wow, 'WTF', 'Account', 'ACC', 'macros-cache.txt');
   fs.writeFileSync(config, 'SET gxMaximize "1"\n');
-  fs.writeFileSync(addons, 'ForeverAICompanion: enabled\nForeverAICompanion_S50: enabled\n');
   fs.writeFileSync(macros, 'VER 3 0000 "OTRA" "INV"\nEND\n');
 
   const monitor = startProbeMonitor({ wowDir: wow, intervalMs: 50 });
   monitor.activate(); // the addon's "start recording" request
   try {
     const t = Math.floor(Date.now() / 1000);
-    // The "game" writes two of the channels right away; the macro never.
+    // The "game" writes the CVar right away; the macro never.
     fs.writeFileSync(config, 'SET gxMaximize "1"\nSET faicProbe "FAIC-PROBE-1234"\n');
-    fs.writeFileSync(addons, 'ForeverAICompanion: enabled\nForeverAICompanion_S50: disabled\n');
     await sleep(300);
     const probe = {
       token: '1234',
-      actions: { cvar: t, addons: t, macro: t, chat: t, tts: t },
-      results: { cvar: 'ok', addons: 'ok', macro: 'ok', chat: 'not available', tts: 'not available' },
+      actions: { cvar: t, macro: t, chat: t, tts: t },
+      results: { cvar: 'ok', macro: 'ok', chat: 'not available', tts: 'not available' },
       ttsVoices: [],
       flashClientIcon: true,
     };
     const { text, report } = await probeReport(probe, monitor);
     assert.equal(report.channels.cvar.works, true);
-    assert.equal(report.channels.addons.works, true);
+    assert.equal(report.channels.addons, undefined, '_S50 AddOns.txt check is retired');
     assert.equal(report.channels.macro.works, false);
     assert.equal(report.channels.chat.works, false);
     assert.ok(report.channels.cvar.seconds < 3);
@@ -63,20 +60,15 @@ test('the probe still recognizes an addon from before the rename', async () => {
   const charDir = path.join(wow, 'WTF', 'Account', 'ACC', 'Forever', 'Sharp');
   fs.mkdirSync(charDir, { recursive: true });
   const config = path.join(wow, 'WTF', 'Config.wtf');
-  const addons = path.join(charDir, 'AddOns.txt');
   fs.writeFileSync(config, 'SET gxMaximize "1"\n');
-  fs.writeFileSync(addons, `${LEGACY_NAME}_S50: enabled\n`);
   const monitor = startProbeMonitor({ wowDir: wow, intervalMs: 50 });
   monitor.activate();
   try {
     await sleep(100);
     fs.writeFileSync(config, 'SET gxMaximize "1"\nSET aziaProbe "AZIA-PROBE-77"\n');
-    fs.writeFileSync(addons, `${LEGACY_NAME}_S50: disabled\n`);
     await sleep(300);
     const cvar = monitor.events.find((e) => e.kind === 'cvar');
-    const list = monitor.events.find((e) => e.kind === 'addons');
     assert.deepEqual(cvar?.tokens, ['77']);
-    assert.equal(list?.slotDisabled, true);
   } finally {
     monitor.stop();
     fs.rmSync(wow, { recursive: true, force: true });
@@ -126,23 +118,27 @@ test('the probe monitor is idle until a test starts, and stops by itself afterwa
 });
 
 test('the addon\'s "start recording" request turns the monitor on and is answered by the app, not the AI', async () => {
-  const { loadConfig, wowPaths } = await import('../src/config.js');
+  const { loadConfig } = await import('../src/config.js');
+  const { createDownlink } = await import('../src/downlink.js');
   const { install } = await import('../src/install.js');
   const { handleRequest } = await import('../src/watcher.js');
   const wow = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-wow-'));
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-data-'));
   fs.mkdirSync(path.join(wow, 'Interface', 'AddOns'), { recursive: true });
-  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir: wow, slots: 2, signals: 3, provider: 'nope' };
-  install(cfg, { log: () => {}, resetState: false });
+  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir: wow, provider: 'nope' };
+  const stateFile = path.join(data, 'state.json');
+  install(cfg, { log: () => {}, resetState: false, wowRunning: false, poolSize: 10, stateFile });
   let activated = 0;
   const probeMonitor = { activate: () => { activated++; }, active: () => true, scan: () => {}, events: [] };
-  const state = { nextSig: 1, answers: [], processed: [] };
+  const downlink = createDownlink({ wowDir: wow, stateFile, poolSize: 10 });
   try {
     const answer = await handleRequest({ id: 'p1', question: 'Invisible channel test: start recording', probeStart: '123', lang: 'en' },
-      { cfg, paths: wowPaths(wow), state, system: '', save: () => {}, probeMonitor });
+      { cfg, downlink, system: '', probeMonitor });
     assert.equal(activated, 1);
     assert.equal(answer.ok, true, 'no AI was asked (the provider "nope" does not exist)');
     assert.match(answer.answer, /Recording/);
   } finally {
     fs.rmSync(wow, { recursive: true, force: true });
+    fs.rmSync(data, { recursive: true, force: true });
   }
 });
