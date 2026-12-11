@@ -1,6 +1,6 @@
 # Fork Workflow
 
-How `origin` (`NafisAli/forever-ai-companion`) stays playable with local features and agent tooling while sending clean, single-feature PRs to `upstream` (`lucasmenares/forever-ai-companion`).
+How `origin` (`NafisAli/forever-ai-companion`) operates as an autonomous personal fork (`Forever AI Companion Next`) while keeping `main` synced with `upstream` (`lucasmenares/forever-ai-companion`) and enabling on-demand upstream PR extraction.
 
 ## Remotes & Branches
 
@@ -9,13 +9,13 @@ How `origin` (`NafisAli/forever-ai-companion`) stays playable with local feature
 | `upstream` | `lucasmenares/forever-ai-companion` | Upstream releases and PR target. |
 | `origin` | `NafisAli/forever-ai-companion` | Personal fork; default branch on GitHub is `next`. |
 | `main` | Pure mirror of `upstream/main` | Fast-forward only from `upstream/main`. |
-| `next` | Playable integration branch | Holds fork-only commits directly plus `--no-ff` merges of features. Merge `main` into `next`; keep history linear-safe (no rebase/force-push). |
-| `feat/<slug>` | Feature branch | Branched from `next` so agent tooling and live fork features are available during development. |
-| `pr/<slug>` | Clean upstream PR branch | Branched from fresh `main` (`upstream/main`); contains one feature's upstream commits only. |
+| `next` | Autonomous fork branch | Daily-driver fork (`Forever AI Companion Next`). Commit directly or merge feature branches freely; keep history linear-safe (no force-push) and merge `main` into `next` periodically. |
+| `feat/<slug>` | Optional feature branch | Branched off `next` whenever isolating larger work or experiments is helpful. |
+| `pr/<slug>` | Clean upstream PR branch | Branched from fresh `main` (`upstream/main`) on demand by an agent; contains one feature ported to upstream identity and standards. |
 
 ## Fork-Only Paths
 
-Authoritative list audited by `upstream-pr` — none of these paths belong in an upstream PR (`main..HEAD`). Add any new fork-only path here.
+Reference list audited by `upstream-pr` — none of these paths belong in an upstream PR (`upstream/main..HEAD`). Add any new fork-only path here.
 
 ### Tracked on `next`
 
@@ -26,8 +26,9 @@ Authoritative list audited by `upstream-pr` — none of these paths belong in an
 - `GLOSSARY.md`
 - `docs/adr/`
 - `.out-of-scope/`
+- `companion/src/identity.js` (fork edition identity defaults; upstream PRs omit fork identity changes)
 
-Keep `README.md` and `.gitignore` upstream-only so `upstream/main` merges cleanly.
+`next` may also freely modify `README.md`, `.gitignore`, `VERSION`, `## Version:`, and visual assets (`app.ico` / `icon-*.png`) — `upstream-pr` excludes or adapts those when extracting a PR for `upstream/main`.
 
 ### Local-only (`.git/info/exclude`)
 
@@ -39,21 +40,25 @@ probe-lab/
 # Dev-mode runtime helpers written into companion/ (env.dataDir in dev mode)
 companion/ForeverAICompanionTray.exe
 companion/ForeverAICompanionTray.exe.source-sha256
+companion/ForeverAICompanionNextTray.exe
+companion/ForeverAICompanionNextTray.exe.source-sha256
 companion/ForeverAICompanionTts.cs
 companion/ForeverAICompanionTts.dll
 companion/ForeverAICompanionTts.dll.source-sha256
+companion/ForeverAICompanionNextTts.cs
+companion/ForeverAICompanionNextTts.dll
+companion/ForeverAICompanionNextTts.dll.source-sha256
 companion/app.ico
 ```
 
-## Developing & Contributing a Feature
+## Developing on `next` & Contributing Upstream
 
-1. Branch off `next`: `git checkout next` → `git checkout -b feat/<slug>`.
-2. Keep edits to **Fork-Only Paths** in separate commits on `next` so feature commits stay upstream-clean.
+1. Work directly on `next` (or branch `feat/<slug>` off `next` when convenient) without policing commit hygiene for upstream cherry-picks.
+2. Keep tracked addon sources under `addon/ForeverAICompanion/` (mapped to `ForeverAICompanionNext/` at bundle/install time per [`docs/adr/0006-fork-edition-isolation.md`](adr/0006-fork-edition-isolation.md)) so `git merge main` merges cleanly.
 3. Verify with `npm test` in `companion/`.
-4. Integrate into `next` with a merge commit (`git checkout next` → `git merge --no-ff feat/<slug>`).
-5. To contribute the feature to `upstream/main`, run the `upstream-pr` skill ([`.agents/skills/upstream-pr/SKILL.md`](../.agents/skills/upstream-pr/SKILL.md)).
+4. When you want to contribute a feature upstream, invoke the `upstream-pr` skill ([`.agents/skills/upstream-pr/SKILL.md`](../.agents/skills/upstream-pr/SKILL.md)) to extract and adapt that feature onto a fresh `pr/<slug>` branch off `upstream/main`.
 
-## Syncing Upstream & Post-Merge Cleanup
+## Syncing Upstream (`main` → `next`)
 
 Run whenever `upstream/main` advances (including after one of your PRs lands upstream):
 
@@ -69,12 +74,8 @@ Run whenever `upstream/main` advances (including after one of your PRs lands ups
    git checkout next
    git merge main
    ```
-3. **Squash-merged or edited upstream PRs:** When `next` already holds the original feature commits and `git merge main` conflicts, take upstream's resolution (`git checkout --theirs <file>` where appropriate, preserving unrelated fork features), verify `npm test` in `companion/`, and commit the merge. `rerere.enabled=true` caches resolutions.
-4. Push `next` (`git push origin next`) and remove landed branches:
-   ```bash
-   git branch -d feat/<slug> pr/<slug>   # -D if upstream squash-merged
-   git push origin --delete pr/<slug>    # and feat/<slug> if pushed
-   ```
+3. **Resolving divergence or squash-merged upstream PRs:** Keep fork edition isolation intact (identity, `FAIN` framing, `47465+` ports, emerald theme/icons, disabled upstream updater & legacy cleanup, English-first test posture) while integrating upstream bugfixes and features. For upstream squash-merges of your own features, prefer upstream's implementation where equivalent while preserving fork-only features. Verify `npm test` in `companion/`, then commit the merge. `rerere.enabled=true` caches resolutions.
+4. Push `next` (`git push origin next`) and prune any landed `pr/<slug>` branches.
 
 ## Fresh Clone Setup
 
