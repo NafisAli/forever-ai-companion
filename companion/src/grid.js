@@ -1,4 +1,6 @@
 import { t } from './i18n.js';
+import { adler32, lzwDecompress } from './codec.js';
+export { adler32, lzwDecompress };
 // Decodes the cell grid the addon draws before taking a screenshot.
 // Layout documented in addon/ForeverAICompanion/Uplink.lua.
 
@@ -8,15 +10,6 @@ export const MAGIC = 'FAIC';
 export const LEGACY_MAGIC = 'AZIA';
 export const VERSION = 1;
 
-export function adler32(buf) {
-  let a = 1, b = 0;
-  for (const byte of buf) {
-    a = (a + byte) % 65521;
-    b = (b + a) % 65521;
-  }
-  return (b * 65536 + a) >>> 0;
-}
-
 export function symbolsToBytes(symbols) {
   const out = [];
   for (let i = 0; i + 3 < symbols.length; i += 4) {
@@ -24,37 +17,6 @@ export function symbolsToBytes(symbols) {
     out.push((n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff);
   }
   return Buffer.from(out);
-}
-
-// LZW with codes growing from 9 to 16 bits (see addon/ForeverAICompanion/Uplink.lua).
-export function lzwDecompress(data, outLength) {
-  const dict = [];
-  for (let i = 0; i < 256; i++) dict.push(Buffer.from([i]));
-  const out = [];
-  let produced = 0;
-  let bitPos = 0;
-  const totalBits = data.length * 8;
-  let encNext = 256; // the encoder's next free code when it emitted this one
-  let prev = null;
-  while (produced < outLength) {
-    let width = 9;
-    while (width < 16 && encNext > 2 ** width) width++;
-    if (bitPos + width > totalBits) throw new Error('Datos comprimidos truncados');
-    let code = 0;
-    for (let i = 0; i < width; i++, bitPos++) {
-      code = code * 2 + ((data[bitPos >> 3] >> (7 - (bitPos & 7))) & 1);
-    }
-    let entry;
-    if (code < dict.length) entry = dict[code];
-    else if (code === dict.length && prev) entry = Buffer.concat([prev, prev.subarray(0, 1)]);
-    else throw new Error('Invalid LZW code');
-    out.push(entry);
-    produced += entry.length;
-    if (prev && dict.length < 65536) dict.push(Buffer.concat([prev, entry.subarray(0, 1)]));
-    prev = entry;
-    if (encNext < 65536) encNext++;
-  }
-  return Buffer.concat(out).subarray(0, outLength);
 }
 
 // Returns the payload Buffer, or throws if the frame is corrupt.

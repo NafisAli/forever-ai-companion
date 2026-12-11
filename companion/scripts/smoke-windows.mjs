@@ -23,7 +23,8 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
-import { adler32, decodeGrid } from '../src/grid.js';
+import { adler32 } from '../src/codec.js';
+import { decodeGrid } from '../src/grid.js';
 import { CAPTURE_EXE_NAME, parseHelperLine } from '../src/screen-reader.js';
 import { findForbiddenCrtImports, readPeImports } from './build-capture.mjs';
 
