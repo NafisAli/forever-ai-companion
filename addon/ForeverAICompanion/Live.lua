@@ -13,14 +13,15 @@
 --                      after 2 consecutive empty polls
 --   WINDOW_OPEN_IDLE : immediate 2-poll on UI:OnShow, then 3.0 s while shown
 --   BACKGROUND_IDLE  : 0 polling (startup drain + on-demand Proactive / /ai inbox)
-local _, ns = ...
+local ADDON, ns = ...
+local ADDON_FOLDER = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"
 
 local Live = {}
 ns.Live = Live
 
 Live.POOL_SIZE = 2000
-Live.SLOT_PATH = "Interface\\AddOns\\ForeverAICompanion\\slots\\%04d.ttf"
-Live.SENTINEL_PATH = "Interface\\AddOns\\ForeverAICompanion\\slots\\sentinel.ttf"
+Live.SLOT_PATH = "Interface\\AddOns\\" .. ADDON_FOLDER .. "\\slots\\%04d.ttf"
+Live.SENTINEL_PATH = "Interface\\AddOns\\" .. ADDON_FOLDER .. "\\slots\\sentinel.ttf"
 
 Live.CADENCE_AWAITING_ACK = 0.25
 Live.CADENCE_AWAITING_REPLY_FAST = 0.5
@@ -555,7 +556,7 @@ end
 function Live:Status()
   local L = ns.L
   local db = ns.db or {}
-  local version = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata or function() return "?" end)("ForeverAICompanion", "Version") or "?"
+  local version = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata or function() return "?" end)(ADDON_FOLDER, "Version") or "?"
   local s = string.format(
     L.STATUS_BASE,
     version,

@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ADDON_NAME, LEGACY_NAME, wowPaths } from './config.js';
+import { LEGACY_MIGRATION_ENABLED } from './identity.js';
 import { addonFiles } from './assets.js';
 import { isWowRunning } from './detect.js';
 import { POOL_SIZE, ensurePool, isPoolReady, resetPool } from './downlink.js';
@@ -45,6 +46,7 @@ const LEGACY_RENAMED_FOLDER = new RegExp(`^${LEGACY_NAME}(_S\\d+)?$`, 'i');
 const LEGACY_SLOT_FOLDER = new RegExp(`^${ADDON_NAME}_S\\d+$`, 'i');
 
 export function legacyAddonFolders(wowDir) {
+  if (!LEGACY_MIGRATION_ENABLED) return [];
   const p = wowPaths(wowDir);
   let names = [];
   try { names = fs.readdirSync(p.addons); } catch { /* no AddOns folder */ }

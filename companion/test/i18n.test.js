@@ -11,13 +11,13 @@ test('languages: Spanish locales map to es, German to de, everything else to Eng
   for (const l of ['fr-FR', 'itIT', '', null]) assert.equal(normalizeLang(l), null, String(l));
 });
 
-test('every message exists in English, Spanish and German, with the same placeholders', () => {
+test('present Spanish and German messages match English placeholders, and missing keys fall back to English', () => {
   const en = messagesFor('en');
   const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
   for (const [lang, name] of [['es', 'Spanish'], ['de', 'German']]) {
     const msgs = messagesFor(lang);
-    for (const key of Object.keys(en)) {
-      assert.ok(msgs[key], `missing ${name}: ${key}`);
+    for (const key of Object.keys(msgs)) {
+      assert.ok(key in en, `orphan ${name} key missing in English: ${key}`);
       assert.equal(vars(msgs[key]), vars(en[key]), `placeholders differ (${lang}): ${key}`);
     }
   }

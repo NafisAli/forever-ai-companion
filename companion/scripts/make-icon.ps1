@@ -1,6 +1,7 @@
-# Draws the Forever AI Companion icon (gold ring like the in-game floating
-# button, an engineering gear and the AI sparkle) at every size Windows uses,
-# and packs them into assets/app.ico. Also writes PNGs for the app window.
+# Draws the Forever AI Companion Next icon (emerald/teal palette to distinguish
+# from upstream's gold/night-blue icon even at 16x16 in the Windows tray) at
+# every size Windows uses, and packs them into assets/app.ico. Also writes PNGs
+# for the app window.
 #   powershell -ExecutionPolicy Bypass -File scripts/make-icon.ps1
 param([string]$OutDir = (Join-Path $PSScriptRoot '..\assets'), [int]$LogoSize = 0, [string]$LogoPath = '')
 
@@ -48,38 +49,37 @@ function Draw([int]$S) {
   $c = $S / 2.0
   $small = $S -lt 48
 
-  # Gold ring.
+  # Emerald-mint ring.
   $ringR = $S * 0.48
   $rect = New-Object System.Drawing.RectangleF 0, 0, $S, $S
-  $gold = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, (C 'fbe7a1'), (C '8f6418'), 90
-  Circle $g $gold $c $c $ringR
-  $edge = New-Object System.Drawing.SolidBrush (C '2b1d05')
+  $ringBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, (C '6ee7b7'), (C '0f766e'), 90
+  Circle $g $ringBrush $c $c $ringR
+  $edge = New-Object System.Drawing.SolidBrush (C '04201b')
   $discR = $S * 0.40
   Circle $g $edge $c $c ($discR + [Math]::Max(1, $S * 0.012))
 
-  # Dark night-blue disc with a soft light from the top.
+  # Deep emerald-teal disc with a soft light from the top.
   $path = New-Object System.Drawing.Drawing2D.GraphicsPath
   $path.AddEllipse([single]($c - $discR), [single]($c - $discR), [single](2 * $discR), [single](2 * $discR))
   $disc = New-Object System.Drawing.Drawing2D.PathGradientBrush $path
   $disc.CenterPoint = New-Object System.Drawing.PointF ([single]$c), ([single]($c - $discR * 0.35))
-  $disc.CenterColor = C '33488a'
-  $disc.SurroundColors = @(C '0a0f22')
+  $disc.CenterColor = C '158068'
+  $disc.SurroundColors = @(C '05201c')
   $g.FillPath($disc, $path)
 
   # The same design at every size (Explorer, taskbar, the app window): the
-  # gear (engineering) around the sparkle (AI). Small sizes only drop the tiny
-  # second sparkle, which would be a blur.
+  # gear (engineering) around the sparkle (AI), re-tinted emerald/mint for Next.
   $sparkTop = C 'ffffff'
-  $sparkBottom = C '9db8ff'
-  $gearBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, (C 'ffe08a'), (C 'b8862c'), 90
+  $sparkBottom = C '6ee7b7'
+  $gearBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, (C 'd1fae5'), (C '34d399'), 90
   $outer = $S * ($(if ($small) { 0.33 } else { 0.315 }))
   $root = $S * ($(if ($small) { 0.265 } else { 0.255 }))
   $g.FillPolygon($gearBrush, (Gear $c $c $outer $root 8))
-  Circle $g (New-Object System.Drawing.SolidBrush (C '0e1530')) $c $c ($S * 0.175)
+  Circle $g (New-Object System.Drawing.SolidBrush (C '06241e')) $c $c ($S * 0.175)
   $sb = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, $sparkTop, $sparkBottom, 90
   $g.FillPolygon($sb, (Star $c $c ($S * ($(if ($small) { 0.16 } else { 0.15 }))) 0.28))
   if ($S -ge 32) {
-    $g.FillPolygon((New-Object System.Drawing.SolidBrush (C 'dfe8ff')), (Star ($c + $S * 0.235) ($c - $S * 0.235) ($S * 0.055) 0.3))
+    $g.FillPolygon((New-Object System.Drawing.SolidBrush (C 'd1fae5')), (Star ($c + $S * 0.235) ($c - $S * 0.235) ($S * 0.055) 0.3))
   }
   $g.Dispose()
   return $bmp

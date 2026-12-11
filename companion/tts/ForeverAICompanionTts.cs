@@ -22,7 +22,7 @@ using System.Threading;
 
 [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
 
-namespace ForeverAICompanion.Tts
+namespace ForeverAICompanionNext.Tts
 {
     [ComImport, Guid("5B559F40-E952-11D2-BB91-00C04F8EE6C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface ISpObjectWithToken
@@ -38,21 +38,20 @@ namespace ForeverAICompanion.Tts
         [PreserveSig] int GetOutputFormat(IntPtr pTargetFmtId, IntPtr pTargetWaveFormatEx, out Guid pOutputFormatId, out IntPtr ppCoMemOutputWaveFormatEx);
     }
 
-    [ComVisible(true), Guid("DE6988DD-75DB-43E9-9021-43C884474FEE"), ClassInterface(ClassInterfaceType.None)]
+    [ComVisible(true), Guid("4A9C7E12-6D3B-4F8A-9B21-7C5E3A8D1F04"), ClassInterface(ClassInterfaceType.None)]
     public class Engine : ISpTTSEngine, ISpObjectWithToken
     {
         static readonly Guid WaveFormatEx = new Guid("C31ADBAE-527F-4ff5-A230-F62BB61FF70C");
         static int counter;
         IntPtr token = IntPtr.Zero;
 
-        // Requests: "FAIC:<id>:<part>/<parts>:<base64>" ("AZIA" before the rename;
-        // older engines let the game's "Start"/"End" bookmarks through).
+        // Requests: "FAIN:<id>:<part>/<parts>:<base64>" (dedicated fork prefix).
         static readonly Regex Request = new Regex(
-            @"^\s*(?:Start)?\s*(?:FAIC|AZIA):[^:\s]{1,64}:\d{1,4}/\d{1,4}:[A-Za-z0-9+/=\s]*$",
+            @"^\s*(?:Start)?\s*FAIN:[^:\s]{1,64}:\d{1,4}/\d{1,4}:[A-Za-z0-9+/=\s]*$",
             RegexOptions.CultureInvariant);
-        // The addon's voice test (/ia test-voice): "FAIC-VOICE-TEST ..." / "FAIC-VOICE-LONG ...".
+        // The addon's voice test (/ia test-voice): "FAIN-VOICE-TEST ..." / "FAIN-VOICE-LONG ...".
         static readonly Regex VoiceTest = new Regex(
-            @"^\s*FAIC-VOICE-(?:TEST|LONG) [A-Za-z0-9 ]*$",
+            @"^\s*FAIN-VOICE-(?:TEST|LONG) [A-Za-z0-9 ]*$",
             RegexOptions.CultureInvariant);
         const int MaxText = 200000; // the game cuts one phrase at ~30 000 characters
 
@@ -63,7 +62,7 @@ namespace ForeverAICompanion.Tts
 
         static string DataDir()
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ForeverAICompanion");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ForeverAICompanionNext");
         }
 
         // A junction or symlink (or something that can't be checked).

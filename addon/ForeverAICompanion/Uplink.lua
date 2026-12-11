@@ -22,7 +22,7 @@ local _, ns = ...
 local Uplink = {}
 ns.Uplink = Uplink
 
-Uplink.MAGIC = "FAIC"
+Uplink.MAGIC = "FAIN"
 Uplink.CELL_PX = 3      -- cell size in physical screen pixels
 Uplink.MAX_COLS = 4095  -- limit of the 12-bit width field
 Uplink.MAX_SCREEN_FRACTION = 0.25

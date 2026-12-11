@@ -16,12 +16,12 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Forever AI Companion")]
-[assembly: AssemblyProduct("Forever AI Companion")]
+[assembly: AssemblyTitle("Forever AI Companion Next")]
+[assembly: AssemblyProduct("Forever AI Companion Next")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 static class Program {
-  const string Name = "Forever AI Companion";
+  const string Name = "Forever AI Companion Next";
   static NotifyIcon icon;
   static Control ui;
   static Icon appIcon;

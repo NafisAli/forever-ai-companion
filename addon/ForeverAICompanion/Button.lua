@@ -191,7 +191,7 @@ function Button:Init()
     if mouse == "RightButton" then
       if IsShiftKeyDown and IsShiftKeyDown() then
         Button:SetShown(false)
-        print("|cff66ccffForever AI:|r " .. L.BUTTON_HIDDEN)
+        print("|cff2ee59dForever AI Next:|r " .. L.BUTTON_HIDDEN)
         return
       end
       ns.Chats:New()

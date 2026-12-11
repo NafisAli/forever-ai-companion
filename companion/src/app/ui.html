@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forever AI Companion</title>
+<title>Forever AI Companion Next</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <style>
   :root {
@@ -16,9 +16,9 @@
     --text: #eef1f6;
     --muted: #a3abb9;
     --faint: #737c8c;
-    --accent: #5b8cff;
-    --accent-2: #3f6fe6;
-    --accent-soft: rgba(91, 140, 255, .14);
+    --accent: #14b88a;
+    --accent-2: #0f9c74;
+    --accent-soft: rgba(20, 184, 138, .15);
     --ok: #3ccf7a;
     --ok-soft: rgba(60, 207, 122, .13);
     --warn: #f5b43c;
@@ -43,8 +43,16 @@
   .top { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: #0b0d11; height: 63px; }
   .logo { width: 36px; height: 36px; flex: none; }
   .logo svg { width: 20px; height: 20px; }
+  .top .brand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .top .name { font-weight: 650; font-size: 16px; }
-  .top .ver { color: var(--faint); font-size: 12.5px; margin-left: 6px; }
+  .top .ver { color: var(--faint); font-size: 12.5px; }
+  .edition-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 99px;
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(20, 184, 138, .4);
+  }
+  .edition-pill.dev { color: #ffd06b; background: rgba(245, 180, 60, .14); border-color: rgba(245, 180, 60, .42); }
+  .edition-meta { font-family: Consolas, monospace; font-size: 11.5px; color: var(--faint); }
   .chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .chip.ok { color: var(--ok); background: var(--ok-soft); }
   .chip.warn { color: var(--warn); background: var(--warn-soft); }
@@ -70,7 +78,7 @@
     border: 2px solid var(--line-2); color: var(--faint); background: var(--bg); position: relative; z-index: 1;
   }
   .steps li.done .num { background: var(--ok); border-color: var(--ok); color: #06210f; }
-  .steps li.current .num { border-color: var(--accent); color: #fff; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .steps li.current .num { border-color: var(--accent); color: #041d15; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
   .steps b { display: block; font-weight: 600; color: var(--text); font-size: 14.5px; line-height: 1.3; margin-top: 3px; }
   .steps li:not(.done):not(.current) b { color: var(--muted); }
   .steps small { display: block; font-size: 12.5px; color: var(--faint); line-height: 1.35; margin-top: 2px; }
@@ -92,7 +100,7 @@
     display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
   }
   .btn:hover:not(:disabled) { border-color: #4a5262; background: #2b3240; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #041d15; }
   .btn.primary:hover:not(:disabled) { background: var(--accent-2); border-color: var(--accent-2); }
   .btn.ghost { background: none; border-color: transparent; color: var(--muted); }
   .btn.ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-2); border-color: transparent; }
@@ -115,7 +123,7 @@
   .callout.ok { background: var(--ok-soft); border-color: rgba(60,207,122,.35); } .callout.ok .ic { background: var(--ok); }
   .callout.warn { background: var(--warn-soft); border-color: rgba(245,180,60,.35); } .callout.warn .ic { background: var(--warn); }
   .callout.bad { background: var(--bad-soft); border-color: rgba(242,107,91,.35); } .callout.bad .ic { background: var(--bad); }
-  .callout.info { background: var(--accent-soft); border-color: rgba(91,140,255,.35); } .callout.info .ic { background: var(--accent); }
+  .callout.info { background: var(--accent-soft); border-color: rgba(20,184,138,.38); } .callout.info .ic { background: var(--accent); }
   .path { font-family: Consolas, monospace; font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; margin-top: 10px; word-break: break-all; color: var(--text); }
   .features { display: grid; gap: 14px; margin: 4px 0 22px; }
   .feature { display: flex; gap: 14px; align-items: flex-start; }
@@ -143,7 +151,7 @@
   .choice .title { font-weight: 650; font-size: 15.5px; }
   .choice .desc { color: var(--muted); font-size: 14px; margin-top: 2px; }
   .badge { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
-  .badge.rec { color: #fff; background: var(--accent); }
+  .badge.rec { color: #041d15; background: var(--accent); }
   .badge.using { color: var(--ok); background: var(--ok-soft); }
   .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .tag { font-size: 12.5px; padding: 2px 9px; border-radius: 6px; background: var(--surface-3); color: var(--muted); }
@@ -155,7 +163,7 @@
   .explain dd { margin: 0; color: var(--muted); }
   .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 16px; font-size: 13px; }
   .flow span { padding: 5px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
-  .flow span.hi { color: #fff; background: var(--accent-soft); border-color: rgba(91,140,255,.5); }
+  .flow span.hi { color: #fff; background: var(--accent-soft); border-color: rgba(20,184,138,.5); }
   .flow i { color: var(--faint); font-style: normal; }
   details.more summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
 
@@ -242,7 +250,7 @@
   .feed-more { display: block; width: 100%; background: none; border: 0; border-top: 1px solid var(--line); padding: 12px 18px;
     color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: center; }
   .section-head .count.muted { color: var(--faint); }
-  .feed .a.wait .spin { border-color: rgba(91,140,255,.3); border-top-color: var(--accent); }
+  .feed .a.wait .spin { border-color: rgba(20,184,138,.3); border-top-color: var(--accent); }
   .empty { text-align: center; padding: 26px 16px; color: var(--muted); }
 
   /* Toasts and dialogs --------------------------------------------------------- */
@@ -280,7 +288,12 @@
 <body>
 <header class="top">
   <img class="logo" src="/icon.png" alt="">
-  <div><span class="name">Forever AI Companion</span><span class="ver" id="version"></span></div>
+  <div class="brand">
+    <span class="name" id="app-name">Forever AI Companion Next</span>
+    <span class="edition-pill" id="edition-pill">NEXT</span>
+    <span class="ver" id="version"></span>
+    <span class="edition-meta hidden" id="dev-meta"></span>
+  </div>
   <span class="chip hidden" id="chip"><span class="dot"></span><span id="chip-text"></span></span>
 </header>
 
@@ -1855,7 +1868,7 @@ const VIEWS = {
             + ` <button class="btn small ghost" data-act="agy-login-cancel">${t('btn.cancel')}</button>`;
         } else if (agyLogin.phase === 'browser') {
           loginDesc = t('ai.agyBrowserWaiting');
-          loginAct = `<span class="muted small" style="display:inline-flex;align-items:center;gap:8px"><span class="spin" style="border-color:rgba(91,140,255,.3);border-top-color:var(--accent)"></span>${t('ai.agyWaitingBrowser')}</span>`
+          loginAct = `<span class="muted small" style="display:inline-flex;align-items:center;gap:8px"><span class="spin" style="border-color:rgba(20,184,138,.3);border-top-color:var(--accent)"></span>${t('ai.agyWaitingBrowser')}</span>`
             + (agyLogin.authUrl ? ` <a class="btn small" href="${esc(agyLogin.authUrl)}" target="_blank" rel="noopener">${t('ai.agyOpenSignIn')}</a>` : '')
             + ` <button class="btn small" data-act="agy-login-code-mode" ${busyAction ? 'disabled' : ''}>${spinner('agy-login-code-mode', t('ai.agyUseCode'), t('ai.agyStarting'))}</button>`
             + ` <button class="btn small ghost" data-act="agy-login-cancel" ${busyAction ? 'disabled' : ''}>${t('btn.cancel')}</button>`;
@@ -2093,7 +2106,21 @@ function render() {
   const ok = setupComplete() && status.running;
   $('chip').className = `chip ${ok ? 'ok' : 'warn'}${mode === 'dash' ? '' : ' hidden'}`;
   $('chip-text').textContent = ok ? t('chip.ok') : t('chip.warn');
-  $('version').textContent = `v${status.version}`;
+  const appName = status.displayName || 'Forever AI Companion Next';
+  const badge = status.editionBadge || 'NEXT';
+  const isDev = !status.packaged;
+  document.title = isDev ? `${appName} [DEV]` : appName;
+  $('app-name').textContent = appName;
+  const pill = $('edition-pill');
+  pill.textContent = isDev ? `${badge} · DEV` : badge;
+  pill.className = `edition-pill${isDev ? ' dev' : ''}`;
+  $('version').textContent = `v${status.displayVersion || status.version}`;
+  const devMeta = $('dev-meta');
+  const gitRef = isDev && status.devBuild
+    ? [status.devBuild.branch, status.devBuild.sha].filter(Boolean).join('@')
+    : '';
+  devMeta.textContent = gitRef;
+  devMeta.classList.toggle('hidden', !gitRef);
   if (mode === 'wizard') { renderWizard(); lastWizardKey = wizardKey(); }
   else renderDash();
 }

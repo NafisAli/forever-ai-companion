@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ROOT } from '../src/config.js';
+import { APP_ID, DISPLAY_NAME, EXE_NAME } from '../src/identity.js';
 import { buildCapture } from './build-capture.mjs';
 import { bundleApp } from './bundle.js';
 
@@ -21,7 +22,7 @@ if (process.platform === 'darwin') {
 
 const DIST = path.join(ROOT, 'dist');
 const BUNDLE = path.join(DIST, 'forever-ai-companion.cjs');
-const EXE = path.join(DIST, 'ForeverAICompanion.exe');
+const EXE = path.join(DIST, EXE_NAME);
 
 fs.mkdirSync(DIST, { recursive: true });
 
@@ -41,15 +42,15 @@ const rcedit = path.join(ROOT, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe'
 execFileSync(rcedit, [base,
   '--set-icon', path.join(ROOT, 'assets', 'app.ico'),
   '--set-file-version', VERSION, '--set-product-version', VERSION,
-  '--set-version-string', 'FileDescription', 'Forever AI Companion',
-  '--set-version-string', 'ProductName', 'Forever AI Companion',
-  '--set-version-string', 'CompanyName', 'Forever AI Companion',
+  '--set-version-string', 'FileDescription', DISPLAY_NAME,
+  '--set-version-string', 'ProductName', DISPLAY_NAME,
+  '--set-version-string', 'CompanyName', DISPLAY_NAME,
   '--set-version-string', 'LegalCopyright', '',
-  '--set-version-string', 'InternalName', 'ForeverAICompanion',
-  '--set-version-string', 'OriginalFilename', 'ForeverAICompanion.exe',
+  '--set-version-string', 'InternalName', APP_ID,
+  '--set-version-string', 'OriginalFilename', EXE_NAME,
 ], { stdio: 'inherit' });
 
-console.log('4/5 Creating ForeverAICompanion.exe…');
+console.log(`4/5 Creating ${EXE_NAME}…`);
 const seaConfig = path.join(DIST, 'sea-config.json');
 fs.writeFileSync(seaConfig, JSON.stringify({
   main: BUNDLE,

@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { revealSecrets, sealSecrets, secretsProtected } from './secrets.js';
+import { ADDON_NAME as IDENTITY_ADDON_NAME, ADDON_SRC_DIR_NAME, APP_ID as IDENTITY_APP_ID } from './identity.js';
 
 // Folder of the companion source (dev mode). In the packaged app this is unused.
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Internal id: data and install folders, the in-game addon, the silent voice.
-export const APP_ID = 'ForeverAICompanion';
-export const ADDON_NAME = APP_ID;
-export const ADDON_SRC = path.resolve(ROOT, '..', 'addon', ADDON_NAME);
+export const APP_ID = IDENTITY_APP_ID;
+export const ADDON_NAME = IDENTITY_ADDON_NAME;
+export const ADDON_SRC = path.resolve(ROOT, '..', 'addon', ADDON_SRC_DIR_NAME);
 // The project's previous name, still found on PCs that had version 1.5.0 or
 // older (addon folders, saved variables, data and install folders). Only used
 // to migrate those installs.

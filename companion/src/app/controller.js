@@ -3,7 +3,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EFFORTS, PRESETS, env, presetEffort, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
+import { EFFORTS, PRESETS, ROOT, env, presetEffort, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
+import {
+  DISPLAY_NAME, EDITION, EDITION_BADGE, LEGACY_MIGRATION_ENABLED, UPSTREAM_UPDATER_ENABLED,
+  displayVersion, readDevBuildInfo,
+} from '../identity.js';
 import { startBeacon } from '../beacon.js';
 import { findWowDirs, isWowRunning, isWowRunningAsync, normalizeWowDir } from '../detect.js';
 import { createDownlink } from '../downlink.js';
@@ -75,15 +79,17 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
   };
   ensureKnowledgeDir();
 
-  // Updates from GitHub releases: only the installed app (or a test server).
+  // Updates from GitHub releases: disabled on the personal fork unless an
+  // explicit test server (FAIC_UPDATE_API) is configured.
   const updateApi = envVar('UPDATE_API');
-  const updater = sys.isPackaged() || updateApi ? createUpdater({
+  const updater = (sys.isPackaged() && UPSTREAM_UPDATER_ENABLED) || updateApi ? createUpdater({
     currentVersion: VERSION,
     dir: path.join(env.dataDir, 'updates'),
     log,
     onAvailable: onUpdateAvailable,
     ...(updateApi ? { apiUrl: updateApi, allowUrl: (u) => /^http:\/\/127\.0\.0\.1:\d+\//.test(u) } : {}),
   }) : null;
+  const devBuild = sys.isPackaged() ? null : readDevBuildInfo(ROOT);
 
   // WoW Forever guide: the one inside the app or a newer downloaded one.
   const guideDir = path.join(env.dataDir, 'guide');
@@ -120,7 +126,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
 
   function addEvent(e) {
     if (e.type === 'problem') {
-      events.push({ id: `p${Date.now()}`, who: 'Forever AI Companion', question: t('unreadableQuestion'), ok: false, answer: e.message, pending: false, time: new Date().toISOString() });
+      events.push({ id: `p${Date.now()}`, who: DISPLAY_NAME, question: t('unreadableQuestion'), ok: false, answer: e.message, pending: false, time: new Date().toISOString() });
       while (events.length > 20) events.shift();
       return;
     }
@@ -268,7 +274,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     return dll;
   }
   if (sys.isWindows) {
-    Promise.all([isVoiceVisible(), isLegacyVoiceVisible()])
+    Promise.all([isVoiceVisible(), LEGACY_MIGRATION_ENABLED ? isLegacyVoiceVisible() : Promise.resolve(false)])
       .then(([active, legacy]) => (active || legacy ? refreshVoiceDll() : null))
       .catch((e) => log(`Could not update the invisible voice: ${e.message}`));
   }
@@ -295,7 +301,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     reason: notReadyReason,
     detail: notReadyDetail,
     provider: () => cfg.preset || cfg.provider,
-    version: VERSION,
+    version: displayVersion(VERSION),
     log,
   });
   checkLogin();
@@ -309,6 +315,11 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
       const preset = cfg.preset || (cfg.provider === 'echo' ? 'echo' : null);
       return {
         version: VERSION,
+        displayVersion: displayVersion(VERSION),
+        edition: EDITION,
+        editionBadge: EDITION_BADGE,
+        displayName: DISPLAY_NAME,
+        devBuild,
         platform: process.platform,
         lang: getAppLang(),
         packaged: sys.isPackaged(),
@@ -438,11 +449,8 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
       if (sys.isMac) return macVoiceStatus();
       if (!sys.isWindows) return { supported: false };
       const active = await isVoiceVisible();
-      // Set up by a version from before the rename (the voice's previous name,
-      // or its engine still the previous name's DLL): it keeps working, but the
-      // window offers to update it (one administrator prompt).
-      const legacyName = !active && await isLegacyVoiceVisible();
-      const legacyEngine = (active || legacyName) && await isLegacyEngineRegistered();
+      const legacyName = LEGACY_MIGRATION_ENABLED && !active ? await isLegacyVoiceVisible() : false;
+      const legacyEngine = LEGACY_MIGRATION_ENABLED && (active || legacyName) ? await isLegacyEngineRegistered() : false;
       // Registered machine-wide from the user's own folder (installs before
       // the protected copy), or from an older engine: one prompt updates it.
       const machine = active && !legacyEngine ? await machineEngineState(engineSourceHash()).catch(() => 'ok') : 'ok';
@@ -463,7 +471,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
       await installVoiceMachineWide(dll, env.dataDir, { sourceHash: engineSourceHash() });
       log('Invisible voice enabled.');
       // The old install folder was kept only for the previous voice's DLL.
-      if (sys.isPackaged()) removeLegacyInstallDir(sys.legacyInstallDir());
+      if (LEGACY_MIGRATION_ENABLED && sys.isPackaged()) removeLegacyInstallDir(sys.legacyInstallDir());
       return { active: await isVoiceVisible(), wowRunning: isWowRunning() };
     },
 
@@ -652,9 +660,11 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
       }
       fs.rmSync(env.dataDir, { recursive: true, force: true });
       if (sys.isPackaged()) {
-        // Leftovers of the project's previous name, if any.
-        removeLegacyInstallDir(sys.legacyInstallDir());
-        try { fs.rmSync(sys.legacyAppDataDir(), { recursive: true, force: true }); } catch { /* in use */ }
+        if (LEGACY_MIGRATION_ENABLED) {
+          // Leftovers of the project's previous name, if any.
+          removeLegacyInstallDir(sys.legacyInstallDir());
+          try { fs.rmSync(sys.legacyAppDataDir(), { recursive: true, force: true }); } catch { /* in use */ }
+        }
         sys.scheduleSelfDelete(sys.installDir());
       }
       return {};

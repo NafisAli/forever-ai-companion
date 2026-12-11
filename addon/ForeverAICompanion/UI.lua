@@ -4,7 +4,8 @@
 -- title banner, a round portrait with a gold ring in the corner, the red close
 -- button and red panel buttons. Chats on the left; on the right the
 -- conversation as messages with avatars, like the in-game messengers.
-local _, ns = ...
+local ADDON, ns = ...
+local ADDON_FOLDER = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"
 local L = ns.L
 
 local UI = {}
@@ -416,11 +417,13 @@ function UI:Build()
   -- Title banner on the top edge, like the classic option windows.
   local banner = f:CreateTexture(nil, "ARTWORK")
   banner:SetTexture(ART.banner)
-  banner:SetSize(300, 64)
+  banner:SetSize(340, 64)
   banner:SetPoint("TOP", 0, 12)
   local bannerTitle = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   bannerTitle:SetPoint("TOP", banner, "TOP", 0, -14)
-  bannerTitle:SetText(L.WINDOW_TITLE)
+  local getMeta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+  local ver = getMeta and getMeta(ADDON_FOLDER, "Version")
+  bannerTitle:SetText(ver and (L.WINDOW_TITLE .. " |cff2ee59dv" .. ver .. "|r") or L.WINDOW_TITLE)
 
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -3, -3)

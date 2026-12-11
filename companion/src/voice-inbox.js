@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP_ID, LEGACY_NAME, roamingDir } from './config.js';
+import { FRAME_MAGIC, LEGACY_MIGRATION_ENABLED } from './identity.js';
 import { parseFrame } from './grid.js';
 
 export const voiceInboxDir = () => path.join(roamingDir(), APP_ID, 'tts-inbox');
@@ -19,10 +20,9 @@ export const legacyVoiceInboxDir = () => path.join(roamingDir(), LEGACY_NAME, 't
 
 // The game wraps what it speaks in bookmarks named "Start" and "End"; older
 // versions of the voice passed them through, so they may surround the message.
-// "AZIA" is the prefix used before the rename.
-const MESSAGE = /(?:FAIC|AZIA):([^:\s]+):(\d+)\/(\d+):([A-Za-z0-9+/=\s]*)/;
+const MESSAGE = new RegExp(`${FRAME_MAGIC}:([^:\\s]+):(\\d+)\\/(\\d+):([A-Za-z0-9+/=\\s]*)`);
 // The addon's voice test (/ia test-voice): logged so the player can see it arrived.
-const VOICE_TEST = /^\s*FAIC-VOICE-(?:TEST|LONG) /;
+const VOICE_TEST = new RegExp(`^\\s*${FRAME_MAGIC}-VOICE-(?:TEST|LONG) `);
 
 function decodeParts(parts) {
   try {
@@ -61,7 +61,8 @@ export function createAssembler() {
 // Polls the inbox folder (and the one from before the rename, when it
 // exists). onPayload(Buffer) for each complete request.
 export function startVoiceInbox({
-  onPayload, log = () => {}, dir = voiceInboxDir(), legacyDirs = [legacyVoiceInboxDir()], intervalMs = 100,
+  onPayload, log = () => {}, dir = voiceInboxDir(),
+  legacyDirs = LEGACY_MIGRATION_ENABLED ? [legacyVoiceInboxDir()] : [], intervalMs = 100,
 }) {
   fs.mkdirSync(dir, { recursive: true });
   const assembler = createAssembler();

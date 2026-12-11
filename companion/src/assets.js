@@ -4,14 +4,32 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ADDON_SRC, ROOT } from './config.js';
+import { ADDON_NAME, ADDON_SRC, ROOT } from './config.js';
+import { ADDON_COMPARTMENT_FUNC, ADDON_SAVED_VARS, ADDON_SRC_DIR_NAME, DISPLAY_NAME } from './identity.js';
 
-// { "ForeverAICompanion.toc": "...", "Core.lua": "...", ... }
+const SOURCE_TOC_NAME = `${ADDON_SRC_DIR_NAME}.toc`;
+const TARGET_TOC_NAME = `${ADDON_NAME}.toc`;
+
+export function transformAddonToc(tocText) {
+  return String(tocText)
+    .replace(/^## Title:.*$/m, `## Title: ${DISPLAY_NAME}`)
+    .replace(/^## Author:.*$/m, `## Author: ${DISPLAY_NAME}`)
+    .replace(/^## SavedVariables:.*$/m, `## SavedVariables: ${ADDON_SAVED_VARS}`)
+    .replace(/^## AddonCompartmentFunc:.*$/m, `## AddonCompartmentFunc: ${ADDON_COMPARTMENT_FUNC}`);
+}
+
+// { "ForeverAICompanionNext.toc": "...", "Core.lua": "...", ... }
 export function addonFiles() {
   const out = {};
   for (const name of fs.readdirSync(ADDON_SRC)) {
     const file = path.join(ADDON_SRC, name);
-    if (fs.statSync(file).isFile()) out[name] = fs.readFileSync(file, 'utf8');
+    if (!fs.statSync(file).isFile()) continue;
+    const raw = fs.readFileSync(file, 'utf8');
+    if (name === SOURCE_TOC_NAME) {
+      out[TARGET_TOC_NAME] = transformAddonToc(raw);
+    } else {
+      out[name] = raw;
+    }
   }
   return out;
 }

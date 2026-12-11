@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
-import { ADDON_SRC } from '../src/config.js';
+import { ADDON_NAME, ADDON_SRC } from '../src/config.js';
 
 const require = createRequire(import.meta.url);
 const LEVELS = [0, 85, 170, 255];
@@ -106,7 +106,7 @@ export function runLua(script, globals = {}, addonFiles = ['Json.lua', 'Uplink.l
     ns = {}
     for i = 0, ${addonFiles.length - 1} do
       local f = assert(load(_G["SRC_" .. i], "addon" .. i))
-      f("ForeverAICompanion", ns)
+      f("${ADDON_NAME}", ns)
     end
     ${script}`;
   const status = lauxlib.luaL_dostring(L, to_luastring(harness));

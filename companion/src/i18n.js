@@ -6,6 +6,7 @@
 // said while answering one uses it: see runInLang().
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
+import { DISPLAY_NAME } from './identity.js';
 
 export const LANGS = ['en', 'es', 'de'];
 
@@ -54,7 +55,7 @@ const als = new AsyncLocalStorage();
 export const runInLang = (lang, fn) => als.run(normalizeLang(lang) || appLang, fn);
 export const currentLang = () => als.getStore() || appLang;
 
-const APP = 'Forever AI Companion';
+const APP = DISPLAY_NAME;
 
 const MESSAGES = {
   en: {

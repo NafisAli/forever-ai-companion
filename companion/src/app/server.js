@@ -6,16 +6,19 @@
 import http from 'node:http';
 import { appIconPng, uiHtml } from '../assets.js';
 import { APP_ID, LEGACY_NAME } from '../config.js';
+import { BASE_PORT as IDENTITY_BASE_PORT, DEV_APP_ID, EDITION, LEGACY_MIGRATION_ENABLED } from '../identity.js';
+import { isPackaged } from './system.js';
 
-export const BASE_PORT = 47365;
+export const BASE_PORT = IDENTITY_BASE_PORT;
 export const PORT_RANGE = 10;
+export const pingAppId = (packaged = isPackaged()) => (packaged ? APP_ID : DEV_APP_ID);
 const HEADER = 'x-forever-ai-companion';
 // Copies from before the rename answer /api/ping with the previous name and
 // expect the previous header: still recognized, to close them when updating.
 const LEGACY_HEADER = `x-${LEGACY_NAME.toLowerCase()}`;
 
 export function createServer(controller, {
-  onQuit = () => {}, onWindowClosed = () => {}, onShowWindow = () => {}, closeDelayMs = 1000, log = () => {},
+  appId = pingAppId(), onQuit = () => {}, onWindowClosed = () => {}, onShowWindow = () => {}, closeDelayMs = 1000, log = () => {},
 } = {}) {
   // Open windows: each one has an id and asks for the status every 2 s.
   // When one closes, the app is "closed" unless another window was active in
@@ -87,7 +90,9 @@ export function createServer(controller, {
       const url = new URL(req.url, `http://${host}`);
       if (req.method === 'GET' && url.pathname === '/') return send(200, html, 'text/html; charset=utf-8');
       if (req.method === 'GET' && url.pathname === '/icon.png') return send(200, icon, 'image/png');
-      if (req.method === 'GET' && url.pathname === '/api/ping') return send(200, { app: APP_ID });
+      if (req.method === 'GET' && url.pathname === '/api/ping') {
+        return send(200, { app: appId, edition: EDITION, packaged: appId === APP_ID });
+      }
       if (req.method === 'GET' && url.pathname === '/api/status') {
         pages.set(url.searchParams.get('page') || 'unknown', Date.now());
         return send(200, await controller.status());
@@ -128,15 +133,16 @@ export function listen(server) {
   });
 }
 
-// Finds an already running copy of the app (this version or one from before
-// the rename). Returns { url, legacy } or null.
-export async function findRunning() {
+// Finds an already running copy of this edition/mode (packaged vs dev).
+// Returns { url, legacy } or null.
+export async function findRunning({ appId = pingAppId() } = {}) {
   for (let port = BASE_PORT; port < BASE_PORT + PORT_RANGE; port++) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/ping`, { signal: AbortSignal.timeout(500) });
       const json = await res.json();
-      if (json.app === APP_ID || json.app === LEGACY_NAME) {
-        return { url: `http://127.0.0.1:${port}/`, legacy: json.app === LEGACY_NAME };
+      const isLegacy = LEGACY_MIGRATION_ENABLED && json.app === LEGACY_NAME;
+      if (json.app === appId || isLegacy) {
+        return { url: `http://127.0.0.1:${port}/`, legacy: isLegacy };
       }
     } catch { /* not here */ }
   }
@@ -144,18 +150,18 @@ export async function findRunning() {
 }
 
 // URL of a running copy of the app, or null.
-export async function findRunningInstance() {
-  return (await findRunning())?.url || null;
+export async function findRunningInstance(opts) {
+  return (await findRunning(opts))?.url || null;
 }
 
-export async function quitRunningInstance(url) {
+export async function quitRunningInstance(url, opts) {
   try {
     await fetch(`${url}api/quit`, {
       method: 'POST', headers: { [HEADER]: '1', [LEGACY_HEADER]: '1' }, signal: AbortSignal.timeout(2000),
     });
   } catch { /* already gone */ }
   for (let i = 0; i < 20; i++) {
-    if (!(await findRunningInstance())) return;
+    if (!(await findRunningInstance(opts))) return;
     await new Promise((r) => setTimeout(r, 250));
   }
 }

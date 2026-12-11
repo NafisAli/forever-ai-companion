@@ -5,10 +5,13 @@
 -- is drawn and nothing is heard. Used whenever the voice exists; otherwise the strip.
 --
 -- Messages: "FAIC:<request id>:<part>/<parts>:<base64 chunk of the frame>".
-local _, ns = ...
+local ADDON, ns = ...
 
 local Voice = {}
 ns.Voice = Voice
+
+Voice.NAME = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"
+Voice.PREFIX = "FAIN"
 
 -- Measured in WoW Forever: a phrase of 16 000 characters arrives intact, one
 -- of 64 000 is cut at 29 997; and the voice still gets the text at volume 0.
@@ -40,16 +43,13 @@ function Voice:Find()
   local get = C_VoiceChat and C_VoiceChat.GetTtsVoices
   if not get then return nil end
   local ok, list = pcall(get)
-  -- "ForeverAICompanion". Installs from before the rename still have the voice
-  -- under the project's previous name; it keeps working until the app updates it.
-  local legacy
+  local pattern = "^" .. self.NAME
   for _, v in ipairs(ok and type(list) == "table" and list or {}) do
-    if type(v.name) == "string" then
-      if v.name:find("^ForeverAICompanion") then return v.voiceID end
-      if v.name:find("^AzerothIA") then legacy = v.voiceID end
+    if type(v.name) == "string" and v.name:find(pattern) then
+      return v.voiceID
     end
   end
-  return legacy
+  return nil
 end
 
 function Voice:Available()
@@ -83,7 +83,7 @@ end
 -- /ia test-voice (probar-voz): what the game sees and whether speaking works.
 function Voice:Diagnose()
   local L = ns.L
-  local say = function(msg) print("|cff66ccff" .. L.VOICE_PREFIX .. "|r " .. msg) end
+  local say = function(msg) print("|cff2ee59d" .. L.VOICE_PREFIX .. "|r " .. msg) end
   local get = C_VoiceChat and C_VoiceChat.GetTtsVoices
   if not get then say(L.VOICE_NO_API) return end
   local ok, list = pcall(get)
@@ -94,7 +94,7 @@ function Voice:Diagnose()
     say(L.VOICE_NOT_FOUND)
     return
   end
-  local spoken = self:Speak("FAIC-VOICE-TEST volume100 " .. time(), 100)
+  local spoken = self:Speak(self.PREFIX .. "-VOICE-TEST volume100 " .. time(), 100)
   if not spoken then
     say(L.VOICE_SPEAK_FAILED)
     return
@@ -102,9 +102,9 @@ function Voice:Diagnose()
   say(string.format(L.VOICE_TESTING, tostring(self.signature)))
   -- Does the voice still get the text at volume 0? How long can one phrase be?
   local tests = {
-    function() self:Speak("FAIC-VOICE-TEST volume0 " .. time(), 0) end,
-    function() self:Speak("FAIC-VOICE-LONG " .. self.CHUNK .. " " .. string.rep("x", self.CHUNK), 0) end,
-    function() self:Speak("FAIC-VOICE-LONG 64000 " .. string.rep("x", 64000), 0) end,
+    function() self:Speak(self.PREFIX .. "-VOICE-TEST volume0 " .. time(), 0) end,
+    function() self:Speak(self.PREFIX .. "-VOICE-LONG " .. self.CHUNK .. " " .. string.rep("x", self.CHUNK), 0) end,
+    function() self:Speak(self.PREFIX .. "-VOICE-LONG 64000 " .. string.rep("x", 64000), 0) end,
   }
   for i, fn in ipairs(tests) do
     C_Timer.After(i * 1.5, function()
@@ -120,7 +120,7 @@ function Voice:Send(frame, id, step)
   local parts = ceil(#data / self.CHUNK)
   for i = 1, parts do
     local chunk = data:sub((i - 1) * self.CHUNK + 1, i * self.CHUNK)
-    if not self:Speak(string.format("FAIC:%s:%d/%d:%s", id, i, parts, chunk)) then
+    if not self:Speak(string.format("%s:%s:%d/%d:%s", self.PREFIX, id, i, parts, chunk)) then
       self.broken = true
       return false
     end

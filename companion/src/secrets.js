@@ -12,10 +12,11 @@
 // Elsewhere (development on Linux) keys stay as plain text, as before.
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { APP_ID, DISPLAY_NAME } from './identity.js';
 
 // Extra secret mixed into the encryption, so other programs' DPAPI calls
 // can't read the keys by accident (it is not a password).
-const ENTROPY = 'ForeverAICompanion API keys v1';
+const ENTROPY = `${APP_ID} API keys v1`;
 
 const DPAPI_PS = `
 $ErrorActionPreference = 'Stop'
@@ -58,7 +59,7 @@ export const windowsDpapi = {
 };
 
 // --- macOS Keychain ----------------------------------------------------------
-const KEYCHAIN_SERVICE = 'Forever AI Companion';
+const KEYCHAIN_SERVICE = DISPLAY_NAME;
 const KEYCHAIN_ACCOUNT = 'api-keys-v1';
 const SECURITY = '/usr/bin/security';
 

@@ -9,7 +9,7 @@ local _, ns = ...
 local DownlinkCodec = {}
 ns.DownlinkCodec = DownlinkCodec
 
-DownlinkCodec.MAGIC = "FAIC"
+DownlinkCodec.MAGIC = "FAIN"
 DownlinkCodec.VERSION = 1
 DownlinkCodec.TYPE_REPLY = 1
 DownlinkCodec.TYPE_CONTROL = 2

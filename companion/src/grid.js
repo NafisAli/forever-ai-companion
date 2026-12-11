@@ -1,13 +1,14 @@
 import { t } from './i18n.js';
 import { adler32, lzwDecompress } from './codec.js';
+import { FRAME_MAGIC, OTHER_EDITION_MAGICS } from './identity.js';
 export { adler32, lzwDecompress };
 // Decodes the cell grid the addon draws before taking a screenshot.
 // Layout documented in addon/ForeverAICompanion/Uplink.lua.
 
-export const MAGIC = 'FAIC';
-// Mark used before the rename: an addon from then may still be loaded in a
-// game that was running when the app updated.
+export const MAGIC = FRAME_MAGIC;
+// Mark used before the rename (kept exported for reference/tests).
 export const LEGACY_MAGIC = 'AZIA';
+const IGNORED_MAGICS = new Set(OTHER_EDITION_MAGICS);
 export const VERSION = 1;
 
 export function symbolsToBytes(symbols) {
@@ -22,7 +23,7 @@ export function symbolsToBytes(symbols) {
 // Returns the payload Buffer, or throws if the frame is corrupt.
 export function parseFrame(bytes) {
   const mark = bytes.length >= 12 ? bytes.toString('latin1', 0, 4) : '';
-  if (mark !== MAGIC && mark !== LEGACY_MAGIC) throw new Error('No frame mark');
+  if (mark !== MAGIC) throw new Error('No frame mark');
   const u24 = (i) => (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
   let payload, end;
   if (bytes[4] === 1) {
@@ -172,6 +173,8 @@ export function decodeGrid(img) {
     for (let c = 1; c < W; c++) symbols.push(symbol(c, r));
   }
   const bytes = symbolsToBytes(symbols);
+  const mark = bytes.length >= 4 ? bytes.toString('latin1', 0, 4) : '';
+  if (mark !== MAGIC && IGNORED_MAGICS.has(mark)) return null;
   try {
     return parseFrame(bytes);
   } catch {

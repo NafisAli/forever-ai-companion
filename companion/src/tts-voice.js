@@ -14,16 +14,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { APP_ID, LEGACY_NAME } from './config.js';
+import {
+  LEGACY_MIGRATION_ENABLED, VOICE_ENGINE_ASSEMBLY, VOICE_ENGINE_CLASS, VOICE_ENGINE_CLSID,
+  VOICE_ENGINE_DLL, VOICE_NAME as IDENTITY_VOICE_NAME, VOICE_VENDOR,
+} from './identity.js';
 import { err, err as i18nErr } from './i18n.js';
 
-export const VOICE_NAME = 'ForeverAICompanion';
+export const VOICE_NAME = IDENTITY_VOICE_NAME;
 export const LEGACY_VOICE_NAME = LEGACY_NAME;
-const VENDOR = 'Forever AI Companion';
-export const ENGINE_CLSID = '{DE6988DD-75DB-43E9-9021-43C884474FEE}';
+const VENDOR = VOICE_VENDOR;
+export const ENGINE_CLSID = VOICE_ENGINE_CLSID;
 // Must match tts/ForeverAICompanionTts.cs (namespace + class) and the DLL's file name.
-export const ENGINE_CLASS = 'ForeverAICompanion.Tts.Engine';
-const ENGINE_ASSEMBLY = 'ForeverAICompanionTts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null';
-export const ENGINE_DLL = 'ForeverAICompanionTts.dll';
+export const ENGINE_CLASS = VOICE_ENGINE_CLASS;
+const ENGINE_ASSEMBLY = VOICE_ENGINE_ASSEMBLY;
+export const ENGINE_DLL = VOICE_ENGINE_DLL;
 export const LEGACY_ENGINE_CLASS = `${LEGACY_NAME}.Tts.Engine`;
 export const LEGACY_ENGINE_DLL = `${LEGACY_NAME}Tts.dll`;
 const TOKEN_KEY = `HKCU\\Software\\Microsoft\\Speech\\Voices\\Tokens\\${VOICE_NAME}`;
@@ -108,11 +112,16 @@ export async function installVoice(dllPath) {
   await reg('add', attrs, '/v', 'Age', '/d', 'Adult');
   await reg('add', attrs, '/v', 'Language', '/d', '409');
   await reg('add', attrs, '/v', 'Vendor', '/d', VENDOR);
-  try { await reg('delete', LEGACY_TOKEN_KEY); } catch { /* not there */ }
+  if (LEGACY_MIGRATION_ENABLED) {
+    try { await reg('delete', LEGACY_TOKEN_KEY); } catch { /* not there */ }
+  }
 }
 
 export async function uninstallVoice() {
-  for (const key of [TOKEN_KEY, LEGACY_TOKEN_KEY, CLSID_KEY, CLSID_KEY_32]) {
+  const keys = LEGACY_MIGRATION_ENABLED
+    ? [TOKEN_KEY, LEGACY_TOKEN_KEY, CLSID_KEY, CLSID_KEY_32]
+    : [TOKEN_KEY, CLSID_KEY, CLSID_KEY_32];
+  for (const key of keys) {
     try { await reg('delete', key); } catch { /* not installed */ }
   }
 }
@@ -144,11 +153,14 @@ const codeBasePath = (codeBase) => String(codeBase || '').replace(/^file:\/+/i, 
 
 export function machineRegFile(dllPath = machineDll()) {
   const codeBase = codeBaseOf(dllPath);
-  return [
+  const lines = [
     'Windows Registry Editor Version 5.00',
     '',
-    `[-${HKLM_LEGACY_TOKEN}]`,
-    '',
+  ];
+  if (LEGACY_MIGRATION_ENABLED) {
+    lines.push(`[-${HKLM_LEGACY_TOKEN}]`, '');
+  }
+  lines.push(
     `[${HKLM_TOKEN}]`,
     `@="${VOICE_NAME}"`,
     `"409"="${VOICE_NAME}"`,
@@ -161,8 +173,6 @@ export function machineRegFile(dllPath = machineDll()) {
     '"Language"="409"',
     `\"Vendor\"=\"${VENDOR}\"`,
     '',
-    // Same class id as before the rename: cleared first, then registered with
-    // the current DLL and class.
     `[-${HKLM_CLSID}]`,
     '',
     `[${HKLM_CLSID}]`,
@@ -176,11 +186,15 @@ export function machineRegFile(dllPath = machineDll()) {
     '"RuntimeVersion"="v4.0.30319"',
     `"CodeBase"="${codeBase}"`,
     '',
-  ].join('\r\n');
+  );
+  return lines.join('\r\n');
 }
 
 export function machineUnregFile() {
-  return ['Windows Registry Editor Version 5.00', '', `[-${HKLM_TOKEN}]`, '', `[-${HKLM_LEGACY_TOKEN}]`, '', `[-${HKLM_CLSID}]`, ''].join('\r\n');
+  const keys = LEGACY_MIGRATION_ENABLED
+    ? [HKLM_TOKEN, HKLM_LEGACY_TOKEN, HKLM_CLSID]
+    : [HKLM_TOKEN, HKLM_CLSID];
+  return ['Windows Registry Editor Version 5.00', ...keys.flatMap((k) => ['', `[-${k}]`]), ''].join('\r\n');
 }
 
 // PowerShell single-quoted literal. PowerShell also ends a literal at the
@@ -234,7 +248,10 @@ export function elevatedScript({ mode, sourceDll = null, dllSha256 = null, sourc
       'exit 0',
     );
   } else {
-    for (const key of [HKLM_TOKEN, HKLM_LEGACY_TOKEN, HKLM_CLSID]) {
+    const keys = LEGACY_MIGRATION_ENABLED
+      ? [HKLM_TOKEN, HKLM_LEGACY_TOKEN, HKLM_CLSID]
+      : [HKLM_TOKEN, HKLM_CLSID];
+    for (const key of keys) {
       lines.push(`& (Join-Path $sys32 'reg.exe') delete ${psQuote(key.replace('HKEY_LOCAL_MACHINE', 'HKLM'))} /f /reg:64 | Out-Null`);
     }
     lines.push(
@@ -302,7 +319,8 @@ export async function installVoiceMachineWide(dllPath, tmpDir, { sourceHash = nu
 
 export async function uninstallVoiceMachineWide(tmpDir) {
   await uninstallVoice();
-  if (await isVoiceVisible() || await isLegacyVoiceVisible() || fs.existsSync(machineDir())) {
+  const hasLegacy = LEGACY_MIGRATION_ENABLED ? await isLegacyVoiceVisible() : false;
+  if (await isVoiceVisible() || hasLegacy || fs.existsSync(machineDir())) {
     await runElevated(elevatedScript({ mode: 'uninstall' }), tmpDir);
   }
 }

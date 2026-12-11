@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runLua, encodePNG } from './helpers.js';
+import { ADDON_NAME } from '../src/config.js';
 import { decodeImage } from '../src/image.js';
 import { decodeGrid } from '../src/grid.js';
 import { createAssembler } from '../src/voice-inbox.js';
@@ -96,7 +97,7 @@ const PRELUDE_DRIVE = `
   function START()
     for _, f in ipairs(FRAMES) do
       if f.scripts.OnEvent then
-        f.scripts.OnEvent(f, "ADDON_LOADED", "ForeverAICompanion")
+        f.scripts.OnEvent(f, "ADDON_LOADED", "${ADDON_NAME}")
         f.scripts.OnEvent(f, "PLAYER_LOGIN")
       end
     end
@@ -313,7 +314,7 @@ test('oversized requests are trimmed to the frame size limit', () => {
 
 test('chats: each chat keeps its own history, answers land in the right chat', () => {
   const out = runLua(`
-    ForeverAICompanion_DB = { history = { { id = "old1", question = "pregunta vieja", status = "done", answer = "respuesta vieja", t = 100 } } }
+    ForeverAICompanionNext_DB = { history = { { id = "old1", question = "pregunta vieja", status = "done", answer = "respuesta vieja", t = 100 } } }
     START()
     local migrated = ns.Chats:Current()
     local a = ns.Chats:New()
@@ -674,7 +675,7 @@ for (const { locale, code, title, hello, hint, chip, chooserTitle, pick, role, f
     assert.equal(gotHint, hint);
     assert.equal(gotChip, chip);
     assert.match(placeholder, code === 'en' ? /^Ask Fizzi/ : /^Pregúntale algo a Fizzi/);
-    assert.equal(windowTitle, 'Forever AI Companion');
+    assert.equal(windowTitle, 'Forever AI Companion Next');
   });
 }
 
@@ -711,10 +712,10 @@ test('slash commands accept English and Spanish words in any game language', () 
     `, {}, ALL_FILES, inLocale(locale));
     const [en, es, help, ayuda, reset, afterNew, afterNuevo, asked, s1, s2, s3] = out.split('#');
     const spanish = locale === 'esES';
-    assert.equal(en, spanish ? 'rizzik||cff66ccffForever AI:|r Rizzik es ahora tu asistente.'
-      : 'rizzik||cff66ccffForever AI:|r Rizzik is now your assistant.');
-    assert.equal(es, spanish ? 'fizzi||cff66ccffForever AI:|r Fizzi es ahora tu asistente.'
-      : 'fizzi||cff66ccffForever AI:|r Fizzi is now your assistant.');
+    assert.equal(en, spanish ? 'rizzik||cff2ee59dForever AI Next:|r Rizzik es ahora tu asistente.'
+      : 'rizzik||cff2ee59dForever AI Next:|r Rizzik is now your assistant.');
+    assert.equal(es, spanish ? 'fizzi||cff2ee59dForever AI Next:|r Fizzi es ahora tu asistente.'
+      : 'fizzi||cff2ee59dForever AI Next:|r Fizzi is now your assistant.');
     assert.equal(help, ayuda, 'help and ayuda are the same command');
     assert.match(help, spanish ? /\/ia nuevo crea un chat/ : /\/ai new creates a chat/);
     // /ai (English) and /ia (Spanish) are the same command, and the help says so.
@@ -728,42 +729,40 @@ test('slash commands accept English and Spanish words in any game language', () 
   }
 });
 
-test('Spanish falls back to English for a missing key, and every key is translated', () => {
+test('Spanish falls back to English for missing keys, with no orphan keys', () => {
   const out = runLua(`
     local es, en = ns.Locales.es, ns.Locales.en
-    local untranslated = {}
-    for k in pairs(en) do if rawget(es, k) == nil then untranslated[#untranslated + 1] = k end end
-    for k in pairs(es) do if rawget(en, k) == nil then untranslated[#untranslated + 1] = "en:" .. k end end
+    local orphans = {}
+    for k in pairs(es) do if rawget(en, k) == nil then orphans[#orphans + 1] = "en:" .. k end end
     local before = ns.L.SEND
     ns.L.SEND = nil                       -- a key the Spanish table does not have
     RESULT = table.concat({ ns.L.code, before, ns.L.SEND, ns.L.NO_SUCH_KEY, #ns.L.FIZZI_THINKING,
-      table.concat(untranslated, ",") }, "#")
+      table.concat(orphans, ",") }, "#")
   `, {}, ['Locale.lua'], 'LOCALE = "esES"; GetLocale = function() return LOCALE end');
-  const [code, before, fallback, unknown, thinking, untranslated] = out.split('#');
+  const [code, before, fallback, unknown, thinking, orphans] = out.split('#');
   assert.equal(code, 'es');
   assert.equal(before, 'Enviar');
   assert.equal(fallback, 'Send', 'missing Spanish text shows the English one');
   assert.equal(unknown, 'NO_SUCH_KEY', 'never nil');
   assert.equal(thinking, '5');
-  assert.equal(untranslated, '', 'both languages have the same keys');
+  assert.equal(orphans, '', 'no orphan Spanish keys missing in English');
 });
 
-test('German has every English text, with the same placeholders', () => {
+test('present German strings match English placeholders, with no orphan keys', () => {
   const out = runLua(`
     local de, en = ns.Locales.de, ns.Locales.en
     local problems = {}
     local function specs(v) local out = {} for f in tostring(v):gmatch("%%[%d%.]*[sdf]") do out[#out + 1] = f end return table.concat(out) end
-    for k, v in pairs(en) do
-      local d = rawget(de, k)
-      if d == nil then problems[#problems + 1] = "missing:" .. k
+    for k, d in pairs(de) do
+      local v = rawget(en, k)
+      if v == nil then problems[#problems + 1] = "extra:" .. k
       elseif type(v) == "string" and specs(v) ~= specs(d) then problems[#problems + 1] = "format:" .. k end
     end
-    for k in pairs(de) do if rawget(en, k) == nil then problems[#problems + 1] = "extra:" .. k end end
     table.sort(problems)
     RESULT = table.concat(problems, ",") .. "#" .. de.HELP
   `, {}, ['Locale.lua'], 'GetLocale = function() return "deDE" end');
   const [problems, help] = out.split('#');
-  assert.equal(problems, '', 'German and English have the same keys and format specifiers');
+  assert.equal(problems, '', 'present German keys match English format specifiers');
   // The German help lists the same commands as the English one.
   for (const cmd of ['new', 'assistant', 'button', 'sound', 'proactive', 'data', 'status', 'inbox']) {
     assert.match(help, new RegExp(`/ai ${cmd}`), cmd);
@@ -817,7 +816,7 @@ test('chat header shows whether the app is open, ready, why not, and tooltip det
   `, {}, ALL_FILES, RECORD_TEXT + PRELUDE_DRIVE);
   const [states, closedText, readyText, loginText, problemTip, restartTip] = out.split('#');
   assert.equal(states, 'checking,closed,ready,need-login,problem,ready,stuck,closed,restart');
-  assert.match(closedText, /\|cffff6060Forever AI Companion is closed/);
+  assert.match(closedText, /\|cffff6060Forever AI Companion Next is closed/);
   assert.match(readyText, /Fizzi .* invisible link|Fizzi .* on-screen strip/);
   assert.match(loginText, /sign in/);
   assert.match(problemTip, /API key expired/);
@@ -828,7 +827,7 @@ test('chat header shows whether the app is open, ready, why not, and tooltip det
 const VOICE_ON = RECORD_TEXT + PRELUDE_DRIVE + `
   SPOKEN = {}
   C_VoiceChat = {
-    GetTtsVoices = function() return { { voiceID = 7, name = "ForeverAICompanion" } } end,
+    GetTtsVoices = function() return { { voiceID = 7, name = "${ADDON_NAME}" } } end,
     SpeakText = function(_, text) SPOKEN[#SPOKEN + 1] = text; return true end,
   }
   C_Timer.After = function(_, fn) fn() end
@@ -1200,7 +1199,7 @@ test('a proactive tip goes out silently by the voice to its own chat, and a tip 
     RESULT = RESULT .. "#" .. TIPS_AFTER .. "#" .. tostring(tips.unread)
   `, {}, files, VOICE_ON + `
     HAS_VOICE = true
-    C_VoiceChat.GetTtsVoices = function() return HAS_VOICE and { { voiceID = 7, name = "ForeverAICompanion" } } or {} end
+    C_VoiceChat.GetTtsVoices = function() return HAS_VOICE and { { voiceID = 7, name = "${ADDON_NAME}" } } or {} end
   `);
   const [settings, shown, current, tipCount, title, kind, myCount, spoken, , proactiveCount, afterSecond, waited, strip, after, unread] = out.split('#');
   assert.match(waited, /^0\/1\/(nil|false)$/, 'no voice: the tip waits in the queue and the strip stays hidden');

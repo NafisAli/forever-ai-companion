@@ -559,7 +559,7 @@ test('Live.lua Sentinel failure, 15 s grace / 11 min STALE, unknown control kind
   assert.equal(stillClosed, 'closed', 'clean closed never turns into stuck');
   assert.equal(afterPoison, 'ready:7:bad_checksum', 'poisoned slot skipped without retrying in place');
   assert.match(statusText, /app=ready, slot=7\/2000, gen=1, fonts=\d+/);
-  assert.equal(exhausted, 'restart:0:Restart WoW to finish setting up Forever AI Companion:Restart WoW now');
+  assert.equal(exhausted, 'restart:0:Restart WoW to finish setting up Forever AI Companion Next:Restart WoW now');
 });
 
 test('Live.lua + UI.lua: NO_SIGNAL appears after 10 s without ack and is suppressed once CONTROL(ack) arrives', () => {

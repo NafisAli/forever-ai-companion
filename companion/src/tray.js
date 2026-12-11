@@ -8,9 +8,10 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { err, t } from './i18n.js';
+import { TRAY_EXE_NAME } from './identity.js';
 
 const CSC = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
-export const TRAY_EXE = 'ForeverAICompanionTray.exe';
+export const TRAY_EXE = TRAY_EXE_NAME;
 
 function run(file, args) {
   return new Promise((resolve, reject) => {

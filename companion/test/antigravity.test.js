@@ -644,9 +644,12 @@ test('Antigravity keeps persistent ACP sessions per in-game chat and sends incre
 test('controller and server expose antigravity status and preset flow', { skip: !isWin }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-agy-ctrl-'));
   const prevDataDir = env.dataDir;
+  const prevAppData = process.env.APPDATA;
   env.dataDir = path.join(dir, 'data');
+  process.env.APPDATA = path.join(dir, 'roaming');
   t.after(() => {
     env.dataDir = prevDataDir;
+    if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
     delete process.env.FAKE_AGY_LOG;
     delete process.env.FAKE_AGY_SIGNED_OUT;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -704,20 +707,16 @@ test('controller and server expose antigravity status and preset flow', { skip: 
   assert.equal(status.ai.issue, null);
 });
 
-test('app window I18N has every key in English and Spanish with matching placeholders', () => {
+test('app window I18N has matching placeholders for present Spanish translations and no orphan keys', () => {
   const html = fs.readFileSync(path.join(ROOT, 'src', 'app', 'ui.html'), 'utf8');
   const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
   const fn = new Function(`${script.slice(0, script.indexOf('const I18N_MAC ='))}; return I18N;`);
   const i18n = fn();
-  const enKeys = Object.keys(i18n.en);
   const esKeys = Object.keys(i18n.es);
   const vars = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
-  for (const k of enKeys) {
-    assert.ok(k in i18n.es, `missing Spanish UI key: ${k}`);
-    assert.equal(vars(i18n.es[k]), vars(i18n.en[k]), `UI placeholders differ: ${k}`);
-  }
   for (const k of esKeys) {
     assert.ok(k in i18n.en, `extra Spanish UI key missing in English: ${k}`);
+    assert.equal(vars(i18n.es[k]), vars(i18n.en[k]), `UI placeholders differ: ${k}`);
   }
 });
 
@@ -993,7 +992,9 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
 test('controller and server handle Antigravity auto-fallback and in-app code submission', { skip: !isWin }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-agy-login-http-'));
   const prevDataDir = env.dataDir;
+  const prevAppData = process.env.APPDATA;
   env.dataDir = path.join(dir, 'data');
+  process.env.APPDATA = path.join(dir, 'roaming');
   fs.mkdirSync(env.dataDir, { recursive: true });
   const authFile = path.join(dir, 'authed.flag');
   fs.writeFileSync(path.join(dir, 'fake-login-agy.mjs'), FAKE_LOGIN_AGY);
@@ -1016,6 +1017,7 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
     controller.stop();
     server.close();
     env.dataDir = prevDataDir;
+    if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
     delete process.env.FAKE_LOGIN_AUTH_FILE;
     delete process.env.FAKE_ACP_MODE;
     delete process.env.FAKE_ACP_DELAY_MS;

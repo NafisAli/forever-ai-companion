@@ -8,7 +8,7 @@ local _, ns = ...
 
 local EN = {
   -- Window
-  WINDOW_TITLE = "Forever AI Companion",
+  WINDOW_TITLE = "Forever AI Companion Next",
   CHANGE_ASSISTANT = "Change assistant",
   CHANGE_ASSISTANT_TIP = "Choose between Fizzi (gnome, Alliance) and Rizzik (goblin, Horde).",
   FONT_BIGGER = "Larger text",
@@ -91,21 +91,21 @@ local EN = {
   VIA_VOICE = "invisible link",
   VIA_STRIP = "on-screen strip",
   -- Status of the app, in the line under the chat title (hover for the tip).
-  APP_READY = "Forever AI Companion is open and ready",
+  APP_READY = "Forever AI Companion Next is open and ready",
   APP_READY_TIP = "The app on your PC is running and has an AI set up: ask away.",
-  APP_CLOSED = "Forever AI Companion is closed: open it to get answers",
-  APP_CLOSED_TIP = "The app on your PC isn't running, so nobody will answer your questions. Open Forever AI Companion from the Start menu (or download it from its GitHub page if you don't have it yet).",
-  APP_STUCK = "Forever AI Companion isn't responding: restart it",
+  APP_CLOSED = "Forever AI Companion Next is closed: open it to get answers",
+  APP_CLOSED_TIP = "The app on your PC isn't running, so nobody will answer your questions. Open Forever AI Companion Next from the Start menu.",
+  APP_STUCK = "Forever AI Companion Next isn't responding: restart it",
   APP_STUCK_TIP = "The app stopped giving signs of life (it may have crashed or frozen). Close it from the icon next to the Windows clock, or from the Task Manager, and open it again.",
-  APP_NEED_AI = "Forever AI Companion has no AI: choose one in the app",
+  APP_NEED_AI = "Forever AI Companion Next has no AI: choose one in the app",
   APP_NEED_AI_TIP = "The app is open but doesn't have an AI to ask yet (or an API key is missing). Open its window and choose an AI.",
   APP_NEED_LOGIN = "Your AI needs you to sign in: open the app",
   APP_NEED_LOGIN_TIP = "The AI you chose (Claude Code or Codex) isn't installed or isn't signed in. Open the app's window: it shows the button to fix it.",
-  APP_PROBLEM = "Forever AI Companion has a problem: open it to see why",
+  APP_PROBLEM = "Forever AI Companion Next has a problem: open it to see why",
   APP_PROBLEM_TIP = "The app is open but can't receive questions. Its window says what's wrong.",
-  APP_RESTART_GAME = "Restart WoW to finish setting up Forever AI Companion",
+  APP_RESTART_GAME = "Restart WoW to finish setting up Forever AI Companion Next",
   APP_RESTART_GAME_TIP = "The addon was just installed or updated. WoW only sees new addon files after it is fully restarted (a /reload is not enough).",
-  APP_CHECKING = "Checking Forever AI Companion...",
+  APP_CHECKING = "Checking Forever AI Companion Next...",
   COPY_HINT = "Ctrl+C to copy",
   COPY_ANSWER = "Copy answer",
   DECIMAL = ".",
@@ -223,13 +223,13 @@ local EN = {
   PROBE_STARTED = "Testing invisible channels (%d s)...",
   PROBE_QUESTION = "Invisible channel test",
   PROBE_START_QUESTION = "Invisible channel test: start recording",
-  PROBE_NO_APP = "The app did not answer, so the channel test did not run. Is Forever AI Companion open?",
+  PROBE_NO_APP = "The app did not answer, so the channel test did not run. Is Forever AI Companion Next open?",
   PROBE_NO_API = "not available",
   PROBE_FAILED = "failed",
   PROBE_NO_VOICES = "no voices",
 
   -- /ai test-voice
-  VOICE_PREFIX = "Forever AI · invisible link:",
+  VOICE_PREFIX = "Forever AI Next · invisible link:",
   VOICE_NO_API = "the game has no C_VoiceChat.GetTtsVoices",
   VOICE_LIST_FAILED = "GetTtsVoices failed: %s",
   VOICE_ITEM = "voice %s: %s",
@@ -291,7 +291,7 @@ local EN = {
 
 local ES = {
   -- Ventana
-  WINDOW_TITLE = "Forever AI Companion",
+  WINDOW_TITLE = "Forever AI Companion Next",
   CHANGE_ASSISTANT = "Cambiar de asistente",
   CHANGE_ASSISTANT_TIP = "Elige entre Fizzi (gnoma, Alianza) y Rizzik (goblin, Horda).",
   FONT_BIGGER = "Letra más grande",
@@ -572,7 +572,7 @@ local ES = {
 
 local DE = {
   -- Fenster
-  WINDOW_TITLE = "Forever AI Companion",
+  WINDOW_TITLE = "Forever AI Companion Next",
   CHANGE_ASSISTANT = "Assistent wechseln",
   CHANGE_ASSISTANT_TIP = "Wähle zwischen Fizzi (Gnom, Allianz) und Rizzik (Goblin, Horde).",
   FONT_BIGGER = "Größere Schrift",

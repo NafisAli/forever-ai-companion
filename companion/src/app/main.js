@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { LEGACY_NAME, env, envVar } from '../config.js';
+import { DISPLAY_NAME, LEGACY_MIGRATION_ENABLED } from '../identity.js';
 import { createController, VERSION } from './controller.js';
 import { createServer, findRunning, findRunningInstance, listen, quitRunningInstance } from './server.js';
 import * as sys from './system.js';
@@ -143,7 +144,7 @@ async function main() {
   const dataOverride = envVar('DATA_DIR');
   if (sys.isPackaged()) env.dataDir = sys.appDataDir();
   if (dataOverride) env.dataDir = dataOverride;
-  const dataMigration = sys.isPackaged() && !dataOverride ? await migrateDataFolder() : 'none';
+  const dataMigration = LEGACY_MIGRATION_ENABLED && sys.isPackaged() && !dataOverride ? await migrateDataFolder() : 'none';
   fs.mkdirSync(env.dataDir, { recursive: true });
   const log = makeLogger();
   if (dataMigration !== 'none') log(`Data folder of the previous name (${LEGACY_NAME}): ${dataMigration}.`);
@@ -184,9 +185,9 @@ async function main() {
   }
 
   // Running from the install folder: move shortcuts and "start with Windows"
-  // to this exe, and clean up what the previous name left behind.
+  // to this exe, and (when enabled) clean up what the previous name left behind.
   if (sys.isPackaged() && sys.isWindows && sys.samePath(process.execPath, sys.installedExe())) {
-    if (!sys.isSandbox()) await cleanUpPreviousName(log).catch((e) => log(`Cleaning up the previous name: ${e.message}`));
+    if (LEGACY_MIGRATION_ENABLED && !sys.isSandbox()) await cleanUpPreviousName(log).catch((e) => log(`Cleaning up the previous name: ${e.message}`));
     if (await sys.getAutostart()) await sys.setAutostart(true).catch((e) => log(`Start with Windows: ${e.message}`));
     // First run of a new version: fresh shortcuts so Windows shows the current
     // icon (and, coming from before the rename, they point to this exe).
@@ -212,7 +213,7 @@ async function main() {
     quitting = true;
     controller.stop();
     tray?.stop();
-    log('Forever AI Companion closed.');
+    log(`${DISPLAY_NAME} closed.`);
     setTimeout(() => process.exit(0), 150); // lets the tray icon go away first
   };
   // Closing the window: ask, keep running next to the clock, or quit.
@@ -232,7 +233,7 @@ async function main() {
   const port = await listen(server);
   const url = `http://127.0.0.1:${port}/`;
   serverUrl = url;
-  log(`Forever AI Companion ${background ? 'running in the background' : 'open'}: ${url}`);
+  log(`${DISPLAY_NAME} ${background ? 'running in the background' : 'open'}: ${url}`);
 
   // macOS: the native app is the menu bar icon and the window.
   if (shell) {

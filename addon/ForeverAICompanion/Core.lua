@@ -9,7 +9,7 @@ local HISTORY_ANSWER_CHARS = 600
 local PENDING_TIMEOUT = 150       -- seconds
 
 local function chat(msg)
-  print("|cff66ccffForever AI:|r " .. msg)
+  print("|cff2ee59dForever AI Next:|r " .. msg)
 end
 
 function Core:FindEntry(id)
@@ -639,8 +639,8 @@ end
 
 events:SetScript("OnEvent", function(_, event, arg1)
   if event == "ADDON_LOADED" and arg1 == ADDON then
-    ForeverAICompanion_DB = ForeverAICompanion_DB or {}
-    ns.db = ForeverAICompanion_DB
+    ForeverAICompanionNext_DB = ForeverAICompanionNext_DB or {}
+    ns.db = ForeverAICompanionNext_DB
     ns.Chats:Init()
     if ns.Proactive then ns.Proactive:EnsureSettings() end
   elseif event == "PLAYER_LOGIN" then
@@ -734,6 +734,6 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
   end
 end
 
-function ForeverAICompanion_Toggle()
+function ForeverAICompanionNext_Toggle()
   ns.UI:Toggle()
 end

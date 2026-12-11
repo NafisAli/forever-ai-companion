@@ -13,18 +13,19 @@ import { execFile, spawn } from 'node:child_process';
 import * as sea from 'node:sea';
 import { fileURLToPath } from 'node:url';
 import { APP_ID, LEGACY_NAME, envVar, roamingDir } from '../config.js';
+import { BUNDLE_ID as IDENTITY_BUNDLE_ID, DISPLAY_NAME as IDENTITY_DISPLAY_NAME, EXE_NAME as IDENTITY_EXE_NAME, LEGACY_MIGRATION_ENABLED } from '../identity.js';
 import { err, t } from '../i18n.js';
 
 // Name players see (window, shortcuts, messages, start with Windows).
-export const DISPLAY_NAME = 'Forever AI Companion';
-export const EXE_NAME = 'ForeverAICompanion.exe';
+export const DISPLAY_NAME = IDENTITY_DISPLAY_NAME;
+export const EXE_NAME = IDENTITY_EXE_NAME;
 // Internal id: the data and install folders.
 export const APP_NAME = APP_ID;
 // The project's previous name: its data and install folders, its first exe,
 // shortcut and "start with Windows" entry, moved away from by main.js.
-const LEGACY_SHORTCUT = `${LEGACY_NAME}.lnk`;
+const LEGACY_SHORTCUT = LEGACY_MIGRATION_ENABLED ? `${LEGACY_NAME}.lnk` : '';
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-const RUN_VALUE = 'ForeverAICompanion';
+const RUN_VALUE = APP_ID;
 
 export const isPackaged = () => {
   try { return sea.isSea(); } catch { return false; }
@@ -32,7 +33,7 @@ export const isPackaged = () => {
 export const isWindows = process.platform === 'win32';
 export const isMac = process.platform === 'darwin';
 export const APP_BUNDLE = `${DISPLAY_NAME}.app`;
-export const BUNDLE_ID = 'io.github.lucasmenares.ForeverAICompanion';
+export const BUNDLE_ID = IDENTITY_BUNDLE_ID;
 
 const programsDir = () => path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs');
 // macOS: the user's own Applications folder (no administrator needed).
@@ -121,8 +122,10 @@ export function powershell(script, { vars = {}, sta = false, timeout = 120000 } 
 
 const SHORTCUT_PS = `
 $folder = [Environment]::GetFolderPath($env:FAIC_FOLDER)
-$old = Join-Path $folder $env:FAIC_LEGACY
-if (Test-Path $old) { Remove-Item $old -Force }
+if ($env:FAIC_LEGACY) {
+  $old = Join-Path $folder $env:FAIC_LEGACY
+  if (Test-Path $old) { Remove-Item $old -Force }
+}
 $lnk = Join-Path $folder ($env:FAIC_NAME + '.lnk')
 # A brand-new shortcut file (not an edited one) makes Explorer read the icon again.
 if (Test-Path $lnk) { Remove-Item $lnk -Force }
@@ -158,7 +161,9 @@ export async function removeShortcuts() {
   if (isMac) return;
   await powershell(`
 foreach ($f in 'Programs','Desktop') {
-  foreach ($n in @(($env:FAIC_NAME + '.lnk'), $env:FAIC_LEGACY)) {
+  $names = @($env:FAIC_NAME + '.lnk')
+  if ($env:FAIC_LEGACY) { $names += $env:FAIC_LEGACY }
+  foreach ($n in $names) {
     $p = Join-Path ([Environment]::GetFolderPath($f)) $n
     if (Test-Path $p) { Remove-Item $p -Force }
   }
@@ -186,6 +191,7 @@ export async function getAutostart() {
   if (!isWindows || !isPackaged() || isSandbox()) return null;
   const { ok } = await reg(['query', RUN_KEY, '/v', RUN_VALUE]);
   if (ok) return true;
+  if (!LEGACY_MIGRATION_ENABLED) return false;
   return (await reg(['query', RUN_KEY, '/v', LEGACY_NAME])).ok; // entry from before the rename
 }
 
@@ -195,7 +201,7 @@ export async function setAutostart(enabled) {
     return macLoginItem(enabled ? 'on' : 'off');
   }
   if (!isWindows || !isPackaged() || isSandbox()) throw err('installedOnly');
-  await reg(['delete', RUN_KEY, '/v', LEGACY_NAME, '/f']); // entry from before the rename
+  if (LEGACY_MIGRATION_ENABLED) await reg(['delete', RUN_KEY, '/v', LEGACY_NAME, '/f']); // entry from before the rename
   if (enabled) {
     await reg(['add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', `"${process.execPath}" --background`, '/f']);
   } else {

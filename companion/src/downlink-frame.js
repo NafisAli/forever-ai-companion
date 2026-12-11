@@ -22,8 +22,9 @@
 //   U+E010..U+F7FF : data bytes (8-bit/glyph, aw = 256 + byte * 64; max 6,128 bytes)
 
 import { adler32, lzwCompress } from './codec.js';
+import { FRAME_MAGIC } from './identity.js';
 
-export const MAGIC = 'FAIC';
+export const MAGIC = FRAME_MAGIC;
 export const PROTOCOL_VERSION = 1;
 export const FRAME_TYPE = Object.freeze({
   REPLY: 1,
@@ -171,11 +172,11 @@ function buildCmap(indexedGlyphs) {
 }
 
 function buildName(familyName) {
-  const psName = familyName.replace(/[^A-Za-z0-9-]/g, '') || 'FAIC';
+  const psName = familyName.replace(/[^A-Za-z0-9-]/g, '') || MAGIC;
   const entries = [
     [1, familyName],
     [2, 'Regular'],
-    [3, `1.000;FAIC;${psName}`],
+    [3, `1.000;${MAGIC};${psName}`],
     [4, `${familyName} Regular`],
     [5, 'Version 1.000'],
     [6, `${psName}-Regular`],
@@ -324,7 +325,7 @@ export function buildMetricFont(frameBytes, { familyName = 'FAICMetric' } = {}) 
   os2.writeInt16BE(0, 30);
   os2.writeUInt32BE(0x00000001, 42); // Basic Latin
   os2.writeUInt32BE(0x02000000, 46); // Private Use Area (bit 57)
-  os2.write('FAIC', 58, 'ascii');
+  os2.write(MAGIC, 58, 'ascii');
   os2.writeUInt16BE(0x0040, 62);     // REGULAR
   os2.writeUInt16BE(indexed[0].codePoint, 64);
   os2.writeUInt16BE(indexed[indexed.length - 1].codePoint, 66);
@@ -761,7 +762,7 @@ export function encodeFrames(type, payloadObj, opts = {}) {
     throw new RangeError(`maxChunks ${maxChunks} must be within 1..${MAX_CHUNKS}`);
   }
   const compress = opts.compress !== false;
-  const familyPrefix = opts.familyName || 'FAIC';
+  const familyPrefix = opts.familyName || MAGIC;
   const limits = { compress, maxWireLen, maxRawLen };
 
   if (type !== FRAME_TYPE.REPLY) {
