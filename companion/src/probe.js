@@ -9,13 +9,12 @@ import { env } from './config.js';
 // AZIA / AzerothIA: what an addon from before the rename writes (it may still
 // be loaded in a game that was running when the app updated).
 const MARKER = /(?:FAIC|AZIA)-PROBE-(\d+)/g;
-const SLOT_DISABLED = /(?:ForeverAICompanion|AzerothIA)_S50\s*:\s*disabled/i;
 
 function listDir(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
 }
 
-// Files the client could write: Config.wtf, chat log, macro caches, addon lists.
+// Files the client could write: Config.wtf, chat log, macro caches.
 export function candidateFiles(wowDir) {
   const files = [
     { kind: 'cvar', file: path.join(wowDir, 'WTF', 'Config.wtf') },
@@ -30,7 +29,6 @@ export function candidateFiles(wowDir) {
       for (const ch of listDir(path.join(accDir, realm.name)).filter((d) => d.isDirectory())) {
         const chDir = path.join(accDir, realm.name, ch.name);
         files.push({ kind: 'macro', file: path.join(chDir, 'macros-cache.txt') });
-        files.push({ kind: 'addons', file: path.join(chDir, 'AddOns.txt') });
         files.push({ kind: 'cvar', file: path.join(chDir, 'config-cache.wtf') });
       }
     }
@@ -78,9 +76,8 @@ export function startProbeMonitor({ wowDir, log = () => {}, intervalMs = 500, ac
         text = buf.toString('latin1');
       } catch { continue; }
       const tokens = [...text.matchAll(MARKER)].map((m) => m[1]);
-      const slotDisabled = kind === 'addons' && SLOT_DISABLED.test(text);
-      if (tokens.length || slotDisabled) {
-        const ev = { kind, file, time: t, tokens: [...new Set(tokens)], slotDisabled };
+      if (tokens.length) {
+        const ev = { kind, file, time: t, tokens: [...new Set(tokens)] };
         events.push(ev);
         log(`Channel test: marked change in ${path.basename(file)} (${kind})`);
       }
@@ -149,7 +146,6 @@ $one = @(Get-ChildItem 'HKLM:\\SOFTWARE\\Microsoft\\Speech_OneCore\\Voices\\Toke
 
 const NAMES = {
   cvar: 'Custom setting variable (Config.wtf)',
-  addons: 'Addon list (AddOns.txt)',
   macro: 'Macro (macros-cache.txt)',
   chat: 'Chat log (WoWChatLog.txt)',
 };
@@ -164,8 +160,7 @@ export async function probeReport(probe, monitor) {
   const channels = {};
   for (const kind of Object.keys(NAMES)) {
     const at = (actions[kind] || 0) * 1000;
-    const hit = monitor.events.find((e) => e.kind === kind && e.time >= at - 2000 &&
-      (kind === 'addons' ? e.slotDisabled : e.tokens.includes(String(probe.token))));
+    const hit = monitor.events.find((e) => e.kind === kind && e.time >= at - 2000 && e.tokens.includes(String(probe.token)));
     channels[kind] = {
       api: probe.results?.[kind] ?? 'not tested',
       works: Boolean(hit),

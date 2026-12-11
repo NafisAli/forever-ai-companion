@@ -1,19 +1,19 @@
 // Receives Forever AI Companion requests from the game, asks the AI, and delivers the
-// answer back to the addon.
+// answer back to the addon over Metric Font (.ttf) Downlink frames.
 //
-// Requests arrive as a strip of cells drawn by the addon. They are read
-//  - straight from the screen (screen-reader.js), the normal way; or
-//  - from screenshots in WoW's Screenshots folder (older addon versions).
+// Requests arrive via:
+//  - the silent voice (voice-inbox.js)
+//  - the Pixel Strip read straight from the screen (screen-reader.js)
+//  - screenshots in WoW's Screenshots folder (older addon versions)
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROACTIVE_KINDS, wowPaths } from './config.js';
 import { decodeImage } from './image.js';
 import { GridUnreadableError, decodeGrid } from './grid.js';
-import { publishInbox, resetSignals, ringSignal } from './inbox.js';
+import { createDownlink } from './downlink.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from './prompt.js';
 import { guideFreshness } from './guide.js';
 import { ask, canSearch, closeProviderSessions } from './providers.js';
-import { loadState, saveState } from './state.js';
 import { loadContextCache, resolveContext, saveContextCache } from './context-cache.js';
 import { startScreenReader } from './screen-reader.js';
 import { probeReport, startProbeMonitor } from './probe.js';
@@ -38,39 +38,32 @@ export function readRequest(file) {
 }
 
 export async function handleRequest(req, {
-  cfg, paths, state, system, save = saveState, log = () => {}, onEvent = () => {},
+  cfg, downlink, system, log = () => {}, onEvent = () => {},
   contextCache = {}, saveCache = () => {}, probeMonitor = null,
 }) {
-  if (state.processed.includes(req.id)) return null;
-  state.processed.push(req.id);
+  if (downlink.isProcessed(req.id)) return null;
+  downlink.markProcessed(req.id);
 
-  if (req.resetSignals) {
-    resetSignals(paths, cfg);
-    state.nextSig = 1;
+  if (req.downlink) {
+    downlink.syncCursor(req.downlink);
   }
-  state.nextSig = Math.max(state.nextSig, Number(req.sig) || 1);
 
   // Fill in the sections the addon skipped because they did not change.
   const sentNow = Object.keys(req.context || {});
   const missing = resolveContext(req, contextCache);
   saveCache(contextCache);
-  const extra = {};
   if (missing.length) {
     log(`Missing from the cache: ${missing.join(', ')}. Asking the addon to resend everything.`);
-    extra.resync = Math.floor(Date.now() / 1000);
+    downlink.sendControl({ kind: 'resync', resync: Math.floor(Date.now() / 1000) });
   }
+
+  const lang = playerLang({ lang: req.lang, client: req.context?.client });
 
   // Which moments are on is decided in the game (Options → AddOns). The app
   // only refuses a kind it does not know. The game removes a skipped tip.
   if (req.proactive !== undefined && !PROACTIVE_KINDS.includes(req.proactive?.kind)) {
     log(`Proactive tip dropped (${req.proactive?.kind ?? '?'} is not a known moment).`);
-    state.answers.push({ id: req.id, ok: false, answer: '', skipped: true });
-    publishInbox(paths, cfg, state.answers, extra);
-    if (state.nextSig <= cfg.signals) {
-      ringSignal(paths, state.nextSig);
-      state.nextSig++;
-    }
-    save(state);
+    downlink.sendReply({ id: req.id, ok: false, text: '', skipped: true }, { lang });
     return null;
   }
 
@@ -95,38 +88,40 @@ export async function handleRequest(req, {
     // first asks the app to start watching the game's files (probeStart).
     const { text, model, usage } = req.probeStart && probeMonitor
       ? (probeMonitor.activate(), {
-        text: runInLang(playerLang({ lang: req.lang, client: req.context?.client }), () => t('probeRecording')), model: 'prueba de canales',
+        text: runInLang(lang, () => t('probeRecording')), model: 'prueba de canales',
       })
       : req.probe && probeMonitor
       ? { ...(await probeReport(req.probe, probeMonitor)), model: 'prueba de canales' }
-      : await runInLang(playerLang({ lang: req.lang, client: req.context?.client }), () => ask(cfg, typeof system === 'function' ? system(req) : system, buildMessages(req), req));
-    answer = { id: req.id, ok: true, answer: cleanAnswer(text) || t('emptyAnswer'), model };
+      : await runInLang(lang, () => ask(cfg, typeof system === 'function' ? system(req) : system, buildMessages(req), req));
+    const replyText = cleanAnswer(text) || runInLang(lang, () => t('emptyAnswer'));
+    answer = { id: req.id, ok: true, text: replyText, answer: replyText, model };
     // Tokens the answer used, shown in the game under the answer.
     if (usage) answer.tokens = { i: usage.input, c: usage.cached, o: usage.output };
     const spent = usage ? `, ${usage.input + usage.output} tokens (${usage.input} read, ${usage.cached} cached, ${usage.output} written)` : '';
     log(`Respuesta (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
   } catch (e) {
-    answer = { id: req.id, ok: false, answer: `Error: ${e.message}` };
+    const errText = `Error: ${e.message}`;
+    answer = { id: req.id, ok: false, text: errText, answer: errText };
     log(`Error: ${e.message}`);
   }
   onEvent({ type: 'answer', id: req.id, who, question: req.question, ok: answer.ok, answer: plainAnswer(answer.answer), tokens: answer.tokens || null });
 
-  state.answers.push(answer);
-  publishInbox(paths, cfg, state.answers, extra);
-  if (state.nextSig <= cfg.signals) {
-    ringSignal(paths, state.nextSig);
-    state.nextSig++;
-  }
-  save(state);
+  downlink.sendReply({
+    id: answer.id,
+    ok: answer.ok,
+    text: answer.text,
+    ...(answer.model ? { model: answer.model } : {}),
+    ...(answer.tokens ? { tokens: answer.tokens } : {}),
+  }, { lang });
   return answer;
 }
 
-// Starts listening. Returns { stop() }.
+// Starts listening. Returns { stop(), enqueue() }.
 // guides: { current() -> newest Forever guide, onPatch() -> look for a newer one }.
-export function startWatcher({ cfg, wowDir, log = () => {}, onEvent = () => {}, screenReader = true, guides = null }) {
+export function startWatcher({ cfg, wowDir, downlink: injectedDownlink = null, log = () => {}, onEvent = () => {}, screenReader = true, voiceInbox = true, guides = null }) {
   const paths = wowPaths(wowDir);
   fs.mkdirSync(paths.screenshots, { recursive: true });
-  const state = loadState();
+  const downlink = injectedDownlink || createDownlink({ wowDir, log });
   // The personality depends on the assistant the player picked (req.assistant).
   const knowledge = loadKnowledge();
   const system = (req) => {
@@ -146,26 +141,37 @@ export function startWatcher({ cfg, wowDir, log = () => {}, onEvent = () => {}, 
   const probeMonitor = startProbeMonitor({ wowDir, log });
 
   // One request at a time, whatever the source.
+  // CONTROL(ack) is emitted immediately on receipt, BEFORE awaiting earlier turns.
   let queue = Promise.resolve();
+  const queuedIds = new Set();
   const enqueue = (req) => {
+    if (req.downlink) downlink.syncCursor(req.downlink);
+    if (!downlink.isProcessed(req.id) && !queuedIds.has(req.id)) {
+      queuedIds.add(req.id);
+      try {
+        downlink.sendControl({ kind: 'ack', id: req.id });
+      } catch (e) {
+        log(`Could not send ack: ${e.message}`);
+      }
+    }
     queue = queue
       .then(() => handleRequest(req, {
-        cfg, paths, state, system, log, onEvent, contextCache, saveCache: saveContextCache, probeMonitor,
+        cfg, downlink, system, log, onEvent, contextCache, saveCache: saveContextCache, probeMonitor,
       }))
-      .catch((e) => log(`Error: ${e.message}`));
+      .catch((e) => log(`Error: ${e.message}`))
+      .finally(() => queuedIds.delete(req.id));
     return queue;
   };
 
   // A request we saw but could not read: tell the addon so the question
   // shows an error instead of "thinking..." forever.
   const reportFailure = (message) => {
-    state.failure = { at: Math.floor(Date.now() / 1000), message };
-    publishInbox(paths, cfg, state.answers, { failedAt: state.failure.at, failMessage: message });
-    if (state.nextSig <= cfg.signals) {
-      ringSignal(paths, state.nextSig);
-      state.nextSig++;
+    const failedAt = Math.floor(Date.now() / 1000);
+    try {
+      downlink.sendControl({ kind: 'failed', failedAt, message });
+    } catch (e) {
+      log(`Could not report read failure: ${e.message}`);
     }
-    saveState(state);
     onEvent({ type: 'problem', message });
   };
 
@@ -198,17 +204,19 @@ export function startWatcher({ cfg, wowDir, log = () => {}, onEvent = () => {}, 
     })
     : null;
 
-  // Invisible channel: the silent Windows voice.
-  const voice = startVoiceInbox({
-    log,
-    onPayload: (payload) => {
-      try {
-        enqueue(parseRequest(payload));
-      } catch (e) {
-        log(`Invalid voice request: ${e.message}`);
-      }
-    },
-  });
+  // Invisible channel: the silent Windows/macOS voice.
+  const voice = voiceInbox
+    ? startVoiceInbox({
+      log,
+      onPayload: (payload) => {
+        try {
+          enqueue(parseRequest(payload));
+        } catch (e) {
+          log(`Invalid voice request: ${e.message}`);
+        }
+      },
+    })
+    : null;
 
   // Screenshots (older addon versions).
   const seen = new Set();
@@ -251,11 +259,12 @@ export function startWatcher({ cfg, wowDir, log = () => {}, onEvent = () => {}, 
   poll();
 
   return {
+    enqueue,
     stop: () => {
       clearInterval(timer);
       if (reader) reader.stop();
       probeMonitor.stop();
-      voice.stop();
+      if (voice) voice.stop();
       closeProviderSessions().catch(() => {});
     },
   };

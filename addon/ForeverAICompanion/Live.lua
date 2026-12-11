@@ -1,337 +1,570 @@
--- Companion -> game transport, without /reload.
--- The installer creates SLOTS LoadOnDemand addons (ForeverAICompanion_S01..). Each
--- contains Inbox.lua, which the companion rewrites with the latest answers.
--- LoadAddOn() reads the file from disk, so loading a not-yet-used slot
--- delivers fresh data. Each slot can only be loaded once per UI session.
+-- Companion -> game Metric Font (.ttf) Downlink transport (zero /reload).
 --
--- To know *when* to load a slot, the companion "rings" signal files
--- sig/NNN.wav: an empty file cannot be played, a short silent WAV can.
--- WoW only sees files that existed at startup, so all of them are created
--- empty by the installer and only their content changes afterwards.
+-- Pure fresh-FontString .ttf self-signaling over one unified sequential stream
+-- (Interface\AddOns\ForeverAICompanion\slots\0001.ttf..2000.ttf) carrying both
+-- REPLY frames (type = 1) and Control Frames (type = 2: status, ack, failed,
+-- resync), plus a static Sentinel Font (slots\sentinel.ttf) probed once on login.
 --
--- Some games refuse an empty file right away, but macOS and some Windows
--- clients say yes to any file that exists, and an empty one stops at once.
--- So wherever C_Sound.IsPlaying exists the files are played and checked a
--- moment later ("deferred" checks, see Live:Probe and Live:Calibrate).
--- Trusting the first answer took every signal as rung and used up the
--- mailboxes in a few questions.
+-- Five-state poller keeps non-GC'd FontString creation minimal while working
+-- identically when muted, under audio Error 13, and in active combat:
+--   AWAITING_ACK     : 0.25 s cadence until CONTROL(ack) arrives
+--   AWAITING_REPLY   : 0.5 s for first 30 s, then 1.0 s until REPLY FIN = 1
+--   BURST_DRAIN      : 0 ms kick + 0.1 s follow-up across filled slots; exits
+--                      after 2 consecutive empty polls
+--   WINDOW_OPEN_IDLE : immediate 2-poll on UI:OnShow, then 3.0 s while shown
+--   BACKGROUND_IDLE  : 0 polling (startup drain + on-demand Proactive / /ai inbox)
 local _, ns = ...
 
 local Live = {}
 ns.Live = Live
 
-Live.SLOTS = 50
-Live.SIGNALS = 500
-local TICK = 2
-local SIG_PATH = "Interface\\AddOns\\ForeverAICompanion\\sig\\%03d.wav"
-local OK_PATH = "Interface\\AddOns\\ForeverAICompanion\\sig\\ok.wav"
--- Seconds after sending at which a slot is loaded anyway.
-local SCHEDULE_NO_SOUND = { 8, 20, 40, 75, 120, 240 } -- sound disabled: no signals
-local SCHEDULE_SAFETY = { 90, 240 }                   -- signals on: only as a safety net
--- App status (see Live:CheckApp).
-local STATUS_PATH = "Interface\\AddOns\\ForeverAICompanion\\sig\\%s.wav"
-local APP_TICK = 2  -- the app switches its beat every 3 s: check faster than that
-local STALE = 15    -- seconds without a switch: the app stopped (crashed or frozen)
-local REASONS = { "need-ai", "need-login", "problem" }
+Live.POOL_SIZE = 2000
+Live.SLOT_PATH = "Interface\\AddOns\\ForeverAICompanion\\slots\\%04d.ttf"
+Live.SENTINEL_PATH = "Interface\\AddOns\\ForeverAICompanion\\slots\\sentinel.ttf"
 
-local LoadAddOn = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
-local IsAddOnLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-local EnableAddOn = (C_AddOns and C_AddOns.EnableAddOn) or EnableAddOn
+Live.CADENCE_AWAITING_ACK = 0.25
+Live.CADENCE_AWAITING_REPLY_FAST = 0.5
+Live.CADENCE_AWAITING_REPLY_SLOW = 1.0
+Live.REPLY_FAST_WINDOW = 30
+Live.CADENCE_BURST_FOLLOWUP = 0.1
+Live.CADENCE_WINDOW_IDLE = 3.0
+Live.SLOT1_PROBE_DELAY = 0.15
 
-local function playable(path)
-  local ok, willPlay, handle = pcall(PlaySoundFile, path, "Master")
-  if ok and willPlay then
-    if handle and StopSound then StopSound(handle) end
-    return true
+Live.STALE = 660        -- 11 min (2 x 5 min keepalive + 60 s grace)
+Live.LOGIN_GRACE = 15   -- 15 s startup grace window before "checking" -> "closed"
+
+local VALID_LIVE_STATES = {
+  ready = true,
+  ["need-ai"] = true,
+  ["need-login"] = true,
+  problem = true,
+}
+
+-- Injectable test seam (fengari unit tests):
+--   slotReader(fontPath, cb) -> calls cb({ status = "empty"|"ok"|"error", frame?, err? })
+--   sentinelProbe(fontPath)  -> returns boolean
+--   clock = { getTime = fn, epoch = fn, after = fn }
+function Live:SetHooks(opts)
+  opts = opts or {}
+  if opts.slotReader ~= nil then self.slotReader = opts.slotReader end
+  if opts.sentinelProbe ~= nil then self.sentinelProbe = opts.sentinelProbe end
+  if opts.clock ~= nil then self.clock = opts.clock end
+end
+
+function Live:Now()
+  if self.clock and self.clock.getTime then return self.clock.getTime() end
+  return GetTime and GetTime() or 0
+end
+
+function Live:Epoch()
+  if self.clock and self.clock.epoch then return self.clock.epoch() end
+  return time and time() or 0
+end
+
+function Live:After(delay, fn)
+  if self.clock and self.clock.after then
+    self.clock.after(delay, fn)
+    return
+  end
+  if C_Timer and C_Timer.After then
+    C_Timer.After(delay, fn)
+  end
+end
+
+function Live:SlotPath(index)
+  return string.format(self.SLOT_PATH, index)
+end
+
+function Live:ReadSlot(fontPath, cb)
+  if self.slotReader then
+    self.slotReader(fontPath, cb)
+    return
+  end
+  if ns.DownlinkCodec and ns.DownlinkCodec.ReadSlotAsync then
+    ns.DownlinkCodec:ReadSlotAsync(fontPath, cb)
+    return
+  end
+  cb({ status = "empty" })
+end
+
+function Live:ProbeSentinel()
+  if self.sentinelProbe then
+    return self.sentinelProbe(self.SENTINEL_PATH) and true or false
+  end
+  if ns.DownlinkCodec and ns.DownlinkCodec.TryLoadFont then
+    return ns.DownlinkCodec:TryLoadFont(self.SENTINEL_PATH) ~= nil
   end
   return false
 end
 
-local IsPlaying = C_Sound and C_Sound.IsPlaying
-local DEFERRED_DELAY = 0.01 -- next frame: an empty file has stopped, a real one plays on
+function Live:FontStringCount()
+  return (ns.DownlinkCodec and ns.DownlinkCodec.fontStringCount) or 0
+end
 
--- Plays every path and calls cb({ [path] = true / false }): whether it really
--- plays. Right away where the game refuses empty files; a moment later where
--- it doesn't (Live.deferred). Every sound is stopped.
-function Live:Probe(paths, cb)
-  local results, handles, waiting = {}, {}, false
-  for _, path in ipairs(paths) do
-    local ok, willPlay, handle = pcall(PlaySoundFile, path, "Master")
-    if not (ok and willPlay) then
-      results[path] = false
-    elseif self.deferred and handle then
-      handles[path] = handle
-      waiting = true
-    else
-      results[path] = true
-      if handle and StopSound then StopSound(handle) end
-    end
-  end
-  if not waiting then return cb(results) end
-  C_Timer.After(DEFERRED_DELAY, function()
-    for path, handle in pairs(handles) do
-      local ok, playing = pcall(IsPlaying, handle)
-      results[path] = (ok and playing) and true or false
-      if StopSound then StopSound(handle) end
-    end
-    cb(results)
+function Live:CancelTimer()
+  self.timerToken = (self.timerToken or 0) + 1
+end
+
+function Live:Schedule(delay)
+  if self:IsStopped() then return end
+  self.timerToken = (self.timerToken or 0) + 1
+  local tok = self.timerToken
+  self:After(delay, function()
+    if self.timerToken ~= tok then return end
+    self:RunPoll()
   end)
 end
 
--- How this game tells an empty sound file from a real one. Without a way to
--- tell (a Mac game with no C_Sound.IsPlaying) the signals are not used:
--- mailboxes are opened on a timer instead. The deferred check is used
--- wherever C_Sound.IsPlaying exists, not only on a Mac: some Windows clients
--- also say yes to an empty file (willPlay = true, and it stops at once).
-function Live:Calibrate()
-  local mac = IsMacClient and IsMacClient() or false
-  self.deferred = IsPlaying ~= nil
-  self.noSignals = mac and IsPlaying == nil
+function Live:FlushDrainCallbacks()
+  local cbs = self.drainCallbacks
+  if not cbs or #cbs == 0 then return end
+  self.drainCallbacks = {}
+  local state = self:AppState()
+  for _, cb in ipairs(cbs) do
+    pcall(cb, state)
+  end
 end
 
-local function slotName(i)
-  return string.format("ForeverAICompanion_S%02d", i)
+function Live:SetAppState(state, detail, provider, version)
+  local app = self.app or { state = "checking" }
+  self.app = app
+  local beforeState = app.state
+  local beforeDetail = app.detail
+  app.state = state
+  app.detail = detail
+  if provider ~= nil then app.provider = provider end
+  if version ~= nil then app.version = version end
+  if ns.db and state ~= "checking" and state ~= "restart" then
+    ns.db.lastAppState = state
+    ns.db.lastAppDetail = detail
+  end
+  if (app.state ~= beforeState or app.detail ~= beforeDetail) and ns.UI and ns.UI.RefreshStatusBar then
+    ns.UI:RefreshStatusBar()
+  end
+end
+
+function Live:EvaluateLiveness()
+  local app = self.app
+  if not app then return end
+  if app.state == "restart" or app.state == "closed" then return end
+  local epoch = self:Epoch()
+  local now = self:Now()
+  if self.hasFreshFrame and self.lastFrameTs then
+    if epoch - self.lastFrameTs > self.STALE then
+      self:SetAppState("stuck", nil)
+    end
+  elseif app.state == "checking" and self.loginAt and (now - self.loginAt) >= self.LOGIN_GRACE then
+    self:SetAppState("closed", nil)
+  end
+end
+
+-- "checking" | "ready" | "closed" | "stuck" | "need-ai" | "need-login" | "problem" | "restart"
+function Live:AppState()
+  self:EvaluateLiveness()
+  return (self.app and self.app.state) or "checking"
+end
+
+function Live:AppDetail()
+  return self.app and self.app.detail or nil
+end
+
+function Live:IsStopped()
+  if self.stopped then return true end
+  if self.app and self.app.state == "restart" then return true end
+  if ns.db and (ns.db.nextSlot or 1) > self.POOL_SIZE then return true end
+  return false
+end
+
+function Live:TriggerExhausted(detail)
+  local msg = detail or (ns.L and ns.L.SLOTS_EXHAUSTED) or "Restart WoW to continue."
+  self.stopped = true
+  self:CancelTimer()
+  self.pollState = "BACKGROUND_IDLE"
+  self:SetAppState("restart", msg)
+  if ns.UI and ns.UI.SetStatus then
+    ns.UI:SetStatus("|cffff6060" .. msg .. "|r")
+  end
+end
+
+function Live:ComputeSteadyState()
+  if self:IsStopped() then return "BACKGROUND_IDLE", nil end
+  local hasPending = ns.Core and ns.Core.HasPending and ns.Core:HasPending() or false
+  local hasUnacked = ns.Core and ns.Core.HasUnackedPending and ns.Core:HasUnackedPending() or false
+  if hasUnacked then
+    return "AWAITING_ACK", self.CADENCE_AWAITING_ACK
+  end
+  if hasPending then
+    local base = self.ackAt or self.sentAt or self:Now()
+    local cadence = (self:Now() - base) < self.REPLY_FAST_WINDOW
+      and self.CADENCE_AWAITING_REPLY_FAST
+      or self.CADENCE_AWAITING_REPLY_SLOW
+    return "AWAITING_REPLY", cadence
+  end
+  if ns.UI and ns.UI.IsShown and ns.UI:IsShown() then
+    return "WINDOW_OPEN_IDLE", self.CADENCE_WINDOW_IDLE
+  end
+  return "BACKGROUND_IDLE", nil
+end
+
+function Live:TransitionToSteady()
+  local nextState, delay = self:ComputeSteadyState()
+  self.pollState = nextState
+  self.burstEmpty = 0
+  if delay then
+    self:Schedule(delay)
+  else
+    self:CancelTimer()
+  end
+end
+
+function Live:EnterBurstDrain(immediate)
+  if self:IsStopped() then
+    self:FlushDrainCallbacks()
+    return
+  end
+  self.pollState = "BURST_DRAIN"
+  self.burstEmpty = 0
+  if not self.reading then
+    self:Schedule(immediate and 0 or self.CADENCE_BURST_FOLLOWUP)
+  end
+end
+
+-- Dispatches one verified Downlink Frame (REPLY or CONTROL) and advances nextSlot.
+function Live:DispatchFrame(frame)
+  if type(frame) ~= "table" then return end
+  local db = ns.db
+  local payload = frame.payload
+  local typeReply = ns.DownlinkCodec and ns.DownlinkCodec.TYPE_REPLY or 1
+  local typeControl = ns.DownlinkCodec and ns.DownlinkCodec.TYPE_CONTROL or 2
+
+  if type(payload) == "table" and payload.gen ~= nil then
+    if frame.type == typeControl or frame.seq == 0 then
+      db.poolGen = payload.gen
+    end
+  end
+
+  db.nextSlot = (db.nextSlot or 1) + 1
+
+  if frame.type == typeControl and type(payload) == "table" then
+    local epoch = self:Epoch()
+    local ts = tonumber(payload.ts)
+    local isFresh = (not ts) or ((epoch - ts) <= self.STALE)
+    if isFresh then
+      self.hasFreshFrame = true
+      self.lastFrameTs = ts or epoch
+      db.lastFrameTs = self.lastFrameTs
+    end
+
+    local kind = payload.kind
+    if kind == "status" then
+      local st = payload.state
+      if st == "restart" then
+        self:TriggerExhausted(payload.detail)
+      elseif st == "closed" then
+        self.hasFreshFrame = false
+        self:SetAppState("closed", payload.detail, payload.provider, payload.version)
+      elseif isFresh and VALID_LIVE_STATES[st] then
+        self:SetAppState(st, payload.detail, payload.provider, payload.version)
+      end
+    elseif kind == "ack" then
+      if isFresh and self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
+        self:SetAppState("ready", nil)
+      end
+      if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
+    elseif kind == "failed" then
+      if isFresh and self.app and (self.app.state == "checking" or self.app.state == "stuck") then
+        self:SetAppState("ready", nil)
+      end
+      if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
+    elseif kind == "resync" then
+      if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
+    end
+    -- Unknown Control Frame kinds are safely ignored while keeping lastFrameTs & nextSlot updated.
+  elseif frame.type == typeReply then
+    local epoch = self:Epoch()
+    self.hasFreshFrame = true
+    self.lastFrameTs = epoch
+    db.lastFrameTs = epoch
+    if self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
+      self:SetAppState("ready", nil)
+    end
+    if self.reassembler then
+      local res = self.reassembler:Push(frame)
+      if res.status == "complete" then
+        if ns.Core and ns.Core.ApplyReply then ns.Core:ApplyReply(res.reply) end
+      elseif res.status == "error" then
+        self.lastError = res.err or "reassembly_error"
+      end
+    end
+  end
+
+  if not self.stopped and (db.nextSlot or 1) > self.POOL_SIZE then
+    self:TriggerExhausted()
+  end
+end
+
+function Live:RunPoll()
+  self:EvaluateLiveness()
+  if ns.Core and ns.Core.HasPending then ns.Core:HasPending() end
+  if ns.UI and ns.UI.IsShown and ns.UI:IsShown() and ns.UI.RefreshStatusBar then
+    ns.UI:RefreshStatusBar()
+  end
+
+  if self:IsStopped() then
+    self:CancelTimer()
+    self:FlushDrainCallbacks()
+    return
+  end
+  if self.reading then return end
+
+  local db = ns.db
+  local slot = db.nextSlot or 1
+  if slot > self.POOL_SIZE then
+    self:TriggerExhausted()
+    self:FlushDrainCallbacks()
+    return
+  end
+
+  self.reading = true
+  self:ReadSlot(self:SlotPath(slot), function(res)
+    self.reading = false
+    if self:IsStopped() then
+      self:FlushDrainCallbacks()
+      return
+    end
+
+    if res and res.status == "ok" and res.frame then
+      self.burstEmpty = 0
+      self:DispatchFrame(res.frame)
+      if self:IsStopped() then
+        self:FlushDrainCallbacks()
+      else
+        self:EnterBurstDrain(true)
+      end
+      return
+    end
+
+    if res and res.status == "error" then
+      -- Poisoned slot: log diagnostic, drop partial reassembly, and advance past
+      -- the cached slot (never retry in place).
+      self.lastError = res.err or "slot_error"
+      self.poisonedSlots = (self.poisonedSlots or 0) + 1
+      if self.reassembler then self.reassembler:AbortPending(res.err) end
+      db.nextSlot = (db.nextSlot or 1) + 1
+      if db.nextSlot > self.POOL_SIZE then
+        self:TriggerExhausted()
+        self:FlushDrainCallbacks()
+      else
+        self:EnterBurstDrain(true)
+      end
+      return
+    end
+
+    -- Slot is empty.
+    if self.pollState == "BURST_DRAIN" then
+      self.burstEmpty = (self.burstEmpty or 0) + 1
+      if self.burstEmpty < 2 then
+        self:Schedule(self.CADENCE_BURST_FOLLOWUP)
+      else
+        self:TransitionToSteady()
+        self:FlushDrainCallbacks()
+      end
+    else
+      self:TransitionToSteady()
+      self:FlushDrainCallbacks()
+    end
+  end)
+end
+
+-- Startup Slot-1 poolGen Downlink Cursor sync (2-poll probe: 0 ms + 0.15 s).
+function Live:HandleSlot1ProbeFrame(frame)
+  local db = ns.db
+  local frameGen = frame and frame.payload and frame.payload.gen
+  if frameGen ~= nil and frameGen ~= db.poolGen then
+    -- Pool was reset under a new generation: reset cursor to Slot 1, dispatch
+    -- Slot 1 immediately, and burst-drain forward.
+    db.nextSlot = 1
+    db.poolGen = frameGen
+    db.lastFrameTs = nil
+    db.lastAppState = nil
+    db.lastAppDetail = nil
+    self.stopped = false
+    self:DispatchFrame(frame)
+    if not self:IsStopped() then
+      self:EnterBurstDrain(true)
+    end
+    return
+  end
+
+  -- Same generation (/reload or alt relog): preserve db.nextSlot and burst-drain.
+  if db.lastFrameTs and (self:Epoch() - db.lastFrameTs) <= self.STALE
+    and db.lastAppState and db.lastAppState ~= "checking" and db.lastAppState ~= "restart"
+  then
+    self.lastFrameTs = db.lastFrameTs
+    self.hasFreshFrame = db.lastAppState ~= "closed"
+    self:SetAppState(db.lastAppState, db.lastAppDetail)
+  end
+  if (db.nextSlot or 1) > self.POOL_SIZE then
+    self:TriggerExhausted()
+    return
+  end
+  self:EnterBurstDrain(true)
+end
+
+function Live:RunSlot1StartupProbe(initToken)
+  local db = ns.db
+  local path1 = self:SlotPath(1)
+  local function probe(attempt)
+    if self.initToken ~= initToken or self:IsStopped() then return end
+    self.reading = true
+    self:ReadSlot(path1, function(res)
+      self.reading = false
+      if self.initToken ~= initToken or self:IsStopped() then return end
+      if res and res.status == "ok" and res.frame then
+        self:HandleSlot1ProbeFrame(res.frame)
+        return
+      end
+      if res and res.status == "empty" then
+        if attempt == 1 then
+          self:After(self.SLOT1_PROBE_DELAY, function() probe(2) end)
+          return
+        end
+        -- Slot 1 empty after 2 polls: pool was reset while WoW was closed.
+        db.nextSlot = 1
+        db.poolGen = nil
+        db.lastFrameTs = nil
+        db.lastAppState = nil
+        db.lastAppDetail = nil
+        self.stopped = false
+        self:TransitionToSteady()
+        self:FlushDrainCallbacks()
+        return
+      end
+      -- Corrupt Slot 1: log diagnostic and proceed with existing cursor.
+      self.lastError = (res and res.err) or "slot1_error"
+      if (db.nextSlot or 1) > self.POOL_SIZE then
+        self:TriggerExhausted()
+      else
+        self:EnterBurstDrain(true)
+      end
+    end)
+  end
+  self:After(0, function() probe(1) end)
 end
 
 function Live:Init()
   local db = ns.db
-  db.nextSig = db.nextSig or 1
-  self.failed = {}
-  self:Calibrate()
-  self.soundOK = playable(OK_PATH) and not self.noSignals
-  -- Skip signals that were rung while we were offline / before a /reload.
-  if self.soundOK and not db.sigWait then
-    if self.deferred then
-      self:SkipRung()
-    else
-      while db.nextSig <= self.SIGNALS and playable(SIG_PATH:format(db.nextSig)) do
-        db.nextSig = db.nextSig + 1
-      end
-    end
+  db.nextSlot = db.nextSlot or 1
+  self.initToken = (self.initToken or 0) + 1
+  local initToken = self.initToken
+
+  self:CancelTimer()
+  self.stopped = false
+  self.reading = false
+  self.burstEmpty = 0
+  self.pollState = "BACKGROUND_IDLE"
+  self.loginAt = self:Now()
+  self.lastFrameTs = nil
+  self.hasFreshFrame = false
+  self.sentAt = nil
+  self.ackAt = nil
+  self.lastError = nil
+  self.poisonedSlots = 0
+  self.drainCallbacks = {}
+  self.app = { state = "checking", detail = nil, provider = nil, version = nil }
+  if ns.DownlinkCodec and ns.DownlinkCodec.NewReassembler then
+    self.reassembler = ns.DownlinkCodec.NewReassembler({ now = function() return self:Now() end })
   end
-  -- Pick up anything answered while we were away.
-  if ns.Core:HasPending() then self:LoadNextSlot() end
-  C_Timer.NewTicker(TICK, function() Live:Tick() end)
-  -- Is the app open and ready? Checked while the window is open (it opening
-  -- checks right away, see UI.lua).
-  C_Timer.NewTicker(APP_TICK, function()
-    if ns.UI:IsShown() then Live:CheckApp() end
+
+  if not self:ProbeSentinel() then
+    self.stopped = true
+    self:SetAppState("restart", nil)
+    return
+  end
+
+  self:After(self.LOGIN_GRACE, function()
+    if self.initToken == initToken then self:EvaluateLiveness() end
   end)
-end
 
--- The same skip, one signal per check (deferred checks take a frame each).
--- Signals are not used for slots until it is done.
-function Live:SkipRung()
-  local db = ns.db
-  self.scanning = true
-  local function step()
-    if db.nextSig > self.SIGNALS then self.scanning = false return end
-    local path = SIG_PATH:format(db.nextSig)
-    self:Probe({ path }, function(r)
-      if r[path] then
-        db.nextSig = db.nextSig + 1
-        step()
-      else
-        self.scanning = false
-      end
-    end)
-  end
-  step()
-end
-
--- App status ------------------------------------------------------------------
--- The app keeps a few more sound files in sig/ (see companion/src/beacon.js),
--- created by the installer like the signals:
---   st.wav         always plays: these files existed when the game started.
---   beat1, beat2   while the app runs it switches every few seconds which one
---                  plays; both are silent once it is closed.
---   need-ai, need-login, problem
---                  at most one plays: why the app can't answer yet.
-
--- "checking" | "ready" | "closed" | "stuck" | "need-ai" | "need-login" |
--- "problem" | "restart" (files newer than the game) | "nosound" (can't
--- check) | "unknown" (this game doesn't notice files going silent).
-function Live:AppState()
-  return self.app and self.app.state or "checking"
-end
-
-local STATUS_FILES = { "ok", "st", "beat1", "beat2", "need-ai", "need-login", "problem" }
-
--- Checks the status files (at once, or a moment later on a Mac) and updates
--- the state. Returns the state known so far.
-function Live:CheckApp()
-  if self.checkingApp then return self:AppState() end
-  local paths = {}
-  for i, name in ipairs(STATUS_FILES) do paths[i] = name == "ok" and OK_PATH or STATUS_PATH:format(name) end
-  self.checkingApp = true
-  self:Probe(paths, function(r)
-    self.checkingApp = false
-    self:ApplyAppCheck(function(name) return r[name == "ok" and OK_PATH or STATUS_PATH:format(name)] == true end)
-  end)
-  return self:AppState()
-end
-
--- plays(name): whether that status file plays.
-function Live:ApplyAppCheck(plays)
-  local app = self.app or {}
-  self.app = app
-  local before = app.state
-  local now = GetTime()
-  -- After a pause (window closed) the beat may have switched any number of
-  -- times: start watching it again, keeping what we knew meanwhile.
-  if app.lastCheck and now - app.lastCheck > APP_TICK * 2.5 then
-    app.pattern, app.changedAt = nil, nil
-  end
-  app.lastCheck = now
-  if self.noSignals then
-    app.state = "unknown"
-  elseif not plays("ok") then
-    app.state = "nosound"
-  elseif not plays("st") then
-    app.state = "restart"
+  if db.nextSlot > 1 then
+    self:RunSlot1StartupProbe(initToken)
   else
-    local pattern = (plays("beat1") and 1 or 0) + (plays("beat2") and 2 or 0)
-    if pattern ~= app.pattern then
-      if app.pattern and pattern ~= 0 and app.pattern ~= 0 then app.switched = true end
-      app.pattern, app.changedAt = pattern, now
-    end
-    if pattern == 0 then
-      -- One silent check can be the app switching files: wait for a second one.
-      app.silent = (app.silent or 0) + 1
-      if app.silent >= 2 then app.state, app.switched = "closed", nil end
-    elseif pattern == 3 and now - app.changedAt >= 6 then
-      app.silent = 0
-      app.state = "unknown"
-    else
-      app.silent = 0
-      if now - app.changedAt > STALE then
-        app.state = "stuck"
-      elseif not app.switched then
-        app.state = app.state == "closed" and "closed" or "checking"
-      else
-        app.state = "ready"
-        for _, reason in ipairs(REASONS) do
-          if plays(reason) then app.state = reason break end
-        end
-      end
-    end
+    self:EnterBurstDrain(true)
   end
-  if app.state ~= before then ns.UI:RefreshStatusBar() end
-  return self:AppState()
 end
 
--- Fields every request carries so the companion knows which signal to ring.
+-- Downlink Cursor carried on every Uplink request.
 function Live:RequestFields()
   local db = ns.db
-  if db.nextSig > self.SIGNALS then
-    -- All signal files used: ask the companion to empty them and start over.
-    db.nextSig = 1
-    db.sigWait = true
-    db.pendingReset = true
-  end
-  return db.nextSig, db.pendingReset or nil
+  return {
+    gen = db and db.poolGen or nil,
+    nextSlot = (db and db.nextSlot) or 1,
+  }
 end
 
 function Live:OnSent()
-  self.sentAt = GetTime()
-  self.scheduleIndex = 1
+  if self:IsStopped() then return end
+  self.sentAt = self:Now()
+  if self.pollState ~= "BURST_DRAIN" then
+    self.pollState = "AWAITING_ACK"
+    if not self.reading then
+      self:Schedule(self.CADENCE_AWAITING_ACK)
+    end
+  end
+end
+
+function Live:OnAck()
+  if self:IsStopped() then return end
+  self.ackAt = self:Now()
+  if self.pollState == "AWAITING_ACK" then
+    self:TransitionToSteady()
+  end
 end
 
 function Live:OnAnswer()
-  ns.db.sigWait = nil
-  ns.db.pendingReset = nil
-end
-
-function Live:Tick()
-  if not ns.Core:HasPending() then return end
-  local db = ns.db
-  self.soundOK = playable(OK_PATH) and not self.noSignals
-  local useSignals = self.soundOK and not db.sigWait and db.nextSig <= self.SIGNALS and not self.scanning
-
-  if useSignals then
-    local path = SIG_PATH:format(db.nextSig)
-    if self.deferred then
-      -- Checked a moment later; the timer below still runs as a safety net.
-      if not self.checkingSig then
-        self.checkingSig = true
-        self:Probe({ path }, function(r)
-          self.checkingSig = false
-          if r[path] and SIG_PATH:format(db.nextSig) == path then
-            db.nextSig = db.nextSig + 1
-            self:LoadNextSlot()
-          end
-        end)
-      end
-    elseif playable(path) then
-      db.nextSig = db.nextSig + 1
-      self:LoadNextSlot()
-      return
-    end
-  end
-
-  if self.sentAt then
-    local schedule = useSignals and SCHEDULE_SAFETY or SCHEDULE_NO_SOUND
-    local due = schedule[self.scheduleIndex]
-    if not due then due = schedule[#schedule] + 240 * (self.scheduleIndex - #schedule) end
-    if GetTime() - self.sentAt >= due then
-      self.scheduleIndex = self.scheduleIndex + 1
-      self:LoadNextSlot()
-    end
+  if self:IsStopped() then return end
+  if self.pollState ~= "BURST_DRAIN" then
+    self:TransitionToSteady()
   end
 end
 
-function Live:LoadNextSlot()
-  for i = 1, self.SLOTS do
-    local name = slotName(i)
-    if not IsAddOnLoaded(name) and not self.failed[name] then
-      _G.ForeverAICompanion_Inbox = nil
-      local loaded, reason = LoadAddOn(name)
-      if not loaded and reason == "DISABLED" and EnableAddOn then
-        pcall(EnableAddOn, name)
-        loaded, reason = LoadAddOn(name)
-      end
-      if loaded then
-        self.usedSlots = i
-        ns.Core:ApplyInbox(_G.ForeverAICompanion_Inbox)
-        return true
-      end
-      self.failed[name] = reason or "?"
-      if reason == "MISSING" then
-        ns.UI:SetStatus("|cffff6060" .. ns.L.MAILBOX_MISSING .. "|r")
-        return false
-      end
-    end
-  end
-  ns.UI:SetStatus("|cffff6060" .. ns.L.MAILBOX_OUT .. "|r")
-  self:OfferReload()
-  return false
+function Live:OnWindowShow()
+  if self:IsStopped() then return end
+  self:PollNow()
 end
 
--- Out of mailboxes: one click reloads the interface, which makes all of them
--- usable again (asked once per session; the chat keeps its messages).
-function Live:OfferReload()
-  if self.reloadOffered or not StaticPopup_Show or not StaticPopupDialogs then return end
-  self.reloadOffered = true
-  local L = ns.L
-  StaticPopupDialogs.FOREVERAICOMPANION_RELOAD = StaticPopupDialogs.FOREVERAICOMPANION_RELOAD or {
-    text = L.MAILBOX_OUT_POPUP,
-    button1 = L.RELOAD,
-    button2 = CANCEL or L.CANCEL,
-    OnAccept = function() if ReloadUI then ReloadUI() end end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-  }
-  StaticPopup_Show("FOREVERAICOMPANION_RELOAD")
+function Live:OnWindowHide()
+  if self.pollState == "WINDOW_OPEN_IDLE" then
+    self:TransitionToSteady()
+  end
+end
+
+-- On-demand 2-poll drain (used by /ai inbox, UI:OnShow, and Proactive:AppReady).
+function Live:PollNow(cb)
+  if cb then
+    self.drainCallbacks = self.drainCallbacks or {}
+    self.drainCallbacks[#self.drainCallbacks + 1] = cb
+  end
+  if self:IsStopped() then
+    self:FlushDrainCallbacks()
+    return
+  end
+  self:EnterBurstDrain(true)
 end
 
 function Live:Status()
   local L = ns.L
-  local db = ns.db
-  local s = string.format(L.STATUS_BASE,
-    (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata or function() return "?" end)("ForeverAICompanion", "Version") or "?",
-    self.soundOK and L.YES or L.NO, db.nextSig or 0, self.SIGNALS, self.usedSlots or 0, self.SLOTS)
+  local db = ns.db or {}
+  local version = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata or function() return "?" end)("ForeverAICompanion", "Version") or "?"
+  local s = string.format(
+    L.STATUS_BASE,
+    version,
+    self:AppState(),
+    db.nextSlot or 1,
+    self.POOL_SIZE,
+    tostring(db.poolGen or "-"),
+    self:FontStringCount()
+  )
   local p = ns.Personas:Current()
   s = s .. string.format(L.STATUS_ASSISTANT, p.name, ns.Personas.PortraitName(p))
   local channel = ns.Core.lastChannel

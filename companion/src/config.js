@@ -235,7 +235,7 @@ export function resolveWowDir(cfg) {
 }
 
 // `name`: the addon's folder name. legacy() gives the same paths for the addon
-// under the project's previous name (see install.js / inbox.js).
+// under the project's previous name (see install.js).
 export function wowPaths(wowDir, name = ADDON_NAME) {
   const addons = path.join(wowDir, 'Interface', 'AddOns');
   const addonDir = path.join(addons, name);
@@ -245,11 +245,12 @@ export function wowPaths(wowDir, name = ADDON_NAME) {
     name,
     addons,
     addonDir,
-    inboxGlobal: `${name}_Inbox`,
     screenshots: path.join(wowDir, 'Screenshots'),
+    slotsDir: path.join(addonDir, 'slots'),
+    sentinelFont: path.join(addonDir, 'slots', 'sentinel.ttf'),
+    downlinkSlot: (i) => path.join(addonDir, 'slots', `${pad(i, 4)}.ttf`),
+    // Legacy paths retained only for post-exit cleanup / uninstall migration.
     sigDir: path.join(addonDir, 'sig'),
-    okSignal: path.join(addonDir, 'sig', 'ok.wav'),
-    signal: (i) => path.join(addonDir, 'sig', `${pad(i, 3)}.wav`),
     slotName: (i) => `${name}_S${pad(i, 2)}`,
     slotDir: (i) => path.join(addons, `${name}_S${pad(i, 2)}`),
     legacy: name === ADDON_NAME ? () => wowPaths(wowDir, LEGACY_NAME) : null,

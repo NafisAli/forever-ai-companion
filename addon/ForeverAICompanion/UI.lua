@@ -649,13 +649,14 @@ function UI:Build()
     local current = ns.Chats:Get(ns.db.currentChat)
     if current then current.unread = nil end
     if PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN or 839) end
-    if ns.Live.CheckApp then pcall(ns.Live.CheckApp, ns.Live) end
+    if ns.Live.OnWindowShow then pcall(ns.Live.OnWindowShow, ns.Live) end
     if ns.Combat then pcall(ns.Combat.Update, ns.Combat) end -- the "in combat" bar
     UI:Refresh()
     if ns.Button then ns.Button:Update() end
   end)
   f:SetScript("OnHide", function()
     if PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE or 840) end
+    if ns.Live.OnWindowHide then pcall(ns.Live.OnWindowHide, ns.Live) end
   end)
 
   -- "Thinking" animation: animated dots and what the assistant "is doing".
@@ -1312,7 +1313,7 @@ function UI:Retry(entry, chatData)
 end
 
 -- What the line under the chat title shows for each state of the app (see
--- Live:CheckApp). Red: questions won't be answered until the player fixes it.
+-- Live:AppState). Red: questions won't be answered until the player fixes it.
 local APP_LINE = {
   closed       = { "bad",  "APP_CLOSED",       "APP_CLOSED_TIP" },
   stuck        = { "bad",  "APP_STUCK",        "APP_STUCK_TIP" },
@@ -1321,25 +1322,40 @@ local APP_LINE = {
   problem      = { "bad",  "APP_PROBLEM",      "APP_PROBLEM_TIP" },
   restart      = { "warn", "APP_RESTART_GAME", "APP_RESTART_GAME_TIP" },
   checking     = { "idle", "APP_CHECKING",     nil },
-  nosound      = { "idle", "APP_NO_SOUND",     "APP_NO_SOUND_TIP" },
 }
 
 -- Tooltip of the line: title and explanation of the app's current status.
+-- Displays the companion's `detail` string when provided.
 function UI:AppStatusHelp()
   local state = ns.Live:AppState()
+  local detail = ns.Live.AppDetail and ns.Live:AppDetail() or nil
   local line = APP_LINE[state]
-  if line then return L[line[2]], line[3] and L[line[3]] end
-  if state == "ready" then return L.APP_READY, L.APP_READY_TIP end
-  return L.APP_UNKNOWN, L.APP_UNKNOWN_TIP
+  if line then
+    local baseTip = line[3] and L[line[3]] or nil
+    if detail and detail ~= "" then
+      if state == "restart" or not baseTip then
+        return L[line[2]], detail
+      end
+      return L[line[2]], detail .. "\n\n" .. baseTip
+    end
+    return L[line[2]], baseTip
+  end
+  if state == "ready" then
+    if detail and detail ~= "" then
+      return L.APP_READY, detail .. "\n\n" .. L.APP_READY_TIP
+    end
+    return L.APP_READY, L.APP_READY_TIP
+  end
+  return L.APP_CHECKING, detail
 end
 
 -- Connection line under the chat title: whether the app is open and ready,
 -- how questions travel, and whether the app is answering.
 function UI:RefreshStatusBar()
   if not self.dot then return end
-  local waitingLong = false
+  local waitingNoAck = false
   ns.Chats:EachEntry(function(e)
-    if e.status == "pending" and time() - (e.t or time()) > 30 then waitingLong = true end
+    if e.status == "pending" and not e.acked and time() - (e.t or time()) > 10 then waitingNoAck = true end
   end)
   local p = persona()
   local line = APP_LINE[ns.Live:AppState()]
@@ -1347,7 +1363,7 @@ function UI:RefreshStatusBar()
     fill(self.dot, C[line[1]])
     local color = line[1] == "bad" and "|cffff6060" or line[1] == "warn" and "|cffffc040" or "|cffaaaaaa"
     self.channel:SetText(color .. L[line[2]] .. "|r")
-  elseif waitingLong then
+  elseif waitingNoAck then
     fill(self.dot, C.warn)
     self.channel:SetText(L.NO_SIGNAL)
   elseif ns.Voice and ns.Voice:Find() and not ns.Voice.broken then

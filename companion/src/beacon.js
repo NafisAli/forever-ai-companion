@@ -1,105 +1,158 @@
-// App -> game: "is the app open and ready?", shown in the addon's chat header
-// (see Live:CheckApp in the addon). Same trick as the answer signals
-// (inbox.js): the game can tell whether a sound file plays, and an empty one
-// doesn't. The game only sees files that existed when it started, so the
-// installer creates them all (createStatusFiles) and afterwards only their
-// content changes.
-//   st.wav        always plays: the status files are there for this game session.
-//   beat1, beat2  while the app runs it switches every BEAT_MS which one plays.
-//                 Both silent: the app is closed. One stuck: it crashed or froze.
-//   need-ai, need-login, problem
-//                 at most one plays: why the app can't answer yet.
-import fs from 'node:fs';
-import path from 'node:path';
-import { silentWav, writeAtomic } from './inbox.js';
+// App -> game liveness & status lifecycle over Metric Font Control Frames.
+// Polls isWowRunningAsync() every 10 s while idle:
+//   - While WoW is closed: emits 0 keepalive frames; resets the Slot Pool on
+//     startup (if closed) and on every running -> closed transition.
+//   - On closed -> running (or startup while running), on any status/detail
+//     transition, and on clean shutdown: emits CONTROL(status) immediately.
+//   - While WoW runs idle: emits a keepalive CONTROL(status) every 5 min
+//     (300 s), resetting the timer whenever downlink.js writes any frame.
+import { isWowRunningAsync } from './detect.js';
 
-export const BEAT_MS = 3000;
+export const WOW_POLL_MS = 10_000;
+export const KEEPALIVE_MS = 5 * 60 * 1000;
 export const REASONS = ['need-ai', 'need-login', 'problem'];
-const BEATS = ['beat1', 'beat2'];
-const SILENT = Buffer.alloc(0);
-const SOUND = silentWav();
-// Reason files are only rewritten when they change, and every so often anyway
-// (in case something else replaced them, e.g. a reinstall).
-const REWRITE_EVERY = 20;
 
-export const statusFile = (paths, name) => path.join(paths.sigDir, `${name}.wav`);
-
-// Creates the status files that are missing. An addon installed or updated
-// while the game runs gets them too: the game sees them once restarted.
-export function createStatusFiles(paths) {
-  fs.mkdirSync(paths.sigDir, { recursive: true });
-  const marker = statusFile(paths, 'st');
-  if (!fs.existsSync(marker)) writeAtomic(marker, SOUND);
-  for (const name of [...BEATS, ...REASONS]) {
-    const file = statusFile(paths, name);
-    if (!fs.existsSync(file)) writeAtomic(file, SILENT);
-  }
-}
-
-// Keeps the status files up to date while the app runs.
-// paths(): the addon's paths, or null when there is no game folder or addon.
-// reason(): null when ready, or one of REASONS.
-export function startBeacon({ paths: getPaths, reason: getReason, log = () => {}, intervalMs = BEAT_MS }) {
-  let beat = 1;
-  let ticks = 0;
-  let written = new Map(); // file -> playing, for the reason files
-  let lastPaths = null;
+export function startBeacon({
+  downlink: getDownlink,
+  reason: getReason = () => null,
+  detail: getDetail = () => null,
+  provider: getProvider = () => null,
+  version = null,
+  isWowRunning = isWowRunningAsync,
+  log = () => {},
+  pollMs = WOW_POLL_MS,
+  keepaliveMs = KEEPALIVE_MS,
+  now = () => Date.now(),
+  resetOnStartup = true,
+} = {}) {
+  let wowRunning = null; // null = not polled yet, true/false after first poll
+  let lastWowDir = null;
+  let lastState = null;
+  let lastDetail = null;
+  let lastFrameAt = 0;
   let lastError = null;
+  let polling = false;
+  let stopped = false;
 
-  // beats: also switch the beat (the timer); refresh() only updates the reason.
-  const tick = (beats = true) => {
-    let p;
+  const emitStatus = (dl, state, detail) => {
+    const provider = getProvider?.() || null;
+    const ctrl = {
+      kind: 'status',
+      state,
+      ...(detail ? { detail } : {}),
+      ...(provider ? { provider } : {}),
+      ...(version ? { version } : {}),
+    };
+    dl.sendControl(ctrl);
+    lastState = state;
+    lastDetail = detail || null;
+    lastFrameAt = now();
+    lastError = null;
+  };
+
+  const poll = async () => {
+    if (stopped || polling) return;
+    polling = true;
     try {
-      p = getPaths();
-      // No game folder, or an addon from before these files existed.
-      if (!p || !fs.existsSync(statusFile(p, 'st'))) return;
-      if (p.sigDir !== lastPaths?.sigDir || (beats && ++ticks % REWRITE_EVERY === 0)) written = new Map();
-      lastPaths = p;
-      const reason = getReason();
-      for (const r of REASONS) {
-        const file = statusFile(p, r);
-        const on = r === reason;
-        if (written.get(file) !== on) {
-          writeAtomic(file, on ? SOUND : SILENT);
-          written.set(file, on);
+      const running = Boolean(await isWowRunning());
+      if (stopped) return;
+      const dl = getDownlink?.() || null;
+      if (!dl || !dl.isReady()) {
+        wowRunning = running;
+        lastState = null;
+        lastDetail = null;
+        return;
+      }
+
+      if (dl.wowDir !== lastWowDir) {
+        lastWowDir = dl.wowDir;
+        lastState = null;
+        lastDetail = null;
+        lastFrameAt = 0;
+      }
+
+      if (!running) {
+        const wasRunning = wowRunning === true;
+        const startupClosed = wowRunning === null && resetOnStartup;
+        wowRunning = false;
+        lastState = null;
+        lastDetail = null;
+        if (wasRunning || startupClosed) {
+          dl.resetPool();
         }
+        return;
       }
-      // The old beat goes silent before the new one plays: for an instant
-      // none plays (the addon waits for two silent checks), never both.
-      if (beats) {
-        const next = beat === 1 ? 2 : 1;
-        writeAtomic(statusFile(p, `beat${beat}`), SILENT);
-        writeAtomic(statusFile(p, `beat${next}`), SOUND);
-        beat = next;
+
+      const justStarted = wowRunning !== true;
+      wowRunning = true;
+      const state = getReason() || 'ready';
+      const detail = getDetail() || null;
+      const changed = state !== lastState || detail !== lastDetail;
+      const keepaliveDue = !lastFrameAt || (now() - lastFrameAt >= keepaliveMs);
+      if (justStarted || changed || keepaliveDue) {
+        emitStatus(dl, state, detail);
       }
-      lastError = null;
     } catch (e) {
-      if (e.message !== lastError) log(`Could not update the status files for the game: ${e.message}`);
+      if (e.message !== lastError) log(`Could not update Downlink status for the game: ${e.message}`);
       lastError = e.message;
-      written = new Map();
+    } finally {
+      polling = false;
     }
   };
 
-  // Closed: every file silent, so the addon shows the app as closed.
-  const clear = () => {
-    if (!lastPaths) return;
-    for (const name of [...BEATS, ...REASONS]) {
-      try { writeAtomic(statusFile(lastPaths, name), SILENT); } catch { /* folder gone */ }
+  const refresh = () => {
+    if (stopped || wowRunning !== true) return;
+    try {
+      const dl = getDownlink?.() || null;
+      if (!dl || !dl.isReady()) return;
+      const state = getReason() || 'ready';
+      const detail = getDetail() || null;
+      if (state !== lastState || detail !== lastDetail) {
+        emitStatus(dl, state, detail);
+      }
+    } catch (e) {
+      if (e.message !== lastError) log(`Could not update Downlink status for the game: ${e.message}`);
+      lastError = e.message;
     }
   };
 
-  tick();
-  const timer = setInterval(() => tick(true), intervalMs);
+  const onExit = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    if (wowRunning === true) {
+      try {
+        const dl = getDownlink?.() || null;
+        if (dl && dl.isReady()) {
+          dl.sendControl({
+            kind: 'status',
+            state: 'closed',
+            ...(version ? { version } : {}),
+          });
+        }
+      } catch {
+        /* folder gone or exhausted */
+      }
+    }
+  };
+
+  const timer = setInterval(() => { poll(); }, pollMs);
   timer.unref?.();
-  process.on('exit', clear);
+  process.on('exit', onExit);
+  poll();
 
   return {
-    // Something changed (settings, sign-in): tell the game now.
-    refresh: () => tick(false),
+    poll,
+    refresh,
+    noteFrameWritten() {
+      lastFrameAt = now();
+    },
+    isWowRunning() {
+      return wowRunning;
+    },
     stop() {
-      clearInterval(timer);
-      process.off('exit', clear);
-      clear();
+      process.off('exit', onExit);
+      onExit();
     },
   };
 }

@@ -14,7 +14,7 @@ import { encodePNG, encodeTGA, luaSyntaxError, renderGrid, runLua } from './help
 
 const REQUEST_LUA = `
   local req = {
-    v = 1, id = "17630000001234", sig = 7,
+    v = 2, id = "17630000001234", downlink = { gen = 1, nextSlot = 7 },
     question = '¿Cuál es la mejor mazmorra? "comillas" \\\\ barra | pipe\\nlínea 2',
     context = {
       character = { name = "Thoradin", level = 24, class = "Paladín", xp = 5120 },
@@ -97,7 +97,7 @@ test('large request is LZW-compressed in Lua and recovered exactly (1920x1080)',
           stats = { AGILITY = 5, STAMINA = 4 } } } }
     end
     for i = 1, 70 do inv[i] = { name = "Objeto ñandú " .. i, count = i, quality = "common", type = "Varios" } end
-    local json = ns.Json.Encode({ v = 1, id = "big1", sig = 3, question = "¿Qué hago ahora?",
+    local json = ns.Json.Encode({ v = 2, id = "big1", downlink = { gen = 1, nextSlot = 3 }, question = "¿Qué hago ahora?",
       context = { quests = quests, inventory = inv } })
     local frame = ns.Uplink.Frame(json)
     local W, H, cells = ns.Uplink.BuildGrid(frame, 320)
