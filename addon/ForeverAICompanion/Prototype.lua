@@ -35,7 +35,7 @@ local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local TOOLTIP_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
 local W_FULL, H_FULL = 680, 480
-local W_HUD, H_HUD = 400, 108
+local W_HUD, H_HUD = 400, 118
 local IDLE_SECONDS, IDLE_ALPHA = 8, 0.4
 
 -- Canned data ------------------------------------------------------------------
@@ -72,6 +72,10 @@ local CANNED = {
   },
   chips = { "What sells best here?", "Which recipes am I missing?", "Cheaper than the AH?" },
   hudAsk = "Where's the nearest flight master?",
+  hudReply = {
+    text = "Michael Garrett, at the top of the Undercity elevator: about a minute's walk from here. I've marked him on your map.",
+    consulted = { "Map: Ruins of Lordaeron", "Known flight paths" },
+  },
   bubbles = {
     "Psst! Hogger's patrol just wandered past the lumber mill. You can grab the Gnoll Paws while he's away.",
     "Your hearthstone is ready again.",
@@ -161,7 +165,10 @@ local function daylightAPI()
   return api
 end
 
+-- The Theme Mode is fixed for the session (frames can't be rebuilt in place);
+-- a new choice is applied on /reload.
 function P:ResolveMode()
+  if self.mode then return end
   local want = db().mode or "auto"
   self.want, self.api = want, daylightAPI()
   if want == "blizzard" then
@@ -731,7 +738,7 @@ function P:BuildSidebar(body)
     round(r, face)
     local t = T:Text(r, "body", c.pinned and T.title or T.text)
     t:SetPoint("TOPLEFT", face, "TOPRIGHT", 8, 1)
-    t:SetPoint("RIGHT", -4, 0)
+    t:SetPoint("TOPRIGHT", r, "TOPRIGHT", -4, -5)
     t:SetWordWrap(false)
     t:SetText(c.title)
     local s = T:Text(r, "small", T.label)
@@ -835,7 +842,7 @@ function P:BuildHUD(f)
     self.used.mover = "own drag"
   end
 
-  f.hudCue = T:Text(f, "small", T.persona)
+  f.hudCue = T:Text(f, "small", T.label)
   f.hudSpin = T:Spinner(f, 12)
   f.hudLine = T:Text(f, "body", T.text)
   if f.hudLine.SetMaxLines then f.hudLine:SetMaxLines(2) end
@@ -1023,8 +1030,8 @@ function P:Row(i)
   r.face:SetPoint("TOPLEFT", 8, -8)
   round(r, r.face)
   r.spin = T:Spinner(r, 12)
-  r.cue = T:Text(r, "small", T.persona)
-  r.whisper = T:Text(r, "small", T.off)
+  r.cue = T:Text(r, "small", T.text)
+  r.whisper = T:Text(r, "small", T.label)
   r.text = T:Text(r, "body", T.text)
   r.text:SetWordWrap(true)
   if r.text.SetSpacing then r.text:SetSpacing(2) end
@@ -1180,6 +1187,7 @@ function P:PlayTurn(question)
   if not self.f:IsShown() then self:Show() end
   local tr = CANNED.turn
   local cues = tr.cues[self:Persona().id] or tr.cues.fizzi
+  local reply = question == CANNED.hudAsk and CANNED.hudReply or { text = tr.reply, consulted = tr.consulted }
   self:SetPills(tr.pills)
   self:AddMessage("user", question or tr.ask)
   local m = self:AddMessage("ai", "", { pending = true, cue = cues[1] })
@@ -1197,7 +1205,7 @@ function P:PlayTurn(question)
     m.cue = (self:Persona().id == "rizzik") and "Writin' it up..." or "Writing it down..."
     m.whisper = nil
     local words = {}
-    for wd in tr.reply:gmatch("%S+") do table.insert(words, wd) end
+    for wd in reply.text:gmatch("%S+") do table.insert(words, wd) end
     local n = 0
     turn.ticker = C_Timer.NewTicker(0.12, function(tk)
       if P.turn ~= turn then tk:Cancel() return end
@@ -1205,7 +1213,7 @@ function P:PlayTurn(question)
       m.text = table.concat(words, " ", 1, n)
       if n >= #words then
         tk:Cancel()
-        m.pending, m.cue, m.consulted = nil, nil, tr.consulted
+        m.pending, m.cue, m.consulted = nil, nil, reply.consulted
         P.turn = nil
       end
       P:Layout()
@@ -1221,15 +1229,42 @@ function P:RefreshHUD()
   if not f or not self.collapsed then return end
   local last = self.msgs[#self.msgs]
   local cue = last and last.pending and last.cue
-  f.hudCue:SetShown(cue and true or false)
   f.hudSpin:SetShown(cue and true or false)
-  if cue then f.hudCue:SetText(cue) end
-  local text = ""
-  for i = #self.msgs, 1, -1 do
-    local m = self.msgs[i]
-    if m.who == "ai" and m.text ~= "" then text = m.text break end
+  if cue then
+    f.hudCue:SetText(cue)
+  elseif self.inCombat then
+    f.hudCue:SetText(self:Persona().id == "rizzik" and "Fight's on. I'll hold my tips." or "In a fight! I'll hold my tips.")
+  end
+  f.hudCue:SetShown((cue or self.inCombat) and true or false)
+  -- The latest line follows the current turn: its partial reply, else the question.
+  local text, c = "", T.text
+  if last and last.pending then
+    if last.text ~= "" then
+      text = last.text
+    else
+      local q = self.msgs[#self.msgs - 1]
+      text, c = q and q.who == "user" and ("You: " .. q.text) or "", T.label
+    end
+  else
+    for i = #self.msgs, 1, -1 do
+      local m = self.msgs[i]
+      if m.who == "ai" and m.text ~= "" then text = m.text break end
+    end
   end
   f.hudLine:SetText(text)
+  ink(f.hudLine, c)
+end
+
+function P:ApplyCombatHUD()
+  local f = self.f
+  if not f or not self.collapsed then return end
+  local fight = self.inCombat and true or false
+  f.composer:SetShown(not fight)
+  f.ask:SetShown(not fight)
+  f.health:SetShown(fight)
+  if fight then f.composer:ClearFocus() end
+  self:UpdateHealth()
+  self:RefreshHUD()
 end
 
 function P:LayoutHUD()
@@ -1240,22 +1275,24 @@ function P:LayoutHUD()
   local left = daylight and 66 or 64
   f.hudSpin:ClearAllPoints()
   f.hudSpin:SetPoint("TOPLEFT", left, top)
+  -- Only TOP* anchors: a RIGHT anchor would also pin the vertical centre.
   f.hudCue:ClearAllPoints()
-  f.hudCue:SetPoint("LEFT", f.hudSpin, "RIGHT", 4, 0)
-  f.hudCue:SetPoint("RIGHT", f, "RIGHT", -36, 0)
+  f.hudCue:SetPoint("TOPLEFT", left + 16, top)
+  f.hudCue:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, top)
   f.hudLine:ClearAllPoints()
-  f.hudLine:SetPoint("TOPLEFT", left, top - 16)
-  f.hudLine:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+  f.hudLine:SetPoint("TOPLEFT", left, top - 18)
+  f.hudLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 18)
   f.expand:ClearAllPoints()
-  if daylight then f.expand:SetPoint("TOPRIGHT", -8, -8) else f.expand:SetPoint("TOPRIGHT", -26, -28) end
+  if daylight then f.expand:SetPoint("TOPRIGHT", -34, -12) else f.expand:SetPoint("TOPRIGHT", -26, -28) end
   f.composer:ClearAllPoints()
   f.composer:SetPoint("BOTTOMLEFT", left + (daylight and 0 or 6), daylight and 10 or 10)
   f.composer:SetPoint("BOTTOMRIGHT", f.ask, "BOTTOMLEFT", -6, 0)
   f.ask:ClearAllPoints()
   f.ask:SetPoint("BOTTOMRIGHT", daylight and -10 or -10, 8)
+  -- In combat the health bar takes the composer's place.
   f.health:ClearAllPoints()
-  f.health:SetPoint("BOTTOMLEFT", f, "TOPLEFT", left, 2)
-  f.health:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -12, 2)
+  f.health:SetPoint("BOTTOMLEFT", left + (daylight and 0 or 6), 16)
+  f.health:SetPoint("BOTTOMRIGHT", -12, 16)
   if daylight then
     pb:ClearAllPoints()
     pb:SetPoint("TOPLEFT", 12, -12)
@@ -1295,8 +1332,7 @@ function P:Collapse()
   f:SetSize(W_HUD, H_HUD)
   self:LayoutHUD()
   self:RefreshHUD()
-  f.health:SetShown(self.inCombat and true or false)
-  self:UpdateHealth()
+  self:ApplyCombatHUD()
   self:Wake(true)
 end
 
@@ -1311,6 +1347,8 @@ function P:Expand(silent)
   for _, r in ipairs(f.hudOnly or {}) do r:Hide() end
   for _, r in ipairs(f.fullOnly or {}) do r:Show() end
   f.health:Hide()
+  f.composer:Show()
+  f.ask:Show()
   f:SetFrameStrata("DIALOG")
   f:SetSize(W_FULL, H_FULL)
   if was and self.fullPoint and self.fullPoint[1] then
@@ -1378,9 +1416,9 @@ function P:SetCombat(on)
       self.combatCollapsed = true
       self:Collapse()
     end
-    if self.f and self.collapsed then self.f.health:Show() self:UpdateHealth() self:Wake() end
+    if self.f and self.collapsed then self:ApplyCombatHUD() self:Wake() end
   else
-    if self.f then self.f.health:Hide() end
+    self:ApplyCombatHUD()
     if self.combatCollapsed then
       self.combatCollapsed = false
       self:Expand()
@@ -1463,9 +1501,23 @@ function P:PlaceBubble(b)
       return "DataText slot"
     end
     local panel = self.api and self:DUI("GetFrame", "infopanel")
-    if panel and panel:IsVisible() then
-      b:SetPoint("TOPRIGHT", panel, "TOPLEFT", -8, 0)
-      return "left of InfoPanel"
+    if panel and panel:IsVisible() and panel:GetLeft() then
+      local s = b:GetEffectiveScale()
+      local ps = panel:GetEffectiveScale() / s
+      local x, y = panel:GetLeft() * ps - 8, panel:GetTop() * ps
+      local where = "left of InfoPanel"
+      for _, key in ipairs({ "buffs", "debuffs" }) do
+        local row = self:DUI("GetFrame", key)
+        if row and row:IsVisible() and row:GetBottom() then
+          local rs = row:GetEffectiveScale() / s
+          if row:GetRight() * rs > x - b:GetWidth() and row:GetLeft() * rs < x then
+            y = math.min(y, row:GetBottom() * rs - 8)
+            where = "left of InfoPanel, below " .. key
+          end
+        end
+      end
+      b:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", x, y)
+      return where
     end
   end
   b:SetPoint("TOP", UIParent, "TOP", 0, -110)
@@ -1722,8 +1774,8 @@ function P:Tour(stop)
       C_Timer.After(0.8, nextStep)
     end)
   end
-  say("tour starting in %s mode: hands off the mouse for ~45 s", tostring(self.mode or "?"))
   self:ResolveMode()
+  say("tour starting in %s mode: hands off the mouse for ~50 s", tostring(self.mode))
   nextStep()
 end
 
@@ -1739,7 +1791,8 @@ function P:Command(rest)
     db().mode = arg
     db().open = true
     say("Theme Mode %s saved; reloading.", arg)
-    C_Timer.After(0.2, ReloadUI)
+    -- Must run inside the keypress/click: from a timer the client blocks it.
+    ReloadUI()
   elseif word == "hud" then
     if self.collapsed then self:Expand() else self:Collapse() end
   elseif word == "turn" then
@@ -1768,10 +1821,14 @@ local driver = CreateFrame("Frame")
 driver:RegisterEvent("PLAYER_LOGIN")
 driver:RegisterEvent("PLAYER_REGEN_DISABLED")
 driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+driver:RegisterEvent("ADDON_ACTION_BLOCKED")
+driver:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 driver:RegisterUnitEvent("UNIT_HEALTH", "player")
 driver:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
-driver:SetScript("OnEvent", function(_, event)
-  if event == "PLAYER_LOGIN" then
+driver:SetScript("OnEvent", function(_, event, arg1, arg2)
+  if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+    if arg1 == ADDON then P:Note("blocked", tostring(arg2) .. " (" .. event .. ")") end
+  elseif event == "PLAYER_LOGIN" then
     P:ResolveMode()
     if P.mode == "daylight" and P.me and P.me.AddDataText then
       P:Me("AddDataText", "proto", {
