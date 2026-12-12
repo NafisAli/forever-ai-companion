@@ -33,8 +33,12 @@ One **Downlink Frame** carrying a sequential slice of an AI response, either sta
 _Avoid_: Fragment, part, segment
 
 **Control Frame**:
-A non-reply **Downlink Frame** carrying companion status, request receipt acknowledgment, read-failure notice, or cache resynchronization over the same sequential **Downlink** stream as **Reply Chunks**.
+A non-reply **Downlink Frame** carrying companion status, request receipt acknowledgment, turn progress, turn cancellation, read-failure notice, or cache resynchronization over the same sequential **Downlink** stream as **Reply Chunks**.
 _Avoid_: Status packet, heartbeat file, doorbell, signal
+
+**Turn Progress Frame**:
+A **Control Frame** emitted during an active **Chat** turn carrying coalesced in-world activity cues, optional thought whispers, and partial reply previews before the authoritative final **Reply Chunk** arrives.
+_Avoid_: Progress packet, stream chunk, thinking frame, status tick
 
 **Downlink Cursor**:
 The pool-generation and next-slot position shared between the WoW addon and companion app to stay synchronized on the next unread **Downlink** **Slot** across `/reload`, character switches, and **Slot Pool** resets.
