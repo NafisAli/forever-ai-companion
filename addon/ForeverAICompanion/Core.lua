@@ -682,6 +682,7 @@ local COMMANDS = {
   assistant = "assistant", asistente = "assistant",
   proactive = "proactive", proactivo = "proactive",
   help = "help", ayuda = "help",
+  proto = "proto", -- PROTOTYPE (#26), throwaway branch only
 }
 Core.COMMANDS = COMMANDS
 
@@ -727,6 +728,8 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
     chat(string.format(L.NOW_YOUR_ASSISTANT, ns.Personas:Current().name))
   elseif cmd == "proactive" and (rest == "" or rest == "on" or rest == "off") then
     chat(ns.Proactive:Command(rest))
+  elseif cmd == "proto" and ns.Proto then
+    ns.Proto:Command(rest)
   elseif cmd == "help" and rest == "" then
     chat(L.HELP)
   else

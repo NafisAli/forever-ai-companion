@@ -9,6 +9,7 @@
 ## SavedVariables: ForeverAICompanion_DB
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## AddonCompartmentFunc: ForeverAICompanion_Toggle
+## OptionalDeps: DaylightUI
 
 Locale.lua
 Json.lua
@@ -27,3 +28,4 @@ ZoneLevels.lua
 Proactive.lua
 Core.lua
 Options.lua
+Prototype.lua
