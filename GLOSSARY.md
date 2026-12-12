@@ -59,3 +59,15 @@ _Avoid_: Thread, conversation, session
 **ACP Session**:
 A persistent agent-side conversation bound 1:1 to a (**Chat**, provider) pair, resumed across companion restarts and process recycles and quarantined if corrupted.
 _Avoid_: Native thread, agent thread, session key
+
+**Context Delta**:
+The compact set of character-state changes sent on a follow-up turn inside an **ACP Session** relative to the last committed turn, omitting unchanged sections.
+_Avoid_: State diff, incremental payload, context patch
+
+**Auto-Compaction**:
+The invisible retirement and replacement of a long-running **ACP Session** once context occupancy crosses threshold, preserving **Chat** continuity without user-triggered commands or visible resets.
+_Avoid_: Manual compact, session trim, history pruning
+
+**Handoff Summary**:
+A concise, in-world continuity digest carried from a retiring **ACP Session** into its replacement during **Auto-Compaction** so the **Chat** keeps its goals, decisions, and open threads.
+_Avoid_: Compaction prompt, rollover blob, memory dump
