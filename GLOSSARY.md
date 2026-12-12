@@ -75,3 +75,43 @@ _Avoid_: Manual compact, session trim, history pruning
 **Handoff Summary**:
 A concise, in-world continuity digest carried from a retiring **ACP Session** into its replacement during **Auto-Compaction** so the **Chat** keeps its goals, decisions, and open threads.
 _Avoid_: Compaction prompt, rollover blob, memory dump
+
+**Companion Window**:
+The full in-game window where the player converses with Fizzi or Rizzik across **Chats**.
+_Avoid_: Main frame, chat window, panel
+
+**Compact HUD**:
+The collapsed, docked state of the **Companion Window** that shows only the latest line, the current **Activity Cue**, and a composer, fading when idle.
+_Avoid_: Mini mode, overlay, widget, dock
+
+**Companion Bubble**:
+A portrait-and-speech card that surfaces a new reply or proactive tip while the **Companion Window** is closed.
+_Avoid_: Chat bubble, toast, notification card, popup
+
+**Activity Cue**:
+The short in-character line describing what the companion is doing during a turn, such as reading the player's bags or searching the web.
+_Avoid_: Status text, spinner, thinking text, phase label
+
+**Thought Whisper**:
+A brief, scrubbed fragment of the model's live reasoning shown beneath the **Activity Cue** when the player has whispers enabled.
+_Avoid_: Chain of thought, reasoning log, thinking transcript
+
+**Consulted Drawer**:
+The collapsible footer on a finished reply listing which character context, lookups, and searches informed it.
+_Avoid_: Sources panel, debug info, activity log
+
+**Context Pill**:
+A small icon badge naming one piece of character or open-window context that was read for, or will travel with, a question.
+_Avoid_: Tag, chip, context indicator
+
+**Quick-Ask Chip**:
+A one-click suggested question offered for the player's current situation, such as an open merchant or a dangerous target.
+_Avoid_: Suggestion button, prompt chip, shortcut
+
+**Field Notes**:
+The single pinned per-character **Chat** that collects proactive tips as dated entries.
+_Avoid_: Proactive chat, tips inbox, notifications
+
+**Theme Mode**:
+The player's choice of visual language for all companion surfaces: `auto`, `blizzard`, or `daylight`.
+_Avoid_: Skin, style preset, look
