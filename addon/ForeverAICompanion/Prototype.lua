@@ -1236,6 +1236,9 @@ function P:RefreshHUD()
     f.hudCue:SetText(self:Persona().id == "rizzik" and "Fight's on. I'll hold my tips." or "In a fight! I'll hold my tips.")
   end
   f.hudCue:SetShown((cue or self.inCombat) and true or false)
+  f.hudCue:ClearAllPoints()
+  f.hudCue:SetPoint("TOPLEFT", (f.hudLeft or 64) + (cue and 16 or 0), f.hudTop or -10)
+  f.hudCue:SetPoint("TOPRIGHT", f, "TOPRIGHT", f.hudCueRight or -56, f.hudTop or -10)
   -- The latest line follows the current turn: its partial reply, else the question.
   local text, c = "", T.text
   if last and last.pending then
@@ -1276,9 +1279,8 @@ function P:LayoutHUD()
   f.hudSpin:ClearAllPoints()
   f.hudSpin:SetPoint("TOPLEFT", left, top)
   -- Only TOP* anchors: a RIGHT anchor would also pin the vertical centre.
-  f.hudCue:ClearAllPoints()
-  f.hudCue:SetPoint("TOPLEFT", left + 16, top)
-  f.hudCue:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, top)
+  f.hudLeft, f.hudTop = left, top
+  f.hudCueRight = daylight and -56 or -96
   f.hudLine:ClearAllPoints()
   f.hudLine:SetPoint("TOPLEFT", left, top - 18)
   f.hudLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 18)
@@ -1495,7 +1497,7 @@ function P:PlaceBubble(b)
     end
     return "launcher"
   end
-  if self.mode == "daylight" then
+  if self.api then
     if self.dataSlot and self.dataSlot:IsVisible() then
       b:SetPoint("TOPRIGHT", self.dataSlot, "BOTTOMRIGHT", 0, -6)
       return "DataText slot"
