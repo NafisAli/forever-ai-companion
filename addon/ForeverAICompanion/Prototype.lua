@@ -1296,6 +1296,7 @@ function P:Collapse()
   self:LayoutHUD()
   self:RefreshHUD()
   f.health:SetShown(self.inCombat and true or false)
+  self:UpdateHealth()
   self:Wake(true)
 end
 
@@ -1377,7 +1378,7 @@ function P:SetCombat(on)
       self.combatCollapsed = true
       self:Collapse()
     end
-    if self.f and self.collapsed then self.f.health:Show() self:Wake() end
+    if self.f and self.collapsed then self.f.health:Show() self:UpdateHealth() self:Wake() end
   else
     if self.f then self.f.health:Hide() end
     if self.combatCollapsed then
@@ -1767,6 +1768,8 @@ local driver = CreateFrame("Frame")
 driver:RegisterEvent("PLAYER_LOGIN")
 driver:RegisterEvent("PLAYER_REGEN_DISABLED")
 driver:RegisterEvent("PLAYER_REGEN_ENABLED")
+driver:RegisterUnitEvent("UNIT_HEALTH", "player")
+driver:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
 driver:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_LOGIN" then
     P:ResolveMode()
@@ -1788,11 +1791,22 @@ driver:SetScript("OnEvent", function(_, event)
     if not P.simCombat then P:SetCombat(true) end
   elseif event == "PLAYER_REGEN_ENABLED" then
     if not P.simCombat then P:SetCombat(false) end
+  elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+    P:UpdateHealth()
   end
 end)
 
+-- In combat UnitHealth/UnitHealthMax are secret values: no arithmetic or
+-- comparisons allowed, but a StatusBar takes them as they are.
+function P:UpdateHealth()
+  local f = self.f
+  if not (f and f.health and f.health:IsShown()) then return end
+  f.health:SetMinMaxValues(0, UnitHealthMax("player"))
+  f.health:SetValue(UnitHealth("player"))
+end
+
 local spin = 0
-driver:SetScript("OnUpdate", function(_, elapsed)
+local function tick(_, elapsed)
   spin = (spin - elapsed * 3) % (math.pi * 2)
   for t in pairs(P.spinners) do
     if t:IsVisible() and t.SetRotation then t:SetRotation(spin) end
@@ -1816,10 +1830,6 @@ driver:SetScript("OnUpdate", function(_, elapsed)
         P:Sleep()
       end
     end
-    if f.health:IsShown() then
-      local hp, max = UnitHealth("player"), UnitHealthMax("player")
-      f.health:SetValue((max and max > 0) and hp / max or 0)
-    end
   end
   if P.bubbleShowing and not P.bubblePaused and P.bubbleUntil and now > P.bubbleUntil then
     P:DismissBubble()
@@ -1830,6 +1840,15 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     table.insert(P.queue, 1, b.text:GetText())
     P.bubbleShowing = false
     b:Hide()
+  end
+end
+
+-- One error stops the driver instead of firing every frame.
+driver:SetScript("OnUpdate", function(self, elapsed)
+  local ok, err = pcall(tick, self, elapsed)
+  if not ok then
+    self:SetScript("OnUpdate", nil)
+    P:Note("error", "driver stopped: " .. tostring(err))
   end
 end)
 
