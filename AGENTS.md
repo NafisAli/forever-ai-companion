@@ -17,6 +17,8 @@ Personal fork (`origin`: `NafisAli/forever-ai-companion`) of `lucasmenares/forev
 
 ## Agent skills
 
+Canonical skills live in `.agents/skills/`. Claude Code reads `CLAUDE.md` (which imports this file) and `.claude/skills/`; when adding a skill, add a matching pointer `SKILL.md` under `.claude/skills/<name>/` with the same frontmatter.
+
 - **Upstream PR extraction:** Port a feature from `next` onto fresh `upstream/main` → [`.agents/skills/upstream-pr/SKILL.md`](.agents/skills/upstream-pr/SKILL.md).
 - **Issue tracker:** GitHub Issues on `NafisAli/forever-ai-companion` (`origin`, via `gh`) → [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
 - **Triage labels:** Five canonical roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) → [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md).

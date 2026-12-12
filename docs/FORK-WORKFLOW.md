@@ -20,7 +20,9 @@ Reference list audited by `upstream-pr` — none of these paths belong in an ups
 ### Tracked on `next`
 
 - `AGENTS.md`
+- `CLAUDE.md` (imports `AGENTS.md` for Claude Code)
 - `.agents/`
+- `.claude/` (Claude Code pointers to `.agents/skills/`)
 - `docs/FORK-WORKFLOW.md`
 - `docs/agents/`
 - `GLOSSARY.md`
