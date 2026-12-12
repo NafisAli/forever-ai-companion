@@ -24,3 +24,4 @@ Issues and specs live as GitHub Issues on `NafisAli/forever-ai-companion` (`orig
 - **Frontier:** Open child issues of the map with `0` open blockers and no assignee; first in map order wins.
 - **Claim:** `gh issue edit <n> --add-assignee '@me'` as the session's first write.
 - **Resolve:** `gh issue comment <n> --body "<answer>"`, `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+- **Parallel research on Windows:** Run parallel `wayfinder:research` subagents in the shared workspace writing reports to `.scratch/research/<slug>.md`, then commit and push each throwaway `research/<slug>` branch sequentially from the coordinator.

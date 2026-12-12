@@ -12,9 +12,9 @@ _Avoid_: Outbound, game-to-app
 An invisible **Uplink** path that passes requests through the operating system's speech-synthesis voice interface without producing audible speech.
 _Avoid_: Silent voice, TTS channel, speech bridge
 
-**Pixel Strip**:
-A visual **Uplink** path that renders encoded request cells along the top edge of the game window for the companion app to capture from the rendered frame.
-_Avoid_: On-screen line, QR strip, screen reader grid
+**Visual Uplink**:
+An **Uplink** path that renders encoded request cells inside the game window for the companion app to capture from the rendered frame.
+_Avoid_: Pixel Strip, on-screen line, QR strip, screen reader grid
 
 **Downlink**:
 The communication direction from the companion app to the WoW addon.
