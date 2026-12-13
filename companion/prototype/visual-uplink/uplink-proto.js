@@ -26,6 +26,9 @@ const cat = (...parts) => {
   return out;
 };
 
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const nearest = (cal, rgb) => { let b = 0; for (let l = 1; l < cal.length; l++) if (dist(rgb, cal[l]) < dist(rgb, cal[b])) b = l; return b; };
+
 export const toBytes = (s) => (typeof s === 'string' ? new TextEncoder().encode(s) : s);
 
 // Uplink.Frame: v2 (LZW) when that is smaller, else v1.
@@ -356,16 +359,233 @@ function markerAt(img, lum, x0, y0, s) {
     const v = c(0, r);
     if (r % 2 === 0 ? Math.abs(v - white) > white / 4 : v > white / 4) return false;
   }
-  let prev = -1;
-  for (let k = 1; k <= 4; k++) {
-    const v = c(k, 1);
-    if (k > 1 && v < prev + white / 6) return false;
-    prev = v;
-  }
+  // Calibration c1..c4 must be four clearly distinct colours (rising gray for
+  // today's grids; any four colours for rune palettes).
+  const rgbAt = (cx, cy) => {
+    const i = ((y0 + cy * s + (s >> 1)) * w + x0 + cx * s + (s >> 1)) * img.channels;
+    return [img.data[i], img.data[i + 1], img.data[i + 2]];
+  };
+  const cal = [1, 2, 3, 4].map((k) => rgbAt(k, 1));
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) if (dist(cal[a], cal[b]) < white / 6) return false;
   // The pixel left of / above the corner must not continue the white cell.
   if (x0 > 0 && Math.abs(lum(x0 - 1, y0 + 1) - white) < 10) return false;
   if (y0 > 0 && Math.abs(lum(x0 + 1, y0 - 1) - white) < 10) return false;
   return true;
+}
+
+// ----------------------------------------------------- rune constellation ---
+// PROPOSED "floating runes" format. A small keystone carries the marker,
+// calibration swatches and a layout header; the data lives ONLY in the stroke
+// cells of N rune glyphs placed on a ring around a centre point. Everything
+// that is not a stroke cell (between runes, inside their bounding boxes) is
+// never sampled, so glow, world pixels and animation may show through.
+//   keystone (KEY_W x 3 cells, origin = marker corner):
+//     row 0 ruler; col 0 rows 1..2 ruler
+//     row 1: c1..c8 swatches 0..7 (K=4 repeats 0..3), c9..c11 signature 3,1,2,
+//            c12 bits (1 = 2 bits/cell, 2 = 3 bits/cell), c13..14 N,
+//            c15..16 step, c17..19 phase       (base-4 digits vs swatches 0..3)
+//     row 2: c1..3 glyph seed, c4..7 R, c8..12 centre x + 512, c13..17 centre y + 512
+//   slot i: angle index (phase + i * step) mod 64 on an integer cos/sin table
+//   (step = 64/N makes a full ring, smaller steps an arc), glyph
+//   (seed + 5 i) mod 12; stroke cells in raster order;
+//   each cell = nearest of K calibration swatches -> 2 or 3 bits, MSB first.
+
+export const RUNE_G = 14;
+export const KEY_W = 21;
+export const RUNE_DARK = [8, 9, 11];
+// Invented runic glyphs as polylines on a 0..12 grid.
+const RUNE_DEFS = [
+  [[[3, 0], [3, 12]], [[3, 1], [10, 4]], [[3, 5], [10, 8]]],
+  [[[2, 12], [2, 0], [10, 4], [10, 12]]],
+  [[[3, 0], [3, 12]], [[3, 3], [9, 6], [3, 9]]],
+  [[[6, 0], [6, 12]], [[1, 5], [6, 0], [11, 5]]],
+  [[[6, 0], [6, 12]], [[1, 1], [6, 6], [11, 1]]],
+  [[[6, 0], [10, 4], [6, 8], [2, 4], [6, 0]], [[4, 6], [1, 12]], [[8, 6], [11, 12]]],
+  [[[1, 0], [1, 12]], [[11, 0], [11, 12]], [[1, 0], [11, 12]], [[11, 0], [1, 12]]],
+  [[[2, 0], [2, 12]], [[10, 0], [10, 12]], [[2, 4], [10, 8]]],
+  [[[9, 0], [3, 4], [9, 8], [3, 12]]],
+  [Array.from({ length: 13 }, (_, k) => [6 + 4.6 * Math.sin((k * Math.PI) / 6), 6 - 4.6 * Math.cos((k * Math.PI) / 6)]), [[6, 0], [6, 12]]],
+  [[[3, 0], [3, 12]], [[3, 0], [9, 3], [3, 6], [10, 12]]],
+  [[[6, 0], [6, 12]], [[1, 3], [11, 9]], [[11, 3], [1, 9]]],
+];
+const segDist = (p, a, b) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+};
+// Stroke cells of each glyph in raster order (a 14 x 14 cell box, ~2-cell strokes).
+export const RUNE_MASKS = RUNE_DEFS.map((def) => {
+  const cells = [];
+  for (let cy = 0; cy < RUNE_G; cy++) for (let cx = 0; cx < RUNE_G; cx++) {
+    const p = [cx - 0.5, cy - 0.5];
+    if (def.some((line) => line.some((pt, k) => k > 0 && segDist(p, line[k - 1], pt) <= 1.0))) cells.push([cx, cy]);
+  }
+  return cells;
+});
+// Integer trig so every implementation (JS, Lua, C++) lands on the same cells.
+const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.cos((2 * Math.PI * a) / 64)));
+const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
+export const runeGlyph = (seed, i) => (seed + i * 5) % RUNE_MASKS.length;
+// h = { N, step, R, phase, seed, cx, cy } in cells, relative to the keystone origin.
+export function runeSlots(h) {
+  return Array.from({ length: h.N }, (_, i) => {
+    const a = (h.phase + i * (h.step ?? Math.floor(64 / h.N))) % 64;
+    return { x: h.cx + Math.round((h.R * COS64[a]) / 1024) - RUNE_G / 2, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - RUNE_G / 2, glyph: runeGlyph(h.seed, i), angle: a };
+  });
+}
+// Data cells per slot. A cell already claimed by the keystone (+ socket) or an
+// earlier rune is skipped, so tight rings and big glyphs never collide.
+export function runeCells(h) {
+  const claimed = new Set();
+  for (let r = -1; r <= 3; r++) for (let c = -1; c <= KEY_W; c++) claimed.add(`${c},${r}`);
+  return runeSlots(h).map((sl) => ({ ...sl, mask: RUNE_MASKS[sl.glyph].filter(([mx, my]) => {
+    const k = `${sl.x + mx},${sl.y + my}`;
+    if (claimed.has(k)) return false;
+    claimed.add(k); return true;
+  }) }));
+}
+export const runeCapacityBits = (h, bits) => runeCells(h).reduce((n, sl) => n + sl.mask.length * bits, 0);
+
+const digits4 = (n, k) => Array.from({ length: k }, (_, i) => Math.floor(n / 4 ** (k - 1 - i)) % 4);
+const lumOf = (c) => (c[0] + c[1] + c[2]) / 3;
+export const runeWhite = (pal) => pal.swatches.reduce((a, c) => (lumOf(c) > lumOf(a) ? c : a));
+
+// Builds one beat: keystone cells + per-slot stroke symbols (indexes into pal.swatches).
+export function buildRunes(frameBytes, h, pal, { seed = 1 } = {}) {
+  const bits = pal.bits;
+  let rnd = seed >>> 0 || 1;
+  const filler = () => { rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5; return (rnd >>> 0) % (1 << bits); };
+  const totalBits = frameBytes.length * 8;
+  let k = 0;
+  const nextSym = () => {
+    if (k >= totalBits) { k += bits; return filler(); }
+    let v = 0;
+    for (let i = 0; i < bits; i++, k++) v = (v << 1) | (k < totalBits ? (frameBytes[k >> 3] >> (7 - (k & 7))) & 1 : 0);
+    return v;
+  };
+  const slots = runeCells(h).map((sl) => ({ ...sl, cells: sl.mask.map(([mx, my]) => [mx, my, nextSym()]) }));
+  const W = 'W', D = 'D';
+  const row1 = [3, 1, 2, bits === 3 ? 2 : 1, ...digits4(h.N, 2), ...digits4(h.step ?? Math.floor(64 / h.N), 2), ...digits4(h.phase, 3)];
+  const row2 = [...digits4(h.seed, 3), ...digits4(h.R, 4), ...digits4(h.cx + 512, 5), ...digits4(h.cy + 512, 5)];
+  const key = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < KEY_W; c++) {
+    let v;
+    if (r === 0) v = c % 2 === 0 ? W : D;
+    else if (c === 0) v = r % 2 === 0 ? W : D;
+    else if (r === 1) v = c <= 8 ? (c - 1) % pal.swatches.length : row1[c - 9] ?? (c * 7) % 4;
+    else v = c <= row2.length ? row2[c - 1] : (c * 7) % 4;
+    key.push([c, r, v]);
+  }
+  return { h, key, slots, bitsUsed: totalBits, bitsCap: k };
+}
+export const runeKeyRgb = (pal, v) => (v === 'W' ? runeWhite(pal) : v === 'D' ? RUNE_DARK : pal.swatches[v]);
+
+// Paints a built beat at keystone origin (x, y) through fillRect(x, y, w, h, rgb).
+export function paintRunes(fillRect, x, y, s, built, pal, { key = true, slots = true } = {}) {
+  if (slots) for (const sl of built.slots) for (const [mx, my, v] of sl.cells) fillRect(x + (sl.x + mx) * s, y + (sl.y + my) * s, s, s, pal.swatches[v]);
+  if (key) for (const [c, r, v] of built.key) fillRect(x + c * s, y + r * s, s, s, runeKeyRgb(pal, v));
+}
+
+// Bounding box of a constellation in cells (keystone included), relative to its origin.
+export function runeBounds(h) {
+  let x0 = 0, y0 = 0, x1 = KEY_W, y1 = 3;
+  for (const sl of runeSlots(h)) { x0 = Math.min(x0, sl.x); y0 = Math.min(y0, sl.y); x1 = Math.max(x1, sl.x + RUNE_G); y1 = Math.max(y1, sl.y + RUNE_G); }
+  return { x0, y0, x1, y1 };
+}
+
+function runeReader(img, x0, y0, s) {
+  const { width: w, height: h, channels: ch, data } = img;
+  return (cx, cy) => {
+    const px = x0 + cx * s + (s >> 1), py = y0 + cy * s + (s >> 1);
+    if (px < 0 || py < 0 || px >= w || py >= h) throw new Error('rune off-image');
+    const i = (py * w + px) * ch;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+}
+// True when the marker at (x0, y0) is a rune keystone (signature 3,1,2 at c9..c11).
+export function isRuneKey(img, x0, y0, s) {
+  try {
+    const at = runeReader(img, x0, y0, s);
+    const cal = [1, 2, 3, 4].map((c) => at(c, 1));
+    return nearest(cal, at(9, 1)) === 3 && nearest(cal, at(10, 1)) === 1 && nearest(cal, at(11, 1)) === 2;
+  } catch { return false; }
+}
+// PROPOSED rune decoder: returns the raw frame bytes for the real parseFrame.
+export function decodeRunes(img, x0, y0, s) {
+  const at = runeReader(img, x0, y0, s);
+  const cal4 = [1, 2, 3, 4].map((c) => at(c, 1));
+  const q = (c, r) => nearest(cal4, at(c, r));
+  const num = (c0, r, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + q(c0 + i, r); return n; };
+  const bits = q(12, 1) === 2 ? 3 : 2;
+  const cal = Array.from({ length: 1 << bits }, (_, i) => at(1 + i, 1));
+  const h = { N: num(13, 1, 2), step: num(15, 1, 2), phase: num(17, 1, 3), seed: num(1, 2, 3), R: num(4, 2, 4), cx: num(8, 2, 5) - 512, cy: num(13, 2, 5) - 512 };
+  if (h.N < 1) throw new Error('rune header');
+  const out = [];
+  let acc = 0, n = 0;
+  for (const sl of runeCells(h)) for (const [mx, my] of sl.mask) {
+    acc = (acc << bits) | nearest(cal, at(sl.x + mx, sl.y + my));
+    n += bits;
+    if (n >= 8) { out.push((acc >> (n - 8)) & 255); n -= 8; acc &= (1 << n) - 1; }
+  }
+  return Uint8Array.from(out);
+}
+
+// Splits a frame across beats; each beat re-inscribes new glyphs and moves
+// the ring (a full ring rotates, an arc sways back and forth).
+export function runeBeats(single, layout, bits, id = 7) {
+  const step = layout.step ?? Math.floor(64 / layout.N);
+  const full = step * layout.N >= 60;
+  const move = (j) => (full ? j * 3 : [0, 1, 0, -1][j % 4]);
+  const hdrFor = (j) => ({ ...layout, step, phase: ((layout.phase ?? 0) + move(j) + 64) % 64, seed: (11 + j * 7) % 64 });
+  const cap = (j) => Math.floor(runeCapacityBits(hdrFor(j), bits) / 8);
+  if (cap(0) >= single.length) return [{ h: hdrFor(0), frame: single }];
+  const chunks = [];
+  for (let off = 0, j = 0; off < single.length; j++) {
+    const per = cap(j) - V1_OVERHEAD - BEAT_HEADER;
+    if (per < 8) throw new Error('ring too small for a beat');
+    chunks.push(single.subarray(off, off + per)); off += per;
+    if (j > 254) throw new Error('too many beats');
+  }
+  return chunks.map((c, j) => ({ h: hdrFor(j), frame: frame(cat([0x1e, 0x42, id & 255, j, chunks.length], c), { forceV1: true }) }));
+}
+
+// Rune palettes: any K = 4 (2 bits) or 8 (3 bits) colours that stay far apart.
+const hsvToRgb = (h, sat, v) => {
+  h = ((h % 360) + 360) % 360;
+  const c = v * sat, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [r, g, b].map((u) => Math.round((u + m) * 255));
+};
+const hueOf = ([r, g, b]) => {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn || 1;
+  return mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+};
+// Four bright neighbouring tints of one hue: deep -> hue -> warm/cool shift -> pale.
+function glowRamp(hue, { sats = [0.9, 0.75, 0.5, 0.15], vals = [0.8, 1, 1, 1], dh = [-8, 0, 10, 20] } = {}) {
+  const h0 = hueOf(hue);
+  return sats.map((sat, i) => hsvToRgb(h0 + dh[i], sat, vals[i]));
+}
+export const GEMS = [[225, 45, 80], [245, 150, 40], [250, 225, 100], [50, 200, 110], [60, 215, 230], [70, 110, 245], [175, 85, 235], [240, 236, 250]];
+export function runePalette(kind, hue, hue2) {
+  if (kind === 'duo') return { id: 'rune-duo', name: 'Twin flame (8 colours)', bits: 3, swatches: [...glowRamp(hue, { sats: [0.95, 0.75, 0.5, 0.12], vals: [0.72, 1, 1, 1] }), ...glowRamp(hue2, { sats: [1, 0.85, 0.62, 0.4], vals: [0.75, 0.9, 1, 1], dh: [-6, 0, 6, 12] })] };
+  if (kind === 'prism') return { id: 'rune-prism', name: 'Gemstones (8 colours)', bits: 3, swatches: GEMS };
+  return { id: 'rune-glow', name: 'Single glow (4 colours)', bits: 2, swatches: glowRamp(hue) };
+}
+export function checkRunePalette(pal) {
+  const sw = pal.swatches;
+  let minD = Infinity, pair = null;
+  for (let a = 0; a < sw.length; a++) for (let b = a + 1; b < sw.length; b++) { const d = dist(sw[a], sw[b]); if (d < minD) { minD = d; pair = [a, b]; } }
+  const white = runeWhite(pal), wl = lumOf(white);
+  const cal = sw.slice(0, 4);
+  let calD = Infinity;
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) calD = Math.min(calD, dist(cal[a], cal[b]));
+  const rows = [
+    { ok: minD >= 48, rule: `every pair of colours >= 48 apart (closest ${Math.round(minD)}, swatches ${pair})`, where: 'rune decoder' },
+    { ok: wl >= 60, rule: `ruler bright ${Math.round(wl)} >= 60`, where: 'locator' },
+    { ok: calD >= wl / 6, rule: `swatches 0..3 distinct (${Math.round(calD)} >= ${Math.round(wl / 6)})`, where: 'locator' },
+    { ok: Math.min(...sw.map(lumOf)) >= 70, rule: `dimmest stroke lum ${Math.round(Math.min(...sw.map(lumOf)))} >= 70 (no dark specks in the strokes)`, where: 'look' },
+  ];
+  return { rows, minD, margin: Math.floor(minD / 2), decodes: rows.every((r) => r.ok || r.where === 'look') };
 }
 
 export function crop(img, x, y, cw, chh) {

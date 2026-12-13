@@ -140,3 +140,44 @@ probe('glow drawn OVER the core (alpha 0.25 cyan)', (img, g) => {
   }
   console.log(`mono round-trips: ${ok} pass, ${bad} fail; palette ${JSON.stringify(P.monoPalette([255, 96, 52]).ramp)} checks:`, P.checkPalette(P.monoPalette([255, 96, 52])).rows.filter((r) => !r.ok).map((r) => r.rule));
 }
+
+// PROPOSED floating-rune constellations: keystone + ring of glyphs; data only in strokes.
+{
+  const pals = [
+    P.runePalette('glow', [255, 96, 52]), P.runePalette('glow', [95, 214, 245]),
+    P.runePalette('duo', [255, 96, 52], [255, 230, 90]), P.runePalette('duo', [95, 214, 245], [170, 120, 255]),
+    P.runePalette('prism'),
+  ];
+  for (const p of pals) { const c = P.checkRunePalette(p); console.log(`rune palette ${p.id.padEnd(10)} K=${p.swatches.length} closest ${Math.round(c.minD)} decodes=${c.decodes}`, c.rows.filter((r) => !r.ok).map((r) => r.rule)); }
+  console.log('glyph stroke cells:', P.RUNE_MASKS.map((m) => m.length).join(' '));
+  let ok = 0, bad = 0;
+  const layouts = { ring: { N: 8, R: 24, cx: 10, cy: 36, phase: 5 }, arc: { N: 8, step: 3, R: 62, cx: 10, cy: 74, phase: 38 } };
+  for (const pal of pals) for (const s of [2, 3]) for (const size of [150, 350, 1200]) for (const noise of [0, 10]) for (const lk of ['ring', 'arc']) {
+    if (s === 3 && lk === 'arc') continue; // a 3 px arc of this radius does not fit the 720 px test frame
+    const text = payloadOf(size);
+    const single = P.frame(text);
+    const layout = layouts[lk];
+    const beats = P.runeBeats(single, layout, pal.bits);
+    const coll = P.beatCollector();
+    let out = null;
+    try {
+      for (const [i, b] of beats.entries()) {
+        const img = raster([40 + rand() * 120, 60 + rand() * 80, 30 + rand() * 60]);
+        const bb = P.runeBounds(b.h);
+        const x = (20 - bb.x0 * s) + Math.floor(rand() * (W - (bb.x1 - bb.x0) * s - 40));
+        const y = (20 - bb.y0 * s) + Math.floor(rand() * (H - (bb.y1 - bb.y0) * s - 40));
+        img.fill(x - s, y - s, (P.KEY_W + 2) * s, 5 * s, P.RUNE_DARK); // keystone socket only
+        const built = P.buildRunes(b.frame, b.h, pal, { seed: i + 3 });
+        P.paintRunes((xx, yy, w, h, rgb) => img.fill(xx, yy, w, h, noise ? rgb.map((v) => Math.max(0, Math.min(255, v + Math.round((rand() * 2 - 1) * noise)))) : rgb), x, y, s, built, pal);
+        const hit = P.locate(img);
+        if (!hit || hit.x !== x || hit.y !== y) throw new Error(`locator ${JSON.stringify(hit)} != ${x},${y}`);
+        if (!P.isRuneKey(img, hit.x, hit.y, hit.cell)) throw new Error('rune key not recognised');
+        const payload = parseFrame(Buffer.from(P.decodeRunes(img, hit.x, hit.y, hit.cell)));
+        if (beats.length === 1) out = payload; else { const w = coll.add(payload); if (w) out = parseFrame(Buffer.from(w)); }
+      }
+    } catch (e) { console.log('rune FAIL', pal.id, lk, s, size, noise, e.message); }
+    if (out && out.toString() === text) ok++; else bad++;
+    if (s === 2 && noise === 0 && lk === 'ring') console.log(`rune ${pal.id.padEnd(10)} ${size}B frame ${single.length}B -> ${beats.length} beat(s) of 8 runes, ${Math.floor(P.runeCapacityBits(beats[0].h, pal.bits) / 8)} B/beat`);
+  }
+  console.log(`rune round-trips: ${ok} pass, ${bad} fail`);
+}

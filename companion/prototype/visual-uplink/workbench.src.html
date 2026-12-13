@@ -3,7 +3,7 @@
   PROTOTYPE (#20) — throwaway, lives only on branch `prototype/visual-uplink`.
   Question: what should a beautiful, lore-fitting Visual Uplink look like, and
   what does each look cost the capture/decode contract?
-  Four placement concepts, switchable via ?variant=A|B|C|D (floating bar, or
+  Five placement concepts, switchable via ?variant=A|B|C|D|E (floating bar, or
   the arrow keys), over simulated Default WoW / DaylightUI v2 scenes. Every
   capture in the simulator is decoded by the REAL companion/src/grid.js.
   Source: workbench.src.html; `node prototype/visual-uplink/build.mjs` from
@@ -84,7 +84,7 @@ th { color: var(--muted); font-weight: 600; }
 <body>
 <header>
   <h1>Visual Uplink workbench <span style="color:var(--muted);font-weight:400">· prototype for #20</span></h1>
-  <p>Four placement concepts over simulated <i>WoW Forever</i> v2 scenes. The scene is drawn into a real 1280×720 pixel buffer; the capture simulator samples it the way <code>ForeverAICompanionCapture.exe</code> would (WGC every frame, or <code>PrintWindow</code> every 50 ms, 3 tries per appearance), and every capture is decoded by the real <code>companion/src/grid.js</code>. Press <b>T</b> to transmit and <b>←/→</b> to switch concepts.</p>
+  <p>Five placement concepts over simulated <i>WoW Forever</i> v2 scenes. The scene is drawn into a real 1280×720 pixel buffer; the capture simulator samples it the way <code>ForeverAICompanionCapture.exe</code> would (WGC every frame, or <code>PrintWindow</code> every 50 ms, 3 tries per appearance), and every capture is decoded by the real <code>companion/src/grid.js</code>. Press <b>T</b> to transmit and <b>←/→</b> to switch concepts.</p>
 </header>
 <div class="layout">
   <main>
@@ -137,25 +137,34 @@ const VARIANTS = {
   B: { name: 'Window energy rail', blurb: 'Embedded: a transmission drawer slides out of the Companion Window\'s bottom edge (or the Compact HUD\'s top edge). Window closed / Alt+Z fall back to a rail under the top edge.' },
   C: { name: 'Portrait crystal', blurb: 'Embedded: the portrait becomes a faceted crystal holding a square core. Closed / Alt+Z bloom a medallion from the launcher position.' },
   D: { name: 'Standalone sigil', blurb: 'Standalone: one fixed rune plate at top-centre in every state. Same place, same look, independent of the UI.' },
+  E: { name: 'Floating runes', blurb: 'A crown of glowing runes floats above the Companion Window or Compact HUD; with no surface shown (closed / Alt+Z) a full ring orbits the launcher medallion. The data lives only inside the rune strokes; a small keystone above the ring carries the marker and colour key. Between beats the ring drifts and the glyphs change.' },
 };
 const PERSONAS = {
-  rizzik: { name: 'Rizzik Fastfuse', sub: 'Goblin engineer and dealer', hue: [255, 96, 52], ring: [214, 58, 40], skin: ['#8fbf45', '#3d6a1a'], user: '#4a2119', userD: '#4b1f1f' },
-  fizzi: { name: 'Fizzi Sparkwrench', sub: 'Gnome tinker', hue: [95, 214, 245], ring: [90, 190, 235], skin: ['#f4d2b4', '#b98563'], hair: '#e2589d', user: '#163f4e', userD: '#173a47' },
+  rizzik: { name: 'Rizzik Fastfuse', sub: 'Goblin engineer and dealer', hue: [255, 96, 52], hue2: [255, 230, 90], ring: [214, 58, 40], skin: ['#8fbf45', '#3d6a1a'], user: '#4a2119', userD: '#4b1f1f' },
+  fizzi: { name: 'Fizzi Sparkwrench', sub: 'Gnome tinker', hue: [95, 214, 245], hue2: [170, 120, 255], ring: [90, 190, 235], skin: ['#f4d2b4', '#b98563'], hair: '#e2589d', user: '#163f4e', userD: '#173a47' },
 };
 const ACCENTS = { amber: [232, 176, 72], teal: [64, 200, 170], violet: [160, 124, 240] };
 
 const S = {
-  variant: 'C', ui: 'window', theme: 'blizzard', persona: 'rizzik', hueSource: 'persona', accent: 'amber',
-  palette: 'harmonic-dim', payload: 'delta', policy: 'shimmer', cell: 3, world: 'elwynn',
+  variant: 'E', ui: 'hud', theme: 'blizzard', persona: 'rizzik', hueSource: 'persona', accent: 'amber',
+  palette: 'mono', payload: 'delta', policy: 'shimmer', cell: 2, world: 'elwynn',
   pre: 160, hold: 220, gap: 90, post: 300, ramp: 'snap', align: 'integer',
   capture: 'wgc', fps: 60, drop: 10, noise: 0, inspector: 'on', loop: 'off',
+  runePal: 'glow', custom: '#5a1e8c,#8a3ad8,#c27cff,#f4e2ff,#1e6a8c,#2fa8d8,#7fe0ff,#e8fbff', customK: 8,
 };
 const qs = new URLSearchParams(location.search);
 for (const k of Object.keys(S)) if (qs.has(k)) S[k] = typeof S[k] === 'number' ? Number(qs.get(k)) : qs.get(k);
-if (!VARIANTS[S.variant]) S.variant = 'C';
+if (!VARIANTS[S.variant]) S.variant = 'E';
 
 const hue = () => (S.theme === 'daylight' && S.hueSource === 'accent' ? ACCENTS[S.accent] : PERSONAS[S.persona].hue);
 function palette() {
+  if (S.variant === 'E') {
+    if (S.runePal === 'custom') {
+      const sw = S.custom.split(',').slice(0, S.customK).map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+      return { id: 'rune-custom', name: `Your colours (${S.customK})`, bits: S.customK === 8 ? 3 : 2, swatches: sw };
+    }
+    return F.runePalette(S.runePal, hue(), PERSONAS[S.persona].hue2);
+  }
   if (S.palette === 'obsidian') return F.OBSIDIAN;
   if (S.palette === 'mono') return F.monoPalette(hue(), { top: 120 });
   return F.harmonic(hue(), { top: S.palette === 'harmonic' ? 150 : 110, name: S.palette });
@@ -231,7 +240,60 @@ const beatCanvas = (grid, pal, s) => {
   F.paintCore((x, y, w, h, rgb) => { g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(x, y, w, h); }, 0, 0, s, grid, pal);
   return c;
 };
+function runeCentre() {
+  if (S.ui === 'window' || S.ui === 'hud') return portrait();
+  return { x: L.launcher.x, y: L.launcher.y, r: 15 };
+}
+function glyphCanvas(cells, pal, s, tint) {
+  const G = F.RUNE_G, c = document.createElement('canvas');
+  c.width = c.height = G * s;
+  const g = c.getContext('2d');
+  for (const [mx, my, v] of cells) { const rgb = tint ?? pal.swatches[v]; g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(mx * s, my * s, s, s); }
+  return c;
+}
+function glowCanvas(cells, s, h) {
+  const pad = 14, src = glyphCanvas(cells, null, s, h), c = document.createElement('canvas');
+  c.width = c.height = src.width + 2 * pad;
+  const g = c.getContext('2d'); g.filter = 'blur(5px)'; g.drawImage(src, pad, pad); g.filter = 'blur(2px)'; g.globalAlpha = 0.8; g.drawImage(src, pad, pad);
+  return c;
+}
+function prepareRunes() {
+  const s = S.cell, G = F.RUNE_G, c = runeCentre();
+  const text = makePayload(S.payload), single = F.frame(text), pal = palette();
+  const N = S.policy === 'expand' ? 12 : 8;
+  // Surfaces get a crown arc floating above their top edge; with no surface
+  // shown, a full ring orbits the launcher medallion. Neighbouring runes sit
+  // at least 1.3 glyphs apart on the 64-step angle table.
+  const surf = S.ui === 'window' ? { x: L.win.x + L.win.w / 2, top: L.win.y } : S.ui === 'hud' ? { x: L.hud.x + L.hud.w / 2, top: L.hud.y } : null;
+  const step = surf ? (N === 8 ? 3 : 2) : Math.floor(64 / N);
+  const R = Math.max(surf ? 0 : Math.ceil((c.r + 8) / s) + G / 2, Math.ceil((G * 1.3) / (2 * Math.sin((Math.PI * step) / 64))));
+  let ctr, phase;
+  if (surf) {
+    const half = ((N - 1) * step) / 2, sag = R * (1 - Math.cos((half * 2 * Math.PI) / 64)) * s;
+    const apexY = Math.max((G / 2 + 6) * s, surf.top - 6 - (G / 2) * s - sag);
+    ctr = { x: surf.x, y: apexY + R * s };
+    phase = 48 - Math.floor(half);
+  } else { ctr = c; phase = 2; }
+  const kx = Math.round(ctr.x - (F.KEY_W * s) / 2);
+  const ky = Math.max(s, Math.round(ctr.y - (R + G / 2 + 5) * s));
+  const layout = { N, step, R, cx: Math.round((ctr.x - kx) / s), cy: Math.round((ctr.y - ky) / s), phase };
+  const beats = F.runeBeats(single, layout, pal.bits);
+  const built = beats.map((b, i) => F.buildRunes(b.frame, b.h, pal, { seed: i + 3 }));
+  let x0 = 0, y0 = 0, x1 = F.KEY_W, y1 = 3;
+  for (const b of beats) { const bb = F.runeBounds(b.h); x0 = Math.min(x0, bb.x0); y0 = Math.min(y0, bb.y0); x1 = Math.max(x1, bb.x1); y1 = Math.max(y1, bb.y1); }
+  const rect = { x: kx + x0 * s, y: ky + y0 * s, w: (x1 - x0) * s, h: (y1 - y0) * s };
+  const roi = { x: Math.max(0, rect.x - 40), y: Math.max(0, rect.y - 40) };
+  roi.w = Math.min(VW, rect.x + rect.w + 40) - roi.x; roi.h = Math.min(VH, rect.y + rect.h + 40) - roi.y;
+  const h = hue();
+  const keyCanv = built.map((b) => { const k = document.createElement('canvas'); k.width = F.KEY_W * s; k.height = 3 * s; const g = k.getContext('2d'); F.paintRunes((x, y, w, hh, rgb) => { g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(x, y, w, hh); }, 0, 0, s, b, pal, { slots: false }); return k; });
+  const slotCanv = built.map((b) => b.slots.map((sl) => ({ ...sl, img: glyphCanvas(sl.cells, pal, s), glow: glowCanvas(sl.cells, s, h) })));
+  const where = S.ui === 'window' ? 'crown arc above the Companion Window' : S.ui === 'hud' ? 'crown arc above the Compact HUD' : S.ui === 'closed' ? 'orbiting the launcher medallion' : 'orbiting the launcher position (WorldFrame)';
+  TX = { spec: { housing: 'runes', where, embedded: S.ui === 'window' || S.ui === 'hud', fill: true }, text, single, plan: { W: F.KEY_W, H: 3 }, frames: beats.map((b) => b.frame), mode: 'rune', pal, rect, roi,
+    rune: { kx, ky, layout, beats, built, keyCanv, slotCanv, N, R, centre: c },
+    tl: F.timeline(beats.length, { preMs: S.pre, holdMs: S.hold, gapMs: S.gap, postMs: S.post }, 1000 / S.fps) };
+}
 function prepare() {
+  if (S.variant === 'E') return prepareRunes();
   const s = S.cell;
   const spec = coreSpec();
   const text = makePayload(S.payload);
@@ -546,6 +608,60 @@ function drawSigil(g, R, ph, t) {
   if (ph.phase === 'gap') shimmer(g, R, ph, h);
 }
 
+function drawRunes(g, ph, t, hold) {
+  const e = intensity(ph); if (e <= 0) return;
+  const X = TX.rune, s = S.cell, G = F.RUNE_G, h = hue();
+  const cx = X.kx + X.layout.cx * s, cy = X.ky + X.layout.cy * s;
+  const TAU = Math.PI * 2;
+  // continuous slot centre for beat j, slot i, with extra angle and radius scale
+  const at = (j, i, da = 0, rs = 1) => {
+    const sl = X.slotCanv[j][i], th = (TAU * sl.angle) / 64 + da, r = X.R * s * rs;
+    return { x: cx + Math.cos(th) * r, y: cy + Math.sin(th) * r };
+  };
+  const bob = (i) => 1.6 * Math.sin(t / 380 + i * 1.7);
+  const soft = (j, i, p, a) => {
+    const sl = X.slotCanv[j][i];
+    g.globalAlpha = a * 0.75; g.drawImage(sl.glow, p.x - sl.glow.width / 2, p.y - sl.glow.height / 2);
+    g.globalAlpha = a; g.drawImage(sl.img, p.x - (G * s) / 2, p.y - (G * s) / 2);
+  };
+  g.save(); g.imageSmoothingEnabled = true;
+  // orbit + motes: pure ornament, always drawn under the strokes
+  const full = X.layout.step * X.N >= 60, st = (X.layout.step * TAU) / 64;
+  const a0 = full ? 0 : (TAU * X.slotCanv[0][0].angle) / 64 - st * 0.7, a1 = full ? TAU : (TAU * X.slotCanv[0][X.N - 1].angle) / 64 + st * 0.7;
+  const span = ((a1 - a0) % TAU + TAU) % TAU || TAU;
+  g.strokeStyle = rgba(h, 0.18 * e); g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, X.R * s, a0, a0 + span); g.stroke();
+  for (let m = 0; m < 14; m++) {
+    const th = a0 + ((t / (5200 + m * 300) + m * 0.137) % 1) * span, rr = X.R * s * (0.92 + (0.16 * ((m * 37) % 10)) / 10);
+    g.fillStyle = rgba(h, (0.25 + 0.35 * Math.sin(t / 200 + m)) * e); g.beginPath(); g.arc(cx + Math.cos(th) * rr, cy + Math.sin(th) * rr, 1.2, 0, TAU); g.fill();
+  }
+  if (ph.phase === 'pre') {
+    const k = easeOut(ph.k);
+    for (let i = 0; i < X.N; i++) { const p = at(0, i, -0.6 * (1 - k), 1 + 0.3 * (1 - k)); soft(0, i, { x: p.x, y: p.y + bob(i) }, k); }
+  } else if (ph.phase === 'post') {
+    const j = X.beats.length - 1, k = easeIn(ph.k);
+    for (let i = 0; i < X.N; i++) { const p = at(j, i, 0.5 * k, 1 + 0.35 * k); soft(j, i, { x: p.x, y: p.y + bob(i) }, 1 - k); }
+  } else if (ph.phase === 'gap') {
+    const j = ph.beat, k = ph.k;
+    for (let i = 0; i < X.N; i++) {
+      const step = ((((X.slotCanv[j][i].angle - X.slotCanv[j - 1][i].angle + 96) % 64) - 32) * TAU) / 64;
+      const a = at(j - 1, i, step * k), b = at(j, i, -step * (1 - k));
+      soft(j - 1, i, { x: a.x, y: a.y + bob(i) * k }, 1 - k); soft(j, i, { x: b.x, y: b.y + bob(i) * k }, k);
+    }
+  } else if (ph.phase === 'hold') {
+    const j = ph.beat, breath = 0.75 + 0.25 * Math.sin(t / 160);
+    for (const sl of X.slotCanv[j]) { g.globalAlpha = 0.8 * breath; g.drawImage(sl.glow, X.kx + (sl.x + G / 2) * s - sl.glow.width / 2, X.ky + (sl.y + G / 2) * s - sl.glow.height / 2); }
+    g.globalAlpha = 1;
+    // keystone plate ornament, outside its quiet socket
+    g.fillStyle = rgba(h, 0.5); g.fillRect(X.kx - 3 * s, X.ky - 2 * s - 1, (F.KEY_W + 6) * s, 1); g.fillRect(X.kx - 3 * s, X.ky + 4 * s + 1, (F.KEY_W + 6) * s, 1);
+    hold(() => {
+      g.fillStyle = '#08090b'; g.fillRect(X.kx - s, X.ky - s, (F.KEY_W + 2) * s, 5 * s);
+      g.drawImage(X.keyCanv[j], X.kx, X.ky);
+      for (const sl of X.slotCanv[j]) g.drawImage(sl.img, X.kx + sl.x * s, X.ky + sl.y * s);
+    });
+  }
+  g.restore();
+}
+
 // ------------------------------------------------------------------ scene ---
 function drawScene(g, t) {
   g.imageSmoothingEnabled = true;
@@ -558,6 +674,18 @@ function drawScene(g, t) {
   if (hs.startsWith('rail')) drawRail(g, R, ph, t, hs === 'rail-up' ? 'up' : 'down');
   else if (hs === 'crystal') drawCrystal(g, R, ph, t);
   else if (hs === 'sigil') drawSigil(g, R, ph, t);
+  else if (hs === 'runes') {
+    drawRunes(g, ph, t, (paint) => {
+      // Opaque Core Gate for runes: keystone + strokes snap in, fully opaque, integer pixels.
+      g.save();
+      g.globalAlpha = S.ramp === 'fade' ? clamp(Math.min(ph.local / 120, (ph.dur - ph.local) / 120), 0.05, 1) : 1;
+      if (S.align === 'half') g.translate(0.5, 0.5);
+      g.imageSmoothingEnabled = S.align === 'half';
+      paint();
+      g.restore();
+    });
+    return ph;
+  }
   // Opaque Core Gate: the sampled core is drawn LAST, fully opaque, at integer pixels.
   if (ph.phase === 'hold') {
     // Quiet socket: >= 1 opaque, non-ruler-white cell around the core, so the
@@ -579,6 +707,18 @@ function drawOverlay(ph) {
   if (S.inspector !== 'on') return;
   const R = TX.rect, s = S.cell, { W, H } = TX.plan;
   g.save();
+  if (TX.rune) {
+    const X = TX.rune, G = F.RUNE_G, j = ph.phase === 'hold' ? ph.beat : 0;
+    g.lineWidth = 1.5; g.setLineDash([4, 3]); g.strokeStyle = 'rgba(255,60,200,.9)';
+    for (const sl of X.slotCanv[j]) g.strokeRect(X.kx + sl.x * s - 0.5, X.ky + sl.y * s - 0.5, G * s + 1, G * s + 1);
+    g.strokeStyle = 'rgba(255,230,90,.9)'; g.strokeRect(X.kx - s - 1, X.ky - s - 1, (F.KEY_W + 2) * s + 2, 5 * s + 2);
+    g.setLineDash([]);
+    const label = `keystone ${F.KEY_W}×3 + ${X.N} runes (${G}×${G} cells = ${G * s}px) · only stroke cells are sampled${TX.frames.length > 1 ? ` · beat ${Math.max(1, ph.beat + 1)}/${TX.frames.length}` : ''} · ${ph.phase}`;
+    g.font = '600 13px system-ui'; const tw = g.measureText(label).width;
+    const ly = R.y + R.h + 26 < VH ? R.y + R.h + 8 : R.y - 26, lx = clamp(R.x, 4, VW - tw - 16);
+    g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(lx, ly, tw + 12, 20); g.fillStyle = '#ff8ae0'; g.textBaseline = 'middle'; g.fillText(label, lx + 6, ly + 10);
+    g.restore(); return;
+  }
   g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeStyle = 'rgba(255,60,200,.95)';
   g.strokeRect(R.x - 1, R.y - 1, R.w + 2, R.h + 2);
   if (TX.spec.housing !== 'none') { g.strokeStyle = 'rgba(255,230,90,.85)'; g.setLineDash([3, 3]); g.strokeRect(R.x - s - 1, R.y - s - 1, R.w + 2 * s + 2, R.h + 2 * s + 2); }
@@ -598,7 +738,7 @@ function drawOverlay(ph) {
 
 function drawLoupe() {
   const lc = $('loupe').getContext('2d');
-  const R = TX.rect, z = 4, span = 196 / z;
+  const R = TX.rune ? { x: TX.rune.kx + (F.KEY_W * S.cell) / 2 - 60, y: TX.rune.ky - 4, w: 120, h: 120 } : TX.rect, z = 4, span = 196 / z;
   const sx = clamp(Math.round(R.x + Math.min(R.w, 120) / 2 - span / 2), 0, VW - span), sy = clamp(Math.round(R.y + Math.min(R.h, 120) / 2 - span / 2), 0, VH - span);
   lc.imageSmoothingEnabled = false; lc.drawImage($('view'), sx, sy, span, span, 0, 0, 196, 196);
 }
@@ -637,7 +777,9 @@ function runTrial(seed) {
     try {
       const c = F.crop(img, hit.x, hit.y, Math.max(64, W * s + 2 * s), Math.max(16, H * s + 2 * s));
       let payload;
-      if (F.isMonoGrid(c, hit.cell)) {
+      if (F.isRuneKey(img, hit.x, hit.y, hit.cell)) {
+        try { payload = F.parseFrame(F.toBuffer(F.decodeRunes(img, hit.x, hit.y, hit.cell))); } catch { throw new F.GridUnreadableError('runes'); }
+      } else if (F.isMonoGrid(c, hit.cell)) {
         try { payload = F.parseFrame(F.toBuffer(F.decodeMonoGrid(c, hit.cell))); } catch { throw new F.GridUnreadableError('mono'); }
       } else payload = F.decodeGrid(c);
       if (!payload) { em.res = 'not a grid'; continue; }
@@ -663,9 +805,10 @@ const CONTROLS = [
   ['persona', 'Persona', [['rizzik', 'Rizzik'], ['fizzi', 'Fizzi']]],
   ['hueSource', 'Signal hue (daylight)', [['persona', 'Persona'], ['accent', 'DaylightUI accent']]],
   ['accent', 'DaylightUI accent', [['amber', 'amber'], ['teal', 'teal'], ['violet', 'violet']]],
+  ['runePal', 'Rune colours', [['glow', 'Single glow · 4'], ['duo', 'Twin flame · 8'], ['prism', 'Gemstones · 8'], ['custom', 'Your colours']]],
   ['palette', 'Core palette', [['obsidian', 'Obsidian 6-bit (today)'], ['harmonic-dim', 'Harmonic dim 6-bit'], ['harmonic', 'Harmonic bright 6-bit'], ['mono', 'Mono rune 2-bit (proposed)']]],
   ['payload', 'Payload', [['proactive', 'Proactive tip'], ['delta', 'Delta ask'], ['context', 'Initial context']]],
-  ['policy', 'Large payloads', [['shimmer', 'Shimmer beats'], ['expand', 'Expand core']]],
+  ['policy', 'Large payloads', [['shimmer', 'Shimmer beats (E: 8-rune ring)'], ['expand', 'Expand core (E: 12-rune ring)']]],
   ['cell', 'Cell size (physical px)', [[2, '2'], [3, '3'], [4, '4']]],
   ['world', 'World', [['elwynn', 'Elwynn'], ['snow', 'Dun Morogh snow'], ['deadmines', 'Deadmines']]],
   ['ramp', 'Core reveal', [['snap', 'Snap (gate)'], ['fade', 'Alpha fade', 'unsafe']]],
@@ -682,6 +825,8 @@ function renderControls() {
   for (const [key, label, opts] of CONTROLS) {
     if ((key === 'hueSource' || key === 'accent') && S.theme !== 'daylight') continue;
     if (key === 'accent' && S.hueSource !== 'accent') continue;
+    if (key === 'runePal' && S.variant !== 'E') continue;
+    if (key === 'palette' && S.variant === 'E') continue;
     const d = document.createElement('div'); d.className = 'ctl';
     d.innerHTML = `<label>${label}</label>`;
     const seg = document.createElement('div'); seg.className = 'seg';
@@ -705,7 +850,51 @@ function renderControls() {
   root.appendChild(g);
 }
 
+function renderRuneFacts() {
+  const s = S.cell, X = TX.rune, k = TX.frames.length, pal = TX.pal;
+  const hold = TX.tl.spans.find((x) => x.phase === 'hold');
+  const capB = Math.floor(F.runeCapacityBits(X.beats[0].h, pal.bits) / 8);
+  const rows = [
+    ['Placement', TX.spec.where],
+    ['Payload', `${new TextEncoder().encode(TX.text).length} B JSON → ${TX.single.length} B frame (${TX.single[4] === 2 ? 'v2 LZW' : 'v1'})`],
+    ['Ring', `${X.N} runes on ${X.layout.step * X.N >= 60 ? 'a full ring' : 'an arc'}, radius ${X.R} cells (${X.R * s}px), each ${F.RUNE_G}×${F.RUNE_G} cells = ${F.RUNE_G * s}px`],
+    ['Keystone', `${F.KEY_W}×3 cells = ${F.KEY_W * s}×${3 * s}px (marker + colour key + layout)`],
+    ['Per beat', `~${capB} B (${pal.swatches.length} colours = ${pal.bits} bits per stroke cell)`],
+    ['Beats', k === 1 ? '1 (single frame)' : `${k} (ring drifts and re-inscribes between beats)`],
+    ['Hold', `${Math.round(hold.end - hold.start)} ms per beat (≥ 6 frames @ ${S.fps} fps)`],
+    ['On screen', `${Math.round(TX.tl.total)} ms total`],
+    ['Viewport scan', TX.scanMs != null ? `${TX.scanMs.toFixed(2)} ms (JS, 1280×720, stride 2)` : '…'],
+  ];
+  $('facts').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+  const chk = F.checkRunePalette(pal);
+  const chip = (c, i) => `<span title="swatch ${i}: ${c.join(',')}" style="display:inline-block;width:22px;height:22px;border-radius:4px;background:rgb(${c.join(',')});border:1px solid var(--line)"></span>`;
+  let editor = '';
+  if (S.runePal === 'custom') {
+    const hex = S.custom.split(',');
+    editor = `<li style="display:block;margin:6px 0"><div class="seg" style="margin-bottom:6px"><button data-k="4" aria-pressed="${S.customK === 4}">4 colours (2 bits)</button><button data-k="8" aria-pressed="${S.customK === 8}">8 colours (3 bits)</button></div>`
+      + hex.slice(0, S.customK).map((h, i) => `<input type="color" data-i="${i}" value="${h}" style="width:34px;height:26px;padding:0;border:0;background:none">`).join('')
+      + `<div style="color:var(--muted);font-size:11.5px;margin-top:4px">Swatches 1–4 also form the keystone colour key.</div></li>`;
+  }
+  $('checks').innerHTML = `<li style="gap:3px;margin-bottom:6px">${pal.swatches.map(chip).join('')}</li>` + editor
+    + chk.rows.map((r) => `<li><span class="${r.ok ? 'ok' : r.where === 'look' ? 'warn' : 'bad'}">${r.ok ? '✓' : '✗'}</span><span>${r.rule} <span style="color:var(--muted)">(${r.where})</span></span></li>`).join('')
+    + `<li><span>·</span><span>noise margin ±${chk.margin} (RGB distance) · the decoder compares each stroke cell with the colour key captured in the same frame, so game gamma and brightness shift both equally</span></li>`;
+  for (const b of $('checks').querySelectorAll('button[data-k]')) b.onclick = () => { S.customK = Number(b.dataset.k); changed(); };
+  for (const inp of $('checks').querySelectorAll('input[type=color]')) inp.onchange = () => { const hex = S.custom.split(','); hex[Number(inp.dataset.i)] = inp.value; S.custom = hex.join(','); changed(); };
+  const need = [
+    [false, 'Viewport-wide locator finds the keystone (ruler + colour key)'],
+    [false, 'Capture the whole client area, not the top 160 px band'],
+    [false, 'Relax GrayRgb in DetectMarkerRgb (coloured key)'],
+    [false, 'grid.js gains the rune decoder (keystone signature r1 c9..c11)'],
+    [k === 1, k === 1 ? 'Single frame: watcher unchanged' : 'Watcher reassembles beats (0x1E \'B\' envelope)'],
+    [!TX.spec.embedded, TX.spec.embedded ? 'Addon snaps keystone + ring origin to physical pixels inside a draggable frame' : 'Ring parented to UIParent/WorldFrame at a fixed physical-pixel origin'],
+    [true, 'Ornament (glow, motes, orbit, drift) is free: only stroke cells are sampled'],
+  ];
+  $('contract').innerHTML = need.map(([ok, s2]) => `<li><span class="${ok ? 'ok' : 'warn'}">${ok ? '✓' : '△'}</span><span>${s2}</span></li>`).join('');
+  $('conceptCard').innerHTML = `<b>${S.variant} · ${VARIANTS[S.variant].name}</b><div style="margin-top:4px;color:var(--muted)">${VARIANTS[S.variant].blurb}</div>`;
+  $('vlabel').textContent = `${S.variant} · ${VARIANTS[S.variant].name}`;
+}
 function renderFacts() {
+  if (TX.rune) return renderRuneFacts();
   const s = S.cell, { W, H } = TX.plan, k = TX.frames.length;
   const v = TX.single[4] === 2 ? 'v2 LZW' : 'v1';
   const hold = TX.tl.spans.find((x) => x.phase === 'hold');
@@ -739,7 +928,7 @@ function renderFacts() {
 
 function changed() {
   const u = new URLSearchParams();
-  for (const k of ['variant', 'ui', 'theme', 'persona', 'palette', 'payload', 'policy', 'cell']) u.set(k, S[k]);
+  for (const k of ['variant', 'ui', 'theme', 'persona', 'palette', 'runePal', 'payload', 'policy', 'cell']) u.set(k, S[k]);
   try { history.replaceState(null, '', `?${u}`); } catch { /* sandboxed viewer */ }
   prepare(); renderControls(); renderFacts(); txStart = null;
   requestAnimationFrame(() => {
@@ -792,8 +981,9 @@ async function trials(n = 12) {
 async function compare(n = 4) {
   const keep = { ...S }, rows = [];
   const uis = ['window', 'hud', 'closed', 'hidden'];
-  const total = 4 * uis.length; let done = 0;
-  for (const v of ['A', 'B', 'C', 'D']) for (const ui of uis) {
+  const vs = qs.get('only') ? qs.get('only').split('') : ['A', 'B', 'C', 'D', 'E'];
+  const total = vs.length * uis.length; let done = 0;
+  for (const v of vs) for (const ui of uis) {
     S.variant = v; S.ui = ui; prepare();
     const res = []; for (let i = 0; i < n; i++) { res.push(runTrial(500 + i)); await new Promise((r) => setTimeout(r, 0)); }
     const sm = summarize(res);
@@ -808,7 +998,7 @@ async function compare(n = 4) {
 }
 
 // ---------------------------------------------------------------- wiring ---
-const ORDER = ['A', 'B', 'C', 'D'];
+const ORDER = ['A', 'B', 'C', 'D', 'E'];
 const step = (d) => { S.variant = ORDER[(ORDER.indexOf(S.variant) + d + ORDER.length) % ORDER.length]; changed(); };
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 $('scrub').oninput = (e) => { scrub = Number(e.target.value); };
@@ -826,7 +1016,7 @@ if (qs.get('selftest')) {
   (async () => {
     const out = {};
     for (const payload of ['proactive', 'delta', 'context']) for (const policy of ['shimmer', 'expand']) {
-      S.payload = payload; S.policy = policy; S.palette = qs.get('palette') || S.palette; S.cell = Number(qs.get('cell') || S.cell);
+      S.payload = payload; S.policy = policy; S.palette = qs.get('palette') || S.palette; S.runePal = qs.get('runePal') || S.runePal; S.cell = Number(qs.get('cell') || S.cell);
       out[`${payload}/${policy}`] = (await compare(2)).map((r) => `${r.v}/${r.ui}: ${r.core}px x${r.beats} ${r.ms}ms ${r.pct}% p50=${r.p50} wasted=${r.wasted}`);
     }
     S.payload = 'delta'; S.policy = 'shimmer';
