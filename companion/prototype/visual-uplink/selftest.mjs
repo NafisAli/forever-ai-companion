@@ -181,3 +181,58 @@ probe('glow drawn OVER the core (alpha 0.25 cyan)', (img, g) => {
   }
   console.log(`rune round-trips: ${ok} pass, ${bad} fail`);
 }
+
+// Lore glyphs (titan, tinker) x keystone treatments (capstone, band, bar).
+{
+  const pals = [
+    P.runePalette('glow', [255, 96, 52]),
+    P.runePalette('duo', [95, 214, 245], [170, 120, 255]),
+    P.runePalette('prism'),
+  ];
+  let ok = 0, bad = 0;
+  for (const glyphSet of ['titan', 'tinker']) {
+    for (const keystone of P.KEYSTONE_MODES) {
+      const cx0 = keystone === 'bar' ? 10 : 5;
+      const layouts = {
+        ring: { N: 8, R: 28, cx: cx0, cy: 44, phase: 5, glyphSet, keystone },
+        arc: { N: 8, step: 3, R: 62, cx: cx0, cy: 78, phase: 38, glyphSet, keystone },
+      };
+      for (const pal of pals) for (const lk of ['ring', 'arc']) for (const noise of [0, 10]) {
+        const s = 2;
+        const text = payloadOf(350);
+        const single = P.frame(text);
+        const beats = P.runeBeats(single, layouts[lk], pal.bits);
+        const coll = P.beatCollector();
+        let out = null;
+        try {
+          for (const [i, b] of beats.entries()) {
+            const img = raster([180 + rand() * 50, 190 + rand() * 50, 195 + rand() * 50]); // bright snow stress test!
+            const bb = P.runeBounds(b.h);
+            const x = (24 - bb.x0 * s) + Math.floor(rand() * (W - (bb.x1 - bb.x0) * s - 48));
+            const y = (24 - bb.y0 * s) + Math.floor(rand() * (H - (bb.y1 - bb.y0) * s - 48));
+            // Quiet socket around keystone corner (and dark border behind strokes).
+            if (keystone === 'bar') {
+              img.fill(x - s, y - s, (P.KEY_W + 2) * s, 5 * s, P.RUNE_DARK);
+            } else {
+              // Only a 1-cell engraved border behind the keystone core — no giant black slab!
+              img.fill(x - s, y - s, (P.KEY_CORE_W + 2) * s, 4 * s, P.RUNE_DARK);
+            }
+            const built = P.buildRunes(b.frame, b.h, pal, { seed: i + 3 });
+            P.paintRunes((xx, yy, w, h, rgb) => img.fill(xx, yy, w, h, noise ? rgb.map((v) => Math.max(0, Math.min(255, v + Math.round((rand() * 2 - 1) * noise)))) : rgb), x, y, s, built, pal);
+            const hit = P.locate(img);
+            if (!hit || hit.x !== x || hit.y !== y) throw new Error(`locator ${JSON.stringify(hit)} != ${x},${y}`);
+            const detMode = P.detectRuneKeyMode(img, hit.x, hit.y, hit.cell);
+            if (detMode !== keystone) throw new Error(`mode ${detMode} != ${keystone}`);
+            const det = P.decodeRunesDetailed(img, hit.x, hit.y, hit.cell);
+            if (det.header.glyphSet !== glyphSet) throw new Error(`glyphSet ${det.header.glyphSet} != ${glyphSet}`);
+            const payload = parseFrame(Buffer.from(det.bytes));
+            if (beats.length === 1) out = payload; else { const w = coll.add(payload); if (w) out = parseFrame(Buffer.from(w)); }
+          }
+        } catch (e) { console.log('lore rune FAIL', glyphSet, keystone, pal.id, lk, noise, e.message); }
+        if (out && out.toString() === text) ok++; else bad++;
+      }
+    }
+  }
+  console.log(`lore glyph x keystone round-trips (over bright snow): ${ok} pass, ${bad} fail`);
+  if (bad > 0) process.exit(1);
+}

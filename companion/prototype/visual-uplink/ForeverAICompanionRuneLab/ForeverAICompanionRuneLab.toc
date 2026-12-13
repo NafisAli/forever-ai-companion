@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Forever AI Companion — Rune Lab
+## Notes: Throwaway in-game prototype lab for Visual Uplink floating runes (keystone treatments, Titan/Tinker glyphs, TGA decode check).
+## Author: Forever AI Companion
+## Version: 0.1.0-lab
+## SavedVariables: ForeverAICompanionRuneLab_DB
+
+Codec.lua
+Glyphs.lua
+Renderer.lua
+Lab.lua

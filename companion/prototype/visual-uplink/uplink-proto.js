@@ -379,21 +379,29 @@ function markerAt(img, lum, x0, y0, s) {
 // cells of N rune glyphs placed on a ring around a centre point. Everything
 // that is not a stroke cell (between runes, inside their bounding boxes) is
 // never sampled, so glow, world pixels and animation may show through.
-//   keystone (KEY_W x 3 cells, origin = marker corner):
-//     row 0 ruler; col 0 rows 1..2 ruler
-//     row 1: c1..c8 swatches 0..7 (K=4 repeats 0..3), c9..c11 signature 3,1,2,
-//            c12 bits (1 = 2 bits/cell, 2 = 3 bits/cell), c13..14 N,
-//            c15..16 step, c17..19 phase       (base-4 digits vs swatches 0..3)
-//     row 2: c1..3 glyph seed, c4..7 R, c8..12 centre x + 512, c13..17 centre y + 512
-//   slot i: angle index (phase + i * step) mod 64 on an integer cos/sin table
-//   (step = 64/N makes a full ring, smaller steps an arc), glyph
-//   (seed + 5 i) mod 12; stroke cells in raster order;
-//   each cell = nearest of K calibration swatches -> 2 or 3 bits, MSB first.
+//
+// Three keystone treatments share the same 11x3 locator core (c0..c10 ruler,
+// col 0 rows 1..2 ruler, r1 c1..c8 swatches 0..7) and self-identify via 3
+// signature digits quantized against swatches 0..3:
+//   - 'bar'      (C, baseline 21x3): sig (9,1)=3, (10,1)=1, (11,1)=2
+//   - 'capstone' (A, 11x8 arch glyph): sig (9,1)=2, (10,1)=3, (10,2)=1
+//   - 'band'     (B, 11x3 core + curved wings): sig (9,1)=1, (10,1)=3, (10,2)=2
+//
+// Header fields (26 base-4 digits in A/B; same fields in C):
+//   bits (1), glyphSet (1: 0=elder, 1=titan, 2=tinker), N (2), step (2),
+//   phase (3), seed (3), R (4), cx+512 (5), cy+512 (5).
+// Slot i: angle index (phase + i * step) mod 64 on an integer cos/sin table,
+// glyph (seed + 5*i) mod 12; stroke cells in raster order;
+// each cell = nearest of K calibration swatches -> 2 or 3 bits, MSB first.
 
 export const RUNE_G = 14;
 export const KEY_W = 21;
+export const KEY_CORE_W = 11;
 export const RUNE_DARK = [8, 9, 11];
-// Invented runic glyphs as polylines on a 0..12 grid.
+export const GLYPH_SET_IDS = ['elder', 'titan', 'tinker'];
+export const KEYSTONE_MODES = ['capstone', 'band', 'bar'];
+
+// Invented Elder-Futhark-like glyphs as polylines on a 0..12 grid (baseline).
 const RUNE_DEFS = [
   [[[3, 0], [3, 12]], [[3, 1], [10, 4]], [[3, 5], [10, 8]]],
   [[[2, 12], [2, 0], [10, 4], [10, 12]]],
@@ -413,6 +421,406 @@ const segDist = (p, a, b) => {
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 };
+const bitmapMask = (rows) => {
+  const cells = [];
+  for (let cy = 0; cy < RUNE_G; cy++) for (let cx = 0; cx < RUNE_G; cx++) {
+    if (rows[cy][cx] === '#') cells.push([cx, cy]);
+  }
+  return cells;
+};
+
+// Lore-native Titan-forged 14x14 glyphs (Uldaman discs / Ironforge vault feel).
+export const TITAN_GLYPHS = [
+  { name: 'Vault Arch', rows: [
+    '...########...',
+    '..##########..',
+    '.####....####.',
+    '###........###',
+    '##....##....##',
+    '##...####...##',
+    '##....##....##',
+    '##....##....##',
+    '##....##....##',
+    '##..........##',
+    '##..........##',
+    '####......####',
+    '####......####',
+    '..............',
+  ] },
+  { name: 'Norgannon Disc', rows: [
+    '....######....',
+    '..##########..',
+    '.###..##..###.',
+    '###...##...###',
+    '##....##....##',
+    '##....##....##',
+    '##..######..##',
+    '##..######..##',
+    '##....##....##',
+    '##....##....##',
+    '###...##...###',
+    '.###..##..###.',
+    '..##########..',
+    '....######....',
+  ] },
+  { name: 'Vault Anvil', rows: [
+    '##############',
+    '##############',
+    '..###....###..',
+    '...###..###...',
+    '....######....',
+    '....##..##....',
+    '....##..##....',
+    '....######....',
+    '...###..###...',
+    '..###....###..',
+    '.###......###.',
+    '##############',
+    '##############',
+    '..............',
+  ] },
+  { name: 'Waygate Pillars', rows: [
+    '.###......###.',
+    '.###......###.',
+    '.############.',
+    '.############.',
+    '.###......###.',
+    '.###..##..###.',
+    '.###..##..###.',
+    '.###..##..###.',
+    '.###......###.',
+    '.############.',
+    '.############.',
+    '.###......###.',
+    '.###......###.',
+    '..............',
+  ] },
+  { name: 'Astral Diamond', rows: [
+    '......##......',
+    '.....####.....',
+    '....######....',
+    '...###..###...',
+    '..###....###..',
+    '.###..##..###.',
+    '###..####..###',
+    '###..####..###',
+    '.###..##..###.',
+    '..###....###..',
+    '...###..###...',
+    '....######....',
+    '.....####.....',
+    '......##......',
+  ] },
+  { name: 'Console Meander', rows: [
+    '############..',
+    '############..',
+    '..........##..',
+    '..........##..',
+    '..######..##..',
+    '..######..##..',
+    '..##..##..##..',
+    '..##..##..##..',
+    '..##......##..',
+    '..##......##..',
+    '..##########..',
+    '..##########..',
+    '..............',
+    '..............',
+  ] },
+  { name: 'Keeper Lens', rows: [
+    '..............',
+    '....######....',
+    '..##########..',
+    '.###......###.',
+    '###...##...###',
+    '##....##....##',
+    '##....##....##',
+    '##....##....##',
+    '##....##....##',
+    '###...##...###',
+    '.###......###.',
+    '..##########..',
+    '....######....',
+    '..............',
+  ] },
+  { name: 'Keeper Trident', rows: [
+    '.##...##...##.',
+    '.##...##...##.',
+    '.##...##...##.',
+    '.##...##...##.',
+    '.###..##..###.',
+    '..###.##.###..',
+    '...########...',
+    '....######....',
+    '......##......',
+    '......##......',
+    '......##......',
+    '..##########..',
+    '..##########..',
+    '..............',
+  ] },
+  { name: 'Earthen Crest', rows: [
+    '.....####.....',
+    '....######....',
+    '...###..###...',
+    '..###....###..',
+    '.###......###.',
+    '###...##...###',
+    '##...####...##',
+    '....######....',
+    '......##......',
+    '......##......',
+    '.############.',
+    '.############.',
+    '..............',
+    '..............',
+  ] },
+  { name: 'Bastion Shield', rows: [
+    '.############.',
+    '.############.',
+    '.##...##...##.',
+    '.##...##...##.',
+    '.##...##...##.',
+    '.##...##...##.',
+    '.##...##...##.',
+    '..##..##..##..',
+    '..###.##.###..',
+    '...########...',
+    '....######....',
+    '.....####.....',
+    '......##......',
+    '..............',
+  ] },
+  { name: 'Titan Key', rows: [
+    '.....####.....',
+    '....######....',
+    '...###..###...',
+    '....######....',
+    '.....####.....',
+    '.############.',
+    '.############.',
+    '....##..##....',
+    '...###..###...',
+    '...##....##...',
+    '..###....###..',
+    '..##......##..',
+    '..##......##..',
+    '..............',
+  ] },
+  { name: 'Obelisk Cross', rows: [
+    '####......####',
+    '####......####',
+    '##.##....##.##',
+    '...###..###...',
+    '....######....',
+    '.....####.....',
+    '.....####.....',
+    '....######....',
+    '...###..###...',
+    '##.##....##.##',
+    '####......####',
+    '####......####',
+    '..............',
+    '..............',
+  ] },
+];
+
+// Lore-native Tinker schematic 14x14 glyphs (Gnomeregan & Goblin engineering).
+export const TINKER_GLYPHS = [
+  { name: 'Cogwheel', rows: [
+    '.....####.....',
+    '.....####.....',
+    '..##########..',
+    '..###....###..',
+    '..##......##..',
+    '####......####',
+    '####......####',
+    '####......####',
+    '####......####',
+    '..##......##..',
+    '..###....###..',
+    '..##########..',
+    '.....####.....',
+    '.....####.....',
+  ] },
+  { name: 'Spark Bolt', rows: [
+    '.......#####..',
+    '......#####...',
+    '.....#####....',
+    '....#####.....',
+    '...#####......',
+    '..###########.',
+    '..###########.',
+    '.......#####..',
+    '......#####...',
+    '.....#####....',
+    '....#####.....',
+    '...#####......',
+    '..#####.......',
+    '..............',
+  ] },
+  { name: 'Spanner', rows: [
+    '........###...',
+    '.......###..##',
+    '......###..###',
+    '......###.###.',
+    '......######..',
+    '.....######...',
+    '....####......',
+    '...####.......',
+    '..####........',
+    '.####.........',
+    '####..........',
+    '##.##.........',
+    '####..........',
+    '..............',
+  ] },
+  { name: 'Tesla Coil', rows: [
+    '.##........##.',
+    '..##......##..',
+    '...###..###...',
+    '.....####.....',
+    '..##########..',
+    '......##......',
+    '.############.',
+    '......##......',
+    '...########...',
+    '......##......',
+    '....######....',
+    '......##......',
+    '..##########..',
+    '..##########..',
+  ] },
+  { name: 'Pressure Gauge', rows: [
+    '....######....',
+    '..##########..',
+    '.###......###.',
+    '###........###',
+    '##.......##.##',
+    '##......##..##',
+    '##.....##...##',
+    '##....###...##',
+    '##....##....##',
+    '##..........##',
+    '##############',
+    '##############',
+    '..............',
+    '..............',
+  ] },
+  { name: 'Goggles', rows: [
+    '..............',
+    '..............',
+    '..............',
+    '.####....####.',
+    '######..######',
+    '##..##..##..##',
+    '##..######..##',
+    '##..######..##',
+    '##..##..##..##',
+    '######..######',
+    '.####....####.',
+    '..............',
+    '..............',
+    '..............',
+  ] },
+  { name: 'Piston', rows: [
+    '..##########..',
+    '..##########..',
+    '......##......',
+    '......##......',
+    '.##...##...##.',
+    '.##.######.##.',
+    '.##.######.##.',
+    '.##........##.',
+    '.##........##.',
+    '.##........##.',
+    '.############.',
+    '.############.',
+    '..............',
+    '..............',
+  ] },
+  { name: 'Transceiver', rows: [
+    '......##......',
+    '..##..##..##..',
+    '.##...##...##.',
+    '##....##....##',
+    '##....##....##',
+    '.##...##...##.',
+    '..##..##..##..',
+    '......##......',
+    '.....####.....',
+    '....##..##....',
+    '...##....##...',
+    '..##########..',
+    '..##########..',
+    '..............',
+  ] },
+  { name: 'Circuit Chip', rows: [
+    '....##..##....',
+    '....##..##....',
+    '..##########..',
+    '..##########..',
+    '####......####',
+    '####..##..####',
+    '..##..##..##..',
+    '..##..##..##..',
+    '####..##..####',
+    '####......####',
+    '..##########..',
+    '..##########..',
+    '....##..##....',
+    '....##..##....',
+  ] },
+  { name: 'Coil Spring', rows: [
+    '.############.',
+    '.############.',
+    '.........###..',
+    '....######....',
+    '..###.........',
+    '....######....',
+    '.........###..',
+    '....######....',
+    '..###.........',
+    '....######....',
+    '.........###..',
+    '.############.',
+    '.############.',
+    '..............',
+  ] },
+  { name: 'Turbine', rows: [
+    '.....#####....',
+    '.....#####....',
+    '.....##.......',
+    '.....##....##.',
+    '##...##...###.',
+    '###.#####.###.',
+    '#############.',
+    '.#############',
+    '.###.#####.###',
+    '.###...##...##',
+    '.##....##.....',
+    '.......##.....',
+    '....#####.....',
+    '....#####.....',
+  ] },
+  { name: 'Capacitor', rows: [
+    '..............',
+    '..............',
+    '...##....##...',
+    '...##....##...',
+    '...##....##...',
+    '...##.##.##...',
+    '#####.##.#####',
+    '#####.##.#####',
+    '...##.##.##...',
+    '...##....##...',
+    '...##....##...',
+    '...##....##...',
+    '..............',
+    '..............',
+  ] },
+];
+
 // Stroke cells of each glyph in raster order (a 14 x 14 cell box, ~2-cell strokes).
 export const RUNE_MASKS = RUNE_DEFS.map((def) => {
   const cells = [];
@@ -422,23 +830,79 @@ export const RUNE_MASKS = RUNE_DEFS.map((def) => {
   }
   return cells;
 });
+
+export const GLYPH_SETS = {
+  elder: { id: 'elder', idx: 0, name: 'Elder (baseline)', masks: RUNE_MASKS },
+  titan: { id: 'titan', idx: 1, name: 'Titan-forged', masks: TITAN_GLYPHS.map((g) => bitmapMask(g.rows)) },
+  tinker: { id: 'tinker', idx: 2, name: 'Tinker schematics', masks: TINKER_GLYPHS.map((g) => bitmapMask(g.rows)) },
+};
+export const glyphMasksFor = (set) => (GLYPH_SETS[typeof set === 'number' ? GLYPH_SET_IDS[set] : set] ?? GLYPH_SETS.elder).masks;
+export const glyphSetIdx = (set) => (typeof set === 'number' ? set : (GLYPH_SETS[set]?.idx ?? 0));
+
+// Keystone treatment A ('capstone'): 26 header digits arranged as a symmetrical
+// 11x8 crown arch glyph below the 11x2 lintel.
+export const CAPSTONE_HDR = [
+  [1, 2], [9, 2],
+  [0, 3], [1, 3], [5, 3], [9, 3], [10, 3],
+  [0, 4], [1, 4], [4, 4], [5, 4], [6, 4], [9, 4], [10, 4],
+  [0, 5], [1, 5], [5, 5], [9, 5], [10, 5],
+  [1, 6], [2, 6], [8, 6], [9, 6],
+  [2, 7], [5, 7], [8, 7],
+];
+
+// Keystone treatment B ('band'): 11x3 studded core + symmetrical integer-stepped
+// curved wings stepping downward from c=-2..-10 (left) and c=12..20 (right).
+export function bandWingCell(side, k) {
+  const dx = 6 + k; // k = 1..9 -> dx = 7..15
+  const r = 1 + Math.floor((dx * dx - 36) / 36);
+  const c = side < 0 ? -1 - k : 11 + k;
+  return [c, r];
+}
+export const BAND_HDR = [
+  ...Array.from({ length: 9 }, (_, i) => [1 + i, 2]),
+  ...Array.from({ length: 9 }, (_, i) => bandWingCell(-1, i + 1)),
+  ...Array.from({ length: 8 }, (_, i) => bandWingCell(1, i + 1)),
+];
+export const BAND_ALL_WINGS = [
+  ...Array.from({ length: 9 }, (_, i) => bandWingCell(-1, i + 1)),
+  ...Array.from({ length: 9 }, (_, i) => bandWingCell(1, i + 1)),
+];
+
 // Integer trig so every implementation (JS, Lua, C++) lands on the same cells.
-const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.cos((2 * Math.PI * a) / 64)));
-const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
-export const runeGlyph = (seed, i) => (seed + i * 5) % RUNE_MASKS.length;
-// h = { N, step, R, phase, seed, cx, cy } in cells, relative to the keystone origin.
+export const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.cos((2 * Math.PI * a) / 64)));
+export const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
+export const runeGlyph = (seed, i) => (seed + i * 5) % 12;
+// h = { N, step, R, phase, seed, cx, cy, glyphSet?, keystone? } in cells, relative to the keystone origin.
 export function runeSlots(h) {
   return Array.from({ length: h.N }, (_, i) => {
     const a = (h.phase + i * (h.step ?? Math.floor(64 / h.N))) % 64;
     return { x: h.cx + Math.round((h.R * COS64[a]) / 1024) - RUNE_G / 2, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - RUNE_G / 2, glyph: runeGlyph(h.seed, i), angle: a };
   });
 }
+
+export function keystoneClaimedSet(mode = 'bar') {
+  const claimed = new Set();
+  const mark = (c, r) => claimed.add(`${c},${r}`);
+  if (mode === 'capstone') {
+    for (let r = -1; r <= 8; r++) for (let c = -1; c <= KEY_CORE_W; c++) mark(c, r);
+  } else if (mode === 'band') {
+    for (let r = -1; r <= 3; r++) for (let c = -1; c <= KEY_CORE_W; c++) mark(c, r);
+    for (const [wc, wr] of BAND_ALL_WINGS) {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mark(wc + dx, wr + dy);
+    }
+  } else {
+    for (let r = -1; r <= 3; r++) for (let c = -1; c <= KEY_W; c++) mark(c, r);
+  }
+  return claimed;
+}
+
 // Data cells per slot. A cell already claimed by the keystone (+ socket) or an
 // earlier rune is skipped, so tight rings and big glyphs never collide.
 export function runeCells(h) {
-  const claimed = new Set();
-  for (let r = -1; r <= 3; r++) for (let c = -1; c <= KEY_W; c++) claimed.add(`${c},${r}`);
-  return runeSlots(h).map((sl) => ({ ...sl, mask: RUNE_MASKS[sl.glyph].filter(([mx, my]) => {
+  const mode = h.keystone ?? 'bar';
+  const masks = glyphMasksFor(h.glyphSet);
+  const claimed = keystoneClaimedSet(mode);
+  return runeSlots(h).map((sl) => ({ ...sl, mask: masks[sl.glyph].filter(([mx, my]) => {
     const k = `${sl.x + mx},${sl.y + my}`;
     if (claimed.has(k)) return false;
     claimed.add(k); return true;
@@ -449,6 +913,54 @@ export const runeCapacityBits = (h, bits) => runeCells(h).reduce((n, sl) => n + 
 const digits4 = (n, k) => Array.from({ length: k }, (_, i) => Math.floor(n / 4 ** (k - 1 - i)) % 4);
 const lumOf = (c) => (c[0] + c[1] + c[2]) / 3;
 export const runeWhite = (pal) => pal.swatches.reduce((a, c) => (lumOf(c) > lumOf(a) ? c : a));
+
+function packHeader26(h, bits) {
+  return [
+    bits === 3 ? 2 : 1,
+    glyphSetIdx(h.glyphSet),
+    ...digits4(h.N, 2),
+    ...digits4(h.step ?? Math.floor(64 / h.N), 2),
+    ...digits4(h.phase, 3),
+    ...digits4(h.seed, 3),
+    ...digits4(h.R, 4),
+    ...digits4(h.cx + 512, 5),
+    ...digits4(h.cy + 512, 5),
+  ];
+}
+
+function buildKeystoneCells(h, pal) {
+  const mode = h.keystone ?? 'bar';
+  const bits = pal.bits;
+  const W = 'W', D = 'D';
+  const key = [];
+  if (mode === 'capstone' || mode === 'band') {
+    for (let c = 0; c < KEY_CORE_W; c++) key.push([c, 0, c % 2 === 0 ? W : D]);
+    key.push([0, 1, D], [0, 2, W]);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % pal.swatches.length]);
+    const sig = mode === 'capstone' ? [2, 3, 1] : [1, 3, 2];
+    key.push([9, 1, sig[0]], [10, 1, sig[1]], [10, 2, sig[2]]);
+    const hdr = packHeader26(h, bits);
+    const coords = mode === 'capstone' ? CAPSTONE_HDR : BAND_HDR;
+    for (let i = 0; i < coords.length; i++) key.push([coords[i][0], coords[i][1], hdr[i]]);
+    if (mode === 'band') {
+      const [sc, sr] = bandWingCell(1, 9);
+      key.push([sc, sr, h.seed % 4]); // decorative symmetry tip (not read)
+    }
+    return key;
+  }
+  const row1 = [3, 1, 2, bits === 3 ? 2 : 1, ...digits4(h.N, 2), ...digits4(h.step ?? Math.floor(64 / h.N), 2), ...digits4(h.phase, 3)];
+  const gIdx = glyphSetIdx(h.glyphSet);
+  const row2 = [...digits4(h.seed, 3), ...digits4(h.R, 4), ...digits4(h.cx + 512, 5), ...digits4(h.cy + 512, 5), gIdx, 3];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < KEY_W; c++) {
+    let v;
+    if (r === 0) v = c % 2 === 0 ? W : D;
+    else if (c === 0) v = r % 2 === 0 ? W : D;
+    else if (r === 1) v = c <= 8 ? (c - 1) % pal.swatches.length : row1[c - 9] ?? (c * 7) % 4;
+    else v = c <= row2.length ? row2[c - 1] : (c * 7) % 4;
+    key.push([c, r, v]);
+  }
+  return key;
+}
 
 // Builds one beat: keystone cells + per-slot stroke symbols (indexes into pal.swatches).
 export function buildRunes(frameBytes, h, pal, { seed = 1 } = {}) {
@@ -464,18 +976,7 @@ export function buildRunes(frameBytes, h, pal, { seed = 1 } = {}) {
     return v;
   };
   const slots = runeCells(h).map((sl) => ({ ...sl, cells: sl.mask.map(([mx, my]) => [mx, my, nextSym()]) }));
-  const W = 'W', D = 'D';
-  const row1 = [3, 1, 2, bits === 3 ? 2 : 1, ...digits4(h.N, 2), ...digits4(h.step ?? Math.floor(64 / h.N), 2), ...digits4(h.phase, 3)];
-  const row2 = [...digits4(h.seed, 3), ...digits4(h.R, 4), ...digits4(h.cx + 512, 5), ...digits4(h.cy + 512, 5)];
-  const key = [];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < KEY_W; c++) {
-    let v;
-    if (r === 0) v = c % 2 === 0 ? W : D;
-    else if (c === 0) v = r % 2 === 0 ? W : D;
-    else if (r === 1) v = c <= 8 ? (c - 1) % pal.swatches.length : row1[c - 9] ?? (c * 7) % 4;
-    else v = c <= row2.length ? row2[c - 1] : (c * 7) % 4;
-    key.push([c, r, v]);
-  }
+  const key = buildKeystoneCells(h, pal);
   return { h, key, slots, bitsUsed: totalBits, bitsCap: k };
 }
 export const runeKeyRgb = (pal, v) => (v === 'W' ? runeWhite(pal) : v === 'D' ? RUNE_DARK : pal.swatches[v]);
@@ -488,7 +989,11 @@ export function paintRunes(fillRect, x, y, s, built, pal, { key = true, slots = 
 
 // Bounding box of a constellation in cells (keystone included), relative to its origin.
 export function runeBounds(h) {
-  let x0 = 0, y0 = 0, x1 = KEY_W, y1 = 3;
+  const mode = h.keystone ?? 'bar';
+  let x0 = mode === 'band' ? -10 : 0;
+  let y0 = 0;
+  let x1 = mode === 'capstone' ? KEY_CORE_W : KEY_W;
+  let y1 = mode === 'capstone' ? 8 : mode === 'band' ? 7 : 3;
   for (const sl of runeSlots(h)) { x0 = Math.min(x0, sl.x); y0 = Math.min(y0, sl.y); x1 = Math.max(x1, sl.x + RUNE_G); y1 = Math.max(y1, sl.y + RUNE_G); }
   return { x0, y0, x1, y1 };
 }
@@ -502,32 +1007,81 @@ function runeReader(img, x0, y0, s) {
     return [data[i], data[i + 1], data[i + 2]];
   };
 }
-// True when the marker at (x0, y0) is a rune keystone (signature 3,1,2 at c9..c11).
-export function isRuneKey(img, x0, y0, s) {
+
+// Identifies the keystone treatment at (x0, y0): 'bar' | 'capstone' | 'band' | null.
+export function detectRuneKeyMode(img, x0, y0, s) {
   try {
     const at = runeReader(img, x0, y0, s);
     const cal = [1, 2, 3, 4].map((c) => at(c, 1));
-    return nearest(cal, at(9, 1)) === 3 && nearest(cal, at(10, 1)) === 1 && nearest(cal, at(11, 1)) === 2;
-  } catch { return false; }
+    const s0 = nearest(cal, at(9, 1));
+    const s1 = nearest(cal, at(10, 1));
+    if (s0 === 3 && s1 === 1 && nearest(cal, at(11, 1)) === 2) return 'bar';
+    if (s0 === 2 && s1 === 3 && nearest(cal, at(10, 2)) === 1) return 'capstone';
+    if (s0 === 1 && s1 === 3 && nearest(cal, at(10, 2)) === 2) return 'band';
+    return null;
+  } catch { return null; }
 }
-// PROPOSED rune decoder: returns the raw frame bytes for the real parseFrame.
-export function decodeRunes(img, x0, y0, s) {
+
+// True when the marker at (x0, y0) is any rune keystone.
+export function isRuneKey(img, x0, y0, s) {
+  return detectRuneKeyMode(img, x0, y0, s) !== null;
+}
+
+// Detailed rune decoder: returns frame bytes plus header, palette, and cell samples for diagnostics.
+export function decodeRunesDetailed(img, x0, y0, s) {
+  const mode = detectRuneKeyMode(img, x0, y0, s);
+  if (!mode) throw new Error('not a rune keystone');
   const at = runeReader(img, x0, y0, s);
   const cal4 = [1, 2, 3, 4].map((c) => at(c, 1));
   const q = (c, r) => nearest(cal4, at(c, r));
-  const num = (c0, r, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + q(c0 + i, r); return n; };
-  const bits = q(12, 1) === 2 ? 3 : 2;
-  const cal = Array.from({ length: 1 << bits }, (_, i) => at(1 + i, 1));
-  const h = { N: num(13, 1, 2), step: num(15, 1, 2), phase: num(17, 1, 3), seed: num(1, 2, 3), R: num(4, 2, 4), cx: num(8, 2, 5) - 512, cy: num(13, 2, 5) - 512 };
-  if (h.N < 1) throw new Error('rune header');
-  const out = [];
-  let acc = 0, n = 0;
-  for (const sl of runeCells(h)) for (const [mx, my] of sl.mask) {
-    acc = (acc << bits) | nearest(cal, at(sl.x + mx, sl.y + my));
-    n += bits;
-    if (n >= 8) { out.push((acc >> (n - 8)) & 255); n -= 8; acc &= (1 << n) - 1; }
+  let bits, h;
+  if (mode === 'bar') {
+    const num = (c0, r, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + q(c0 + i, r); return n; };
+    bits = q(12, 1) === 2 ? 3 : 2;
+    const gIdx = q(19, 2) === 3 ? q(18, 2) : 0;
+    h = {
+      keystone: 'bar',
+      glyphSet: GLYPH_SET_IDS[gIdx] ?? 'elder',
+      N: num(13, 1, 2), step: num(15, 1, 2), phase: num(17, 1, 3),
+      seed: num(1, 2, 3), R: num(4, 2, 4), cx: num(8, 2, 5) - 512, cy: num(13, 2, 5) - 512,
+    };
+  } else {
+    const coords = mode === 'capstone' ? CAPSTONE_HDR : BAND_HDR;
+    const d = coords.map(([c, r]) => q(c, r));
+    const num = (off, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + d[off + i]; return n; };
+    bits = d[0] === 2 ? 3 : 2;
+    h = {
+      keystone: mode,
+      glyphSet: GLYPH_SET_IDS[d[1]] ?? 'elder',
+      N: num(2, 2), step: num(4, 2), phase: num(6, 3),
+      seed: num(9, 3), R: num(12, 4), cx: num(16, 5) - 512, cy: num(21, 5) - 512,
+    };
   }
-  return Uint8Array.from(out);
+  if (h.N < 1) throw new Error('rune header');
+  const cal = Array.from({ length: 1 << bits }, (_, i) => at(1 + i, 1));
+  const out = [];
+  const samples = [];
+  let acc = 0, n = 0;
+  const slots = runeCells(h);
+  for (const [si, sl] of slots.entries()) {
+    for (const [mx, my] of sl.mask) {
+      const rgb = at(sl.x + mx, sl.y + my);
+      const sym = nearest(cal, rgb);
+      const dBest = dist(rgb, cal[sym]);
+      let dSecond = Infinity;
+      for (let l = 0; l < cal.length; l++) if (l !== sym) dSecond = Math.min(dSecond, dist(rgb, cal[l]));
+      samples.push({ slot: si, cx: sl.x + mx, cy: sl.y + my, rgb, sym, dBest, margin: dSecond - dBest });
+      acc = (acc << bits) | sym;
+      n += bits;
+      if (n >= 8) { out.push((acc >> (n - 8)) & 255); n -= 8; acc &= (1 << n) - 1; }
+    }
+  }
+  return { bytes: Uint8Array.from(out), mode, bits, header: h, cal4, cal, slots, samples };
+}
+
+// PROPOSED rune decoder: returns the raw frame bytes for the real parseFrame.
+export function decodeRunes(img, x0, y0, s) {
+  return decodeRunesDetailed(img, x0, y0, s).bytes;
 }
 
 // Splits a frame across beats; each beat re-inscribes new glyphs and moves
