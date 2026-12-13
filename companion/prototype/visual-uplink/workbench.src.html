@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE (#20) — throwaway, lives only on branch `prototype/visual-uplink`.
+  Question: what should a beautiful, lore-fitting Visual Uplink look like, and
+  what does each look cost the capture/decode contract?
+  Four placement concepts, switchable via ?variant=A|B|C|D (floating bar, or
+  the arrow keys), over simulated Default WoW / DaylightUI v2 scenes. Every
+  capture in the simulator is decoded by the REAL companion/src/grid.js.
+  Source: workbench.src.html; `node prototype/visual-uplink/build.mjs` from
+  companion/ inlines the decoder bundle and writes workbench.html.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual Uplink workbench</title>
+<meta name="claude:search" content="An interactive prototype workbench comparing four ways to draw a machine-readable data signal inside a fantasy game interface: a top-edge strip, a window rail, a portrait crystal and a standalone sigil. You switch concepts, themes, palettes and timing, transmit, and watch a simulated screen capture decode each frame. It shows a game scene canvas, a zoom loupe, a capture log and comparison tables.">
+<style>
+:root {
+  --bg: #f3f1ec; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b675f; --line: #dcd8cf;
+  --accent: #9a6a12; --ok: #1d7a3e; --bad: #b3261e; --warn: #9a6a12; --chip: #ece8df;
+  --bar: #1d1c1a; --bar-ink: #f6f2e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141412; --panel: #1d1c1a; --ink: #ece8df; --muted: #9b968b; --line: #34322e;
+    --accent: #e0b25a; --ok: #6cc98a; --bad: #f08a80; --warn: #e0b25a; --chip: #2a2825;
+    --bar: #f6f2e8; --bar-ink: #1d1c1a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141412; --panel: #1d1c1a; --ink: #ece8df; --muted: #9b968b; --line: #34322e;
+  --accent: #e0b25a; --ok: #6cc98a; --bad: #f08a80; --warn: #e0b25a; --chip: #2a2825;
+  --bar: #f6f2e8; --bar-ink: #1d1c1a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 14px 16px 6px; }
+header h1 { margin: 0; font-size: 17px; font-weight: 650; }
+header p { margin: 2px 0 0; color: var(--muted); max-width: 980px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; padding: 10px 16px 90px; }
+@media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+.stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#overlay { pointer-events: none; }
+.under { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+@media (max-width: 640px) { .under { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+.card h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+#loupe { width: 196px; height: 196px; image-rendering: pixelated; background: #000; border-radius: 4px; display: block; }
+.side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ctl { margin: 0 0 8px; }
+.ctl > label { display: block; color: var(--muted); font-size: 11.5px; margin-bottom: 3px; }
+.seg { display: flex; flex-wrap: wrap; gap: 3px; }
+.seg button { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 4px; padding: 3px 7px; font: inherit; font-size: 12px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.seg button.unsafe[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: #fff; }
+.row { display: grid; grid-template-columns: 52px 1fr 56px; align-items: center; gap: 6px; font-size: 12px; }
+.row input { width: 100%; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.btns button { font: inherit; padding: 6px 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); cursor: pointer; }
+.btns button.primary { background: var(--accent); border-color: var(--accent); color: #1a1408; font-weight: 600; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: 12px; }
+dt { color: var(--muted); }
+dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.checks { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.checks li { display: flex; gap: 6px; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.log { font: 11.5px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; max-height: 190px; overflow: auto; white-space: pre-wrap; margin: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; }
+.concept { font-size: 12.5px; }
+.concept b { font-size: 13.5px; }
+.switcher { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  background: var(--bar); color: var(--bar-ink); border-radius: 999px; padding: 5px 6px; box-shadow: 0 6px 24px rgba(0,0,0,.35); z-index: 10; max-width: calc(100vw - 32px); }
+.switcher button { background: transparent; color: inherit; border: 0; font: 600 15px system-ui; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
+.switcher button:hover { background: rgba(127,127,127,.25); }
+.switcher span { padding: 0 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+.progress div { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Visual Uplink workbench <span style="color:var(--muted);font-weight:400">· prototype for #20</span></h1>
+  <p>Four placement concepts over simulated <i>WoW Forever</i> v2 scenes. The scene is drawn into a real 1280×720 pixel buffer; the capture simulator samples it the way <code>ForeverAICompanionCapture.exe</code> would (WGC every frame, or <code>PrintWindow</code> every 50 ms, 3 tries per appearance), and every capture is decoded by the real <code>companion/src/grid.js</code>. Press <b>T</b> to transmit and <b>←/→</b> to switch concepts.</p>
+</header>
+<div class="layout">
+  <main>
+    <div class="stage"><canvas id="view" width="1280" height="720"></canvas><canvas id="overlay" width="1280" height="720"></canvas></div>
+    <div class="row" style="grid-template-columns:auto 1fr auto auto;margin-top:8px">
+      <span style="color:var(--muted)">Scrub</span><input type="range" id="scrub" min="0" max="1000" value="0"><span id="scrubLabel" style="min-width:120px">live</span><div class="btns"><button id="live">Live</button></div>
+    </div>
+    <div class="under">
+      <div class="card"><h2>Loupe ×4</h2><canvas id="loupe" width="196" height="196"></canvas>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Centred on the sampled core. Integer cells, no blending.</div></div>
+      <div class="card"><h2>Capture log (last transmit)</h2><pre class="log" id="log">Press Transmit (T).</pre></div>
+    </div>
+    <div class="card" style="margin-top:12px"><h2>Compare every concept × surface state</h2>
+      <div class="btns"><button id="compare">Run comparison (current palette, payload, gate, capture)</button></div>
+      <div class="progress"><div id="prog"></div></div>
+      <div id="compareOut" style="overflow-x:auto;margin-top:8px"></div>
+    </div>
+  </main>
+  <aside class="side">
+    <div class="card concept" id="conceptCard"></div>
+    <div class="card">
+      <div class="btns" style="margin-bottom:8px"><button class="primary" id="tx">Transmit (T)</button><button id="trials">Run 12 trials</button></div>
+      <div id="trialOut" style="font-size:12px"></div>
+    </div>
+    <div class="card" id="controls"></div>
+    <div class="card"><h2>This transmission</h2><dl id="facts"></dl></div>
+    <div class="card"><h2>Palette vs. decoder rules</h2><ul class="checks" id="checks"></ul></div>
+    <div class="card"><h2>Capture contract changes needed</h2><ul class="checks" id="contract"></ul></div>
+  </aside>
+</div>
+<div class="switcher" role="group" aria-label="Concept switcher">
+  <button id="prev" aria-label="Previous concept">←</button><span id="vlabel"></span><button id="next" aria-label="Next concept">→</button>
+</div>
+<pre id="selftest" hidden></pre>
+<script>/*__FAIN_BUNDLE__*/</script>
+<script>
+'use strict';
+const F = window.FAIN;
+const VW = 1280, VH = 720;
+const $ = (id) => document.getElementById(id);
+const rng = (seed) => { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const easeOut = (k) => 1 - (1 - k) ** 3;
+const easeIn = (k) => k ** 2;
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+// ------------------------------------------------------------------ state ---
+const VARIANTS = {
+  A: { name: 'Top-edge strip (today)', blurb: 'Baseline: full-width strip at the top-left of the viewport, no housing. Works in every state with zero capture changes, but reads as a glitch.' },
+  B: { name: 'Window energy rail', blurb: 'Embedded: a transmission drawer slides out of the Companion Window\'s bottom edge (or the Compact HUD\'s top edge). Window closed / Alt+Z fall back to a rail under the top edge.' },
+  C: { name: 'Portrait crystal', blurb: 'Embedded: the portrait becomes a faceted crystal holding a square core. Closed / Alt+Z bloom a medallion from the launcher position.' },
+  D: { name: 'Standalone sigil', blurb: 'Standalone: one fixed rune plate at top-centre in every state. Same place, same look, independent of the UI.' },
+};
+const PERSONAS = {
+  rizzik: { name: 'Rizzik Fastfuse', sub: 'Goblin engineer and dealer', hue: [255, 96, 52], ring: [214, 58, 40], skin: ['#8fbf45', '#3d6a1a'], user: '#4a2119', userD: '#4b1f1f' },
+  fizzi: { name: 'Fizzi Sparkwrench', sub: 'Gnome tinker', hue: [95, 214, 245], ring: [90, 190, 235], skin: ['#f4d2b4', '#b98563'], hair: '#e2589d', user: '#163f4e', userD: '#173a47' },
+};
+const ACCENTS = { amber: [232, 176, 72], teal: [64, 200, 170], violet: [160, 124, 240] };
+
+const S = {
+  variant: 'C', ui: 'window', theme: 'blizzard', persona: 'rizzik', hueSource: 'persona', accent: 'amber',
+  palette: 'harmonic-dim', payload: 'delta', policy: 'shimmer', cell: 3, world: 'elwynn',
+  pre: 160, hold: 220, gap: 90, post: 300, ramp: 'snap', align: 'integer',
+  capture: 'wgc', fps: 60, drop: 10, noise: 0, inspector: 'on', loop: 'off',
+};
+const qs = new URLSearchParams(location.search);
+for (const k of Object.keys(S)) if (qs.has(k)) S[k] = typeof S[k] === 'number' ? Number(qs.get(k)) : qs.get(k);
+if (!VARIANTS[S.variant]) S.variant = 'C';
+
+const hue = () => (S.theme === 'daylight' && S.hueSource === 'accent' ? ACCENTS[S.accent] : PERSONAS[S.persona].hue);
+function palette() {
+  if (S.palette === 'obsidian') return F.OBSIDIAN;
+  if (S.palette === 'mono') return F.monoPalette(hue(), { top: 120 });
+  return F.harmonic(hue(), { top: S.palette === 'harmonic' ? 150 : 110, name: S.palette });
+}
+
+// --------------------------------------------------------------- payloads ---
+function makePayload(kind) {
+  const r = rng(kind === 'context' ? 99 : 5);
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  if (kind === 'proactive') {
+    return JSON.stringify({ v: 2, kind: 'proactive', trigger: 'zone', chat: 'field-notes', persona: S.persona, zone: 'Westfall', subzone: 'Sentinel Hill', level: 18, class: 'ROGUE', since: 412 });
+  }
+  if (kind === 'delta') {
+    return JSON.stringify({ v: 2, kind: 'ask', chat: 'c-7f3a', persona: S.persona, prefs: { length: 'short', thoughts: true },
+      q: 'Where\'s the nearest flight master?', delta: { zone: 'Elwynn Forest', subzone: 'Goldshire', pos: [42.1, 65.8], level: 18, xp: 0.62,
+        target: 'Defias Thug', bags: { free: 4, changed: ['Linen Cloth x12', 'Blackened Defias Armor', 'Minor Healing Potion x3'] },
+        quests: { changed: ['The Defias Brotherhood (4/6)', 'Red Linen Goods (5/6)'] } } });
+  }
+  const items = ['Linen Cloth', 'Wool Cloth', 'Copper Ore', 'Tin Ore', 'Rough Stone', 'Minor Healing Potion', 'Hearthstone', 'Malachite', 'Tigerseye', 'Shiny Fish Scales', 'Coarse Thread', 'Light Leather', 'Bolt of Linen Cloth', 'Crawler Meat', 'Goretusk Snout'];
+  const quests = ['The Defias Brotherhood', 'Red Linen Goods', 'Westfall Stew', 'The Forgotten Heirloom', 'Hops for Ashlan', 'Patrolling Westfall', 'Keeper of the Flame', 'Mine Disposal', 'Collecting Kelp', 'Bounty on Murlocs'];
+  const zones = ['Elwynn Forest', 'Westfall', 'Redridge Mountains', 'Duskwood', 'Loch Modan', 'Darkshore'];
+  const ctx = { v: 2, kind: 'context', chat: 'c-7f3a', persona: S.persona, player: { name: 'Nafi', class: 'ROGUE', race: 'Gnome', level: 18, gold: 4113, zone: 'Elwynn Forest' },
+    bags: Array.from({ length: 64 }, (_, i) => ({ s: i, item: pick(items), n: 1 + Math.floor(r() * 20) })),
+    quests: Array.from({ length: 18 }, () => ({ title: pick(quests), zone: pick(zones), done: Math.floor(r() * 8), of: 8 })),
+    skills: { lockpicking: 72, mining: 81, engineering: 64, firstaid: 90, cooking: 33 },
+    rep: zones.map((z) => ({ f: z, standing: Math.floor(r() * 3000) })),
+    talents: Array.from({ length: 16 }, () => Math.floor(r() * 5)).join('') };
+  return JSON.stringify(ctx);
+}
+
+// ---------------------------------------------------------------- geometry ---
+const L = {
+  win: { x: 390, y: 118, w: 440, h: 320 },
+  hud: { x: 450, y: 536, w: 380, h: 78 },
+  mini: { cx: 1186, cy: 96, r: 72 },
+  launcher: { x: 1128, y: 152 },
+};
+function portrait() {
+  const b = S.theme === 'blizzard';
+  if (S.ui === 'window') return b ? { x: L.win.x + 26, y: L.win.y + 26, r: 33 } : { x: L.win.x + 38, y: L.win.y + 36, r: 22 };
+  if (S.ui === 'hud') return b ? { x: L.hud.x + 20, y: L.hud.y + 30, r: 30 } : { x: L.hud.x + 40, y: L.hud.y + 39, r: 26 };
+  return { x: L.launcher.x, y: L.launcher.y, r: 15 };
+}
+function coreSpec() {
+  const s = S.cell;
+  const v = S.variant;
+  if (v === 'A') {
+    const rows = Math.floor((VH * 0.25) / s);
+    return { geom: { kind: 'rail', cols: Math.min(4095, Math.floor(VW / s)), maxRows: rows, hardMaxRows: rows, minRows: 3 }, place: () => ({ x: 0, y: 0 }), housing: 'none', fill: false, where: 'top-left of the viewport (UIParent / WorldFrame)', embedded: false };
+  }
+  if (v === 'B') {
+    const geom = (w) => ({ kind: 'rail', cols: Math.floor(w / s), maxRows: Math.floor(42 / s), hardMaxRows: Math.floor(150 / s), minRows: 4 });
+    if (S.ui === 'window') return { geom: geom(L.win.w - 48), place: () => ({ x: L.win.x + 24, y: L.win.y + L.win.h + 10 }), housing: 'rail-down', fill: true, where: 'drawer below the Companion Window', embedded: true };
+    if (S.ui === 'hud') return { geom: geom(L.hud.w - 48), place: (W, H) => ({ x: L.hud.x + 24, y: L.hud.y - 10 - H * s }), housing: 'rail-up', fill: true, where: 'drawer above the Compact HUD', embedded: true };
+    return { geom: geom(360), place: (W) => ({ x: Math.round(VW / 2 - (W * s) / 2), y: 12 }), housing: 'rail-top', fill: true, where: 'fallback rail under the top edge (no surface shown)', embedded: false };
+  }
+  const square = (max) => ({ kind: 'square', minN: 12, maxN: Math.floor(max / s), hardMaxN: Math.floor(150 / s) });
+  const centred = (c) => (W, H) => ({ x: Math.round(c.x - (W * s) / 2), y: Math.round(c.y - (H * s) / 2) });
+  if (v === 'C') {
+    const p = portrait();
+    const where = S.ui === 'window' ? 'Companion Window portrait' : S.ui === 'hud' ? 'Compact HUD portrait' : S.ui === 'closed' ? 'medallion blooming from the launcher' : 'medallion at the launcher position (WorldFrame)';
+    return { geom: square(66), place: centred(p), housing: 'crystal', fill: true, where, embedded: S.ui === 'window' || S.ui === 'hud' };
+  }
+  return { geom: square(72), place: centred({ x: VW / 2, y: 84 }), housing: 'sigil', fill: true, where: 'fixed sigil at top-centre', embedded: false };
+}
+
+// -------------------------------------------------------------- transmission
+let TX = null;
+const beatCanvas = (grid, pal, s) => {
+  const c = document.createElement('canvas');
+  c.width = grid.W * s; c.height = grid.H * s;
+  const g = c.getContext('2d');
+  F.paintCore((x, y, w, h, rgb) => { g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(x, y, w, h); }, 0, 0, s, grid, pal);
+  return c;
+};
+function prepare() {
+  const s = S.cell;
+  const spec = coreSpec();
+  const text = makePayload(S.payload);
+  const single = F.frame(text);
+  const pal = palette();
+  const mode = pal.mono ? 'mono' : '6bit';
+  const plan = F.planCore(single.length, spec.geom, S.policy, mode);
+  const frames = plan.beats === 1 ? [single] : F.splitBeats(single, plan.W, plan.H, 7, mode);
+  const grids = frames.map((f, i) => (mode === 'mono' ? F.buildMonoGrid : F.buildGrid)(f, plan.W, plan.H, { fill: spec.fill, seed: i + 11 }));
+  const pos = spec.place(plan.W, plan.H);
+  pos.x = clamp(pos.x, 0, VW - plan.W * s); pos.y = clamp(pos.y, 0, VH - plan.H * s);
+  const rect = { x: pos.x, y: pos.y, w: plan.W * s, h: plan.H * s };
+  const roi = { x: Math.max(0, rect.x - 40), y: Math.max(0, rect.y - 40) };
+  roi.w = Math.min(VW, rect.x + rect.w + 40) - roi.x; roi.h = Math.min(VH, rect.y + rect.h + 40) - roi.y;
+  TX = { spec, text, single, plan, frames, mode, grids, pal, rect, roi, canv: grids.map((g) => beatCanvas(g, pal, s)),
+    tl: F.timeline(frames.length, { preMs: S.pre, holdMs: S.hold, gapMs: S.gap, postMs: S.post }, 1000 / S.fps) };
+}
+
+// ----------------------------------------------------------------- worlds ---
+const worldCache = new Map();
+function world() {
+  if (worldCache.has(S.world)) return worldCache.get(S.world);
+  const c = document.createElement('canvas'); c.width = VW; c.height = VH;
+  const g = c.getContext('2d');
+  const r = rng(S.world.length * 77 + 3);
+  const W = {
+    elwynn: { base: ['#3d5a22', '#2c4419'], blot: [[70, 110, 40], [52, 86, 30], [96, 120, 48], [40, 64, 24]], path: '#7a6440', tree: '#1f3312' },
+    snow: { base: ['#c9d4dd', '#aebdca'], blot: [[230, 236, 242], [200, 212, 224], [178, 192, 206], [240, 244, 248]], path: '#9aa7b4', tree: '#22352c' },
+    deadmines: { base: ['#2a221c', '#18130f'], blot: [[58, 46, 36], [40, 32, 26], [74, 60, 44], [30, 24, 20]], path: '#4a3a2a', tree: '#0e0b09' },
+  }[S.world];
+  const grd = g.createLinearGradient(0, 0, 0, VH); grd.addColorStop(0, W.base[0]); grd.addColorStop(1, W.base[1]);
+  g.fillStyle = grd; g.fillRect(0, 0, VW, VH);
+  for (let i = 0; i < 2600; i++) {
+    const col = W.blot[Math.floor(r() * W.blot.length)];
+    g.fillStyle = rgba(col, 0.18 + r() * 0.3);
+    g.beginPath(); g.ellipse(r() * VW, r() * VH, 4 + r() * 22, 2 + r() * 9, r() * 3, 0, 7); g.fill();
+  }
+  g.strokeStyle = W.path; g.globalAlpha = 0.55; g.lineWidth = 70; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-50, 520); g.bezierCurveTo(300, 380, 700, 640, 1330, 300); g.stroke(); g.globalAlpha = 1;
+  for (let i = 0; i < 14; i++) {
+    const x = r() * VW, y = r() * VH * 0.8, rad = 30 + r() * 50;
+    const tg = g.createRadialGradient(x - rad * 0.3, y - rad * 0.3, 2, x, y, rad);
+    tg.addColorStop(0, rgba([90, 120, 60], S.world === 'elwynn' ? 0.5 : 0.2)); tg.addColorStop(1, W.tree);
+    g.fillStyle = tg; g.globalAlpha = 0.85; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); g.globalAlpha = 1;
+  }
+  if (S.world === 'deadmines') for (let i = 0; i < 6; i++) {
+    const x = 100 + r() * 1080, y = 80 + r() * 500;
+    const tg = g.createRadialGradient(x, y, 1, x, y, 90); tg.addColorStop(0, 'rgba(255,170,70,.55)'); tg.addColorStop(1, 'rgba(255,120,40,0)');
+    g.fillStyle = tg; g.fillRect(x - 90, y - 90, 180, 180);
+  }
+  const v = g.createRadialGradient(VW / 2, VH / 2, VH * 0.35, VW / 2, VH / 2, VW * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.45)');
+  g.fillStyle = v; g.fillRect(0, 0, VW, VH);
+  worldCache.set(S.world, c);
+  return c;
+}
+
+// ---------------------------------------------------------- drawing kit ---
+const GOLD = '#f2c94c', BRONZE = ['#5a4520', '#b8913f', '#5a4520'];
+function bronzeFrame(g, x, y, w, h, t = 3) {
+  const gr = g.createLinearGradient(x, y, x, y + h); BRONZE.forEach((c, i) => gr.addColorStop(i / 2, c));
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.fillStyle = '#0d0b08'; g.fillRect(x + t, y + t, w - 2 * t, h - 2 * t);
+}
+function rock(g, x, y, w, h, tint = [34, 31, 28]) {
+  const gr = g.createLinearGradient(x, y, x + w * 0.3, y + h);
+  gr.addColorStop(0, rgba(tint.map((v) => v + 8), 1)); gr.addColorStop(1, rgba(tint.map((v) => v - 8), 1));
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  const r = rng(x * 31 + y);
+  for (let i = 0; i < (w * h) / 220; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},${0.03 + r() * 0.04})`; g.fillRect(x + r() * w, y + r() * h, 2 + r() * 6, 1 + r() * 3); }
+}
+function text(g, s, x, y, { size = 12, color = '#fff', font = 'system-ui', weight = 400, align = 'left', shadow = true } = {}) {
+  g.font = `${weight} ${size}px ${font}`; g.textAlign = align; g.textBaseline = 'middle';
+  if (shadow) { g.fillStyle = 'rgba(0,0,0,.8)'; g.fillText(s, x + 1, y + 1); }
+  g.fillStyle = color; g.fillText(s, x, y);
+}
+const SERIF = 'Georgia, "Palatino Linotype", serif';
+function face(g, cx, cy, r, persona) {
+  const P = PERSONAS[persona];
+  g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip();
+  const bg = g.createRadialGradient(cx, cy - r * 0.4, 2, cx, cy, r * 1.2); bg.addColorStop(0, '#5b4a3a'); bg.addColorStop(1, '#1b1511');
+  g.fillStyle = bg; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+  const sk = g.createRadialGradient(cx - r * 0.2, cy - r * 0.1, 1, cx, cy + r * 0.1, r * 0.8); sk.addColorStop(0, P.skin[0]); sk.addColorStop(1, P.skin[1]);
+  g.fillStyle = sk;
+  const ear = persona === 'rizzik' ? 0.95 : 0.55;
+  g.beginPath(); g.moveTo(cx - r * 0.35, cy - r * 0.05); g.lineTo(cx - r * ear - 0.25 * r, cy - r * 0.45); g.lineTo(cx - r * 0.3, cy + r * 0.2); g.fill();
+  g.beginPath(); g.moveTo(cx + r * 0.35, cy - r * 0.05); g.lineTo(cx + r * ear + 0.25 * r, cy - r * 0.45); g.lineTo(cx + r * 0.3, cy + r * 0.2); g.fill();
+  g.beginPath(); g.ellipse(cx, cy + r * 0.12, r * 0.42, r * 0.55, 0, 0, 7); g.fill();
+  if (P.hair) { g.fillStyle = P.hair; g.beginPath(); g.ellipse(cx, cy - r * 0.38, r * 0.48, r * 0.26, 0, Math.PI, 0); g.fill(); }
+  g.fillStyle = '#1a1208'; g.beginPath(); g.arc(cx - r * 0.15, cy, r * 0.06, 0, 7); g.arc(cx + r * 0.15, cy, r * 0.06, 0, 7); g.fill();
+  g.restore();
+}
+function portraitRing(g, cx, cy, r) {
+  if (S.theme === 'blizzard') {
+    g.lineWidth = 4; const gr = g.createLinearGradient(cx, cy - r, cx, cy + r); gr.addColorStop(0, '#d8b45a'); gr.addColorStop(1, '#6b4f1f');
+    g.strokeStyle = gr; g.beginPath(); g.arc(cx, cy, r + 2, 0, 7); g.stroke();
+  } else {
+    g.lineWidth = 2; g.strokeStyle = rgba(PERSONAS[S.persona].ring, 1); g.beginPath(); g.arc(cx, cy, r + 1.5, 0, 7); g.stroke();
+  }
+}
+
+// ------------------------------------------------------------- world UI ---
+function drawWorldUI(g) {
+  const b = S.theme === 'blizzard';
+  // player frame
+  if (b) {
+    rock(g, 74, 30, 170, 44, [30, 27, 24]); g.strokeStyle = '#8a6b2e'; g.lineWidth = 2; g.strokeRect(74, 30, 170, 44);
+    g.fillStyle = '#18a418'; g.fillRect(84, 46, 150, 10); g.fillStyle = '#1c4fd0'; g.fillRect(84, 58, 150, 9);
+    text(g, 'Nafi', 88, 38, { size: 11, color: GOLD, font: SERIF });
+    face(g, 50, 52, 30, 'fizzi'); portraitRing(g, 50, 52, 30);
+  } else {
+    g.fillStyle = 'rgba(16,18,22,.92)'; g.fillRect(24, 26, 230, 46); g.strokeStyle = '#2b2f36'; g.lineWidth = 1; g.strokeRect(24.5, 26.5, 229, 45);
+    g.fillStyle = '#2fb35a'; g.fillRect(30, 44, 218, 12); g.fillStyle = '#3a6fe0'; g.fillRect(30, 58, 218, 8);
+    text(g, 'Nafi  18', 30, 35, { size: 11, color: '#e8e8e8', shadow: false });
+  }
+  // minimap
+  const m = L.mini;
+  if (b) {
+    g.save(); g.beginPath(); g.arc(m.cx, m.cy, m.r, 0, 7); g.clip();
+    g.fillStyle = '#4b6a2e'; g.fillRect(m.cx - m.r, m.cy - m.r, 2 * m.r, 2 * m.r);
+    g.strokeStyle = '#8a7a52'; g.lineWidth = 6; g.beginPath(); g.moveTo(m.cx - 80, m.cy + 30); g.lineTo(m.cx + 80, m.cy - 20); g.stroke(); g.restore();
+    g.lineWidth = 7; g.strokeStyle = '#6f6656'; g.beginPath(); g.arc(m.cx, m.cy, m.r + 3, 0, 7); g.stroke();
+    g.lineWidth = 2; g.strokeStyle = '#b9ac8c'; g.beginPath(); g.arc(m.cx, m.cy, m.r + 6, 0, 7); g.stroke();
+    text(g, 'Goldshire', m.cx, 12, { size: 12, color: GOLD, font: SERIF, align: 'center' });
+  } else {
+    g.fillStyle = '#4b6a2e'; g.fillRect(1110, 22, 152, 152); g.strokeStyle = '#2b2f36'; g.lineWidth = 2; g.strokeRect(1110, 22, 152, 152);
+    g.fillStyle = 'rgba(16,18,22,.92)'; g.fillRect(1110, 0, 152, 20); text(g, 'Goldshire', 1186, 10, { size: 11, color: '#e8e8e8', align: 'center', shadow: false });
+  }
+  // buffs
+  for (let i = 0; i < 4; i++) { g.fillStyle = ['#3d6bd6', '#c9a227', '#8a3cc4', '#2b9c64'][i]; g.fillRect(1060 - i * 30, 14, 26, 26); g.strokeStyle = b ? '#000' : '#2b2f36'; g.lineWidth = 1; g.strokeRect(1060.5 - i * 30, 14.5, 25, 25); }
+  // action bars
+  const ax = VW / 2 - 12 * 21;
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 12; i++) {
+    const x = ax + i * 42, y = 634 + row * 42;
+    if (b) { bronzeFrame(g, x, y, 40, 40, 2); } else { g.fillStyle = '#121418'; g.fillRect(x, y, 40, 40); g.strokeStyle = '#2b2f36'; g.strokeRect(x + .5, y + .5, 39, 39); }
+    const ir = rng(i * 13 + row * 7 + 1);
+    const ig = g.createLinearGradient(x, y, x + 40, y + 40); ig.addColorStop(0, `hsl(${ir() * 360},45%,${40 + ir() * 20}%)`); ig.addColorStop(1, `hsl(${ir() * 360},40%,18%)`);
+    g.fillStyle = ig; g.fillRect(x + 4, y + 4, 32, 32);
+  }
+  g.fillStyle = b ? '#5a1f86' : '#7b4fd6'; g.fillRect(ax, 624, 504, 6);
+  // chat frame
+  g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(16, 470, 380, 140);
+  const lines = [['[2. Trade] Gnarlbolt: WTS Linen Bags 2s each', '#f4b9a0'], ['[Guild] Mirelle: anyone for VC tonight?', '#40ff40'], ['You receive loot: [Linen Cloth]x3.', '#bcbcbc'], ['[1. General] Darnok: where is the flight master', '#f4c09a']];
+  lines.forEach(([s, c], i) => text(g, s, 22, 540 + i * 17, { size: 12, color: c }));
+}
+
+// ------------------------------------------------------ companion surfaces ---
+function drawWindow(g) {
+  const w = L.win, P = PERSONAS[S.persona], b = S.theme === 'blizzard';
+  if (b) {
+    bronzeFrame(g, w.x, w.y, w.w, w.h, 3); rock(g, w.x + 3, w.y + 3, w.w - 6, w.h - 6);
+    g.fillStyle = '#2b1d10'; g.fillRect(w.x + 3, w.y + 3, w.w - 6, 22); g.fillStyle = '#7a5a26'; g.fillRect(w.x + 3, w.y + 25, w.w - 6, 2);
+    text(g, P.name, w.x + w.w / 2, w.y + 14, { size: 13, color: GOLD, font: SERIF, align: 'center' });
+    g.fillStyle = '#8c1a10'; g.fillRect(w.x + w.w - 24, w.y + 4, 19, 19); g.strokeStyle = '#d8b45a'; g.strokeRect(w.x + w.w - 23.5, w.y + 4.5, 18, 18);
+    text(g, '✕', w.x + w.w - 14.5, w.y + 14, { size: 12, color: GOLD, align: 'center' });
+    text(g, `${P.sub}  · Communicator signal`, w.x + 64, w.y + 38, { size: 11, color: '#d9d0bf' });
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(w.x + 12, w.y + 52, 104, w.h - 64); g.strokeStyle = '#5c4824'; g.strokeRect(w.x + 12.5, w.y + 52.5, 103, w.h - 65);
+    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(w.x + 122, w.y + 52, w.w - 134, 186); g.strokeStyle = '#5c4824'; g.strokeRect(w.x + 122.5, w.y + 52.5, w.w - 135, 185);
+  } else {
+    g.fillStyle = 'rgba(18,20,24,.96)'; g.fillRect(w.x, w.y, w.w, w.h); g.strokeStyle = '#2b2f36'; g.lineWidth = 1; g.strokeRect(w.x + .5, w.y + .5, w.w - 1, w.h - 1);
+    text(g, P.name, w.x + 68, w.y + 28, { size: 15, color: '#f2f2f2', weight: 650, shadow: false });
+    text(g, `${P.sub} · Communicator signal`, w.x + 68, w.y + 46, { size: 11, color: '#a9adb5', shadow: false });
+    text(g, '⚙   ⌄   ✕', w.x + w.w - 70, w.y + 26, { size: 13, color: '#c9cdd4', shadow: false });
+    g.fillStyle = '#0f1114'; g.fillRect(w.x + 1, w.y + 62, 108, w.h - 63);
+  }
+  const ink = b ? '#f1e9d6' : '#e8e8e8';
+  ['Field Notes', 'Linen, so much…', 'Hogger, again', 'Mining route…'].forEach((s, i) => {
+    text(g, s, w.x + (b ? 20 : 12), w.y + 72 + i * 30, { size: 11.5, color: i === 0 ? (b ? GOLD : '#f2f2f2') : ink, font: b ? SERIF : 'system-ui', shadow: b });
+    text(g, ['3 new tips', 'Today', 'Yesterday', 'Mon'][i], w.x + (b ? 20 : 12), w.y + 85 + i * 30, { size: 9.5, color: '#9d968a', shadow: false });
+  });
+  g.fillStyle = b ? P.user : P.userD; g.fillRect(w.x + 220, w.y + 64, 200, 36);
+  text(g, 'Is the Defias chain worth doing at 18?', w.x + 228, w.y + 82, { size: 11, color: ink, shadow: false });
+  g.fillStyle = b ? 'rgba(0,0,0,.45)' : '#1b1e23'; g.fillRect(w.x + 130, w.y + 108, 250, 56);
+  if (!b) { g.fillStyle = rgba(PERSONAS[S.persona].ring, 1); g.fillRect(w.x + 130, w.y + 108, 2, 56); }
+  text(g, 'Go at 18 with a group. The [Blackened', w.x + 140, w.y + 122, { size: 11, color: ink, shadow: false });
+  text(g, 'Defias Armor] pieces out-class your greens.', w.x + 140, w.y + 137, { size: 11, color: ink, shadow: false });
+  text(g, '+ Consulted (3)', w.x + 140, w.y + 154, { size: 10, color: '#a9a294', shadow: false });
+  text(g, 'Travels with this question:  Bags  ·  Professions  ·  Merchant', w.x + 124, w.y + 250, { size: 10.5, color: '#cfc6b4', shadow: false });
+  const chip = (x, s) => { g.fillStyle = b ? '#1a1510' : '#20242a'; g.fillRect(x, w.y + 262, 96, 18); if (b) { g.strokeStyle = '#6b5426'; g.strokeRect(x + .5, w.y + 262.5, 95, 17); } text(g, s, x + 48, w.y + 271, { size: 10, color: b ? GOLD : '#d0d4da', align: 'center', shadow: false }); };
+  chip(w.x + 124, 'What sells here?'); chip(w.x + 226, 'Missing recipes?'); chip(w.x + 328, 'Cheaper than AH?');
+  g.fillStyle = b ? '#0b0a08' : '#20242a'; g.fillRect(w.x + 124, w.y + 288, 240, 22);
+  if (b) { g.strokeStyle = '#6b5426'; g.strokeRect(w.x + 124.5, w.y + 288.5, 239, 21); }
+  text(g, `Ask ${PERSONAS[S.persona].name.split(' ')[0]}…`, w.x + 132, w.y + 299, { size: 11, color: '#8c867a', shadow: false });
+  g.fillStyle = b ? '#7c1610' : '#1b1e23'; g.fillRect(w.x + 372, w.y + 288, 56, 22);
+  g.strokeStyle = b ? '#d8b45a' : rgba(ACCENTS[S.accent], 1); g.strokeRect(w.x + 372.5, w.y + 288.5, 55, 21);
+  text(g, 'Ask', w.x + 400, w.y + 299, { size: 11.5, color: b ? GOLD : '#9ee6a8', align: 'center', weight: 600, shadow: false });
+  const p = portrait(); face(g, p.x, p.y, p.r, S.persona); portraitRing(g, p.x, p.y, p.r);
+}
+function drawHud(g) {
+  const h = L.hud, P = PERSONAS[S.persona], b = S.theme === 'blizzard';
+  if (b) {
+    bronzeFrame(g, h.x, h.y, h.w, h.h, 3); rock(g, h.x + 3, h.y + 3, h.w - 6, h.h - 6);
+    g.fillStyle = '#2b1d10'; g.fillRect(h.x + 3, h.y + 3, h.w - 6, 18);
+    text(g, P.name, h.x + h.w / 2, h.y + 12, { size: 12, color: GOLD, font: SERIF, align: 'center' });
+    text(g, '⚙ Checkin\' what your needle\'s worth…', h.x + 58, h.y + 32, { size: 10.5, color: '#e6dcc6' });
+    text(g, 'You: Where\'s the nearest flight master?', h.x + 58, h.y + 47, { size: 11, color: '#f1e9d6' });
+    g.fillStyle = '#0b0a08'; g.fillRect(h.x + 58, h.y + 56, 240, 16); g.fillStyle = '#7c1610'; g.fillRect(h.x + 306, h.y + 56, 62, 16);
+    text(g, 'Ask', h.x + 337, h.y + 64, { size: 11, color: GOLD, align: 'center' });
+  } else {
+    g.fillStyle = 'rgba(18,20,24,.96)'; g.fillRect(h.x, h.y, h.w, h.h); g.strokeStyle = '#2b2f36'; g.strokeRect(h.x + .5, h.y + .5, h.w - 1, h.h - 1);
+    text(g, '⚙ Checkin\' what your needle\'s worth…', h.x + 76, h.y + 18, { size: 10.5, color: '#c9cdd4', shadow: false });
+    text(g, 'You: Where\'s the nearest flight master?', h.x + 76, h.y + 34, { size: 11.5, color: '#f2f2f2', shadow: false });
+    g.fillStyle = '#20242a'; g.fillRect(h.x + 76, h.y + 50, 220, 18); g.fillStyle = '#1b1e23'; g.fillRect(h.x + 304, h.y + 50, 64, 18);
+    text(g, 'Ask', h.x + 336, h.y + 59, { size: 11, color: '#9ee6a8', align: 'center', shadow: false });
+  }
+  const p = portrait(); face(g, p.x, p.y, p.r, S.persona); portraitRing(g, p.x, p.y, p.r);
+}
+function drawLauncher(g) {
+  const p = L.launcher; face(g, p.x, p.y, 13, S.persona);
+  g.lineWidth = 3; g.strokeStyle = S.theme === 'blizzard' ? '#c9a55a' : rgba(PERSONAS[S.persona].ring, 1);
+  g.beginPath(); g.arc(p.x, p.y, 15, 0, 7); g.stroke();
+}
+
+// ------------------------------------------------------- concept housings ---
+function intensity(ph) {
+  if (ph.phase === 'pre') return easeOut(ph.k);
+  if (ph.phase === 'post') return 1 - easeIn(ph.k);
+  return ph.phase === 'idle' ? 0 : 1;
+}
+function shimmer(g, R, ph, h) {
+  g.save(); g.beginPath(); g.rect(R.x, R.y, R.w, R.h); g.clip();
+  g.fillStyle = '#07080a'; g.fillRect(R.x, R.y, R.w, R.h);
+  const x = R.x - R.w + ph.k * R.w * 3;
+  const gr = g.createLinearGradient(x, R.y, x + R.w, R.y + R.h);
+  gr.addColorStop(0, rgba(h, 0)); gr.addColorStop(0.5, rgba(h, 0.35)); gr.addColorStop(1, rgba(h, 0));
+  g.fillStyle = gr; g.fillRect(R.x, R.y, R.w, R.h); g.restore();
+}
+function drawRail(g, R, ph, t, dir) {
+  const e = intensity(ph); if (e <= 0) return;
+  const h = hue(), s = S.cell, b = S.theme === 'blizzard';
+  const pad = s + (b ? 6 : 4);
+  const F0 = { x: R.x - pad, y: R.y - pad, w: R.w + 2 * pad, h: R.h + 2 * pad };
+  const open = ph.phase === 'pre' || ph.phase === 'post' ? e : 1;
+  const hh = Math.max(2, F0.h * open);
+  const y = dir === 'up' ? F0.y + F0.h - hh : F0.y;
+  g.save();
+  g.shadowColor = rgba(h, 0.55 * e); g.shadowBlur = 22 * e;
+  if (b) {
+    const gr = g.createLinearGradient(0, y, 0, y + hh); BRONZE.forEach((c, i) => gr.addColorStop(i / 2, c));
+    g.fillStyle = gr; g.fillRect(F0.x, y, F0.w, hh); g.shadowBlur = 0;
+    g.fillStyle = '#070605'; g.fillRect(F0.x + 3, y + 3, F0.w - 6, Math.max(0, hh - 6));
+    g.fillStyle = '#d8b45a'; for (const cx of [F0.x + 6, F0.x + F0.w - 6]) for (const cy of [y + 6, y + hh - 6]) if (hh > 14) { g.beginPath(); g.arc(cx, cy, 1.6, 0, 7); g.fill(); }
+  } else {
+    g.fillStyle = '#0c0e11'; g.fillRect(F0.x, y, F0.w, hh); g.shadowBlur = 0;
+    g.fillStyle = rgba(h, 0.9 * e); g.fillRect(F0.x, dir === 'up' ? y + hh - 1 : y, F0.w, 1);
+  }
+  g.restore();
+  if (ph.phase === 'pre') {
+    const cx = F0.x + F0.w / 2, half = (F0.w / 2) * easeOut(ph.k);
+    const gr = g.createLinearGradient(cx - half, 0, cx + half, 0);
+    gr.addColorStop(0, rgba(h, 0)); gr.addColorStop(0.5, rgba(h, 0.5)); gr.addColorStop(1, rgba(h, 0));
+    g.fillStyle = gr; g.fillRect(cx - half, y + hh / 2 - 1, 2 * half, 2);
+  }
+  if (ph.phase === 'gap') shimmer(g, R, ph, h);
+  if (ph.phase === 'hold' || ph.phase === 'gap') {
+    const pulse = 0.5 + 0.5 * Math.sin(t / 140);
+    for (const ex of [F0.x - 2, F0.x + F0.w + 2]) {
+      const gr = g.createRadialGradient(ex, F0.y + F0.h / 2, 0, ex, F0.y + F0.h / 2, 10 + 4 * pulse);
+      gr.addColorStop(0, rgba(h, 0.7)); gr.addColorStop(1, rgba(h, 0));
+      g.fillStyle = gr; g.fillRect(ex - 16, F0.y + F0.h / 2 - 16, 32, 32);
+    }
+  }
+}
+function drawCrystal(g, R, ph, t) {
+  const e = intensity(ph); if (e <= 0) return;
+  const h = hue(), s = S.cell, b = S.theme === 'blizzard';
+  const cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+  const rS = (R.w / 2) * Math.SQRT2 + s + 2, rR = rS + 3;
+  const breath = 0.85 + 0.15 * Math.sin(t / 260);
+  const glow = g.createRadialGradient(cx, cy, rS, cx, cy, rR + 26);
+  glow.addColorStop(0, rgba(h, 0.42 * e * breath)); glow.addColorStop(1, rgba(h, 0));
+  g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, rR + 26, 0, 7); g.fill();
+  const sock = g.createRadialGradient(cx, cy, R.w * 0.3, cx, cy, rS);
+  sock.addColorStop(0, '#060709'); sock.addColorStop(0.75, '#0a0b0e'); sock.addColorStop(1, rgba(h.map((v) => v * 0.28), 1));
+  g.globalAlpha = Math.min(1, e * 1.4); g.fillStyle = sock; g.beginPath(); g.arc(cx, cy, rS, 0, 7); g.fill();
+  g.strokeStyle = rgba(h, 0.35 * e); g.lineWidth = 1;
+  for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.beginPath(); g.moveTo(cx + dx * R.w / 2, cy + dy * R.h / 2); g.lineTo(cx + dx * rS * 0.7071, cy + dy * rS * 0.7071); g.stroke(); }
+  g.globalAlpha = 1;
+  const prog = ph.phase === 'pre' ? easeOut(ph.k) : ph.phase === 'post' ? 1 - ph.k : 1;
+  if (b) { g.lineWidth = 3.5; g.strokeStyle = rgba([200, 160, 80], e); g.beginPath(); g.arc(cx, cy, rR + 3, 0, 7); g.stroke(); }
+  g.lineWidth = 2; g.strokeStyle = rgba(h, 0.95 * e); g.beginPath(); g.arc(cx, cy, rR, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); g.stroke();
+  g.strokeStyle = rgba(h, 0.8 * e); g.lineWidth = 1.5;
+  for (let i = 0; i < 8; i++) {
+    const a = t / 1600 + (i * Math.PI) / 4;
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * (rR + 6), cy + Math.sin(a) * (rR + 6)); g.lineTo(cx + Math.cos(a) * (rR + 11), cy + Math.sin(a) * (rR + 11)); g.stroke();
+  }
+  if (ph.phase === 'gap') shimmer(g, R, ph, h);
+}
+function octagon(g, cx, cy, ri, cut) {
+  g.beginPath();
+  g.moveTo(cx - ri + cut, cy - ri); g.lineTo(cx + ri - cut, cy - ri); g.lineTo(cx + ri, cy - ri + cut); g.lineTo(cx + ri, cy + ri - cut);
+  g.lineTo(cx + ri - cut, cy + ri); g.lineTo(cx - ri + cut, cy + ri); g.lineTo(cx - ri, cy + ri - cut); g.lineTo(cx - ri, cy - ri + cut); g.closePath();
+}
+function drawSigil(g, R, ph, t) {
+  const e = intensity(ph); if (e <= 0) return;
+  const h = hue(), s = S.cell, b = S.theme === 'blizzard';
+  const cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+  const ri = (R.w / 2 + s + 8) * (ph.phase === 'pre' ? 0.92 + 0.08 * e : 1), cut = ri * 0.38;
+  g.save(); g.globalAlpha = e;
+  g.shadowColor = rgba(h, 0.6); g.shadowBlur = 24;
+  octagon(g, cx, cy, ri, cut); g.fillStyle = b ? '#15110c' : '#0d0f12'; g.fill(); g.shadowBlur = 0;
+  if (b) { g.lineWidth = 3; g.strokeStyle = '#a6823a'; octagon(g, cx, cy, ri, cut); g.stroke(); }
+  g.lineWidth = 1; g.strokeStyle = rgba(h, 0.85); octagon(g, cx, cy, ri - (b ? 4 : 0), cut * 0.9); g.stroke();
+  const lit = ph.phase === 'pre' ? Math.floor(ph.k * 5) : 4;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 - Math.PI / 2, d = ri + 10;
+    const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+    g.fillStyle = i < lit ? rgba(h, 0.95) : rgba(h, 0.2);
+    g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x + 4, y); g.lineTo(x, y + 4); g.lineTo(x - 4, y); g.fill();
+  }
+  g.restore();
+  if (ph.phase === 'gap') shimmer(g, R, ph, h);
+}
+
+// ------------------------------------------------------------------ scene ---
+function drawScene(g, t) {
+  g.imageSmoothingEnabled = true;
+  g.drawImage(world(), 0, 0);
+  if (S.ui !== 'hidden') drawWorldUI(g);
+  if (S.ui === 'window') drawWindow(g); else if (S.ui === 'hud') drawHud(g); else if (S.ui === 'closed') drawLauncher(g);
+  const ph = t >= 0 ? F.phaseAt(TX.tl, t) : { phase: 'idle', k: 0, beat: -1 };
+  const R = TX.rect;
+  const hs = TX.spec.housing;
+  if (hs.startsWith('rail')) drawRail(g, R, ph, t, hs === 'rail-up' ? 'up' : 'down');
+  else if (hs === 'crystal') drawCrystal(g, R, ph, t);
+  else if (hs === 'sigil') drawSigil(g, R, ph, t);
+  // Opaque Core Gate: the sampled core is drawn LAST, fully opaque, at integer pixels.
+  if (ph.phase === 'hold') {
+    // Quiet socket: >= 1 opaque, non-ruler-white cell around the core, so the
+    // locator can anchor on the top-left corner whatever the housing shape.
+    if (hs !== 'none') { g.fillStyle = '#08090b'; g.fillRect(R.x - S.cell, R.y - S.cell, R.w + 2 * S.cell, R.h + 2 * S.cell); }
+    g.save();
+    g.globalAlpha = S.ramp === 'fade' ? clamp(Math.min(ph.local / 120, (ph.dur - ph.local) / 120), 0.05, 1) : 1;
+    const off = S.align === 'half' ? 0.5 : 0;
+    g.imageSmoothingEnabled = S.align === 'half';
+    g.drawImage(TX.canv[ph.beat], R.x + off, R.y + off);
+    g.restore();
+  }
+  return ph;
+}
+
+function drawOverlay(ph) {
+  const g = $('overlay').getContext('2d');
+  g.clearRect(0, 0, VW, VH);
+  if (S.inspector !== 'on') return;
+  const R = TX.rect, s = S.cell, { W, H } = TX.plan;
+  g.save();
+  g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeStyle = 'rgba(255,60,200,.95)';
+  g.strokeRect(R.x - 1, R.y - 1, R.w + 2, R.h + 2);
+  if (TX.spec.housing !== 'none') { g.strokeStyle = 'rgba(255,230,90,.85)'; g.setLineDash([3, 3]); g.strokeRect(R.x - s - 1, R.y - s - 1, R.w + 2 * s + 2, R.h + 2 * s + 2); }
+  g.setLineDash([]);
+  if (ph.phase === 'hold' && W * H <= 3600) {
+    g.fillStyle = 'rgba(255,60,200,.9)';
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (r < 2 || c === 0 || (r * W + c) % 3 === 0) g.fillRect(R.x + c * s + (s >> 1), R.y + r * s + (s >> 1), 1, 1);
+  }
+  const label = `sampled core ${W}×${H} @ ${s}px = ${R.w}×${R.h}px${TX.frames.length > 1 ? ` · beat ${Math.max(1, ph.beat + 1)}/${TX.frames.length}` : ''} · ${ph.phase}`;
+  g.font = '600 13px system-ui'; const tw = g.measureText(label).width;
+  const ly = R.y + R.h + 22 < VH ? R.y + R.h + 8 : R.y - 26;
+  const lx = clamp(R.x, 4, VW - tw - 16);
+  g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(lx, ly, tw + 12, 20);
+  g.fillStyle = '#ff8ae0'; g.textBaseline = 'middle'; g.fillText(label, lx + 6, ly + 10);
+  g.restore();
+}
+
+function drawLoupe() {
+  const lc = $('loupe').getContext('2d');
+  const R = TX.rect, z = 4, span = 196 / z;
+  const sx = clamp(Math.round(R.x + Math.min(R.w, 120) / 2 - span / 2), 0, VW - span), sy = clamp(Math.round(R.y + Math.min(R.h, 120) / 2 - span / 2), 0, VH - span);
+  lc.imageSmoothingEnabled = false; lc.drawImage($('view'), sx, sy, span, span, 0, 0, 196, 196);
+}
+
+// ------------------------------------------------------- capture simulator ---
+const sim = document.createElement('canvas'); sim.width = VW; sim.height = VH;
+const simCtx = sim.getContext('2d', { willReadFrequently: true });
+function grab(t, noise, r) {
+  drawScene(simCtx, t);
+  const { x, y, w, h } = TX.roi;
+  const id = simCtx.getImageData(x, y, w, h);
+  if (noise > 0) { const d = id.data; for (let i = 0; i < d.length; i++) if ((i & 3) !== 3) d[i] = clamp(d[i] + Math.round((r() * 2 - 1) * noise), 0, 255); }
+  return { width: w, height: h, channels: 4, data: id.data };
+}
+function runTrial(seed) {
+  const r = rng(seed * 2654435761);
+  const frameMs = 1000 / S.fps, tl = TX.tl;
+  const t0 = -120, t1 = tl.total + 160;
+  const frames = [];
+  for (let t = t0 + r() * frameMs; t < t1; t += frameMs * (0.92 + 0.16 * r())) frames.push(t);
+  const caps = [];
+  if (S.capture === 'wgc') { for (const t of frames) if (r() * 100 >= S.drop) caps.push({ c: t + 3 + r() * 9, t }); }
+  else { let fi = 0; for (let p = t0 + r() * 50; p < t1; p += 50) { while (fi + 1 < frames.length && frames[fi + 1] <= p) fi++; if (frames[fi] <= p) caps.push({ c: p, t: frames[fi] }); } }
+  const tr = F.captureTracker(), done = new Set(), coll = F.beatCollector(), memo = new Map(), emits = [];
+  let delivered = null, wasted = 0, errors = 0;
+  const { W, H } = TX.plan, s = S.cell;
+  for (const cap of caps) {
+    let img = memo.get(cap.t); if (!img) { img = grab(cap.t, S.noise, r); memo.set(cap.t, img); }
+    const hit = F.locate(img, { stride: 2 });
+    if (!F.shouldEmit(tr, !!hit, cap.c)) continue;
+    tr.tries++; tr.lastEmitAt = cap.c;
+    const ph = F.phaseAt(tl, cap.t);
+    const em = { seq: tr.seq, attempt: tr.tries, at: cap.c, phase: ph.phase + (ph.beat >= 0 ? ` b${ph.beat + 1}` : '') };
+    emits.push(em);
+    if (done.has(tr.seq)) { em.res = 'ignored (seq already read)'; continue; }
+    try {
+      const c = F.crop(img, hit.x, hit.y, Math.max(64, W * s + 2 * s), Math.max(16, H * s + 2 * s));
+      let payload;
+      if (F.isMonoGrid(c, hit.cell)) {
+        try { payload = F.parseFrame(F.toBuffer(F.decodeMonoGrid(c, hit.cell))); } catch { throw new F.GridUnreadableError('mono'); }
+      } else payload = F.decodeGrid(c);
+      if (!payload) { em.res = 'not a grid'; continue; }
+      done.add(tr.seq);
+      if (F.isBeat(payload)) {
+        em.res = `beat ${payload[3] + 1}/${payload[4]} ok`;
+        const whole = coll.add(payload);
+        if (whole && !delivered) { const p = F.parseFrame(F.toBuffer(whole)); delivered = { ok: p.toString() === TX.text, at: cap.c }; em.res += ' → message reassembled'; }
+      } else { em.res = 'decoded'; if (!delivered) delivered = { ok: payload.toString() === TX.text, at: cap.c }; }
+    } catch (e) {
+      wasted++;
+      em.res = e instanceof F.GridUnreadableError ? 'UNREADABLE' : `error: ${e.message}`;
+      if (em.attempt >= 3) { done.add(tr.seq); errors++; em.res += ' ×3 → player sees "unreadable"'; }
+    }
+  }
+  return { ok: !!delivered?.ok, latency: delivered ? delivered.at : null, emits, wasted, errors, beatsSeen: coll.received, beats: TX.frames.length, caps: caps.length };
+}
+
+// --------------------------------------------------------------- controls ---
+const CONTROLS = [
+  ['ui', 'Surface state', [['window', 'Full window'], ['hud', 'Compact HUD'], ['closed', 'Window closed'], ['hidden', 'Alt+Z hidden']]],
+  ['theme', 'Theme Mode', [['blizzard', 'blizzard'], ['daylight', 'daylight']]],
+  ['persona', 'Persona', [['rizzik', 'Rizzik'], ['fizzi', 'Fizzi']]],
+  ['hueSource', 'Signal hue (daylight)', [['persona', 'Persona'], ['accent', 'DaylightUI accent']]],
+  ['accent', 'DaylightUI accent', [['amber', 'amber'], ['teal', 'teal'], ['violet', 'violet']]],
+  ['palette', 'Core palette', [['obsidian', 'Obsidian 6-bit (today)'], ['harmonic-dim', 'Harmonic dim 6-bit'], ['harmonic', 'Harmonic bright 6-bit'], ['mono', 'Mono rune 2-bit (proposed)']]],
+  ['payload', 'Payload', [['proactive', 'Proactive tip'], ['delta', 'Delta ask'], ['context', 'Initial context']]],
+  ['policy', 'Large payloads', [['shimmer', 'Shimmer beats'], ['expand', 'Expand core']]],
+  ['cell', 'Cell size (physical px)', [[2, '2'], [3, '3'], [4, '4']]],
+  ['world', 'World', [['elwynn', 'Elwynn'], ['snow', 'Dun Morogh snow'], ['deadmines', 'Deadmines']]],
+  ['ramp', 'Core reveal', [['snap', 'Snap (gate)'], ['fade', 'Alpha fade', 'unsafe']]],
+  ['align', 'Pixel alignment', [['integer', 'Integer'], ['half', 'Half-pixel', 'unsafe']]],
+  ['capture', 'Capture backend', [['wgc', 'WGC (every frame)'], ['printwindow', 'PrintWindow 50 ms']]],
+  ['fps', 'Game FPS', [[144, '144'], [60, '60'], [30, '30'], [20, '20']]],
+  ['inspector', 'Inspector', [['on', 'Core vs ornament'], ['off', 'Off']]],
+  ['loop', 'Ambient loop', [['off', 'Off'], ['on', 'Repeat every 3 s']]],
+];
+const SLIDERS = [['pre', 'Bloom', 0, 400], ['hold', 'Hold', 50, 500], ['gap', 'Gap', 0, 200], ['post', 'Ebb', 0, 600], ['drop', 'Drop %', 0, 60], ['noise', 'Noise ±', 0, 24]];
+function renderControls() {
+  const root = $('controls');
+  root.innerHTML = '<h2>Knobs</h2>';
+  for (const [key, label, opts] of CONTROLS) {
+    if ((key === 'hueSource' || key === 'accent') && S.theme !== 'daylight') continue;
+    if (key === 'accent' && S.hueSource !== 'accent') continue;
+    const d = document.createElement('div'); d.className = 'ctl';
+    d.innerHTML = `<label>${label}</label>`;
+    const seg = document.createElement('div'); seg.className = 'seg';
+    for (const [val, txt, cls] of opts) {
+      const bt = document.createElement('button'); bt.textContent = txt; if (cls) bt.className = cls;
+      bt.setAttribute('aria-pressed', String(S[key] === val));
+      bt.onclick = () => { S[key] = val; changed(); };
+      seg.appendChild(bt);
+    }
+    d.appendChild(seg); root.appendChild(d);
+  }
+  const g = document.createElement('div'); g.className = 'ctl'; g.innerHTML = '<label>Opaque Core Gate envelope (ms) and capture stress</label>';
+  for (const [key, label, min, max] of SLIDERS) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${key === 'noise' || key === 'drop' ? 1 : 10}" value="${S[key]}"><span>${S[key]}</span>`;
+    const inp = row.querySelector('input');
+    inp.oninput = () => { S[key] = Number(inp.value); row.lastChild.textContent = inp.value; };
+    inp.onchange = () => changed();
+    g.appendChild(row);
+  }
+  root.appendChild(g);
+}
+
+function renderFacts() {
+  const s = S.cell, { W, H } = TX.plan, k = TX.frames.length;
+  const v = TX.single[4] === 2 ? 'v2 LZW' : 'v1';
+  const hold = TX.tl.spans.find((x) => x.phase === 'hold');
+  const rows = [
+    ['Placement', TX.spec.where],
+    ['Payload', `${new TextEncoder().encode(TX.text).length} B JSON → ${TX.single.length} B frame (${v})`],
+    ['Core', `${W}×${H} cells = ${W * s}×${H * s} px`],
+    ['Per beat', `${F.capacityBytes(W, H, TX.mode)} B capacity (${TX.mode === 'mono' ? '2 bits' : '6 bits'} per cell)`],
+    ['Beats', k === 1 ? '1 (single frame)' : `${k} (shimmer burst)`],
+    ['Hold', `${Math.round(hold.end - hold.start)} ms per beat (≥ 6 frames @ ${S.fps} fps)`],
+    ['On screen', `${Math.round(TX.tl.total)} ms total, core visible ${Math.round(k * (hold.end - hold.start))} ms`],
+    ['Viewport scan', TX.scanMs != null ? `${TX.scanMs.toFixed(2)} ms (JS, 1280×720, stride 2)` : '…'],
+  ];
+  $('facts').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+  const chk = F.checkPalette(TX.pal);
+  $('checks').innerHTML = chk.rows.map((r) => `<li><span class="${r.ok ? 'ok' : r.where.startsWith('capture') ? 'warn' : 'bad'}">${r.ok ? '✓' : '✗'}</span><span>${r.rule} <span style="color:var(--muted)">(${r.where})</span></span></li>`).join('')
+    + `<li><span>·</span><span>noise margin ±${chk.margin} per channel; ruler white ${chk.white}${TX.pal.chroma != null ? `; chroma kept ${(TX.pal.chroma * 100).toFixed(0)}%` : ''}</span></li>`
+    + `<li><span>·</span><span>${TX.pal.mono ? 'ramp ' + TX.pal.ramp.map((c) => c.join(',')).join(' → ') + ' — ' : ''}${TX.pal.levels.map((c, i) => 'RGB'[i] + ' ' + c.join('/')).join(' · ')}</span></li>`;
+  const need = [];
+  const atOrigin = TX.rect.x === 0 && TX.rect.y === 0;
+  need.push([atOrigin, atOrigin ? 'Fixed top-left marker check is enough' : 'Viewport-wide marker locator (today only checks the top-left corner)']);
+  need.push([TX.rect.y + TX.rect.h <= 160, TX.rect.y + TX.rect.h <= 160 ? 'Inside today\'s 160 px capture band' : 'Capture the whole client area, not the top 160 px band']);
+  need.push([!chk.needsCaptureChange, chk.needsCaptureChange ? 'Relax GrayRgb in DetectMarkerRgb (tinted ruler)' : 'Gray ruler: DetectMarkerRgb unchanged']);
+  need.push([TX.mode !== 'mono', TX.mode === 'mono' ? 'grid.js gains the mono decoder (flag cell r1 c9)' : '6-bit symbols: grid.js decoder unchanged']);
+  need.push([k === 1, k === 1 ? 'Single frame: watcher unchanged' : 'Watcher reassembles beats (0x1E \'B\' envelope)']);
+  need.push([!TX.spec.embedded, TX.spec.embedded ? 'Addon snaps the core origin to physical pixels inside a draggable frame' : 'Core parented to UIParent/WorldFrame at a fixed physical-pixel origin']);
+  $('contract').innerHTML = need.map(([ok, s]) => `<li><span class="${ok ? 'ok' : 'warn'}">${ok ? '✓' : '△'}</span><span>${s}</span></li>`).join('');
+  $('conceptCard').innerHTML = `<b>${S.variant} · ${VARIANTS[S.variant].name}</b><div style="margin-top:4px;color:var(--muted)">${VARIANTS[S.variant].blurb}</div>`;
+  $('vlabel').textContent = `${S.variant} · ${VARIANTS[S.variant].name}`;
+}
+
+function changed() {
+  const u = new URLSearchParams();
+  for (const k of ['variant', 'ui', 'theme', 'persona', 'palette', 'payload', 'policy', 'cell']) u.set(k, S[k]);
+  try { history.replaceState(null, '', `?${u}`); } catch { /* sandboxed viewer */ }
+  prepare(); renderControls(); renderFacts(); txStart = null;
+  requestAnimationFrame(() => {
+    drawScene(simCtx, TX.tl.spans[1].start + 1);
+    const id = simCtx.getImageData(0, 0, VW, VH);
+    const t0 = performance.now();
+    F.locate({ width: VW, height: VH, channels: 4, data: id.data });
+    TX.scanMs = performance.now() - t0;
+    renderFacts();
+  });
+}
+
+// ------------------------------------------------------------- animation ---
+let txStart = null, lastLoop = 0;
+let scrub = qs.has('at') ? Number(qs.get('at')) : null;
+function frameLoop(now) {
+  if (S.loop === 'on' && txStart == null && now - lastLoop > 3000) { txStart = now; lastLoop = now; }
+  let t = txStart == null ? -1 : now - txStart;
+  if (t > TX.tl.total) { txStart = null; t = -1; lastLoop = now; }
+  if (scrub != null) t = Math.min(scrub, TX.tl.total - 1);
+  const sp = $('scrub'); sp.max = String(Math.round(TX.tl.total));
+  if (scrub == null) sp.value = String(Math.max(0, Math.round(t)));
+  const p0 = t >= 0 ? F.phaseAt(TX.tl, t) : null;
+  $('scrubLabel').textContent = scrub == null && t < 0 ? 'live (idle)' : `${Math.round(t)} ms · ${p0.phase}${p0.beat >= 0 ? ' ' + (p0.beat + 1) : ''}`;
+  const ph = drawScene($('view').getContext('2d'), t);
+  drawOverlay(ph); drawLoupe();
+  requestAnimationFrame(frameLoop);
+}
+function fmtEmits(res) {
+  return res.emits.map((e) => `FRAME seq ${e.seq} try ${e.attempt}  t=${String(Math.round(e.at)).padStart(5)} ms  [${e.phase.padEnd(7)}]  ${e.res}`).join('\n')
+    + `\n— ${res.ok ? `delivered in ${Math.round(res.latency)} ms` : 'NOT delivered'} · ${res.beatsSeen}/${res.beats} beats · ${res.wasted} wasted tries · ${res.caps} captures sampled`;
+}
+function transmit() {
+  txStart = performance.now(); lastLoop = txStart;
+  setTimeout(() => { const res = runTrial(1); $('log').textContent = fmtEmits(res); }, 30);
+}
+function summarize(list) {
+  const ok = list.filter((r) => r.ok);
+  const lat = ok.map((r) => r.latency).sort((a, b) => a - b);
+  return { pct: Math.round((100 * ok.length) / list.length), p50: lat.length ? Math.round(lat[Math.floor(lat.length / 2)]) : null,
+    max: lat.length ? Math.round(lat[lat.length - 1]) : null, wasted: list.reduce((a, r) => a + r.wasted, 0), errors: list.reduce((a, r) => a + r.errors, 0) };
+}
+async function trials(n = 12) {
+  const out = [];
+  for (let i = 0; i < n; i++) { out.push(runTrial(100 + i)); await new Promise((r) => setTimeout(r, 0)); }
+  const s = summarize(out);
+  $('trialOut').innerHTML = `<b class="${s.pct === 100 ? 'ok' : 'bad'}">${s.pct}% delivered</b> over ${n} trials (${S.capture === 'wgc' ? `WGC, ${S.drop}% dropped` : 'PrintWindow 50 ms'}, ${S.fps} fps) · median ${s.p50 ?? '—'} ms, worst ${s.max ?? '—'} ms · ${s.wasted} wasted tries · ${s.errors} "unreadable" errors`;
+  return s;
+}
+async function compare(n = 4) {
+  const keep = { ...S }, rows = [];
+  const uis = ['window', 'hud', 'closed', 'hidden'];
+  const total = 4 * uis.length; let done = 0;
+  for (const v of ['A', 'B', 'C', 'D']) for (const ui of uis) {
+    S.variant = v; S.ui = ui; prepare();
+    const res = []; for (let i = 0; i < n; i++) { res.push(runTrial(500 + i)); await new Promise((r) => setTimeout(r, 0)); }
+    const sm = summarize(res);
+    rows.push({ v, ui, where: TX.spec.where, embedded: TX.spec.embedded, core: `${TX.rect.w}×${TX.rect.h}`, beats: TX.frames.length, ms: Math.round(TX.tl.total), ...sm });
+    $('prog').style.width = `${(100 * ++done) / total}%`;
+  }
+  Object.assign(S, keep); changed();
+  $('compareOut').innerHTML = `<table><tr><th>Concept</th><th>State</th><th>Placement</th><th>Core px</th><th>Beats</th><th>On screen</th><th>Delivered</th><th>p50</th><th>Wasted</th></tr>${rows.map((r) =>
+    `<tr><td>${r.v}</td><td>${r.ui}</td><td>${r.embedded ? '◆ ' : ''}${r.where}</td><td>${r.core}</td><td>${r.beats}</td><td>${r.ms} ms</td><td class="${r.pct === 100 ? 'ok' : 'bad'}">${r.pct}%</td><td>${r.p50 ?? '—'} ms</td><td>${r.wasted}</td></tr>`).join('')}</table>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:4px">◆ embedded in a v2 surface · ${n} randomized trials per row · payload ${S.payload}, policy ${S.policy}, palette ${S.palette}, ${S.cell}px cells</div>`;
+  return rows;
+}
+
+// ---------------------------------------------------------------- wiring ---
+const ORDER = ['A', 'B', 'C', 'D'];
+const step = (d) => { S.variant = ORDER[(ORDER.indexOf(S.variant) + d + ORDER.length) % ORDER.length]; changed(); };
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('scrub').oninput = (e) => { scrub = Number(e.target.value); };
+$('live').onclick = () => { scrub = null; };
+$('tx').onclick = () => { scrub = null; transmit(); }; $('trials').onclick = () => trials(12); $('compare').onclick = () => compare(4);
+addEventListener('keydown', (e) => {
+  if (e.target.closest('input,textarea,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); else if (e.key === 't' || e.key === 'T') transmit();
+});
+changed();
+requestAnimationFrame(frameLoop);
+
+// Headless check: ?selftest=1 runs the comparison and prints JSON into #selftest.
+if (qs.get('selftest')) {
+  (async () => {
+    const out = {};
+    for (const payload of ['proactive', 'delta', 'context']) for (const policy of ['shimmer', 'expand']) {
+      S.payload = payload; S.policy = policy; S.palette = qs.get('palette') || S.palette; S.cell = Number(qs.get('cell') || S.cell);
+      out[`${payload}/${policy}`] = (await compare(2)).map((r) => `${r.v}/${r.ui}: ${r.core}px x${r.beats} ${r.ms}ms ${r.pct}% p50=${r.p50} wasted=${r.wasted}`);
+    }
+    S.payload = 'delta'; S.policy = 'shimmer';
+    for (const [k, v] of [['ramp', 'fade'], ['align', 'half'], ['palette', 'obsidian'], ['capture', 'printwindow'], ['fps', 20]]) {
+      const keep = S[k]; S[k] = v; prepare(); out[`stress ${k}=${v}`] = await trials(6); S[k] = keep;
+    }
+    $('selftest').textContent = JSON.stringify(out, null, 1); $('selftest').hidden = false;
+    document.title = 'SELFTEST DONE';
+  })();
+}
+</script>
+</body>
+</html>
