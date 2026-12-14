@@ -115,3 +115,11 @@ _Avoid_: Proactive chat, tips inbox, notifications
 **Theme Mode**:
 The player's choice of visual language for all companion surfaces: `auto`, `blizzard`, or `daylight`.
 _Avoid_: Skin, style preset, look
+
+**Companion Memory**:
+Durable, cross-**Chat** notes remembered by the companion about the player's goals, farming plans, and playstyle preferences, scoped globally to the account or to a specific character and always subordinate to live game context.
+_Avoid_: Long-term memory, user profile, memory bank, persistent prompt
+
+**Memory Note**:
+A single bounded, categorized item stored inside **Companion Memory** that can be captured during play, retired when obsolete, or managed in the companion app.
+_Avoid_: Memory entry, fact card, journal item, preference row
