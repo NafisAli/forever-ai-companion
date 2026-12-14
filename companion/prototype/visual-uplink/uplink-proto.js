@@ -591,20 +591,20 @@ export const TITAN_GLYPHS = [
     '......##......',
     '..............',
   ] },
-  { name: 'Titan Key', rows: [
-    '.....####.....',
-    '....######....',
-    '...###..###...',
-    '....######....',
-    '.....####.....',
-    '.############.',
-    '.############.',
-    '....##..##....',
-    '...###..###...',
-    '...##....##...',
+  { name: 'Titan Sigil', rows: [
+    '####......####',
+    '####......####',
     '..###....###..',
-    '..##......##..',
-    '..##......##..',
+    '..###.##.###..',
+    '..###.##.###..',
+    '....######....',
+    '....##..##....',
+    '....######....',
+    '..###.##.###..',
+    '..###.##.###..',
+    '..###....###..',
+    '.####....####.',
+    '.####....####.',
     '..............',
   ] },
   { name: 'Obelisk Cross', rows: [
@@ -850,6 +850,13 @@ export const CAPSTONE_HDR = [
   [2, 7], [5, 7], [8, 7],
 ];
 
+// Additional 8 calibration swatches (indices 8..15) tucked symmetrically inside
+// the Capstone inner arch when bits == 4 (16-colour Twin Flame).
+export const CAPSTONE_SWATCHES_HI = [
+  [2, 2], [3, 2], [4, 2], [6, 2], [7, 2], [8, 2],
+  [4, 3], [6, 3],
+];
+
 // Keystone treatment B ('band'): 11x3 studded core + symmetrical integer-stepped
 // curved wings stepping downward from c=-2..-10 (left) and c=12..20 (right).
 export function bandWingCell(side, k) {
@@ -873,9 +880,13 @@ export const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math
 export const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
 export const runeGlyph = (seed, i) => (seed + i * 5) % 12;
 // h = { N, step, R, phase, seed, cx, cy, glyphSet?, keystone? } in cells, relative to the keystone origin.
+// step === 0 distributes N runes evenly around all 64 angles (fixes Ring 12's 3-o'clock gap).
 export function runeSlots(h) {
+  const step = h.step ?? Math.floor(64 / h.N);
   return Array.from({ length: h.N }, (_, i) => {
-    const a = (h.phase + i * (h.step ?? Math.floor(64 / h.N))) % 64;
+    const a = step === 0
+      ? (h.phase + Math.floor((i * 64 + Math.floor(h.N / 2)) / h.N)) % 64
+      : (h.phase + i * step) % 64;
     return { x: h.cx + Math.round((h.R * COS64[a]) / 1024) - RUNE_G / 2, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - RUNE_G / 2, glyph: runeGlyph(h.seed, i), angle: a };
   });
 }
@@ -915,11 +926,14 @@ const lumOf = (c) => (c[0] + c[1] + c[2]) / 3;
 export const runeWhite = (pal) => pal.swatches.reduce((a, c) => (lumOf(c) > lumOf(a) ? c : a));
 
 function packHeader26(h, bits) {
+  const step = h.step ?? Math.floor(64 / h.N);
+  const bitsCode = bits === 4 ? 3 : bits === 3 ? 2 : 1;
+  const nCode = h.N === 16 ? 0 : h.N;
   return [
-    bits === 3 ? 2 : 1,
+    bitsCode,
     glyphSetIdx(h.glyphSet),
-    ...digits4(h.N, 2),
-    ...digits4(h.step ?? Math.floor(64 / h.N), 2),
+    ...digits4(nCode, 2),
+    ...digits4(step, 2),
     ...digits4(h.phase, 3),
     ...digits4(h.seed, 3),
     ...digits4(h.R, 4),
@@ -937,6 +951,11 @@ function buildKeystoneCells(h, pal) {
     for (let c = 0; c < KEY_CORE_W; c++) key.push([c, 0, c % 2 === 0 ? W : D]);
     key.push([0, 1, D], [0, 2, W]);
     for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % pal.swatches.length]);
+    if (mode === 'capstone' && bits === 4) {
+      for (let i = 0; i < CAPSTONE_SWATCHES_HI.length; i++) {
+        key.push([CAPSTONE_SWATCHES_HI[i][0], CAPSTONE_SWATCHES_HI[i][1], 8 + i]);
+      }
+    }
     const sig = mode === 'capstone' ? [2, 3, 1] : [1, 3, 2];
     key.push([9, 1, sig[0]], [10, 1, sig[1]], [10, 2, sig[2]]);
     const hdr = packHeader26(h, bits);
@@ -948,7 +967,8 @@ function buildKeystoneCells(h, pal) {
     }
     return key;
   }
-  const row1 = [3, 1, 2, bits === 3 ? 2 : 1, ...digits4(h.N, 2), ...digits4(h.step ?? Math.floor(64 / h.N), 2), ...digits4(h.phase, 3)];
+  const nCode = h.N === 16 ? 0 : h.N;
+  const row1 = [3, 1, 2, bits === 3 ? 2 : 1, ...digits4(nCode, 2), ...digits4(h.step ?? Math.floor(64 / h.N), 2), ...digits4(h.phase, 3)];
   const gIdx = glyphSetIdx(h.glyphSet);
   const row2 = [...digits4(h.seed, 3), ...digits4(h.R, 4), ...digits4(h.cx + 512, 5), ...digits4(h.cy + 512, 5), gIdx, 3];
   for (let r = 0; r < 3; r++) for (let c = 0; c < KEY_W; c++) {
@@ -1039,26 +1059,30 @@ export function decodeRunesDetailed(img, x0, y0, s) {
     const num = (c0, r, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + q(c0 + i, r); return n; };
     bits = q(12, 1) === 2 ? 3 : 2;
     const gIdx = q(19, 2) === 3 ? q(18, 2) : 0;
+    const rawN = num(13, 1, 2);
     h = {
       keystone: 'bar',
       glyphSet: GLYPH_SET_IDS[gIdx] ?? 'elder',
-      N: num(13, 1, 2), step: num(15, 1, 2), phase: num(17, 1, 3),
+      N: rawN === 0 ? 16 : rawN, step: num(15, 1, 2), phase: num(17, 1, 3),
       seed: num(1, 2, 3), R: num(4, 2, 4), cx: num(8, 2, 5) - 512, cy: num(13, 2, 5) - 512,
     };
   } else {
     const coords = mode === 'capstone' ? CAPSTONE_HDR : BAND_HDR;
     const d = coords.map(([c, r]) => q(c, r));
     const num = (off, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + d[off + i]; return n; };
-    bits = d[0] === 2 ? 3 : 2;
+    bits = d[0] === 3 ? 4 : d[0] === 2 ? 3 : 2;
+    const rawN = num(2, 2);
     h = {
       keystone: mode,
       glyphSet: GLYPH_SET_IDS[d[1]] ?? 'elder',
-      N: num(2, 2), step: num(4, 2), phase: num(6, 3),
+      N: rawN === 0 ? 16 : rawN, step: num(4, 2), phase: num(6, 3),
       seed: num(9, 3), R: num(12, 4), cx: num(16, 5) - 512, cy: num(21, 5) - 512,
     };
   }
   if (h.N < 1) throw new Error('rune header');
-  const cal = Array.from({ length: 1 << bits }, (_, i) => at(1 + i, 1));
+  const cal = bits === 4 && mode === 'capstone'
+    ? [...Array.from({ length: 8 }, (_, i) => at(1 + i, 1)), ...CAPSTONE_SWATCHES_HI.map(([c, r]) => at(c, r))]
+    : Array.from({ length: 1 << bits }, (_, i) => at(1 + i, 1));
   const out = [];
   const samples = [];
   let acc = 0, n = 0;
@@ -1088,7 +1112,7 @@ export function decodeRunes(img, x0, y0, s) {
 // the ring (a full ring rotates, an arc sways back and forth).
 export function runeBeats(single, layout, bits, id = 7) {
   const step = layout.step ?? Math.floor(64 / layout.N);
-  const full = step * layout.N >= 60;
+  const full = step === 0 || step * layout.N >= 60;
   const move = (j) => (full ? j * 3 : [0, 1, 0, -1][j % 4]);
   const hdrFor = (j) => ({ ...layout, step, phase: ((layout.phase ?? 0) + move(j) + 64) % 64, seed: (11 + j * 7) % 64 });
   const cap = (j) => Math.floor(runeCapacityBits(hdrFor(j), bits) / 8);

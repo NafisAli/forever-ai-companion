@@ -14,17 +14,32 @@ local Glyphs = ns.Glyphs
 local floor, min, max, sin, cos, pi = math.floor, math.min, math.max, math.sin, math.cos, math.pi
 local TAU = pi * 2
 
-local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local GLOW_TEX = "Interface\\AddOns\\ForeverAICompanionRuneLab\\glow"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
--- Timing envelope matching production Uplink hold floor + workbench bloom/gap/ebb.
-Renderer.ENV = {
-  preSec  = 0.22,
-  holdSec = 0.35,
-  holdMinFrames = 6,
-  gapSec  = 0.11,
-  postSec = 0.28,
+-- Timing envelopes: fast (250ms/beat, tuned for WGC 60-144fps + 50ms PrintWindow)
+-- vs classic (460ms/beat, matching legacy single-strip hold floor).
+Renderer.TIMINGS = {
+  fast = {
+    preSec  = 0.14,
+    holdSec = 0.20,
+    holdMinFrames = 4,
+    gapSec  = 0.05,
+    postSec = 0.20,
+  },
+  classic = {
+    preSec  = 0.22,
+    holdSec = 0.35,
+    holdMinFrames = 6,
+    gapSec  = 0.11,
+    postSec = 0.28,
+  },
 }
+Renderer.ENV = Renderer.TIMINGS.fast
+
+function Renderer:SetTiming(name)
+  self.ENV = self.TIMINGS[name] or self.TIMINGS.fast
+end
 
 local function physicalSize()
   if GetPhysicalScreenSize then
@@ -36,16 +51,10 @@ local function physicalSize()
   return tonumber(w) or 1920, tonumber(h) or 1080
 end
 
-local function makeMaskedDisc(frame, layer, sublevel)
+local function makeFeatheredGlow(frame, layer, sublevel)
   local tex = frame:CreateTexture(nil, layer, nil, sublevel)
-  tex:SetTexture(WHITE)
+  tex:SetTexture(GLOW_TEX)
   tex:SetBlendMode("ADD")
-  if frame.CreateMaskTexture and tex.AddMaskTexture then
-    local mask = frame:CreateMaskTexture()
-    mask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    mask:SetAllPoints(tex)
-    tex:AddMaskTexture(mask)
-  end
   tex:Hide()
   return tex
 end
@@ -107,40 +116,58 @@ local function hideRest(pool, from, prev)
 end
 
 -- Computes an integer physical-pixel keystone origin (kx, ky) for the requested
--- anchor ("center", "top", "launcher", "window"), clamped cleanly on-screen.
+-- anchor ("portrait", "window", "launcher", "top", "center"), clamped cleanly on-screen.
+-- Automatically detects the live #26 mock UI (`ForeverAICompanionProtoWindow`) in both
+-- Companion Window and Compact HUD states.
 function Renderer:ResolveOrigin(anchor, h, cellPx)
   local physW, physH, pxToUi = self:AttachParent()
   local x0, y0, x1, y1 = Glyphs.Bounds(h)
   local padPx = (cellPx * 3) + 12
 
+  local function frameToPhys(fr)
+    if not (fr and fr:IsShown() and fr:GetCenter()) then return nil end
+    local cx, cy = fr:GetCenter()
+    local scale = (fr:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+    local top = fr:GetTop()
+    return floor((cx * scale) / pxToUi + 0.5),
+      floor(physH - (cy * scale) / pxToUi + 0.5),
+      top and floor(physH - (top * scale) / pxToUi + 0.5) or nil
+  end
+
+  local protoWin = _G.ForeverAICompanionProtoWindow
+  local activeWin = (protoWin and protoWin:IsShown()) and protoWin or _G.ForeverAICompanionFrame
+
   -- Target constellation centre in physical pixels (origin top-left, y downward).
   local targetCx = floor(physW * 0.5)
   local targetCy = floor(physH * 0.44)
 
-  if anchor == "top" then
+  if anchor == "portrait" then
+    local pb = activeWin and activeWin.portraitBtn
+    local px, py = frameToPhys(pb)
+    if not px then px, py = frameToPhys(activeWin) end
+    if px then
+      targetCx, targetCy = px, py
+    else
+      targetCx = floor(physW * 0.36)
+      targetCy = floor(physH * 0.32)
+    end
+  elseif anchor == "top" then
     targetCx = floor(physW * 0.5)
     targetCy = floor(physH * 0.16) + floor((h.cy - y0) * cellPx)
   elseif anchor == "launcher" then
     local btn = _G.ForeverAICompanionFloatingButton
-    if btn and btn:IsShown() and btn:GetCenter() then
-      local bx, by = btn:GetCenter()
-      local scale = btn:GetEffectiveScale() / (self.root:GetEffectiveScale() or 1)
-      -- WoW screen y is bottom-up; convert to top-down physical pixels.
-      targetCx = floor((bx * scale) / pxToUi + 0.5)
-      targetCy = floor(physH - (by * scale) / pxToUi + 0.5)
+    local bx, by = frameToPhys(btn)
+    if bx then
+      targetCx, targetCy = bx, by
     else
       targetCx = floor(physW * 0.86)
       targetCy = floor(physH * 0.20)
     end
   elseif anchor == "window" then
-    local win = _G.ForeverAICompanionFrame
-    if win and win:IsShown() and win:GetCenter() and win:GetTop() then
-      local wx = win:GetCenter()
-      local top = win:GetTop()
-      local scale = win:GetEffectiveScale() / (self.root:GetEffectiveScale() or 1)
-      targetCx = floor((wx * scale) / pxToUi + 0.5)
-      local winTopPx = floor(physH - (top * scale) / pxToUi + 0.5)
-      -- Place the bottom of the arc just above the window top edge.
+    local wx, _, winTopPx = frameToPhys(activeWin)
+    if wx and winTopPx then
+      targetCx = wx
+      -- Place the bottom of the arc/ring cleanly just above the window/HUD top edge.
       targetCy = winTopPx - 8 + floor((h.cy - y1) * cellPx)
     else
       targetCx = floor(physW * 0.5)
@@ -222,20 +249,20 @@ function Renderer:DrawBeat(built, pal, opts, anim)
         sx = cxPx + cos(th) * (h.R * cellPx * rScale)
         sy = cyPx + sin(th) * (h.R * cellPx * rScale) + 2 * sin(tNow * 2.6 + i * 1.7)
       end
-      local outerD = Glyphs.RUNE_G * cellPx * 2.15
-      local innerD = Glyphs.RUNE_G * cellPx * 1.35
-      local g1; g1, uG = acquire(self.glowPool, uG, function() return makeMaskedDisc(root, "BACKGROUND", -3) end)
+      local outerD = Glyphs.RUNE_G * cellPx * 2.85
+      local innerD = Glyphs.RUNE_G * cellPx * 1.65
+      local g1; g1, uG = acquire(self.glowPool, uG, function() return makeFeatheredGlow(root, "BACKGROUND", -3) end)
       g1:ClearAllPoints()
       g1:SetPoint("TOPLEFT", root, "TOPLEFT", (sx - outerD * 0.5) * pxToUi, -(sy - outerD * 0.5) * pxToUi)
       g1:SetSize(outerD * pxToUi, outerD * pxToUi)
-      g1:SetVertexColor(glR, glG, glB, 0.14 * alpha * breath)
+      g1:SetVertexColor(glR, glG, glB, 0.30 * alpha * breath)
       g1:Show()
 
-      local g2; g2, uG = acquire(self.glowPool, uG, function() return makeMaskedDisc(root, "BACKGROUND", -2) end)
+      local g2; g2, uG = acquire(self.glowPool, uG, function() return makeFeatheredGlow(root, "BACKGROUND", -2) end)
       g2:ClearAllPoints()
       g2:SetPoint("TOPLEFT", root, "TOPLEFT", (sx - innerD * 0.5) * pxToUi, -(sy - innerD * 0.5) * pxToUi)
       g2:SetSize(innerD * pxToUi, innerD * pxToUi)
-      g2:SetVertexColor(glR, glG, glB, 0.22 * alpha * breath)
+      g2:SetVertexColor(glR, glG, glB, 0.42 * alpha * breath)
       g2:Show()
     end
 
@@ -243,18 +270,19 @@ function Renderer:DrawBeat(built, pal, opts, anim)
     if showKey and h.keystone ~= "bar" then
       local kCx = kx + 5.5 * cellPx
       local kCy = ky + (h.keystone == "capstone" and 4 or 1.5) * cellPx
-      local kd = 18 * cellPx
-      local gk; gk, uG = acquire(self.glowPool, uG, function() return makeMaskedDisc(root, "BACKGROUND", -3) end)
+      local kd = 24 * cellPx
+      local gk; gk, uG = acquire(self.glowPool, uG, function() return makeFeatheredGlow(root, "BACKGROUND", -3) end)
       gk:ClearAllPoints()
       gk:SetPoint("TOPLEFT", root, "TOPLEFT", (kCx - kd * 0.5) * pxToUi, -(kCy - kd * 0.5) * pxToUi)
       gk:SetSize(kd * pxToUi, kd * pxToUi)
-      gk:SetVertexColor(glR, glG, glB, 0.16 * alpha * breath)
+      gk:SetVertexColor(glR, glG, glB, 0.36 * alpha * breath)
       gk:Show()
     end
 
     -- Orbiting motes along the constellation arc/ring.
-    local step = h.step or floor(64 / h.N)
-    local full = step * h.N >= 60
+    local step = h.step
+    if step == nil then step = floor(64 / h.N) end
+    local full = (step == 0) or (step * h.N >= 60)
     local a0 = full and 0 or ((TAU * built.slots[1].angle) / 64 - (step * TAU / 64) * 0.65)
     local a1 = full and TAU or ((TAU * built.slots[#built.slots].angle) / 64 + (step * TAU / 64) * 0.65)
     local span = ((a1 - a0) % TAU + TAU) % TAU
@@ -266,13 +294,13 @@ function Renderer:DrawBeat(built, pal, opts, anim)
       local rr = h.R * cellPx * (0.91 + 0.18 * (((m * 37) % 10) / 10))
       local mx = cxPx + cos(th) * rr
       local my = cyPx + sin(th) * rr
-      local mSize = max(2, cellPx * 1.4)
-      local mt; mt, uM = acquire(self.motePool, uM, function() return makeMaskedDisc(root, "BACKGROUND", -1) end)
+      local mSize = max(4, cellPx * 2.4)
+      local mt; mt, uM = acquire(self.motePool, uM, function() return makeFeatheredGlow(root, "BACKGROUND", -1) end)
       mt:ClearAllPoints()
       mt:SetPoint("TOPLEFT", root, "TOPLEFT", (mx - mSize * 0.5) * pxToUi, -(my - mSize * 0.5) * pxToUi)
       mt:SetSize(mSize * pxToUi, mSize * pxToUi)
-      local tw = 0.25 + 0.35 * sin(tNow * 4.5 + m)
-      mt:SetVertexColor(glR, glG, glB, max(0.05, tw) * alpha)
+      local tw = 0.35 + 0.45 * sin(tNow * 4.5 + m)
+      mt:SetVertexColor(glR, glG, glB, max(0.08, tw) * alpha)
       mt:Show()
     end
   end
@@ -302,18 +330,23 @@ function Renderer:DrawBeat(built, pal, opts, anim)
         placeRect(wb, kx + w[1] * cellPx, ky + (w[2] - 1) * cellPx, cellPx, 3 * cellPx, 0.08, 0.07, 0.06, 0.92)
       end
     else
-      -- Treatment A (Capstone): minimal 1-cell engraved backing strictly behind the
-      -- lintel (guarantees locator contrast over bright snow) + per-cell outline!
+      -- Treatment A (Capstone):
+      -- With outlines ON: full engraved dark backing behind lintel + arch pillars.
+      -- With outlines OFF: whisper-light translucent shadow strictly around the
+      -- 11x2 lintel edge (keeps markerAt 100% safe over pure white snow without
+      -- any heavy black slab).
       local lintel; lintel, uO = acquire(self.outlinePool, uO, outlineTex)
-      placeRect(lintel, kx - cellPx, ky - cellPx, (Glyphs.KEY_CORE_W + 2) * cellPx, 4 * cellPx, dR, dG, dB, 0.96)
       if opts.showOutline then
+        placeRect(lintel, kx - cellPx, ky - cellPx, (Glyphs.KEY_CORE_W + 2) * cellPx, 4 * cellPx, dR, dG, dB, 0.92)
         for i = 1, #built.key do
           local kc = built.key[i]
           if kc[2] >= 2 then
             local ob; ob, uO = acquire(self.outlinePool, uO, outlineTex)
-            placeRect(ob, kx + (kc[1] - 1) * cellPx, ky + (kc[2] - 1) * cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.88)
+            placeRect(ob, kx + (kc[1] - 1) * cellPx, ky + (kc[2] - 1) * cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.84)
           end
         end
+      else
+        placeRect(lintel, kx - cellPx, ky - cellPx, (Glyphs.KEY_CORE_W + 2) * cellPx, 3 * cellPx, dR, dG, dB, 0.56)
       end
     end
 
@@ -419,12 +452,29 @@ function Renderer:PlayBurst(builtBeats, pal, opts, onDone)
   local total = t + env.postSec
 
   local startedAt = GetTime()
+  local lockedBeat = 0
+  local beatOpts = {
+    cellPx = opts.cellPx,
+    kx = opts.kx,
+    ky = opts.ky,
+    anchor = opts.anchor,
+    showOutline = opts.showOutline,
+    showGlow = opts.showGlow,
+  }
+  local function snapOriginFor(beatIdx)
+    if opts.anchor then
+      local nx, ny = self:ResolveOrigin(opts.anchor, builtBeats[beatIdx].h, opts.cellPx)
+      beatOpts.kx, beatOpts.ky = nx, ny
+    end
+  end
+
   self.driver:SetScript("OnUpdate", function()
     local now = GetTime()
     local el = now - startedAt
     if el >= total then
       if self.looping then
-        startedAt = now + 2.2 -- 2.2s idle pause between loops
+        startedAt = now + 1.8 -- idle pause between loops
+        lockedBeat = 0
         self.root:Hide()
         return
       end
@@ -442,22 +492,29 @@ function Renderer:PlayBurst(builtBeats, pal, opts, onDone)
     end
     local k = (el - sp.start) / max(0.001, sp.stop - sp.start)
     if sp.phase == "pre" then
+      snapOriginFor(1)
       local ease = 1 - (1 - k) * (1 - k) * (1 - k)
-      self:DrawBeat(builtBeats[1], pal, opts, {
+      self:DrawBeat(builtBeats[1], pal, beatOpts, {
         opaqueHold = false, alpha = ease, drAngle = -0.55 * (1 - ease), rScale = 1 + 0.28 * (1 - ease), tNow = now,
       })
     elseif sp.phase == "hold" then
-      self:DrawBeat(builtBeats[sp.beat], pal, opts, { opaqueHold = true, alpha = 1, tNow = now })
+      -- Freeze origin for the entire opaque hold; only re-snap when entering a new beat.
+      if lockedBeat ~= sp.beat then
+        snapOriginFor(sp.beat)
+        lockedBeat = sp.beat
+      end
+      self:DrawBeat(builtBeats[sp.beat], pal, beatOpts, { opaqueHold = true, alpha = 1, tNow = now })
     elseif sp.phase == "gap" then
       -- Keystone disappears completely; runes briefly dissolve & shift toward next beat.
       local bell = sin(k * pi)
       local target = k < 0.5 and builtBeats[sp.beat - 1] or builtBeats[sp.beat]
-      self:DrawBeat(target, pal, opts, {
+      if k >= 0.5 then snapOriginFor(sp.beat) end
+      self:DrawBeat(target, pal, beatOpts, {
         opaqueHold = false, alpha = max(0.18, 1 - 0.82 * bell), drAngle = (k < 0.5 and 0.14 or -0.14) * bell, rScale = 1 + 0.04 * bell, tNow = now,
       })
     else
       local ease = k * k * k
-      self:DrawBeat(builtBeats[nBeats], pal, opts, {
+      self:DrawBeat(builtBeats[nBeats], pal, beatOpts, {
         opaqueHold = false, alpha = max(0, 1 - ease), drAngle = 0.45 * ease, rScale = 1 + 0.32 * ease, tNow = now,
       })
     end

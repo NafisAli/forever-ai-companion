@@ -223,21 +223,21 @@ local TITAN_RAW = {
     "......##......",
     "..............",
   },
-  -- 10: Titan Key
+  -- 10: Titan Sigil (replaces earlier stick-figure-like Titan Key)
   {
-    ".....####.....",
-    "....######....",
-    "...###..###...",
-    "....######....",
-    ".....####.....",
-    ".############.",
-    ".############.",
-    "....##..##....",
-    "...###..###...",
-    "...##....##...",
+    "####......####",
+    "####......####",
     "..###....###..",
-    "..##......##..",
-    "..##......##..",
+    "..###.##.###..",
+    "..###.##.###..",
+    "....######....",
+    "....##..##....",
+    "....######....",
+    "..###.##.###..",
+    "..###.##.###..",
+    "..###....###..",
+    ".####....####.",
+    ".####....####.",
     "..............",
   },
   -- 11: Obelisk Cross
@@ -491,6 +491,12 @@ Glyphs.CAPSTONE_HDR = {
   {2, 7}, {5, 7}, {8, 7},
 }
 
+-- Extra 8 calibration swatches (indices 8..15) tucked inside the Capstone inner arch for 16c (4 bits/cell).
+Glyphs.CAPSTONE_SWATCHES_HI = {
+  {2, 2}, {3, 2}, {4, 2}, {6, 2}, {7, 2}, {8, 2},
+  {4, 3}, {6, 3},
+}
+
 -- Keystone treatment B ('band'): 11x3 studded core + curved integer-stepped wings.
 function Glyphs.BandWingCell(side, k)
   local dx = 6 + k
@@ -530,6 +536,24 @@ Glyphs.PALETTES = {
     swatches = {
       {9, 171, 184}, {64, 215, 255}, {128, 207, 255}, {224, 238, 255},
       {52, 0, 191}, {107, 34, 230}, {171, 97, 255}, {211, 153, 255},
+    },
+  },
+  rizzik16 = {
+    id = "rizzik16", name = "Rizzik Twin Flame (16c)", bits = 4, glow = { 255, 140, 52 },
+    swatches = {
+      {184, 20, 10}, {255, 96, 42}, {255, 174, 128}, {255, 246, 232},
+      {152, 114, 0}, {202, 186, 0}, {255, 248, 46}, {242, 255, 152},
+      {224, 58, 0}, {255, 146, 0}, {255, 200, 78}, {184, 118, 86},
+      {162, 24, 88}, {234, 48, 122}, {255, 126, 176}, {232, 194, 214},
+    },
+  },
+  fizzi16 = {
+    id = "fizzi16", name = "Fizzi Twin Flame (16c)", bits = 4, glow = { 110, 180, 255 },
+    swatches = {
+      {8, 166, 182}, {52, 224, 255}, {140, 216, 255}, {236, 248, 255},
+      {56, 10, 192}, {114, 44, 242}, {174, 108, 255}, {228, 162, 255},
+      {14, 90, 212}, {48, 154, 255}, {116, 146, 255}, {104, 106, 186},
+      {18, 224, 158}, {128, 255, 210}, {172, 46, 208}, {246, 118, 232},
     },
   },
   prism = {
@@ -588,11 +612,17 @@ local function claimedSet(mode)
 end
 
 function Glyphs.Slots(h)
-  local step = h.step or floor(64 / h.N)
+  local step = h.step
+  if step == nil then step = floor(64 / h.N) end
   local halfG = floor(Glyphs.RUNE_G / 2)
   local out = {}
   for i = 0, h.N - 1 do
-    local a = (h.phase + i * step) % 64
+    local a
+    if step == 0 then
+      a = (h.phase + floor((i * 64 + floor(h.N / 2)) / h.N)) % 64
+    else
+      a = (h.phase + i * step) % 64
+    end
     local x = h.cx + floor((h.R * COS64[a + 1]) / 1024 + 0.5) - halfG
     local y = h.cy + floor((h.R * SIN64[a + 1]) / 1024 + 0.5) - halfG
     local glyph = (h.seed + i * 5) % 12 -- 0..11
@@ -649,9 +679,12 @@ end
 
 local function packHeader26(h, bits)
   local set = Glyphs.SETS[h.glyphSet] or Glyphs.SETS.titan
-  local step = h.step or floor(64 / h.N)
-  local out = { bits == 3 and 2 or 1, set.idx }
-  appendAll(out, digits4(h.N, 2))
+  local step = h.step
+  if step == nil then step = floor(64 / h.N) end
+  local bitsCode = bits == 4 and 3 or (bits == 3 and 2 or 1)
+  local nCode = h.N == 16 and 0 or h.N
+  local out = { bitsCode, set.idx }
+  appendAll(out, digits4(nCode, 2))
   appendAll(out, digits4(step, 2))
   appendAll(out, digits4(h.phase, 3))
   appendAll(out, digits4(h.seed, 3))
@@ -674,6 +707,12 @@ local function buildKeystoneCells(h, pal)
     key[#key + 1] = { 0, 2, "W" }
     for c = 1, 8 do
       key[#key + 1] = { c, 1, (c - 1) % swCount }
+    end
+    if mode == "capstone" and bits == 4 then
+      for i = 1, #Glyphs.CAPSTONE_SWATCHES_HI do
+        local sc = Glyphs.CAPSTONE_SWATCHES_HI[i]
+        key[#key + 1] = { sc[1], sc[2], 7 + i }
+      end
     end
     if mode == "capstone" then
       key[#key + 1] = { 9, 1, 2 }
@@ -698,9 +737,11 @@ local function buildKeystoneCells(h, pal)
 
   -- Treatment C: 21x3 baseline bar (with glyphSet in r2 c18 + v2 tag 3 in r2 c19).
   local set = Glyphs.SETS[h.glyphSet] or Glyphs.SETS.titan
-  local step = h.step or floor(64 / h.N)
+  local step = h.step
+  if step == nil then step = floor(64 / h.N) end
+  local nCode = h.N == 16 and 0 or h.N
   local row1 = { 3, 1, 2, bits == 3 and 2 or 1 }
-  appendAll(row1, digits4(h.N, 2))
+  appendAll(row1, digits4(nCode, 2))
   appendAll(row1, digits4(step, 2))
   appendAll(row1, digits4(h.phase, 3))
   local row2 = {}
@@ -730,7 +771,7 @@ end
 
 function Glyphs.BuildRunes(frameBytes, h, pal, fillSeed)
   local bits = pal.bits
-  local modSym = bits == 3 and 8 or 4
+  local modSym = 2 ^ bits
   local rnd = (fillSeed or 1) % 2147483647
   if rnd == 0 then rnd = 1 end
   local function filler()
@@ -774,8 +815,9 @@ function Glyphs.BuildRunes(frameBytes, h, pal, fillSeed)
 end
 
 function Glyphs.RuneBeats(singleFrame, layout, bits, beatId)
-  local step = layout.step or floor(64 / layout.N)
-  local full = step * layout.N >= 60
+  local step = layout.step
+  if step == nil then step = floor(64 / layout.N) end
+  local full = (step == 0) or (step * layout.N >= 60)
   local sway = { 0, 1, 0, -1 }
   local function hdrFor(j)
     local delta = full and (j * 3) or sway[(j % 4) + 1]

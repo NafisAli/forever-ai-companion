@@ -17,21 +17,65 @@ local floor = math.floor
 local DEFAULTS = {
   keystone    = "capstone", -- "capstone" (A) | "band" (B) | "bar" (C)
   glyphSet    = "titan",    -- "titan" | "tinker"
-  palette     = "rizzik8",  -- "rizzik4" | "rizzik8" | "fizzi4" | "fizzi8" | "prism"
-  layout      = "arc8",     -- "arc8" | "arc12" | "ring8" | "ring12"
+  palette     = "rizzik8",  -- "rizzik4" | "rizzik8" | "rizzik16" | "fizzi4" | "fizzi8" | "fizzi16" | "prism"
+  layout      = "ring12",   -- "arc8" | "arc12" | "arc16" | "ring8" | "ring12" | "ring16"
   cellPx      = 2,          -- 2 | 3 | 4
-  anchor      = "center",   -- "center" | "top" | "launcher" | "window"
-  payload     = "ask",      -- "tip" | "ask" | "context"
-  showOutline = true,
+  anchor      = "portrait", -- "portrait" | "window" | "launcher" | "top" | "center"
+  payload     = "ask",      -- "cancel" | "tip" | "ask" | "context" | "turn1"
+  timing      = "fast",     -- "fast" (250ms/beat) | "classic" (460ms/beat)
+  showOutline = false,      -- Q2: outlines off by default; toggleable for comparison
   showGlow    = true,
   beatIdx     = 1,
 }
 
--- Realistic JSON payloads matching the workbench presets (proactive tip, delta ask, initial context).
+-- Realistic payloads calibrated to live Packetloss- context-cache.json LZW wire sizes:
+--   cancel  : ~35 B wire   (out-of-band cancel)
+--   tip     : ~245 B wire  (proactive tip with compact sync)
+--   ask     : ~660 B wire  (normal delta ask — ~85-90% of all turns)
+--   context : ~1.1 KB wire (medium delta: +inventory changed)
+--   turn1   : ~4.7 KB wire (cold Turn-1 Tier 1+2 character snapshot)
+local function buildTurn1Payload()
+  local items = {}
+  local names = {
+    "Linen Cloth", "Wool Cloth", "Silk Cloth", "Peacebloom", "Silverleaf", "Earthroot",
+    "Mageroyal", "Briarthorn", "Minor Healing Potion", "Lesser Healing Potion",
+    "Refreshing Spring Water", "Darnassian Bleu", "Tough Jerky", "Rough Stone",
+    "Coarse Stone", "Copper Ore", "Tin Ore", "Light Leather", "Medium Leather",
+    "Hearthstone", "Mining Pick", "Skinning Knife", "Soul Shard", "Flash Powder",
+  }
+  for i = 1, #names do
+    items[#items + 1] = string.format('{"id":%d,"n":"%s","q":%d,"ilvl":%d,"qual":"common"}', 2500 + i * 17, names[i], (i * 3) % 19 + 1, 5 + (i % 18))
+  end
+  local quests = {}
+  local qtitles = {
+    "The Defias Brotherhood", "The Collector", "Wanted: Hogger", "Redridge Goulash",
+    "A Baying of Gnolls", "Blackrock Menace", "The Price of Shoes", "Hilary's Necklace",
+    "Selling Fish", "Murloc Poachers", "Messenger to Stormwind", "Dry Times",
+    "The Legend of Stalvan", "Raven Hill", "The Totem of Infliction", "Look To The Stars",
+  }
+  for i = 1, #qtitles do
+    quests[#quests + 1] = string.format('{"id":%d,"t":"%s","lv":%d,"done":%s,"obj":["Slay targets %d/10","Collect proofs %d/6"],"zone":"Westfall"}',
+      100 + i * 13, qtitles[i], 14 + (i % 8), (i % 3 == 0) and "true" or "false", i % 10, i % 6)
+  end
+  local gear = {}
+  local slots = { "head","neck","shoulder","back","chest","wrist","hands","waist","legs","feet","finger1","finger2","trinket1","mainHand","offHand","ranged" }
+  for i = 1, #slots do
+    gear[#gear + 1] = string.format('"%s":{"id":%d,"n":"Sturdy %s of the Owl","ilvl":%d,"stats":{"STA":%d,"INT":%d,"SPI":%d}}',
+      slots[i], 4100 + i * 29, slots[i], 18 + (i % 7), 3 + (i % 6), 4 + (i % 5), 2 + (i % 4))
+  end
+  return '{"id":1,"chat":"c-1","q":"What is the fastest route to level 25 and which dungeon upgrades should I chase first?","prefs":{"thoughts":true,"length":"normal"},'
+    .. '"context":{"character":{"name":"Packetloss","race":"Gnome","class":"Mage","level":18,"zone":"Westfall","subzone":"Sentinel Hill","hp":482,"mp":910,"gold":"4g 25s 18c"},'
+    .. '"position":{"map":"Westfall","x":56.4,"y":47.2,"facing":1.84,"resting":true},"target":{"name":"Gryan Stoutmantle","level":30,"hostile":false},'
+    .. '"buffs":["Arcane Intellect R2 (24m)","Frost Armor R2 (21m)","Well Fed (+4 STA/SPI)"],"professions":["Tailoring 85/150","Enchanting 62/150","First Aid 75/150"],'
+    .. '"gear":{' .. table.concat(gear, ",") .. '},"inventory":[' .. table.concat(items, ",") .. '],"quests":[' .. table.concat(quests, ",") .. ']}}'
+end
+
 local PAYLOADS = {
-  tip = '{"t":"tip","z":"Elwynn Forest","lv":9,"q":"Hogger is up near the southwest camp — bring a group or kite him to the fence."}',
-  ask = '{"t":"ask","q":"Where should I turn in The Collector and what upgrades should I grab next?","z":"Elwynn Forest","lv":10,"cls":"MAGE","hp":218,"mp":395,"quests":["The Collector","Bounty on Garrick Padfoot","Report to Goldshire"],"gold":4250}',
-  context = '{"t":"ctx","q":"What is the fastest route to level 15 from Goldshire?","z":"Elwynn Forest","sub":"Goldshire","lv":10,"cls":"MAGE","race":"Gnome","talents":"Frost 1","hp":218,"mp":395,"gold":4250,"gear":["Apprentice Robe","Bent Staff","Linen Boots","Worn Cloak","Frayed Bracers","Cracked Wand"],"bags":["Linen Cloth x18","Refreshing Spring Water x12","Darnassian Bleu x6","Hearthstone","Rough Stone x9","Peacebloom x4","Silverleaf x7","Minor Healing Potion x3"],"quests":[{"id":33,"t":"Wolves Across the Border","done":true},{"id":60,"t":"Kobold Candles","done":false,"p":"5/8"},{"id":47,"t":"Gold Dust Exchange","done":false,"p":"3/10"},{"id":123,"t":"The Collector","done":true},{"id":176,"t":"Wanted: Hogger","done":false},{"id":112,"t":"Collecting Kelp","done":false},{"id":62,"t":"The Fargodeep Mine","done":true}],"spells":["Fireball R2","Frostbolt R2","Arcane Intellect R1","Frost Armor R1","Conjure Water R1","Polymorph R1","Fire Blast R1"],"profs":["Herbalism 35","Alchemy 20","First Aid 40"],"note":"First-turn full character snapshot used to measure multi-beat capacity and visual pacing in WoW Classic Forever."}',
+  cancel = '{"id":42,"cancel":true}',
+  tip = '{"id":43,"chat":"fn-1","q":"__PROACTIVE__:zone:Westfall","sync":1,"context":{"position":{"map":"Westfall","sub":"Sentinel Hill","x":56.4,"y":47.2,"resting":true},"character":{"lv":18,"xpPct":72}}}',
+  ask = '{"id":44,"chat":"c-1","q":"Where should I turn in The Collector and what upgrades should I grab next?","prefs":{"thoughts":true,"length":"normal"},"sync":1,"context":{"position":{"map":"Elwynn Forest","sub":"Goldshire","x":42.1,"y":65.8,"facing":2.41,"resting":true},"target":{"name":"Marshal Dughan","level":35,"reaction":"friendly","questGiver":true},"buffs":[{"name":"Arcane Intellect","rank":2,"remMin":22},{"name":"Frost Armor","rank":2,"remMin":19},{"name":"Well Fed","stat":"STA+4","remMin":14},{"name":"Blessing of Wisdom","remMin":4}],"recentErrors":["Not enough mana","Target not in line of sight"],"screen":{"open":"merchant","npc":"Brother Danil","repair":true,"items":["Linen Bag","Refreshing Spring Water","Simple Wood","Flint and Tinder"]}}}',
+  context = '{"id":45,"chat":"c-1","q":"What should I do with all these Linen Cloth stacks and which vendor pays best?","prefs":{"thoughts":true,"length":"normal"},"sync":1,"context":{"position":{"map":"Westfall","sub":"Sentinel Hill","x":56.4,"y":47.2,"resting":true},"target":{"name":"Bryan Cross","level":25,"reaction":"friendly"},"buffs":["Arcane Intellect R2","Frost Armor R2","Well Fed"],"inventory":[{"id":2589,"n":"Linen Cloth","q":20},{"id":2589,"n":"Linen Cloth","q":20},{"id":2589,"n":"Linen Cloth","q":18},{"id":2592,"n":"Wool Cloth","q":11},{"id":159,"n":"Refreshing Spring Water","q":14},{"id":2070,"n":"Darnassian Bleu","q":8},{"id":6948,"n":"Hearthstone","q":1},{"id":2835,"n":"Rough Stone","q":12},{"id":2447,"n":"Peacebloom","q":7},{"id":765,"n":"Silverleaf","q":9},{"id":118,"n":"Minor Healing Potion","q":5},{"id":858,"n":"Lesser Healing Potion","q":3},{"id":2996,"n":"Bolt of Linen Cloth","q":6},{"id":2320,"n":"Coarse Thread","q":10},{"id":1434,"n":"Glowing Wax Stick","q":4},{"id":2046,"n":"Battered Leather Belt","q":1,"qual":"uncommon","ilvl":16},{"id":3184,"n":"Defias Rapier","q":1,"qual":"uncommon","ilvl":19}]}}',
+  turn1 = buildTurn1Payload(),
 }
 
 local function db()
@@ -54,17 +98,21 @@ end
 function Lab:MakeLayout(cfg)
   local mode = cfg.keystone
   local cx = (mode == "bar") and 10 or 5
-  local isRing = cfg.layout == "ring8" or cfg.layout == "ring12"
-  local N = (cfg.layout == "arc12" or cfg.layout == "ring12") and 12 or 8
+  local isRing = cfg.layout == "ring8" or cfg.layout == "ring12" or cfg.layout == "ring16"
+  local N = 8
+  if cfg.layout == "arc12" or cfg.layout == "ring12" then N = 12
+  elseif cfg.layout == "arc16" or cfg.layout == "ring16" then N = 16 end
 
   if isRing then
-    local R = (N == 12) and 38 or 28
+    -- step = 0 distributes N runes evenly around 360° (no 3-o'clock gap on Ring 12).
+    local R = (N == 16) and 48 or ((N == 12) and 38 or 28)
+    local phase = (N == 16) and 2 or ((N == 12) and 3 or 4)
     local cy = R + (mode == "capstone" and 16 or 14)
-    return { N = N, step = floor(64 / N), R = R, cx = cx, cy = cy, phase = 5, keystone = mode, glyphSet = cfg.glyphSet }
+    return { N = N, step = 0, R = R, cx = cx, cy = cy, phase = phase, keystone = mode, glyphSet = cfg.glyphSet }
   else
     -- Crown arc centred at angle 48 (straight UP in COS64/SIN64).
-    local step = (N == 12) and 2 or 3
-    local R = (N == 12) and 74 or 62
+    local step = (N == 8) and 3 or 2
+    local R = (N == 16) and 96 or ((N == 12) and 76 or 62)
     local halfSpan = floor(((N - 1) * step) / 2)
     local phase = (48 - halfSpan + 64) % 64
     local cy = R + (mode == "capstone" and 16 or (mode == "band" and 15 or 12))
@@ -74,6 +122,7 @@ end
 
 function Lab:BuildAll()
   local cfg = db()
+  Renderer:SetTiming(cfg.timing or "fast")
   local pal = Glyphs.PALETTES[cfg.palette] or Glyphs.PALETTES.rizzik8
   local text = PAYLOADS[cfg.payload] or PAYLOADS.ask
   local single = Codec.Frame(text)
@@ -90,6 +139,7 @@ function Lab:BuildAll()
     cellPx = cfg.cellPx,
     kx = kx,
     ky = ky,
+    anchor = cfg.anchor,
     showOutline = cfg.showOutline,
     showGlow = cfg.showGlow,
   }
@@ -216,11 +266,20 @@ local function makeChip(parent, text, w, h, onClick)
   return b
 end
 
+local function runProto(arg)
+  if SlashCmdList and SlashCmdList.FAINPROTO then
+    SlashCmdList.FAINPROTO(arg or "")
+    return true
+  end
+  chat("Mock Addon UI (/aiproto) not found — enable ForeverAICompanionNext alongside RuneLab.")
+  return false
+end
+
 function Lab:BuildPanel()
   if self.panel then return self.panel end
   local f = CreateFrame("Frame", "ForeverAICompanionRuneLabPanel", UIParent, BACKDROP_TEMPLATE)
-  f:SetSize(356, 442)
-  f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 28, 120)
+  f:SetSize(372, 462)
+  f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 24, 110)
   f:SetFrameStrata("DIALOG")
   f:SetFrameLevel(40)
   f:SetMovable(true)
@@ -242,7 +301,7 @@ function Lab:BuildPanel()
 
   local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   title:SetPoint("TOPLEFT", 12, -10)
-  title:SetText("Visual Uplink — Rune Lab")
+  title:SetText("Visual Uplink — Rune Lab + Mock UI")
 
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetSize(24, 24)
@@ -251,6 +310,50 @@ function Lab:BuildPanel()
 
   self.groups = {}
   local y = -34
+  local rowW = 348
+
+  -- Direct controls for the #26 Mock Addon UI (/aiproto) so both are tested together!
+  local protoLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  protoLbl:SetPoint("TOPLEFT", 12, y)
+  protoLbl:SetTextColor(0.95, 0.80, 0.45)
+  protoLbl:SetText("Mock Addon UI (/aiproto) — live together")
+  y = y - 14
+  local protoBtns = {
+    { "Window", function()
+      runProto("")
+      if C_Timer and C_Timer.After then C_Timer.After(0.05, function() self:Refresh(false) end) end
+    end },
+    { "HUD", function()
+      runProto("hud")
+      if C_Timer and C_Timer.After then C_Timer.After(0.05, function() self:Refresh(false) end) end
+    end },
+    { "Send Turn!", function()
+      local win = _G.ForeverAICompanionProtoWindow
+      if not (win and win:IsShown()) then runProto("") end
+      runProto("turn")
+      if C_Timer and C_Timer.After then C_Timer.After(0.05, function() self:PlayBurst(false) end) else self:PlayBurst(false) end
+    end },
+    { "Bubble", function()
+      runProto("bubble 1")
+      local cfg = db()
+      local prev = cfg.payload
+      cfg.payload = "tip"; cfg.beatIdx = 1
+      self:PlayBurst(false)
+      cfg.payload = prev
+    end },
+  }
+  local pbw = floor((rowW - 4 * (#protoBtns - 1)) / #protoBtns)
+  local px = 12
+  for _, item in ipairs(protoBtns) do
+    local b = makeChip(f, item[1], pbw, 22, item[2])
+    b:SetPoint("TOPLEFT", px, y)
+    if b.SetBackdropColor then
+      b:SetBackdropColor(0.22, 0.17, 0.09, 0.94)
+      b:SetBackdropBorderColor(0.85, 0.68, 0.34, 0.95)
+    end
+    px = px + pbw + 4
+  end
+  y = y - 28
 
   local function addRow(label, key, items)
     local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -259,7 +362,6 @@ function Lab:BuildPanel()
     lbl:SetText(label)
     y = y - 14
     local x = 12
-    local rowW = 332
     local gap = 4
     local bw = floor((rowW - gap * (#items - 1)) / #items)
     self.groups[key] = {}
@@ -278,90 +380,93 @@ function Lab:BuildPanel()
     y = y - 26
   end
 
-  addRow("Keystone treatment (A / B / C)", "keystone", {
-    { "capstone", "A: Capstone" },
-    { "band",     "B: Studded Band" },
-    { "bar",      "C: 21x3 Bar" },
+  addRow("Twin Flame palette (8c = 3 bpc vs 16c = 4 bpc)", "palette", {
+    { "rizzik8",  "Riz 8c" },
+    { "rizzik16", "Riz 16c" },
+    { "fizzi8",   "Fiz 8c" },
+    { "fizzi16",  "Fiz 16c" },
+    { "rizzik4",  "Riz 4c" },
+    { "fizzi4",   "Fiz 4c" },
   })
-  addRow("Glyph family (14x14 lore sets)", "glyphSet", {
-    { "titan",  "Titan-forged" },
-    { "tinker", "Tinker schematics" },
-  })
-  addRow("Palette", "palette", {
-    { "rizzik4", "Riz 4c" },
-    { "rizzik8", "Riz 8c" },
-    { "fizzi4",  "Fiz 4c" },
-    { "fizzi8",  "Fiz 8c" },
-    { "prism",   "Gems 8c" },
-  })
-  addRow("Constellation", "layout", {
+  addRow("Constellation shape & rune count", "layout", {
     { "arc8",   "Arc 8" },
     { "arc12",  "Arc 12" },
+    { "arc16",  "Arc 16" },
     { "ring8",  "Ring 8" },
     { "ring12", "Ring 12" },
+    { "ring16", "Ring 16" },
   })
-  addRow("Physical cell size", "cellPx", {
+  addRow("Anchor (tracks live Mock UI window / HUD / portrait)", "anchor", {
+    { "portrait", "Portrait" },
+    { "window",   "Win Top" },
+    { "launcher", "Launcher" },
+    { "top",      "Top" },
+    { "center",   "Center" },
+  })
+  addRow("Real Packetloss- wire payloads (LZW compressed)", "payload", {
+    { "cancel",  "Cancel" },
+    { "tip",     "Tip" },
+    { "ask",     "Ask 660B" },
+    { "context", "Delta 1K" },
+    { "turn1",   "Turn1 5K" },
+  })
+  addRow("Cell size & beat cadence", "cellPx", {
     { 2, "2 px" },
     { 3, "3 px" },
     { 4, "4 px" },
   })
-  addRow("Anchor", "anchor", {
-    { "center",   "Center" },
-    { "top",      "Top" },
-    { "launcher", "Launcher" },
-    { "window",   "Window" },
-  })
-  addRow("Payload", "payload", {
-    { "tip",     "Tip ~120B" },
-    { "ask",     "Ask ~260B" },
-    { "context", "Ctx ~1.1KB" },
-  })
 
-  -- Style toggles (Outline, Glow)
-  local togOut = makeChip(f, "Engraved Outline", 164, 20, function()
+  -- Style & speed toggles (Outline, Glow, Beat Cadence)
+  local togOut = makeChip(f, "Outline", 112, 20, function()
     local cfg = db()
     cfg.showOutline = not cfg.showOutline
     self:Refresh(true)
   end)
   togOut:SetPoint("TOPLEFT", 12, y)
-  local togGlow = makeChip(f, "Glow + Motes", 164, 20, function()
+  local togGlow = makeChip(f, "Feathered Glow", 114, 20, function()
     local cfg = db()
     cfg.showGlow = not cfg.showGlow
     self:Refresh(true)
   end)
-  togGlow:SetPoint("TOPLEFT", 180, y)
-  self.togOut, self.togGlow = togOut, togGlow
+  togGlow:SetPoint("TOPLEFT", 128, y)
+  local togFast = makeChip(f, "Fast 250ms", 114, 20, function()
+    local cfg = db()
+    cfg.timing = (cfg.timing == "fast") and "classic" or "fast"
+    self:Refresh(true)
+  end)
+  togFast:SetPoint("TOPLEFT", 246, y)
+  self.togOut, self.togGlow, self.togFast = togOut, togGlow, togFast
   y = y - 26
 
   -- Telemetry readout box
   local info = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   info:SetPoint("TOPLEFT", 12, y)
-  info:SetWidth(332)
+  info:SetWidth(rowW)
   info:SetJustifyH("LEFT")
   info:SetTextColor(0.86, 0.92, 0.98)
   self.infoText = info
-  y = y - 34
+  y = y - 42
 
   -- Action buttons
   local actY = y
-  local bHold = makeChip(f, "Hold", 62, 22, function() self:ShowHold() end)
+  local bHold = makeChip(f, "Hold", 64, 22, function() self:ShowHold() end)
   bHold:SetPoint("TOPLEFT", 12, actY)
-  local bBurst = makeChip(f, "Burst", 62, 22, function() self:PlayBurst(false) end)
-  bBurst:SetPoint("TOPLEFT", 78, actY)
-  local bLoop = makeChip(f, "Loop", 54, 22, function()
+  local bBurst = makeChip(f, "Burst", 64, 22, function() self:PlayBurst(false) end)
+  bBurst:SetPoint("TOPLEFT", 80, actY)
+  local bLoop = makeChip(f, "Loop", 58, 22, function()
     if Renderer.looping then self:ShowHold() else self:PlayBurst(true) end
   end)
-  bLoop:SetPoint("TOPLEFT", 144, actY)
-  local bBeat = makeChip(f, "Beat+", 54, 22, function()
+  bLoop:SetPoint("TOPLEFT", 148, actY)
+  local bBeat = makeChip(f, "Beat+", 58, 22, function()
     local st = self.state or self:BuildAll()
     st.cfg.beatIdx = (st.cfg.beatIdx % #st.builtBeats) + 1
     self:ShowHold()
   end)
-  bBeat:SetPoint("TOPLEFT", 202, actY)
-  local bHide = makeChip(f, "Hide", 84, 22, function() self:HideConstellation() end)
-  bHide:SetPoint("TOPLEFT", 260, actY)
+  bBeat:SetPoint("TOPLEFT", 210, actY)
+  local bHide = makeChip(f, "Hide", 88, 22, function() self:HideConstellation() end)
+  bHide:SetPoint("TOPLEFT", 272, actY)
 
-  local bShot = makeChip(f, "Capture Lossless TGA Screenshot (Decode Check)", 332, 24, function()
+  local bShot = makeChip(f, "Capture Lossless TGA Screenshot (Decode Check)", rowW, 24, function()
     self:TakeDecodeShot()
   end)
   bShot:SetPoint("TOPLEFT", 12, actY - 28)
@@ -387,6 +492,9 @@ function Lab:UpdatePanel()
   end
   self.togOut:SetActive(cfg.showOutline)
   self.togGlow:SetActive(cfg.showGlow)
+  local isFast = (cfg.timing or "fast") == "fast"
+  self.togFast:SetActive(isFast)
+  self.togFast.label:SetText(isFast and "Fast 250ms" or "Classic 460ms")
   self.bHold:SetActive(Renderer.mode == "hold")
   self.bBurst:SetActive(Renderer.mode == "burst" and not Renderer.looping)
   self.bLoop:SetActive(Renderer.mode == "burst" and Renderer.looping)
@@ -394,10 +502,10 @@ function Lab:UpdatePanel()
   local set = Glyphs.SETS[cfg.glyphSet] or Glyphs.SETS.titan
   local dur = Renderer:TotalBurstSeconds(#st.builtBeats)
   self.infoText:SetText(string.format(
-    "%s (%d cells/glyph avg) · %d B/beat (~%d B/rune)\nPayload %dB -> %dB frame · beat %d/%d (%.2fs burst) · origin (%d,%d)px @ %dx%d",
-    set.name, floor(set.avgCells + 0.5), st.capBytes, st.perRune,
+    "%s · %s (%dbpc) · %d B/beat (~%d B/rune)\nJSON %dB -> %dB LZW · beat %d/%d (%.2fs burst)\nOrigin (%d,%d)px @ %dx%d · anchor=%s",
+    set.name, st.pal.name, st.pal.bits, st.capBytes, st.perRune,
     #st.text, #st.single, cfg.beatIdx, #st.builtBeats, dur,
-    st.opts.kx, st.opts.ky, Renderer.physW or 0, Renderer.physH or 0
+    st.opts.kx, st.opts.ky, Renderer.physW or 0, Renderer.physH or 0, cfg.anchor
   ))
 end
 
@@ -439,16 +547,18 @@ local function handleSlash(msg)
     cfg.glyphSet = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
   elseif cmd == "pal" and Glyphs.PALETTES[args[2]] then
     cfg.palette = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
-  elseif cmd == "layout" and (args[2] == "arc8" or args[2] == "arc12" or args[2] == "ring8" or args[2] == "ring12") then
+  elseif cmd == "layout" and (args[2] == "arc8" or args[2] == "arc12" or args[2] == "arc16" or args[2] == "ring8" or args[2] == "ring12" or args[2] == "ring16") then
     cfg.layout = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
   elseif cmd == "cell" and (args[2] == "2" or args[2] == "3" or args[2] == "4") then
     cfg.cellPx = tonumber(args[2]); Lab:Refresh(true)
-  elseif cmd == "anchor" and (args[2] == "center" or args[2] == "top" or args[2] == "launcher" or args[2] == "window") then
+  elseif cmd == "anchor" and (args[2] == "portrait" or args[2] == "window" or args[2] == "launcher" or args[2] == "top" or args[2] == "center") then
     cfg.anchor = args[2]; Lab:Refresh(true)
   elseif cmd == "payload" and PAYLOADS[args[2]] then
     cfg.payload = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
+  elseif cmd == "timing" and (args[2] == "fast" or args[2] == "classic") then
+    cfg.timing = args[2]; Lab:Refresh(true)
   else
-    chat("Usage: /runelab [show|hide|burst|loop|shot] | key capstone|band|bar | glyphs titan|tinker | pal rizzik4|rizzik8|fizzi4|fizzi8|prism | layout arc8|arc12|ring8|ring12 | cell 2|3|4 | anchor center|top|launcher|window")
+    chat("Usage: /runelab [show|hide|burst|loop|shot] | pal rizzik8|rizzik16|fizzi8|fizzi16|rizzik4|fizzi4 | layout arc8|arc12|arc16|ring8|ring12|ring16 | anchor portrait|window|launcher|top|center | payload cancel|tip|ask|context|turn1 | timing fast|classic")
   end
 end
 

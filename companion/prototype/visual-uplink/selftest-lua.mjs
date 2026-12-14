@@ -235,6 +235,10 @@ for (const keystone of ['capstone', 'band', 'bar']) {
   }
 }
 matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'rizzik4', layout: 'ring12', cellPx: 2, payload: 'context', showOutline: true, showGlow: true });
+matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'rizzik16', layout: 'ring12', cellPx: 2, payload: 'ask', showOutline: false, showGlow: true });
+matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi16', layout: 'ring16', cellPx: 2, payload: 'context', showOutline: false, showGlow: true });
+matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'rizzik16', layout: 'arc16', cellPx: 2, payload: 'turn1', showOutline: false, showGlow: true });
+matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi8', layout: 'ring12', cellPx: 2, payload: 'tip', showOutline: false, showGlow: true });
 matrix.push({ keystone: 'band', glyphSet: 'tinker', palette: 'fizzi8', layout: 'arc8', cellPx: 3, payload: 'tip', showOutline: true, showGlow: true });
 
 let sampleTgaPath = null;
