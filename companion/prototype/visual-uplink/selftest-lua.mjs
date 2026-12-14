@@ -127,8 +127,9 @@ function runLuaRender(cases) {
     end
 
     -- Minimal render helper called per test case from JS
-    function RenderCase(keystone, glyphSet, palette, layout, cellPx, payload, beatIdx, showOutline, showGlow)
+    function RenderCase(paradigm, keystone, glyphSet, palette, layout, cellPx, payload, beatIdx, showOutline, showGlow)
       ForeverAICompanionRuneLab_DB = {
+        paradigm = paradigm or "runes",
         keystone = keystone,
         glyphSet = glyphSet,
         palette = palette,
@@ -173,7 +174,7 @@ function runLuaRender(cases) {
   }
 
   return function render(c) {
-    const call = `R_RECTS, R_TEXT, R_NBEATS, R_KX, R_KY, R_CAP = RenderCase(${JSON.stringify(c.keystone)}, ${JSON.stringify(c.glyphSet)}, ${JSON.stringify(c.palette)}, ${JSON.stringify(c.layout)}, ${c.cellPx}, ${JSON.stringify(c.payload)}, ${c.beatIdx}, ${c.showOutline}, ${c.showGlow})`;
+    const call = `R_RECTS, R_TEXT, R_NBEATS, R_KX, R_KY, R_CAP = RenderCase(${JSON.stringify(c.paradigm || 'runes')}, ${JSON.stringify(c.keystone)}, ${JSON.stringify(c.glyphSet)}, ${JSON.stringify(c.palette)}, ${JSON.stringify(c.layout)}, ${c.cellPx}, ${JSON.stringify(c.payload)}, ${c.beatIdx}, ${c.showOutline}, ${c.showGlow})`;
     if (lauxlib.luaL_dostring(L, to_luastring(call)) !== 0) {
       throw new Error(lua.lua_tojsstring(L, -1));
     }
@@ -240,6 +241,15 @@ matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi16', layou
 matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'rizzik16', layout: 'arc16', cellPx: 2, payload: 'turn1', showOutline: false, showGlow: true });
 matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi8', layout: 'ring12', cellPx: 2, payload: 'tip', showOutline: false, showGlow: true });
 matrix.push({ keystone: 'band', glyphSet: 'tinker', palette: 'fizzi8', layout: 'arc8', cellPx: 3, payload: 'tip', showOutline: true, showGlow: true });
+// 4 new Rune constellation shapes (Twin Halo, Winged Crest, Diamond Ward, Twin Pillars) with 4c + outline + glow
+for (const layout of ['halo16', 'wings12', 'diamond12', 'pillars12']) {
+  matrix.push({ paradigm: 'runes', keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi4', layout, cellPx: 2, payload: 'ask', showOutline: true, showGlow: true });
+}
+// All 10 new non-QR Visual Uplink paradigms (4c + outline + glow, full multi-beat round-trip!)
+for (const paradigm of ['bezel', 'starlight', 'leylines', 'mandala', 'heptapod', 'aurora', 'naaru', 'helix', 'orbs', 'sunwell']) {
+  matrix.push({ paradigm, keystone: 'clasp', glyphSet: 'titan', palette: 'fizzi4', layout: 'ring12', cellPx: 2, payload: 'ask', showOutline: true, showGlow: true });
+  matrix.push({ paradigm, keystone: 'clasp', glyphSet: 'titan', palette: 'rizzik8', layout: 'ring12', cellPx: 2, payload: 'tip', showOutline: true, showGlow: true });
+}
 
 let sampleTgaPath = null;
 for (const cfg of matrix) {
@@ -263,8 +273,13 @@ for (const cfg of matrix) {
         throw new Error(`origin/cell mismatch: got (${hit.x},${hit.y}) s=${hit.cell}, expected (${r.kx},${r.ky}) s=${cfg.cellPx}`);
       }
       const det = P.decodeRunesDetailed(img, hit.x, hit.y, hit.cell);
-      if (det.mode !== cfg.keystone) throw new Error(`mode ${det.mode} != ${cfg.keystone}`);
-      if (det.header.glyphSet !== cfg.glyphSet) throw new Error(`glyphSet ${det.header.glyphSet} != ${cfg.glyphSet}`);
+      const expectedMode = (cfg.paradigm && cfg.paradigm !== 'runes') ? 'clasp' : cfg.keystone;
+      if (det.mode !== expectedMode) throw new Error(`mode ${det.mode} != ${expectedMode}`);
+      if (expectedMode === 'clasp') {
+        if (det.header.shape !== cfg.paradigm) throw new Error(`shape ${det.header.shape} != ${cfg.paradigm}`);
+      } else {
+        if (det.header.glyphSet !== cfg.glyphSet) throw new Error(`glyphSet ${det.header.glyphSet} != ${cfg.glyphSet}`);
+      }
       const payload = parseFrame(Buffer.from(det.bytes));
       if (first.nBeats === 1) {
         decodedText = payload.toString('utf8');

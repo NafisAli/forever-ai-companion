@@ -97,8 +97,13 @@ export function inspectScreenshot(filePath) {
     }
   }
   const h = det.header;
-  console.log(`Keystone: mode=${det.mode}  glyphSet=${h.glyphSet}  bits=${det.bits} (${det.cal.length} colours)`);
-  console.log(`Layout  : N=${h.N}  step=${h.step}  phase=${h.phase}  seed=${h.seed}  R=${h.R}  center=(${h.cx}, ${h.cy})`);
+  if (det.mode === 'clasp') {
+    console.log(`Keystone: mode=clasp  shape=${h.shape} (#${h.shapeId})  bits=${det.bits} (${det.cal.length} colours)`);
+    console.log(`Layout  : paramA=${h.paramA}  paramB=${h.paramB}  phase=${h.phase}  seed=${h.seed}`);
+  } else {
+    console.log(`Keystone: mode=${det.mode}  glyphSet=${h.glyphSet}  bits=${det.bits} (${det.cal.length} colours)`);
+    console.log(`Layout  : N=${h.N}  step=${h.step}  phase=${h.phase}  seed=${h.seed}  R=${h.R}  center=(${h.cx}, ${h.cy})`);
+  }
   console.log(`Swatches: ${det.cal.map((c, i) => `${i}:${fmtRgb(c)}`).join(' ')}  (min pair dist ${minPairD.toFixed(1)})`);
 
   // Sample accuracy & margin diagnostics

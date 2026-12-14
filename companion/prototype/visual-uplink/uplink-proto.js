@@ -880,15 +880,91 @@ export const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math
 export const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
 export const runeGlyph = (seed, i) => (seed + i * 5) % 12;
 // h = { N, step, R, phase, seed, cx, cy, glyphSet?, keystone? } in cells, relative to the keystone origin.
-// step === 0 distributes N runes evenly around all 64 angles (fixes Ring 12's 3-o'clock gap).
+// step codes:
+//   0      : even 360° Ring
+//   1..9   : Crown Arc (step = angle increment)
+//   10     : Twin Halo (concentric counter-rotating inner + outer rings)
+//   11     : Winged Crest (twin swept V-wings flanking the Capstone)
+//   12     : Diamond Ward (4-sided Titan diamond framing center)
+//   13     : Twin Pillars (two vertical summoning columns flanking left & right)
 export function runeSlots(h) {
   const step = h.step ?? Math.floor(64 / h.N);
-  return Array.from({ length: h.N }, (_, i) => {
+  const halfG = RUNE_G / 2;
+  const N = h.N;
+  const out = [];
+  if (step === 10) {
+    // Concentric Twin Halo: inner ring (floor(N*0.4), min 4) + outer ring (rest), counter-rotating.
+    const nIn = Math.max(4, Math.floor((N * 2) / 5));
+    const nOut = N - nIn;
+    const rIn = Math.max(16, Math.floor((h.R * 58) / 100));
+    const phIn = (64 - (h.phase % 64)) % 64;
+    for (let i = 0; i < nIn; i++) {
+      const a = (phIn + Math.floor((i * 64 + Math.floor(nIn / 2)) / nIn)) % 64;
+      out.push({ x: h.cx + Math.round((rIn * COS64[a]) / 1024) - halfG, y: h.cy + Math.round((rIn * SIN64[a]) / 1024) - halfG, glyph: runeGlyph(h.seed, i), angle: a, ring: 0 });
+    }
+    for (let j = 0; j < nOut; j++) {
+      const i = nIn + j;
+      const a = (h.phase + Math.floor((j * 64 + Math.floor(nOut / 2)) / nOut)) % 64;
+      out.push({ x: h.cx + Math.round((h.R * COS64[a]) / 1024) - halfG, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - halfG, glyph: runeGlyph(h.seed, i), angle: a, ring: 1 });
+    }
+    return out;
+  }
+  if (step === 11) {
+    // Winged Crest: twin swept wings flaring left & right below/beside the Capstone.
+    const half = Math.floor(N / 2);
+    const sway = (h.phase % 4) - 1;
+    const dxStep = 17;
+    for (let i = 0; i < N; i++) {
+      const side = i < half ? -1 : 1;
+      const k = i < half ? (half - 1 - i) : (i - half); // 0 = inner near capstone, outward
+      const dx = side * (16 + k * dxStep);
+      const dy = -Math.floor((k * k * 5) / 4) + k * 2 + sway * (k % 2 === 0 ? 1 : -1);
+      out.push({ x: h.cx + dx - halfG, y: h.cy + dy - halfG, glyph: runeGlyph(h.seed, i), angle: side < 0 ? 32 : 0 });
+    }
+    return out;
+  }
+  if (step === 12) {
+    // Diamond Ward: sharp 4-sided diamond centered on (cx, cy) with radius R.
+    const R = h.R;
+    const perSide = Math.max(1, Math.floor(N / 4));
+    for (let i = 0; i < N; i++) {
+      const idx = (i + (h.phase % N)) % N;
+      const side = Math.min(3, Math.floor((idx * 4) / N));
+      const local = idx - Math.floor((side * N) / 4);
+      const span = Math.max(1, Math.floor(((side + 1) * N) / 4) - Math.floor((side * N) / 4));
+      const t = Math.floor((local * 256) / span); // 0..255 along edge
+      let rx, ry;
+      if (side === 0) { rx = Math.floor((R * t) / 256); ry = -R + Math.floor((R * t) / 256); }
+      else if (side === 1) { rx = R - Math.floor((R * t) / 256); ry = Math.floor((R * t) / 256); }
+      else if (side === 2) { rx = -Math.floor((R * t) / 256); ry = R - Math.floor((R * t) / 256); }
+      else { rx = -R + Math.floor((R * t) / 256); ry = -Math.floor((R * t) / 256); }
+      out.push({ x: h.cx + rx - halfG, y: h.cy + ry - halfG, glyph: runeGlyph(h.seed, i), angle: (48 + Math.floor((idx * 64) / N)) % 64 });
+    }
+    return out;
+  }
+  if (step === 13) {
+    // Twin Summoning Pillars: two vertical columns flanking left & right of (cx, cy).
+    const half = Math.floor(N / 2);
+    const sway = (h.phase % 4) - 1;
+    const colX = h.R;
+    const pitchY = 17;
+    const startY = h.cy - Math.floor(((half - 1) * pitchY) / 2);
+    for (let i = 0; i < N; i++) {
+      const isRight = i >= half;
+      const row = isRight ? (i - half) : i;
+      const dx = (isRight ? colX : -colX) + (row % 2 === 0 ? 0 : (isRight ? 2 : -2));
+      const dy = startY + row * pitchY + sway;
+      out.push({ x: h.cx + dx - halfG, y: dy - halfG, glyph: runeGlyph(h.seed, i), angle: isRight ? 0 : 32 });
+    }
+    return out;
+  }
+  for (let i = 0; i < N; i++) {
     const a = step === 0
-      ? (h.phase + Math.floor((i * 64 + Math.floor(h.N / 2)) / h.N)) % 64
+      ? (h.phase + Math.floor((i * 64 + Math.floor(N / 2)) / N)) % 64
       : (h.phase + i * step) % 64;
-    return { x: h.cx + Math.round((h.R * COS64[a]) / 1024) - RUNE_G / 2, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - RUNE_G / 2, glyph: runeGlyph(h.seed, i), angle: a };
-  });
+    out.push({ x: h.cx + Math.round((h.R * COS64[a]) / 1024) - halfG, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - halfG, glyph: runeGlyph(h.seed, i), angle: a });
+  }
+  return out;
 }
 
 export function keystoneClaimedSet(mode = 'bar') {
@@ -1028,7 +1104,7 @@ function runeReader(img, x0, y0, s) {
   };
 }
 
-// Identifies the keystone treatment at (x0, y0): 'bar' | 'capstone' | 'band' | null.
+// Identifies the keystone treatment at (x0, y0): 'bar' | 'capstone' | 'band' | 'clasp' | null.
 export function detectRuneKeyMode(img, x0, y0, s) {
   try {
     const at = runeReader(img, x0, y0, s);
@@ -1038,6 +1114,7 @@ export function detectRuneKeyMode(img, x0, y0, s) {
     if (s0 === 3 && s1 === 1 && nearest(cal, at(11, 1)) === 2) return 'bar';
     if (s0 === 2 && s1 === 3 && nearest(cal, at(10, 2)) === 1) return 'capstone';
     if (s0 === 1 && s1 === 3 && nearest(cal, at(10, 2)) === 2) return 'band';
+    if (s0 === 3 && s1 === 2 && nearest(cal, at(10, 2)) === 1) return 'clasp';
     return null;
   } catch { return null; }
 }
@@ -1051,6 +1128,7 @@ export function isRuneKey(img, x0, y0, s) {
 export function decodeRunesDetailed(img, x0, y0, s) {
   const mode = detectRuneKeyMode(img, x0, y0, s);
   if (!mode) throw new Error('not a rune keystone');
+  if (mode === 'clasp') return decodeClaspDetailed(img, x0, y0, s);
   const at = runeReader(img, x0, y0, s);
   const cal4 = [1, 2, 3, 4].map((c) => at(c, 1));
   const q = (c, r) => nearest(cal4, at(c, r));
@@ -1112,7 +1190,7 @@ export function decodeRunes(img, x0, y0, s) {
 // the ring (a full ring rotates, an arc sways back and forth).
 export function runeBeats(single, layout, bits, id = 7) {
   const step = layout.step ?? Math.floor(64 / layout.N);
-  const full = step === 0 || step * layout.N >= 60;
+  const full = step === 0 || step === 10 || step === 12 || step * layout.N >= 60;
   const move = (j) => (full ? j * 3 : [0, 1, 0, -1][j % 4]);
   const hdrFor = (j) => ({ ...layout, step, phase: ((layout.phase ?? 0) + move(j) + 64) % 64, seed: (11 + j * 7) % 64 });
   const cap = (j) => Math.floor(runeCapacityBits(hdrFor(j), bits) / 8);
@@ -1217,4 +1295,357 @@ export function phaseAt(tl, t) {
     if (t < s.end) return { phase: s.phase, beat: s.beat ?? -1, k: (t - s.start) / (s.end - s.start), local: t - s.start, dur: s.end - s.start };
   }
   return { phase: 'idle', k: 0, beat: -1 };
+}
+
+// ------------------------------------------------ unified 10-shape clasp ---
+// Sleek 15x3 locator clasp (30x6 px @ 2px cells) shared by 10 non-QR Visual
+// Uplink paradigms. Pure integer geometry matching Glyphs.lua (ns.Shapes) cell-for-cell.
+
+export const CLASP_W = 15;
+export const SHAPE_IDS = [
+  'none', 'bezel', 'starlight', 'leylines', 'mandala',
+  'heptapod', 'aurora', 'naaru', 'helix', 'orbs', 'sunwell',
+];
+export const CLASP_HDR = [
+  [11, 1], [12, 1], [13, 1], [14, 1],
+  [1, 2], [2, 2], [3, 2], [4, 2], [5, 2], [6, 2], [7, 2], [8, 2], [9, 2],
+  [11, 2], [12, 2], [13, 2], [14, 2],
+];
+
+function shapeClaimedSet() {
+  const claimed = new Set();
+  for (let r = -1; r <= 3; r++) for (let c = -1; c <= CLASP_W; c++) claimed.add(`${c},${r}`);
+  return claimed;
+}
+
+function makeCanvas() {
+  const claimed = shapeClaimedSet();
+  const cells = [];
+  const put = (x, y) => {
+    const k = `${x},${y}`;
+    if (claimed.has(k)) return;
+    claimed.add(k);
+    cells.push([x, y]);
+  };
+  const putThick = (x, y, rad) => {
+    if (rad <= 0) { put(x, y); return; }
+    for (let dy = 0; dy <= rad; dy++) for (let dx = 0; dx <= rad; dx++) put(x + dx, y + dy);
+  };
+  const line = (x0, y0, x1, y1, rad = 0) => {
+    let x = x0, y = y0;
+    const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+    const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy;
+    for (let guard = 0; guard < 2000; guard++) {
+      putThick(x, y, rad);
+      if (x === x1 && y === y1) break;
+      const e2 = err * 2;
+      if (e2 > -dy) { err -= dy; x += sx; }
+      if (e2 < dx) { err += dx; y += sy; }
+    }
+  };
+  const star = (cx, cy, r) => {
+    for (let d = -r; d <= r; d++) { put(cx + d, cy); put(cx, cy + d); }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) put(cx + dx, cy + dy);
+    if (r >= 3) { put(cx - 2, cy - 1); put(cx + 2, cy - 1); put(cx - 2, cy + 1); put(cx + 2, cy + 1); }
+  };
+  const diamond = (cx, cy, rx, ry, hollow) => {
+    for (let dy = -ry; dy <= ry; dy++) {
+      const span = Math.floor((rx * (ry - Math.abs(dy))) / Math.max(1, ry));
+      for (let dx = -span; dx <= span; dx++) {
+        if (!hollow || Math.abs(dx) >= span - 1 || Math.abs(dy) >= ry - 1) put(cx + dx, cy + dy);
+      }
+    }
+  };
+  return { cells, put, putThick, line, star, diamond };
+}
+
+function cos128(k) {
+  const m = ((k % 128) + 128) % 128;
+  const a = m >> 1;
+  if ((m & 1) === 0) return COS64[a];
+  return Math.floor((COS64[a] + COS64[(a + 1) % 64]) / 2);
+}
+function sin128(k) {
+  const m = ((k % 128) + 128) % 128;
+  const a = m >> 1;
+  if ((m & 1) === 0) return SIN64[a];
+  return Math.floor((SIN64[a] + SIN64[(a + 1) % 64]) / 2);
+}
+
+// Deterministic cell coordinate list for any of the 10 Shape paradigms.
+export function shapeCells(h) {
+  const cv = makeCanvas();
+  const id = typeof h.shape === 'number' ? h.shape : SHAPE_IDS.indexOf(h.shape);
+  const pA = h.paramA ?? 60;
+  const pB = h.paramB ?? 40;
+  const phase = ((h.phase ?? 0) % 64 + 64) % 64;
+  const seed = ((h.seed ?? 0) % 64 + 64) % 64;
+
+  if (id === 1) {
+    // 1. Arcane Bezel (Gemini-style 2-cell glowing double-rim hugging window edges)
+    const W = Math.max(40, pA * 4);
+    const H = Math.max(24, pB * 4);
+    for (let x = 16; x < W; x++) { cv.put(x, 0); cv.put(x, 1); }
+    for (let y = 2; y < H; y++) { cv.put(W - 1, y); cv.put(W - 2, y); }
+    for (let x = W - 3; x >= 0; x--) { cv.put(x, H - 1); cv.put(x, H - 2); }
+    for (let y = H - 3; y >= 4; y--) { cv.put(0, y); cv.put(1, y); }
+  } else if (id === 2) {
+    // 2. Algalon Starlight (celestial star-nodes + beaded constellation filaments)
+    const rx = Math.max(36, pA);
+    const ry = Math.max(18, pB);
+    const cx = 7, cy = ry + 11;
+    const pts = [];
+    for (let i = 0; i < 18; i++) {
+      const a = (phase + i * 11 + seed * 3) % 64;
+      const rr = 38 + ((i * 29 + seed * 7) % 63); // 38..100 %
+      const px = cx + Math.floor((rx * rr * COS64[a]) / 102400);
+      const py = cy + Math.floor((ry * rr * SIN64[a]) / 102400);
+      pts.push([px, py]);
+      cv.star(px, py, i % 3 === 0 ? 3 : 2);
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      for (let s = 1; s <= 5; s++) {
+        const bx = Math.floor((a[0] * (6 - s) + b[0] * s) / 6);
+        const by = Math.floor((a[1] * (6 - s) + b[1] * s) / 6);
+        cv.putThick(bx, by, 1);
+      }
+    }
+  } else if (id === 3) {
+    // 3. Titan Leylines (7 branching 45°/90° arcane circuitry traces + jewel pads)
+    const span = Math.max(60, pA);
+    const rows = Math.max(24, pB);
+    for (let i = 0; i < 7; i++) {
+      const y0 = 6 + i * 6;
+      const bendX = 18 + ((i * 19 + phase * 3) % Math.max(24, Math.floor(span * 0.45)));
+      const drop = (i % 2 === 0 ? 1 : -1) * (6 + (i % 3) * 4);
+      const y1 = Math.max(5, Math.min(rows + 22, y0 + drop));
+      const diag = Math.abs(y1 - y0);
+      const xEnd = Math.min(span + 20, bendX + diag + 26 + (i % 4) * 14);
+      cv.line(2, y0, bendX, y0, 1);
+      cv.line(bendX, y0, bendX + diag, y1, 1);
+      cv.line(bendX + diag, y1, xEnd, y1, 1);
+      cv.diamond(xEnd + 3, y1, 3, 3, true);
+      cv.put(xEnd + 3, y1);
+    }
+  } else if (id === 4) {
+    // 4. Eldritch Mandala (Doctor Strange / Dalaran concentric spell rings + hexagram)
+    const R = Math.max(28, pA);
+    const rIn = Math.floor((R * 68) / 100);
+    const cx = 7, cy = R + 10;
+    for (let k = 0; k < 128; k++) {
+      const seg = Math.floor(((k + phase * 2) % 128) / 8);
+      if (((k + phase * 2) % 8) < 6) {
+        const c = cos128(k), s = sin128(k);
+        for (let dr = 0; dr <= 1; dr++) {
+          cv.put(cx + Math.floor(((R - dr) * c) / 1024), cy + Math.floor(((R - dr) * s) / 1024));
+        }
+      }
+      if ((k % 2) === 0) {
+        const c = cos128(k), s = sin128(k);
+        cv.putThick(cx + Math.floor((rIn * c) / 1024), cy + Math.floor((rIn * s) / 1024), 1);
+      }
+      if ((k % 8) === 0 && seg >= 0) {
+        const c = cos128(k), s = sin128(k);
+        cv.line(
+          cx + Math.floor(((rIn + 2) * c) / 1024), cy + Math.floor(((rIn + 2) * s) / 1024),
+          cx + Math.floor(((R - 3) * c) / 1024), cy + Math.floor(((R - 3) * s) / 1024), 0,
+        );
+      }
+    }
+    const v6 = [];
+    for (let i = 0; i < 6; i++) {
+      const k = ((phase * 2 + Math.floor((i * 128) / 6)) % 128 + 128) % 128;
+      const vx = cx + Math.floor(((rIn - 2) * cos128(k)) / 1024);
+      const vy = cy + Math.floor(((rIn - 2) * sin128(k)) / 1024);
+      v6.push([vx, vy]);
+      cv.diamond(vx, vy, 2, 2, false);
+    }
+    for (let i = 0; i < 3; i++) {
+      cv.line(v6[i * 2][0], v6[i * 2][1], v6[((i * 2 + 2) % 6)][0], v6[((i * 2 + 2) % 6)][1], 1);
+      cv.line(v6[i * 2 + 1][0], v6[i * 2 + 1][1], v6[((i * 2 + 3) % 6)][0], v6[((i * 2 + 3) % 6)][1], 1);
+    }
+  } else if (id === 5) {
+    // 5. Heptapod Ink Ring (Arrival calligraphic thick-thin logogram halo + tendrils)
+    const R = Math.max(26, pA);
+    const cx = 7, cy = R + 18;
+    for (let k = 0; k < 128; k++) {
+      const a1 = ((k + phase * 2) % 128) >> 1;
+      const a2 = (((k * 2 + seed * 3) % 128) + 128) % 128 >> 1;
+      const a3 = (((k * 3 + phase * 5) % 128) + 128) % 128 >> 1;
+      const swell = Math.floor((COS64[a1] * 22 + SIN64[a2] * 18 + COS64[a3] * 14) / 10240); // -5..+5
+      const thick = Math.max(2, Math.min(7, 4 + swell));
+      const wob = Math.floor((SIN64[a2] * 3) / 1024);
+      const c = cos128(k), s = sin128(k);
+      for (let t = 0; t < thick; t++) {
+        const rr = R + wob + t - Math.floor(thick / 2);
+        cv.put(cx + Math.floor((rr * c) / 1024), cy + Math.floor((rr * s) / 1024));
+      }
+      if ((k % 21) === ((seed * 3) % 21)) {
+        for (let w = 1; w <= 9; w++) {
+          const kk = (k + Math.floor(w / 2)) % 128;
+          const rr = R + 3 + w;
+          cv.putThick(cx + Math.floor((rr * cos128(kk)) / 1024), cy + Math.floor((rr * sin128(kk)) / 1024), w < 5 ? 1 : 0);
+        }
+      }
+    }
+  } else if (id === 6) {
+    // 6. Aurora Ribbons (Siri / Cortana 3-strand braided glowing silk light waves)
+    const len = Math.max(80, pA * 2);
+    const amp = Math.max(10, pB);
+    const cy = 2;
+    const strands = [
+      { mult: 128, shift: 0 },
+      { mult: 192, shift: 21 },
+      { mult: 256, shift: 42 },
+    ];
+    for (let si = 0; si < 3; si++) {
+      const st = strands[si];
+      for (let t = 0; t <= len; t++) {
+        const env = Math.floor((amp * 4 * t * (len - t)) / (len * len));
+        const a = (phase + st.shift + Math.floor((t * st.mult) / len)) % 64;
+        const y = cy + Math.floor((env * SIN64[a]) / 1024);
+        const thick = env > Math.floor(amp / 3) ? 2 : 1;
+        for (let dy = 0; dy < thick; dy++) cv.put(18 + t, y + dy);
+      }
+    }
+  } else if (id === 7) {
+    // 7. Naaru Chime / Crystal Shards (Shattrath Naaru floating spire + wing chevrons)
+    const S = Math.max(24, pA);
+    const cx = 7, cy = S + 10;
+    // Central vertical faceted crystal spire
+    cv.diamond(cx, cy, Math.floor(S * 0.24), Math.floor(S * 0.72), true);
+    cv.diamond(cx, cy, Math.floor(S * 0.12), Math.floor(S * 0.36), false);
+    // 3 nested hovering wing chevrons per side
+    for (let w = 1; w <= 3; w++) {
+      const offX = Math.floor(S * (0.28 + w * 0.24));
+      const hW = Math.floor(S * (0.76 - w * 0.16));
+      const tipX = offX + Math.floor(S * 0.16);
+      const lift = (phase % 4) - 1;
+      for (const side of [-1, 1]) {
+        cv.line(cx + side * offX, cy - hW + lift, cx + side * tipX, cy + lift, 1);
+        cv.line(cx + side * tipX, cy + lift, cx + side * offX, cy + hW + lift, 1);
+        cv.line(cx + side * (offX + 4), cy - Math.floor(hW * 0.6) + lift, cx + side * (tipX + 4), cy + lift, 0);
+        cv.line(cx + side * (tipX + 4), cy + lift, cx + side * (offX + 4), cy + Math.floor(hW * 0.6) + lift, 0);
+      }
+    }
+    // 4 floating diamond chime pips
+    const px = Math.floor(S * 0.52), py = Math.floor(S * 0.64);
+    for (const [dx, dy] of [[-px, -py], [px, -py], [-px, py], [px, py]]) cv.diamond(cx + dx, cy + dy, 3, 4, false);
+  } else if (id === 8) {
+    // 8. Arcane Helix (Mass Effect / Titan twin intertwined DNA energy strand)
+    const len = Math.max(80, pA * 2);
+    const amp = Math.max(10, pB);
+    const cy = 2;
+    for (let t = 0; t <= len; t++) {
+      const env = Math.max(3, Math.floor((amp * 4 * t * (len - t)) / (len * len)));
+      const a = (phase * 2 + Math.floor((t * 192) / len)) % 64;
+      const dy = Math.floor((env * SIN64[a]) / 1024);
+      const y1 = cy + dy, y2 = cy - dy;
+      cv.putThick(18 + t, y1, 1);
+      cv.putThick(18 + t, y2, 1);
+      if (t > 6 && t < len - 6 && (t % 10) === 0) {
+        cv.line(18 + t, y1, 18 + t, y2, 1);
+      }
+    }
+  } else if (id === 9) {
+    // 9. Verdant Orbs (Kael'thas / Mage 7 faceted floating energy spheres)
+    const R = Math.max(34, pA);
+    const count = Math.max(5, Math.min(9, pB));
+    const cx = 7, cy = R + 16;
+    const step = 4;
+    const startA = (48 - Math.floor(((count - 1) * step) / 2) + ((phase % 4) - 1) + 64) % 64;
+    for (let i = 0; i < count; i++) {
+      const a = (startA + i * step) % 64;
+      const ox = cx + Math.floor((R * COS64[a]) / 1024);
+      const oy = cy + Math.floor((R * SIN64[a]) / 1024);
+      for (let dy = -7; dy <= 7; dy++) {
+        for (let dx = -7; dx <= 7; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= 49 && !(d2 >= 14 && d2 <= 21 && dx > 0)) cv.put(ox + dx, oy + dy);
+        }
+      }
+    }
+  } else if (id === 10) {
+    // 10. Sunwell Crown (Elden Ring Great Rune / Sunwell radiant sunburst diadem)
+    const R = Math.max(34, pA);
+    const rays = Math.max(7, Math.min(13, pB));
+    const cx = 7, cy = R + 28;
+    // Inner crescent diadem sweeping top half (angles 34..62 in 64-scale = 68..124 in 128-scale)
+    for (let k = 66; k <= 126; k++) {
+      const c = cos128(k), s = sin128(k);
+      for (let dr = 0; dr <= 2; dr++) {
+        cv.put(cx + Math.floor(((R - dr) * c) / 1024), cy + Math.floor(((R - dr) * s) / 1024));
+      }
+    }
+    // Alternating long & short radiating sun-rays + crown jewels tipping long rays
+    const spanK = 54;
+    const k0 = 96 - Math.floor(spanK / 2);
+    for (let i = 0; i < rays; i++) {
+      const k = k0 + Math.floor((i * spanK) / Math.max(1, rays - 1));
+      const isLong = (i % 2) === 0;
+      const rEnd = R + (isLong ? 19 : 11);
+      const c = cos128(k), s = sin128(k);
+      cv.line(
+        cx + Math.floor(((R + 2) * c) / 1024), cy + Math.floor(((R + 2) * s) / 1024),
+        cx + Math.floor((rEnd * c) / 1024), cy + Math.floor((rEnd * s) / 1024),
+        isLong ? 1 : 0,
+      );
+      if (isLong) {
+        const jx = cx + Math.floor(((rEnd + 5) * c) / 1024);
+        const jy = cy + Math.floor(((rEnd + 5) * s) / 1024);
+        cv.diamond(jx, jy, 2, 2, false);
+      }
+    }
+  }
+  return cv.cells;
+}
+
+export function shapeBounds(h) {
+  let x0 = 0, y0 = 0, x1 = CLASP_W, y1 = 3;
+  for (const [cx, cy] of shapeCells(h)) {
+    if (cx < x0) x0 = cx;
+    if (cy < y0) y0 = cy;
+    if (cx + 1 > x1) x1 = cx + 1;
+    if (cy + 1 > y1) y1 = cy + 1;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+export function decodeClaspDetailed(img, x0, y0, s) {
+  const at = runeReader(img, x0, y0, s);
+  const cal4 = [1, 2, 3, 4].map((c) => at(c, 1));
+  const q = (c, r) => nearest(cal4, at(c, r));
+  const d = CLASP_HDR.map(([c, r]) => q(c, r));
+  const num = (off, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + d[off + i]; return n; };
+  const bits = d[0] === 2 ? 3 : 2;
+  const shapeId = num(1, 2);
+  const h = {
+    keystone: 'clasp',
+    shape: SHAPE_IDS[shapeId] ?? 'bezel',
+    shapeId,
+    paramA: num(3, 4),
+    paramB: num(7, 4),
+    phase: num(11, 3),
+    seed: num(14, 3),
+  };
+  const cal = Array.from({ length: 1 << bits }, (_, i) => at(1 + i, 1));
+  const cells = shapeCells(h);
+  const out = [];
+  const samples = [];
+  let acc = 0, n = 0;
+  for (let i = 0; i < cells.length; i++) {
+    const [cx, cy] = cells[i];
+    const rgb = at(cx, cy);
+    const sym = nearest(cal, rgb);
+    const dBest = dist(rgb, cal[sym]);
+    let dSecond = Infinity;
+    for (let l = 0; l < cal.length; l++) if (l !== sym) dSecond = Math.min(dSecond, dist(rgb, cal[l]));
+    samples.push({ slot: 0, cx, cy, rgb, sym, dBest, margin: dSecond - dBest });
+    acc = (acc << bits) | sym;
+    n += bits;
+    if (n >= 8) { out.push((acc >> (n - 8)) & 255); n -= 8; acc &= (1 << n) - 1; }
+  }
+  return { bytes: Uint8Array.from(out), mode: 'clasp', bits, header: h, cal4, cal, slots: [{ x: 0, y: 0, mask: cells }], samples };
 }

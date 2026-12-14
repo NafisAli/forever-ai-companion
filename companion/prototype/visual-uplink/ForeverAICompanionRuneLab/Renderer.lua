@@ -11,6 +11,7 @@ local Renderer = {}
 ns.Renderer = Renderer
 
 local Glyphs = ns.Glyphs
+local Shapes = ns.Shapes
 local floor, min, max, sin, cos, pi = math.floor, math.min, math.max, math.sin, math.cos, math.pi
 local TAU = pi * 2
 
@@ -72,10 +73,12 @@ function Renderer:Init()
   self.outlinePool = {}
   self.glowPool = {}
   self.motePool = {}
+  self.linePool = {}
   self.usedStrokes = 0
   self.usedOutlines = 0
   self.usedGlows = 0
   self.usedMotes = 0
+  self.usedLines = 0
   self.mode = "idle" -- "idle" | "hold" | "burst"
   self.looping = false
 end
@@ -115,13 +118,35 @@ local function hideRest(pool, from, prev)
   end
 end
 
--- Computes an integer physical-pixel keystone origin (kx, ky) for the requested
--- anchor ("portrait", "window", "launcher", "top", "center"), clamped cleanly on-screen.
--- Automatically detects the live #26 mock UI (`ForeverAICompanionProtoWindow`) in both
--- Companion Window and Compact HUD states.
-function Renderer:ResolveOrigin(anchor, h, cellPx)
+-- Measures the live #26 mock UI window (or production window) in physical pixels.
+-- Returns leftPx, topPx, wPx, hPx, isShown (nil if no window is visible).
+function Renderer:MeasureActiveWindow()
   local physW, physH, pxToUi = self:AttachParent()
-  local x0, y0, x1, y1 = Glyphs.Bounds(h)
+  local protoWin = _G.ForeverAICompanionProtoWindow
+  local win = (protoWin and protoWin:IsShown()) and protoWin or _G.ForeverAICompanionFrame
+  if not (win and win:IsShown() and win:GetLeft() and win:GetTop() and win:GetRight() and win:GetBottom()) then
+    return nil
+  end
+  local scale = (win:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+  local leftPx = floor((win:GetLeft() * scale) / pxToUi + 0.5)
+  local rightPx = floor((win:GetRight() * scale) / pxToUi + 0.5)
+  local topPx = floor(physH - (win:GetTop() * scale) / pxToUi + 0.5)
+  local botPx = floor(physH - (win:GetBottom() * scale) / pxToUi + 0.5)
+  return leftPx, topPx, max(40, rightPx - leftPx), max(24, botPx - topPx)
+end
+
+-- Computes an integer physical-pixel keystone origin (kx, ky) for Runes OR any of
+-- the 10 Shape paradigms, clamped cleanly on-screen.
+-- `lastOrigin` = { kx, ky } preserves "Finish Where Cast" if the window closes mid-send!
+function Renderer:ResolveOrigin(anchor, h, cellPx, lastOrigin)
+  local physW, physH, pxToUi = self:AttachParent()
+  local isShape = h.keystone == "clasp"
+  local x0, y0, x1, y1
+  if isShape then
+    x0, y0, x1, y1 = Shapes.Bounds(h)
+  else
+    x0, y0, x1, y1 = Glyphs.Bounds(h)
+  end
   local padPx = (cellPx * 3) + 12
 
   local function frameToPhys(fr)
@@ -129,17 +154,60 @@ function Renderer:ResolveOrigin(anchor, h, cellPx)
     local cx, cy = fr:GetCenter()
     local scale = (fr:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
     local top = fr:GetTop()
+    local left = fr:GetLeft()
     return floor((cx * scale) / pxToUi + 0.5),
       floor(physH - (cy * scale) / pxToUi + 0.5),
-      top and floor(physH - (top * scale) / pxToUi + 0.5) or nil
+      top and floor(physH - (top * scale) / pxToUi + 0.5) or nil,
+      left and floor((left * scale) / pxToUi + 0.5) or nil
   end
 
   local protoWin = _G.ForeverAICompanionProtoWindow
   local activeWin = (protoWin and protoWin:IsShown()) and protoWin or _G.ForeverAICompanionFrame
+  local shapeKind = isShape and (type(h.shape) == "number" and Shapes.IDS[h.shape] or h.shape) or nil
 
-  -- Target constellation centre in physical pixels (origin top-left, y downward).
+  -- Special window-hugging placement for Arcane Bezel (wraps the exact live window border!)
+  if shapeKind == "bezel" then
+    local lx, ty, ww, hh = self:MeasureActiveWindow()
+    if lx then
+      local kx = lx - cellPx
+      local ky = ty - cellPx
+      local minKx = padPx - x0 * cellPx
+      local maxKx = physW - padPx - x1 * cellPx
+      local minKy = padPx - y0 * cellPx
+      local maxKy = physH - padPx - y1 * cellPx
+      if minKx <= maxKx then kx = max(minKx, min(maxKx, kx)) end
+      if minKy <= maxKy then ky = max(minKy, min(maxKy, ky)) end
+      return floor(kx), floor(ky), true
+    elseif lastOrigin then
+      return lastOrigin.kx, lastOrigin.ky, false
+    end
+  end
+
+  -- Special corner-tap placement for Titan Leylines when anchored to Portrait or Window.
+  if shapeKind == "leylines" and (anchor == "portrait" or anchor == "window") then
+    local lx, ty = self:MeasureActiveWindow()
+    if lx then
+      local kx = lx + 4
+      local ky = ty - 2 * cellPx - 4
+      local minKx = padPx - x0 * cellPx
+      local maxKx = physW - padPx - x1 * cellPx
+      local minKy = padPx - y0 * cellPx
+      local maxKy = physH - padPx - y1 * cellPx
+      if minKx <= maxKx then kx = max(minKx, min(maxKx, kx)) end
+      if minKy <= maxKy then ky = max(minKy, min(maxKy, ky)) end
+      return floor(kx), floor(ky), true
+    elseif lastOrigin then
+      return lastOrigin.kx, lastOrigin.ky, false
+    end
+  end
+
+  -- Geometric center of the shape/constellation in cell units relative to keystone (0,0).
+  local refCx = isShape and floor((x0 + x1) * 0.5) or h.cx
+  local refCy = isShape and floor((y0 + y1) * 0.5) or h.cy
+
   local targetCx = floor(physW * 0.5)
   local targetCy = floor(physH * 0.44)
+  local foundLiveAnchor = true
 
   if anchor == "portrait" then
     local pb = activeWin and activeWin.portraitBtn
@@ -147,13 +215,17 @@ function Renderer:ResolveOrigin(anchor, h, cellPx)
     if not px then px, py = frameToPhys(activeWin) end
     if px then
       targetCx, targetCy = px, py
+    elseif lastOrigin then
+      -- Window closed mid-send: Finish Where Cast (stay calmly in place!).
+      return lastOrigin.kx, lastOrigin.ky, false
     else
+      foundLiveAnchor = false
       targetCx = floor(physW * 0.36)
-      targetCy = floor(physH * 0.32)
+      targetCy = floor(physH * 0.34)
     end
   elseif anchor == "top" then
     targetCx = floor(physW * 0.5)
-    targetCy = floor(physH * 0.16) + floor((h.cy - y0) * cellPx)
+    targetCy = floor(physH * 0.14) + floor((refCy - y0) * cellPx)
   elseif anchor == "launcher" then
     local btn = _G.ForeverAICompanionFloatingButton
     local bx, by = frameToPhys(btn)
@@ -167,30 +239,35 @@ function Renderer:ResolveOrigin(anchor, h, cellPx)
     local wx, _, winTopPx = frameToPhys(activeWin)
     if wx and winTopPx then
       targetCx = wx
-      -- Place the bottom of the arc/ring cleanly just above the window/HUD top edge.
-      targetCy = winTopPx - 8 + floor((h.cy - y1) * cellPx)
+      targetCy = winTopPx - 8 + floor((refCy - y1) * cellPx)
+    elseif lastOrigin then
+      return lastOrigin.kx, lastOrigin.ky, false
     else
+      foundLiveAnchor = false
       targetCx = floor(physW * 0.5)
       targetCy = floor(physH * 0.34)
     end
   end
 
-  local kx = floor(targetCx - h.cx * cellPx + 0.5)
-  local ky = floor(targetCy - h.cy * cellPx + 0.5)
+  local kx = floor(targetCx - refCx * cellPx + 0.5)
+  local ky = floor(targetCy - refCy * cellPx + 0.5)
 
-  -- Clamp so every keystone + rune cell + quiet socket stays strictly on-screen.
+  -- Clamp so every keystone + data cell + quiet socket stays strictly on-screen.
   local minKx = padPx - x0 * cellPx
   local maxKx = physW - padPx - x1 * cellPx
   local minKy = padPx - y0 * cellPx
   local maxKy = physH - padPx - y1 * cellPx
   if minKx <= maxKx then kx = max(minKx, min(maxKx, kx)) end
   if minKy <= maxKy then ky = max(minKy, min(maxKy, ky)) end
-  return floor(kx), floor(ky)
+  return floor(kx), floor(ky), foundLiveAnchor
 end
 
--- Renders one built beat (opaque hold or alpha-blended transition frame).
+-- Renders one built beat (Runes OR any of the 10 Shape paradigms).
 -- When `opaqueHold` is true, read cells snap to integer physical pixels at alpha=1.
 function Renderer:DrawBeat(built, pal, opts, anim)
+  if built.isShape then
+    return self:DrawShapeBeat(built, pal, opts, anim)
+  end
   local physW, physH, pxToUi = self:AttachParent()
   local cellPx = opts.cellPx
   local unit = cellPx * pxToUi
@@ -201,7 +278,8 @@ function Renderer:DrawBeat(built, pal, opts, anim)
   local prevOutlines = self.usedOutlines
   local prevGlows = self.usedGlows
   local prevMotes = self.usedMotes
-  local uS, uO, uG, uM = 0, 0, 0, 0
+  local prevLines = self.usedLines
+  local uS, uO, uG, uM, uL = 0, 0, 0, 0, 0
 
   local opaqueHold = not anim or anim.opaqueHold
   local alpha = (anim and anim.alpha) or 1
@@ -230,25 +308,27 @@ function Renderer:DrawBeat(built, pal, opts, anim)
   local gRgb = pal.glow or pal.swatches[2]
   local glR, glG, glB = gRgb[1] / 255, gRgb[2] / 255, gRgb[3] / 255
 
+  -- Helper: smooth radial/rotational transform for any of the 6 Rune shapes during pre/gap/post.
+  local h = built.h
+  local cxPx = kx + h.cx * cellPx
+  local cyPx = ky + h.cy * cellPx
+  local function slotCenterPx(sl, idx)
+    local hx = kx + (sl.x + Glyphs.RUNE_G * 0.5) * cellPx
+    local hy = ky + (sl.y + Glyphs.RUNE_G * 0.5) * cellPx
+    if opaqueHold then return hx, hy end
+    local dx = (hx - cxPx) * rScale
+    local dy = (hy - cyPx) * rScale
+    local ang = (sl.ring == 0) and (-drAngle) or drAngle
+    local ca, sa = cos(ang), sin(ang)
+    return cxPx + dx * ca - dy * sa,
+      cyPx + dx * sa + dy * ca + 2 * sin(tNow * 2.6 + idx * 1.7)
+  end
+
   -- 1. Soft radial glow discs + orbit motes (BACKGROUND — strictly under OVERLAY).
   if opts.showGlow and alpha > 0.02 then
     local breath = 0.78 + 0.22 * sin(tNow * 3.8)
-    local h = built.h
-    local cxPx = kx + h.cx * cellPx
-    local cyPx = ky + h.cy * cellPx
-
-    -- Per-rune dual-ring soft aura (outer faint + inner warm core).
     for i = 1, #built.slots do
-      local sl = built.slots[i]
-      local sx, sy
-      if opaqueHold then
-        sx = kx + (sl.x + Glyphs.RUNE_G * 0.5) * cellPx
-        sy = ky + (sl.y + Glyphs.RUNE_G * 0.5) * cellPx
-      else
-        local th = (TAU * sl.angle) / 64 + drAngle
-        sx = cxPx + cos(th) * (h.R * cellPx * rScale)
-        sy = cyPx + sin(th) * (h.R * cellPx * rScale) + 2 * sin(tNow * 2.6 + i * 1.7)
-      end
+      local sx, sy = slotCenterPx(built.slots[i], i)
       local outerD = Glyphs.RUNE_G * cellPx * 2.85
       local innerD = Glyphs.RUNE_G * cellPx * 1.65
       local g1; g1, uG = acquire(self.glowPool, uG, function() return makeFeatheredGlow(root, "BACKGROUND", -3) end)
@@ -360,20 +440,11 @@ function Renderer:DrawBeat(built, pal, opts, anim)
   end
 
   -- 3. Rune slots: optional 1-cell dark engraved outline (BORDER) + stroke cells (OVERLAY).
-  local h = built.h
-  local cxPx = kx + h.cx * cellPx
-  local cyPx = ky + h.cy * cellPx
   for i = 1, #built.slots do
     local sl = built.slots[i]
-    local baseX, baseY
-    if opaqueHold then
-      baseX = kx + sl.x * cellPx
-      baseY = ky + sl.y * cellPx
-    else
-      local th = (TAU * sl.angle) / 64 + drAngle
-      baseX = cxPx + cos(th) * (h.R * cellPx * rScale) - (Glyphs.RUNE_G * cellPx * 0.5)
-      baseY = cyPx + sin(th) * (h.R * cellPx * rScale) - (Glyphs.RUNE_G * cellPx * 0.5) + 2 * sin(tNow * 2.6 + i * 1.7)
-    end
+    local sx, sy = slotCenterPx(sl, i)
+    local baseX = opaqueHold and (kx + sl.x * cellPx) or (sx - Glyphs.RUNE_G * cellPx * 0.5)
+    local baseY = opaqueHold and (ky + sl.y * cellPx) or (sy - Glyphs.RUNE_G * cellPx * 0.5)
     for j = 1, #sl.cells do
       local sc = sl.cells[j]
       local px = baseX + sc[1] * cellPx
@@ -392,10 +463,275 @@ function Renderer:DrawBeat(built, pal, opts, anim)
   hideRest(self.outlinePool, uO, prevOutlines)
   hideRest(self.glowPool, uG, prevGlows)
   hideRest(self.motePool, uM, prevMotes)
+  hideRest(self.linePool, uL, prevLines)
   self.usedStrokes = uS
   self.usedOutlines = uO
   self.usedGlows = uG
   self.usedMotes = uM
+  self.usedLines = uL
+  root:Show()
+end
+
+-- Renders any of the 10 Shape paradigms with paradigm-specific BACKGROUND glow,
+-- gossamer lines, racing sparks, and opaque pixel-snapped OVERLAY cells.
+function Renderer:DrawShapeBeat(built, pal, opts, anim)
+  local physW, physH, pxToUi = self:AttachParent()
+  local cellPx = opts.cellPx
+  local kx, ky = opts.kx, opts.ky
+  local root = self.root
+
+  local prevStrokes = self.usedStrokes
+  local prevOutlines = self.usedOutlines
+  local prevGlows = self.usedGlows
+  local prevMotes = self.usedMotes
+  local prevLines = self.usedLines
+  local uS, uO, uG, uM, uL = 0, 0, 0, 0, 0
+
+  local opaqueHold = not anim or anim.opaqueHold
+  local alpha = (anim and anim.alpha) or 1
+  local rScale = (anim and anim.rScale) or 1
+  local showKey = opaqueHold
+  local tNow = (anim and anim.tNow) or (GetTime and GetTime() or 0)
+  local decor = built.decor or { kind = "bezel", pts = {}, lines = {}, cx = 7, cy = 40 }
+  local kind = decor.kind
+
+  local function placeRect(tex, px, py, wPx, hPx, r, g, b, a)
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", root, "TOPLEFT", px * pxToUi, -py * pxToUi)
+    tex:SetSize(wPx * pxToUi, hPx * pxToUi)
+    tex:SetColorTexture(r, g, b, a)
+    tex:Show()
+  end
+  local function placeGlow(cx, cy, diam, r, g, b, a, poolKind)
+    local tex
+    if poolKind == "mote" then
+      tex, uM = acquire(self.motePool, uM, function() return makeFeatheredGlow(root, "BACKGROUND", -1) end)
+    else
+      tex, uG = acquire(self.glowPool, uG, function() return makeFeatheredGlow(root, "BACKGROUND", -3) end)
+    end
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", root, "TOPLEFT", (cx - diam * 0.5) * pxToUi, -(cy - diam * 0.5) * pxToUi)
+    tex:SetSize(diam * pxToUi, diam * pxToUi)
+    tex:SetVertexColor(r, g, b, a)
+    tex:Show()
+  end
+  local function placeLine(x1, y1, x2, y2, thick, r, g, b, a)
+    if not root.CreateLine then return end
+    local ln; ln, uL = acquire(self.linePool, uL, function()
+      local ok, l = pcall(root.CreateLine, root, nil, "BACKGROUND", nil, -2)
+      if ok and l then l:SetBlendMode("ADD") end
+      return ok and l or nil
+    end)
+    if not ln then return end
+    ln:SetColorTexture(r, g, b, a)
+    ln:SetThickness(thick * pxToUi)
+    ln:SetStartPoint("TOPLEFT", root, x1 * pxToUi, -y1 * pxToUi)
+    ln:SetEndPoint("TOPLEFT", root, x2 * pxToUi, -y2 * pxToUi)
+    ln:Show()
+  end
+
+  local function strokeTex() return root:CreateTexture(nil, "OVERLAY", nil, 6) end
+  local function outlineTex() return root:CreateTexture(nil, "BORDER", nil, 2) end
+
+  local dk = Glyphs.RUNE_DARK
+  local dR, dG, dB = dk[1] / 255, dk[2] / 255, dk[3] / 255
+  local gRgb = pal.glow or pal.swatches[2]
+  local glR, glG, glB = gRgb[1] / 255, gRgb[2] / 255, gRgb[3] / 255
+  -- Multi-hue Gemini/Aurora accent spectrum derived from persona family (warm vs cool)
+  local isWarm = glR > glB
+  local spectrum = isWarm
+    and { { 1.0, 0.32, 0.16 }, { 1.0, 0.68, 0.18 }, { 0.96, 0.20, 0.45 }, { 1.0, 0.88, 0.45 } }
+    or  { { 0.20, 0.86, 1.0 }, { 0.46, 0.36, 1.0 }, { 0.16, 0.94, 0.78 }, { 0.76, 0.56, 1.0 } }
+
+  local cxPx = kx + (decor.cx or 7) * cellPx
+  local cyPx = ky + (decor.cy or 40) * cellPx
+
+  -- 1. Custom paradigm BACKGROUND glow / lines / sparks (strictly underneath OVERLAY).
+  if opts.showGlow and alpha > 0.02 then
+    local breath = 0.80 + 0.20 * sin(tNow * 3.6)
+    if kind == "bezel" and decor.W and decor.H then
+      -- Gemini / Apple Intelligence liquid multi-hue aura racing smoothly around all 4 window edges!
+      local Wpx, Hpx = decor.W * cellPx, decor.H * cellPx
+      local perim = 2 * (Wpx + Hpx)
+      local function perimPt(dist)
+        dist = dist % perim
+        if dist < Wpx then return kx + dist, ky end
+        dist = dist - Wpx
+        if dist < Hpx then return kx + Wpx, ky + dist end
+        dist = dist - Hpx
+        if dist < Wpx then return kx + Wpx - dist, ky + Hpx end
+        dist = dist - Wpx
+        return kx, ky + Hpx - dist
+      end
+      -- 12 overlapping sweeping liquid aura lobes chasing clockwise around the bezel
+      for i = 1, 12 do
+        local frac = ((tNow * 0.26) + (i - 1) / 12) % 1
+        local px, py = perimPt(frac * perim)
+        local sc = spectrum[((i - 1) % #spectrum) + 1]
+        placeGlow(px, py, 96 * (cellPx / 2), sc[1], sc[2], sc[3], 0.34 * alpha * breath)
+        placeGlow(px, py, 40 * (cellPx / 2), sc[1], sc[2], sc[3], 0.42 * alpha, "mote")
+      end
+      -- Soft persistent corner glow anchors
+      for _, c in ipairs({ { 0, 0 }, { Wpx, 0 }, { Wpx, Hpx }, { 0, Hpx } }) do
+        placeGlow(kx + c[1], ky + c[2], 64 * (cellPx / 2), glR, glG, glB, 0.22 * alpha * breath)
+      end
+    elseif kind == "starlight" then
+      -- Gossamer constellation filaments + twinkling star blooms
+      for i = 1, #(decor.lines or {}) do
+        local ln = decor.lines[i]
+        placeLine(kx + ln[1] * cellPx, ky + ln[2] * cellPx, kx + ln[3] * cellPx, ky + ln[4] * cellPx, 1.5, glR, glG, glB, 0.34 * alpha * breath)
+      end
+      for i = 1, #(decor.pts or {}) do
+        local pt = decor.pts[i]
+        local tw = 0.55 + 0.45 * sin(tNow * 4.2 + i * 1.9)
+        local d = (pt[3] and 34 or 22) * (cellPx / 2)
+        placeGlow(kx + pt[1] * cellPx, ky + pt[2] * cellPx, d, glR, glG, glB, 0.42 * alpha * tw)
+      end
+    elseif kind == "leylines" then
+      -- Racing energy packets zipping down each 45° conduit to glowing terminal pads
+      for i = 1, #(decor.paths or {}) do
+        local path = decor.paths[i]
+        local frac = (tNow * (0.45 + (i % 3) * 0.12) + i * 0.19) % 1
+        local seg = min(3, floor(frac * 3) + 1)
+        local t = (frac * 3) - (seg - 1)
+        local a, b = path[seg], path[seg + 1]
+        local px = kx + (a[1] + (b[1] - a[1]) * t) * cellPx
+        local py = ky + (a[2] + (b[2] - a[2]) * t) * cellPx
+        placeGlow(px, py, 26 * (cellPx / 2), glR, glG, glB, 0.65 * alpha, "mote")
+        local pad = path[4]
+        local padPulse = (frac > 0.82) and 0.65 or 0.28
+        placeGlow(kx + pad[1] * cellPx, ky + pad[2] * cellPx, 28 * (cellPx / 2), glR, glG, glB, padPulse * alpha)
+      end
+    elseif kind == "mandala" then
+      local rPx = (decor.R or 48) * cellPx
+      placeGlow(cxPx, cyPx, rPx * 2.5, glR, glG, glB, 0.18 * alpha * breath)
+      for i = 1, #(decor.pts or {}) do
+        local pt = decor.pts[i]
+        placeGlow(kx + pt[1] * cellPx, ky + pt[2] * cellPx, 32 * (cellPx / 2), glR, glG, glB, 0.42 * alpha * breath)
+      end
+      for m = 1, 12 do
+        local th = tNow * 1.3 + (m / 12) * TAU
+        placeGlow(cxPx + cos(th) * rPx, cyPx + sin(th) * rPx, 16 * (cellPx / 2), glR, glG, glB, 0.55 * alpha, "mote")
+      end
+    elseif kind == "heptapod" then
+      local rPx = (decor.R or 46) * cellPx
+      for i = 1, #(decor.pts or {}) do
+        local pt = decor.pts[i]
+        local tw = 0.65 + 0.35 * sin(tNow * 2.2 + i * 1.4)
+        placeGlow(kx + pt[1] * cellPx, ky + pt[2] * cellPx, 48 * (cellPx / 2), glR, glG, glB, 0.34 * alpha * tw)
+      end
+      for m = 1, 10 do
+        local th = -tNow * 0.45 + (m / 10) * TAU
+        placeGlow(cxPx + cos(th) * rPx, cyPx + sin(th) * rPx, 38 * (cellPx / 2), glR, glG, glB, 0.20 * alpha * breath)
+      end
+    elseif kind == "aurora" then
+      -- Flowing multi-tint Siri/Cortana aurora curtains drifting across the waves!
+      local lenPx = (decor.len or 200) * cellPx
+      for i = 1, 10 do
+        local frac = ((tNow * 0.22) + (i - 1) / 10) % 1
+        local px = kx + 18 * cellPx + frac * lenPx
+        local py = ky + 2 * cellPx + sin(frac * TAU * 1.5 + tNow * 2.4) * (decor.amp or 16) * cellPx * 0.5
+        local sc = spectrum[((i - 1) % #spectrum) + 1]
+        placeGlow(px, py, 74 * (cellPx / 2), sc[1], sc[2], sc[3], 0.34 * alpha * breath)
+        placeGlow(px, py, 24 * (cellPx / 2), sc[1], sc[2], sc[3], 0.40 * alpha, "mote")
+      end
+    elseif kind == "naaru" then
+      local rPx = (decor.R or 46) * cellPx
+      placeGlow(cxPx, cyPx, rPx * 2.4, glR, glG, glB, 0.32 * alpha * breath)
+      for i = 1, #(decor.pts or {}) do
+        local pt = decor.pts[i]
+        local d = (pt[3] and 38 or 24) * (cellPx / 2)
+        placeGlow(kx + pt[1] * cellPx, ky + pt[2] * cellPx, d, glR, glG, glB, 0.42 * alpha * breath)
+      end
+    elseif kind == "helix" then
+      local lenPx = (decor.len or 200) * cellPx
+      local ampPx = (decor.amp or 15) * cellPx
+      for i = 1, 8 do
+        local f1 = (tNow * 0.42 + i / 8) % 1
+        local f2 = (1 - (tNow * 0.42 + i / 8) % 1)
+        local sc = spectrum[((i - 1) % #spectrum) + 1]
+        placeGlow(kx + 18 * cellPx + f1 * lenPx, ky + 2 * cellPx + sin(f1 * TAU * 3) * ampPx * 0.7, 36 * (cellPx / 2), sc[1], sc[2], sc[3], 0.45 * alpha, "mote")
+        placeGlow(kx + 18 * cellPx + f2 * lenPx, ky + 2 * cellPx - sin(f2 * TAU * 3) * ampPx * 0.7, 36 * (cellPx / 2), glR, glG, glB, 0.38 * alpha)
+      end
+    elseif kind == "orbs" then
+      -- Lush orb halos + 2 mini-satellites orbiting each individual Kael'thas sphere!
+      for i = 1, #(decor.pts or {}) do
+        local pt = decor.pts[i]
+        local ox, oy = kx + pt[1] * cellPx, ky + pt[2] * cellPx
+        placeGlow(ox, oy, 46 * (cellPx / 2), glR, glG, glB, 0.38 * alpha * breath)
+        for s = 0, 1 do
+          local th = tNow * (2.6 + (i % 3) * 0.4) + i * 1.1 + s * pi
+          local sr = 11 * cellPx
+          placeGlow(ox + cos(th) * sr, oy + sin(th) * sr, 10 * (cellPx / 2), glR, glG, glB, 0.65 * alpha, "mote")
+        end
+      end
+    elseif kind == "sunwell" then
+      local rPx = (decor.R or 54) * cellPx
+      placeGlow(cxPx, cyPx - rPx * 0.55, rPx * 2.2, glR, glG, glB, 0.28 * alpha * breath)
+      for i = 1, #(decor.pts or {}) do
+        local pt = decor.pts[i]
+        local lift = ((tNow * 14 + i * 7) % 18)
+        placeGlow(kx + pt[1] * cellPx, ky + pt[2] * cellPx, 30 * (cellPx / 2), glR, glG, glB, 0.44 * alpha * breath)
+        placeGlow(kx + pt[1] * cellPx, ky + pt[2] * cellPx - lift, 12 * (cellPx / 2), glR, glG, glB, max(0.08, (1 - lift / 18) * 0.6) * alpha, "mote")
+      end
+    end
+  end
+
+  -- 2. Sleek 15x3 Clasp backing + opaque OVERLAY cells.
+  if showKey then
+    local sock; sock, uO = acquire(self.outlinePool, uO, outlineTex)
+    placeRect(sock, kx - cellPx, ky - cellPx, (Shapes.CLASP_W + 2) * cellPx, 5 * cellPx, dR, dG, dB, opts.showOutline and 0.90 or 0.60)
+    for i = 1, #built.key do
+      local kc = built.key[i]
+      local rgb = Glyphs.KeyRgb(pal, kc[3])
+      local t; t, uS = acquire(self.strokePool, uS, strokeTex)
+      placeRect(t, kx + kc[1] * cellPx, ky + kc[2] * cellPx, cellPx, cellPx, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, 1)
+    end
+  end
+
+  -- 3. Shape data cells: optional crisp engraved outline (BORDER) + opaque cells (OVERLAY).
+  local bezelFastOutline = (kind == "bezel") and opts.showOutline and decor.W and decor.H
+  if bezelFastOutline then
+    -- 4 crisp dark rim frames around the bezel edges instead of 3,000+ per-cell squares.
+    local Wpx, Hpx = decor.W * cellPx, decor.H * cellPx
+    local b1; b1, uO = acquire(self.outlinePool, uO, outlineTex); placeRect(b1, kx - cellPx, ky - cellPx, Wpx + 2 * cellPx, 4 * cellPx, dR, dG, dB, 0.80 * alpha)
+    local b2; b2, uO = acquire(self.outlinePool, uO, outlineTex); placeRect(b2, kx - cellPx, ky + Hpx - 3 * cellPx, Wpx + 2 * cellPx, 4 * cellPx, dR, dG, dB, 0.80 * alpha)
+    local b3; b3, uO = acquire(self.outlinePool, uO, outlineTex); placeRect(b3, kx - cellPx, ky - cellPx, 4 * cellPx, Hpx + 2 * cellPx, dR, dG, dB, 0.80 * alpha)
+    local b4; b4, uO = acquire(self.outlinePool, uO, outlineTex); placeRect(b4, kx + Wpx - 3 * cellPx, ky - cellPx, 4 * cellPx, Hpx + 2 * cellPx, dR, dG, dB, 0.80 * alpha)
+  end
+  local floatY = opaqueHold and 0 or (kind == "naaru" and (4 * sin(tNow * 4.5)) or 0)
+  for i = 1, #built.cells do
+    local sc = built.cells[i]
+    local px, py
+    if opaqueHold then
+      px = kx + sc[1] * cellPx
+      py = ky + sc[2] * cellPx
+    else
+      local rawX = kx + sc[1] * cellPx
+      local rawY = ky + sc[2] * cellPx
+      local sFactor = (kind == "bezel") and 1 or rScale
+      px = cxPx + (rawX - cxPx) * sFactor
+      py = cyPx + (rawY - cyPx) * sFactor + floatY
+    end
+    if opts.showOutline and not bezelFastOutline then
+      local ob; ob, uO = acquire(self.outlinePool, uO, outlineTex)
+      placeRect(ob, px - cellPx, py - cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.78 * alpha)
+    end
+    local rgb = pal.swatches[sc[3] + 1]
+    local st; st, uS = acquire(self.strokePool, uS, strokeTex)
+    placeRect(st, px, py, cellPx, cellPx, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, opaqueHold and 1 or alpha)
+  end
+
+  hideRest(self.strokePool, uS, prevStrokes)
+  hideRest(self.outlinePool, uO, prevOutlines)
+  hideRest(self.glowPool, uG, prevGlows)
+  hideRest(self.motePool, uM, prevMotes)
+  hideRest(self.linePool, uL, prevLines)
+  self.usedStrokes = uS
+  self.usedOutlines = uO
+  self.usedGlows = uG
+  self.usedMotes = uM
+  self.usedLines = uL
   root:Show()
 end
 
@@ -453,6 +789,7 @@ function Renderer:PlayBurst(builtBeats, pal, opts, onDone)
 
   local startedAt = GetTime()
   local lockedBeat = 0
+  local lastOrigin = { kx = opts.kx, ky = opts.ky }
   local beatOpts = {
     cellPx = opts.cellPx,
     kx = opts.kx,
@@ -463,8 +800,9 @@ function Renderer:PlayBurst(builtBeats, pal, opts, onDone)
   }
   local function snapOriginFor(beatIdx)
     if opts.anchor then
-      local nx, ny = self:ResolveOrigin(opts.anchor, builtBeats[beatIdx].h, opts.cellPx)
+      local nx, ny = self:ResolveOrigin(opts.anchor, builtBeats[beatIdx].h, opts.cellPx, lastOrigin)
       beatOpts.kx, beatOpts.ky = nx, ny
+      lastOrigin.kx, lastOrigin.ky = nx, ny
     end
   end
 

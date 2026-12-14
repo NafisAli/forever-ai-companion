@@ -7,23 +7,43 @@ local _, ns = ...
 
 local Codec = ns.Codec
 local Glyphs = ns.Glyphs
+local Shapes = ns.Shapes
 local Renderer = ns.Renderer
 
 local Lab = {}
 ns.Lab = Lab
 
-local floor = math.floor
+local floor, min, max = math.floor, math.min, math.max
+
+local PARADIGM_ORDER = {
+  "runes", "bezel", "starlight", "leylines", "mandala", "heptapod",
+  "aurora", "naaru", "helix", "orbs", "sunwell",
+}
+local PARADIGM_LABELS = {
+  runes     = "Runes",
+  bezel     = "Bezel",
+  starlight = "Starlight",
+  leylines  = "Leylines",
+  mandala   = "Mandala",
+  heptapod  = "Ink Ring",
+  aurora    = "Aurora",
+  naaru     = "Naaru",
+  helix     = "Helix",
+  orbs      = "Orbs",
+  sunwell   = "Sunwell",
+}
 
 local DEFAULTS = {
+  paradigm    = "bezel",    -- "runes" | "bezel" | "starlight" | "leylines" | "mandala" | "heptapod" | "aurora" | "naaru" | "helix" | "orbs" | "sunwell"
   keystone    = "capstone", -- "capstone" (A) | "band" (B) | "bar" (C)
   glyphSet    = "titan",    -- "titan" | "tinker"
-  palette     = "rizzik8",  -- "rizzik4" | "rizzik8" | "rizzik16" | "fizzi4" | "fizzi8" | "fizzi16" | "prism"
-  layout      = "ring12",   -- "arc8" | "arc12" | "arc16" | "ring8" | "ring12" | "ring16"
+  palette     = "fizzi4",   -- 4c default per live feedback (outline ON + glow ON)
+  layout      = "ring12",   -- "arc8" | "arc12" | "arc16" | "ring8" | "ring12" | "ring16" | "halo16" | "wings12" | "diamond12" | "pillars12"
   cellPx      = 2,          -- 2 | 3 | 4
   anchor      = "portrait", -- "portrait" | "window" | "launcher" | "top" | "center"
   payload     = "ask",      -- "cancel" | "tip" | "ask" | "context" | "turn1"
   timing      = "fast",     -- "fast" (250ms/beat) | "classic" (460ms/beat)
-  showOutline = false,      -- Q2: outlines off by default; toggleable for comparison
+  showOutline = true,       -- 4c + outline ON + feathered glow ON
   showGlow    = true,
   beatIdx     = 1,
 }
@@ -78,8 +98,17 @@ local PAYLOADS = {
   turn1 = buildTurn1Payload(),
 }
 
+local CFG_VERSION = 2
+
 local function db()
   if not ForeverAICompanionRuneLab_DB then ForeverAICompanionRuneLab_DB = {} end
+  if ForeverAICompanionRuneLab_DB._v ~= CFG_VERSION then
+    ForeverAICompanionRuneLab_DB._v = CFG_VERSION
+    ForeverAICompanionRuneLab_DB.paradigm = DEFAULTS.paradigm
+    ForeverAICompanionRuneLab_DB.palette = DEFAULTS.palette
+    ForeverAICompanionRuneLab_DB.showOutline = DEFAULTS.showOutline
+    ForeverAICompanionRuneLab_DB.showGlow = DEFAULTS.showGlow
+  end
   for k, v in pairs(DEFAULTS) do
     if ForeverAICompanionRuneLab_DB[k] == nil then ForeverAICompanionRuneLab_DB[k] = v end
   end
@@ -94,10 +123,30 @@ local function chat(msg)
   end
 end
 
--- Computes the constellation layout table `h` for the current settings.
+-- Computes the constellation layout table `h` for Runes (6 shapes + 2px Capstone gap).
 function Lab:MakeLayout(cfg)
   local mode = cfg.keystone
   local cx = (mode == "bar") and 10 or 5
+  -- +2 cells (cy = R + 18) guarantees an exact 2px clear air gap between the
+  -- Capstone outline (row 8) and the topmost rune outline (row 10) at cellPx = 2.
+  local capPad = (mode == "capstone") and 18 or ((mode == "band") and 16 or 14)
+
+  if cfg.layout == "halo16" or cfg.layout == "halo12" then
+    local N = (cfg.layout == "halo16") and 16 or 12
+    local R = (N == 16) and 48 or 42
+    return { N = N, step = 10, R = R, cx = cx, cy = R + capPad, phase = 2, keystone = mode, glyphSet = cfg.glyphSet }
+  elseif cfg.layout == "wings12" or cfg.layout == "wings8" then
+    local N = (cfg.layout == "wings12") and 12 or 8
+    return { N = N, step = 11, R = 40, cx = cx, cy = 22, phase = 1, keystone = mode, glyphSet = cfg.glyphSet }
+  elseif cfg.layout == "diamond12" or cfg.layout == "diamond8" then
+    local N = (cfg.layout == "diamond12") and 12 or 8
+    local R = (N == 12) and 46 or 34
+    return { N = N, step = 12, R = R, cx = cx, cy = R + capPad, phase = 1, keystone = mode, glyphSet = cfg.glyphSet }
+  elseif cfg.layout == "pillars12" or cfg.layout == "pillars8" then
+    local N = (cfg.layout == "pillars12") and 12 or 8
+    return { N = N, step = 13, R = 42, cx = cx, cy = 54, phase = 1, keystone = mode, glyphSet = cfg.glyphSet }
+  end
+
   local isRing = cfg.layout == "ring8" or cfg.layout == "ring12" or cfg.layout == "ring16"
   local N = 8
   if cfg.layout == "arc12" or cfg.layout == "ring12" then N = 12
@@ -107,7 +156,7 @@ function Lab:MakeLayout(cfg)
     -- step = 0 distributes N runes evenly around 360° (no 3-o'clock gap on Ring 12).
     local R = (N == 16) and 48 or ((N == 12) and 38 or 28)
     local phase = (N == 16) and 2 or ((N == 12) and 3 or 4)
-    local cy = R + (mode == "capstone" and 16 or 14)
+    local cy = R + capPad
     return { N = N, step = 0, R = R, cx = cx, cy = cy, phase = phase, keystone = mode, glyphSet = cfg.glyphSet }
   else
     -- Crown arc centred at angle 48 (straight UP in COS64/SIN64).
@@ -115,25 +164,78 @@ function Lab:MakeLayout(cfg)
     local R = (N == 16) and 96 or ((N == 12) and 76 or 62)
     local halfSpan = floor(((N - 1) * step) / 2)
     local phase = (48 - halfSpan + 64) % 64
-    local cy = R + (mode == "capstone" and 16 or (mode == "band" and 15 or 12))
+    local cy = R + capPad
     return { N = N, step = step, R = R, cx = cx, cy = cy, phase = phase, keystone = mode, glyphSet = cfg.glyphSet }
+  end
+end
+
+-- Computes layout parameters for any of the 10 Shape paradigms (measuring live UI window for Bezel!).
+function Lab:MakeShapeLayout(cfg)
+  local sh = cfg.paradigm
+  local cellPx = cfg.cellPx or 2
+  if sh == "bezel" then
+    local _, _, wPx, hPx = Renderer:MeasureActiveWindow()
+    local pA, pB
+    if wPx and hPx then
+      -- Fit exact live Companion Window or Compact HUD border!
+      pA = max(24, min(240, floor((wPx / cellPx + 2) / 4)))
+      pB = max(12, min(180, floor((hPx / cellPx + 2) / 4)))
+    else
+      -- Compact fallback gem-frame when no window is open
+      pA, pB = 40, 18
+    end
+    return { keystone = "clasp", shape = "bezel", paramA = pA, paramB = pB, phase = 0, seed = 11 }
+  elseif sh == "starlight" then
+    return { keystone = "clasp", shape = "starlight", paramA = 96, paramB = 42, phase = 4, seed = 11 }
+  elseif sh == "leylines" then
+    return { keystone = "clasp", shape = "leylines", paramA = 128, paramB = 48, phase = 2, seed = 11 }
+  elseif sh == "mandala" then
+    return { keystone = "clasp", shape = "mandala", paramA = 50, paramB = 0, phase = 0, seed = 11 }
+  elseif sh == "heptapod" then
+    return { keystone = "clasp", shape = "heptapod", paramA = 46, paramB = 0, phase = 2, seed = 11 }
+  elseif sh == "aurora" then
+    return { keystone = "clasp", shape = "aurora", paramA = 132, paramB = 18, phase = 0, seed = 11 }
+  elseif sh == "naaru" then
+    return { keystone = "clasp", shape = "naaru", paramA = 46, paramB = 3, phase = 1, seed = 11 }
+  elseif sh == "helix" then
+    return { keystone = "clasp", shape = "helix", paramA = 126, paramB = 16, phase = 0, seed = 11 }
+  elseif sh == "orbs" then
+    return { keystone = "clasp", shape = "orbs", paramA = 68, paramB = 7, phase = 1, seed = 11 }
+  else
+    return { keystone = "clasp", shape = "sunwell", paramA = 54, paramB = 11, phase = 0, seed = 11 }
   end
 end
 
 function Lab:BuildAll()
   local cfg = db()
   Renderer:SetTiming(cfg.timing or "fast")
-  local pal = Glyphs.PALETTES[cfg.palette] or Glyphs.PALETTES.rizzik8
+  local pal = Glyphs.PALETTES[cfg.palette] or Glyphs.PALETTES.fizzi4
   local text = PAYLOADS[cfg.payload] or PAYLOADS.ask
   local single = Codec.Frame(text)
-  local layout = self:MakeLayout(cfg)
-  local beats = Glyphs.RuneBeats(single, layout, pal.bits, 7)
-  local builtBeats = {}
-  for i = 1, #beats do
-    builtBeats[i] = Glyphs.BuildRunes(beats[i].frame, beats[i].h, pal, i + 2)
+  local paradigm = cfg.paradigm or "runes"
+  local layout, beats, builtBeats, capBytes, perRune
+
+  if paradigm ~= "runes" and Shapes.BY_NAME[paradigm] then
+    layout = self:MakeShapeLayout(cfg)
+    local effBits = min(pal.bits, 3)
+    beats = Shapes.Beats(single, layout, effBits, 7)
+    builtBeats = {}
+    for i = 1, #beats do
+      builtBeats[i] = Shapes.Build(beats[i].frame, beats[i].h, pal, i + 2)
+    end
+    capBytes = floor(Shapes.CapacityBits(beats[1].h, effBits) / 8)
+    perRune = 0
+  else
+    layout = self:MakeLayout(cfg)
+    beats = Glyphs.RuneBeats(single, layout, pal.bits, 7)
+    builtBeats = {}
+    for i = 1, #beats do
+      builtBeats[i] = Glyphs.BuildRunes(beats[i].frame, beats[i].h, pal, i + 2)
+    end
+    capBytes = floor(Glyphs.CapacityBits(beats[1].h, pal.bits) / 8)
+    perRune = floor(capBytes / layout.N)
   end
-  local capBytes = floor(Glyphs.CapacityBits(beats[1].h, pal.bits) / 8)
-  local perRune = floor(capBytes / layout.N)
+
   local kx, ky = Renderer:ResolveOrigin(cfg.anchor, beats[1].h, cfg.cellPx)
   local opts = {
     cellPx = cfg.cellPx,
@@ -275,11 +377,23 @@ local function runProto(arg)
   return false
 end
 
+function Lab:CycleParadigm(delta)
+  local cfg = db()
+  local idx = 1
+  for i = 1, #PARADIGM_ORDER do
+    if PARADIGM_ORDER[i] == cfg.paradigm then idx = i; break end
+  end
+  idx = ((idx - 1 + delta) % #PARADIGM_ORDER) + 1
+  cfg.paradigm = PARADIGM_ORDER[idx]
+  cfg.beatIdx = 1
+  self:Refresh(true)
+end
+
 function Lab:BuildPanel()
   if self.panel then return self.panel end
   local f = CreateFrame("Frame", "ForeverAICompanionRuneLabPanel", UIParent, BACKDROP_TEMPLATE)
-  f:SetSize(372, 462)
-  f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 24, 110)
+  f:SetSize(392, 526)
+  f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 20, 86)
   f:SetFrameStrata("DIALOG")
   f:SetFrameLevel(40)
   f:SetMovable(true)
@@ -301,7 +415,7 @@ function Lab:BuildPanel()
 
   local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   title:SetPoint("TOPLEFT", 12, -10)
-  title:SetText("Visual Uplink — Rune Lab + Mock UI")
+  title:SetText("Visual Uplink — 11-Paradigm Gallery + Mock UI")
 
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetSize(24, 24)
@@ -309,8 +423,8 @@ function Lab:BuildPanel()
   close:SetScript("OnClick", function() f:Hide() end)
 
   self.groups = {}
-  local y = -34
-  local rowW = 348
+  local y = -32
+  local rowW = 368
 
   -- Direct controls for the #26 Mock Addon UI (/aiproto) so both are tested together!
   local protoLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -345,7 +459,7 @@ function Lab:BuildPanel()
   local pbw = floor((rowW - 4 * (#protoBtns - 1)) / #protoBtns)
   local px = 12
   for _, item in ipairs(protoBtns) do
-    local b = makeChip(f, item[1], pbw, 22, item[2])
+    local b = makeChip(f, item[1], pbw, 20, item[2])
     b:SetPoint("TOPLEFT", px, y)
     if b.SetBackdropColor then
       b:SetBackdropColor(0.22, 0.17, 0.09, 0.94)
@@ -353,7 +467,48 @@ function Lab:BuildPanel()
     end
     px = px + pbw + 4
   end
-  y = y - 28
+  y = y - 26
+
+  -- 11-Paradigm Gallery (Prev / Next + 2 compact button rows + live inspiration subtitle)
+  local pLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  pLbl:SetPoint("TOPLEFT", 12, y)
+  pLbl:SetTextColor(0.65, 0.90, 1.0)
+  pLbl:SetText("Visual Uplink Paradigm (11 modes — click or < / >)")
+  local bPrev = makeChip(f, "<", 24, 16, function() self:CycleParadigm(-1) end)
+  bPrev:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, y + 2)
+  local bNext = makeChip(f, ">", 24, 16, function() self:CycleParadigm(1) end)
+  bNext:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, y + 2)
+  y = y - 16
+
+  self.groups.paradigm = {}
+  local pRows = {
+    { "runes", "bezel", "starlight", "leylines", "mandala", "heptapod" },
+    { "aurora", "naaru", "helix", "orbs", "sunwell" },
+  }
+  for _, row in ipairs(pRows) do
+    local x = 12
+    local bw = floor((rowW - 3 * (#row - 1)) / #row)
+    for _, key in ipairs(row) do
+      local btn = makeChip(f, PARADIGM_LABELS[key] or key, bw, 20, function()
+        local cfg = db()
+        cfg.paradigm = key
+        cfg.beatIdx = 1
+        self:Refresh(true)
+      end)
+      btn:SetPoint("TOPLEFT", x, y)
+      self.groups.paradigm[key] = btn
+      x = x + bw + 3
+    end
+    y = y - 23
+  end
+
+  local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  sub:SetPoint("TOPLEFT", 12, y)
+  sub:SetWidth(rowW)
+  sub:SetJustifyH("LEFT")
+  sub:SetTextColor(0.95, 0.85, 0.55)
+  self.paradigmSub = sub
+  y = y - 16
 
   local function addRow(label, key, items)
     local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -362,7 +517,7 @@ function Lab:BuildPanel()
     lbl:SetText(label)
     y = y - 14
     local x = 12
-    local gap = 4
+    local gap = 3
     local bw = floor((rowW - gap * (#items - 1)) / #items)
     self.groups[key] = {}
     for _, item in ipairs(items) do
@@ -370,6 +525,7 @@ function Lab:BuildPanel()
       local btn = makeChip(f, txt, bw, 20, function()
         local cfg = db()
         cfg[key] = val
+        if key == "layout" then cfg.paradigm = "runes" end
         cfg.beatIdx = 1
         self:Refresh(true)
       end)
@@ -377,26 +533,26 @@ function Lab:BuildPanel()
       self.groups[key][val] = btn
       x = x + bw + gap
     end
-    y = y - 26
+    y = y - 24
   end
 
-  addRow("Twin Flame palette (8c = 3 bpc vs 16c = 4 bpc)", "palette", {
-    { "rizzik8",  "Riz 8c" },
-    { "rizzik16", "Riz 16c" },
-    { "fizzi8",   "Fiz 8c" },
-    { "fizzi16",  "Fiz 16c" },
-    { "rizzik4",  "Riz 4c" },
+  addRow("Rune constellation shapes (6 shapes, 2px Capstone gap)", "layout", {
+    { "arc12",     "Arc" },
+    { "ring12",    "Ring" },
+    { "halo16",    "Twin Halo" },
+    { "wings12",   "Wings" },
+    { "diamond12", "Diamond" },
+    { "pillars12", "Pillars" },
+  })
+  addRow("Palette (4c default; Clasp shapes use 4c/8c)", "palette", {
     { "fizzi4",   "Fiz 4c" },
+    { "rizzik4",  "Riz 4c" },
+    { "fizzi8",   "Fiz 8c" },
+    { "rizzik8",  "Riz 8c" },
+    { "fizzi16",  "Fiz 16c" },
+    { "rizzik16", "Riz 16c" },
   })
-  addRow("Constellation shape & rune count", "layout", {
-    { "arc8",   "Arc 8" },
-    { "arc12",  "Arc 12" },
-    { "arc16",  "Arc 16" },
-    { "ring8",  "Ring 8" },
-    { "ring12", "Ring 12" },
-    { "ring16", "Ring 16" },
-  })
-  addRow("Anchor (tracks live Mock UI window / HUD / portrait)", "anchor", {
+  addRow("Anchor (Bezel hugs live window; close finishes in place)", "anchor", {
     { "portrait", "Portrait" },
     { "window",   "Win Top" },
     { "launcher", "Launcher" },
@@ -410,32 +566,33 @@ function Lab:BuildPanel()
     { "context", "Delta 1K" },
     { "turn1",   "Turn1 5K" },
   })
-  addRow("Cell size & beat cadence", "cellPx", {
-    { 2, "2 px" },
-    { 3, "3 px" },
-    { 4, "4 px" },
-  })
 
-  -- Style & speed toggles (Outline, Glow, Beat Cadence)
-  local togOut = makeChip(f, "Outline", 112, 20, function()
+  -- Style & speed toggles (Outline, Glow, Beat Cadence, CellPx)
+  local togOut = makeChip(f, "Outline", 88, 20, function()
     local cfg = db()
     cfg.showOutline = not cfg.showOutline
     self:Refresh(true)
   end)
   togOut:SetPoint("TOPLEFT", 12, y)
-  local togGlow = makeChip(f, "Feathered Glow", 114, 20, function()
+  local togGlow = makeChip(f, "Glow", 88, 20, function()
     local cfg = db()
     cfg.showGlow = not cfg.showGlow
     self:Refresh(true)
   end)
-  togGlow:SetPoint("TOPLEFT", 128, y)
-  local togFast = makeChip(f, "Fast 250ms", 114, 20, function()
+  togGlow:SetPoint("TOPLEFT", 104, y)
+  local togFast = makeChip(f, "Fast 250ms", 92, 20, function()
     local cfg = db()
     cfg.timing = (cfg.timing == "fast") and "classic" or "fast"
     self:Refresh(true)
   end)
-  togFast:SetPoint("TOPLEFT", 246, y)
-  self.togOut, self.togGlow, self.togFast = togOut, togGlow, togFast
+  togFast:SetPoint("TOPLEFT", 196, y)
+  local togCell = makeChip(f, "Cell: 2px", 88, 20, function()
+    local cfg = db()
+    cfg.cellPx = (cfg.cellPx == 2) and 3 or 2
+    self:Refresh(true)
+  end)
+  togCell:SetPoint("TOPLEFT", 292, y)
+  self.togOut, self.togGlow, self.togFast, self.togCell = togOut, togGlow, togFast, togCell
   y = y - 26
 
   -- Telemetry readout box
@@ -445,26 +602,26 @@ function Lab:BuildPanel()
   info:SetJustifyH("LEFT")
   info:SetTextColor(0.86, 0.92, 0.98)
   self.infoText = info
-  y = y - 42
+  y = y - 40
 
   -- Action buttons
   local actY = y
-  local bHold = makeChip(f, "Hold", 64, 22, function() self:ShowHold() end)
+  local bHold = makeChip(f, "Hold", 68, 22, function() self:ShowHold() end)
   bHold:SetPoint("TOPLEFT", 12, actY)
-  local bBurst = makeChip(f, "Burst", 64, 22, function() self:PlayBurst(false) end)
-  bBurst:SetPoint("TOPLEFT", 80, actY)
-  local bLoop = makeChip(f, "Loop", 58, 22, function()
+  local bBurst = makeChip(f, "Burst", 68, 22, function() self:PlayBurst(false) end)
+  bBurst:SetPoint("TOPLEFT", 84, actY)
+  local bLoop = makeChip(f, "Loop", 64, 22, function()
     if Renderer.looping then self:ShowHold() else self:PlayBurst(true) end
   end)
-  bLoop:SetPoint("TOPLEFT", 148, actY)
-  local bBeat = makeChip(f, "Beat+", 58, 22, function()
+  bLoop:SetPoint("TOPLEFT", 156, actY)
+  local bBeat = makeChip(f, "Beat+", 64, 22, function()
     local st = self.state or self:BuildAll()
     st.cfg.beatIdx = (st.cfg.beatIdx % #st.builtBeats) + 1
     self:ShowHold()
   end)
-  bBeat:SetPoint("TOPLEFT", 210, actY)
+  bBeat:SetPoint("TOPLEFT", 224, actY)
   local bHide = makeChip(f, "Hide", 88, 22, function() self:HideConstellation() end)
-  bHide:SetPoint("TOPLEFT", 272, actY)
+  bHide:SetPoint("TOPLEFT", 292, actY)
 
   local bShot = makeChip(f, "Capture Lossless TGA Screenshot (Decode Check)", rowW, 24, function()
     self:TakeDecodeShot()
@@ -495,16 +652,26 @@ function Lab:UpdatePanel()
   local isFast = (cfg.timing or "fast") == "fast"
   self.togFast:SetActive(isFast)
   self.togFast.label:SetText(isFast and "Fast 250ms" or "Classic 460ms")
+  self.togCell:SetActive(cfg.cellPx == 3)
+  self.togCell.label:SetText("Cell: " .. tostring(cfg.cellPx) .. "px")
   self.bHold:SetActive(Renderer.mode == "hold")
   self.bBurst:SetActive(Renderer.mode == "burst" and not Renderer.looping)
   self.bLoop:SetActive(Renderer.mode == "burst" and Renderer.looping)
 
-  local set = Glyphs.SETS[cfg.glyphSet] or Glyphs.SETS.titan
+  local paradigm = cfg.paradigm or "runes"
+  local meta = Shapes.META[paradigm]
+  if meta then
+    self.paradigmSub:SetText(meta.name .. " — " .. meta.sub)
+  else
+    self.paradigmSub:SetText("Titan-forged Runes — 6 constellation shapes with 2px Capstone gap")
+  end
+
   local dur = Renderer:TotalBurstSeconds(#st.builtBeats)
+  local effBits = (paradigm == "runes") and st.pal.bits or min(st.pal.bits, 3)
   self.infoText:SetText(string.format(
-    "%s · %s (%dbpc) · %d B/beat (~%d B/rune)\nJSON %dB -> %dB LZW · beat %d/%d (%.2fs burst)\nOrigin (%d,%d)px @ %dx%d · anchor=%s",
-    set.name, st.pal.name, st.pal.bits, st.capBytes, st.perRune,
-    #st.text, #st.single, cfg.beatIdx, #st.builtBeats, dur,
+    "%s · %dbpc · %d B/beat · JSON %dB -> %dB LZW\nBeat %d/%d (%.2fs burst) · origin (%d,%d)px @ %dx%d · %s",
+    PARADIGM_LABELS[paradigm] or paradigm, effBits, st.capBytes, #st.text, #st.single,
+    cfg.beatIdx, #st.builtBeats, dur,
     st.opts.kx, st.opts.ky, Renderer.physW or 0, Renderer.physH or 0, cfg.anchor
   ))
 end
@@ -547,8 +714,14 @@ local function handleSlash(msg)
     cfg.glyphSet = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
   elseif cmd == "pal" and Glyphs.PALETTES[args[2]] then
     cfg.palette = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
-  elseif cmd == "layout" and (args[2] == "arc8" or args[2] == "arc12" or args[2] == "arc16" or args[2] == "ring8" or args[2] == "ring12" or args[2] == "ring16") then
-    cfg.layout = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
+  elseif cmd == "next" then
+    Lab:CycleParadigm(1)
+  elseif cmd == "prev" then
+    Lab:CycleParadigm(-1)
+  elseif cmd == "mode" and (args[2] == "runes" or Shapes.BY_NAME[args[2]]) then
+    cfg.paradigm = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
+  elseif cmd == "layout" and (args[2] == "arc8" or args[2] == "arc12" or args[2] == "arc16" or args[2] == "ring8" or args[2] == "ring12" or args[2] == "ring16" or args[2] == "halo12" or args[2] == "halo16" or args[2] == "wings8" or args[2] == "wings12" or args[2] == "diamond8" or args[2] == "diamond12" or args[2] == "pillars8" or args[2] == "pillars12") then
+    cfg.paradigm = "runes"; cfg.layout = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
   elseif cmd == "cell" and (args[2] == "2" or args[2] == "3" or args[2] == "4") then
     cfg.cellPx = tonumber(args[2]); Lab:Refresh(true)
   elseif cmd == "anchor" and (args[2] == "portrait" or args[2] == "window" or args[2] == "launcher" or args[2] == "top" or args[2] == "center") then
