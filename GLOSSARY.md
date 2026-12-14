@@ -123,3 +123,7 @@ _Avoid_: Long-term memory, user profile, memory bank, persistent prompt
 **Memory Note**:
 A single bounded, categorized item stored inside **Companion Memory** that can be captured during play, retired when obsolete, or managed in the companion app.
 _Avoid_: Memory entry, fact card, journal item, preference row
+
+**Forever Almanac**:
+The companion's local World of Warcraft: Forever reference bundle—combining the compact base guide, indexed topic entries, and player-supplied server notes—consulted locally and ranked beneath live game state and verified web search.
+_Avoid_: Local wiki, builtin guide, topics file, static knowledge base
