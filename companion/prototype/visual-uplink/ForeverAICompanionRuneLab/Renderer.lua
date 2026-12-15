@@ -66,6 +66,7 @@ function Renderer:Init()
   root:SetFrameStrata("TOOLTIP")
   root:SetFrameLevel(9000)
   if root.SetToplevel then root:SetToplevel(true) end
+  root:EnableMouse(false)
   root:Hide()
   self.root = root
   self.driver = CreateFrame("Frame")
@@ -81,6 +82,139 @@ function Renderer:Init()
   self.usedLines = 0
   self.mode = "idle" -- "idle" | "hold" | "burst"
   self.looping = false
+  self.moveMode = false
+end
+
+-- Independent always-on-top movable anchor frame for the Twin Halo.
+-- Invisible & 100% click-through during normal play; unlock via Move Halo to
+-- drag anywhere over your UI (clamped strictly on-screen, transparent interior
+-- with crisp corner brackets + bottom drag pill so runes stay crystal clear).
+function Renderer:EnsureMover(onMoved, onLocked)
+  self:Init()
+  if self.mover then
+    if onMoved then self.mover._onMoved = onMoved end
+    if onLocked then self.mover._onLocked = onLocked end
+    return self.mover
+  end
+  local m = CreateFrame("Frame", "ForeverAICompanionRuneAnchor", UIParent)
+  m:SetFrameStrata("TOOLTIP")
+  m:SetFrameLevel(9002)
+  if m.SetToplevel then m:SetToplevel(true) end
+  m:SetMovable(true)
+  m:EnableMouse(true)
+  m:SetClampedToScreen(true)
+  m:RegisterForDrag("LeftButton")
+  m._onMoved = onMoved
+  m._onLocked = onLocked
+  m:Hide()
+
+  -- Crisp 18px gold/cyan corner brackets (interior stays 100% transparent).
+  local function cornerBar(pt, xOff, yOff, w, h)
+    local t = m:CreateTexture(nil, "OVERLAY")
+    t:SetPoint(pt, m, pt, xOff, yOff)
+    t:SetSize(w, h)
+    t:SetColorTexture(0.45, 0.88, 1.0, 0.92)
+    return t
+  end
+  local L, T = 22, 2
+  cornerBar("TOPLEFT", 0, 0, L, T);     cornerBar("TOPLEFT", 0, 0, T, L)
+  cornerBar("TOPRIGHT", 0, 0, L, T);    cornerBar("TOPRIGHT", 0, 0, T, L)
+  cornerBar("BOTTOMLEFT", 0, 0, L, T);  cornerBar("BOTTOMLEFT", 0, 0, T, L)
+  cornerBar("BOTTOMRIGHT", 0, 0, L, T); cornerBar("BOTTOMRIGHT", 0, 0, T, L)
+
+  -- Subtle outer border whisper so the drag hitbox is obvious.
+  local function edgeLine(p1, p2, thick, horiz)
+    local t = m:CreateTexture(nil, "BORDER")
+    t:SetPoint(p1, m, p1, 0, 0)
+    t:SetPoint(p2, m, p2, 0, 0)
+    if horiz then t:SetHeight(thick) else t:SetWidth(thick) end
+    t:SetColorTexture(0.45, 0.88, 1.0, 0.28)
+  end
+  edgeLine("TOPLEFT", "TOPRIGHT", 1, true)
+  edgeLine("BOTTOMLEFT", "BOTTOMRIGHT", 1, true)
+  edgeLine("TOPLEFT", "BOTTOMLEFT", 1, false)
+  edgeLine("TOPRIGHT", "BOTTOMRIGHT", 1, false)
+
+  -- Floating label pill tucked strictly BELOW the Halo footprint.
+  local pill = CreateFrame("Frame", nil, m)
+  pill:SetSize(216, 20)
+  pill:SetPoint("TOP", m, "BOTTOM", 0, -4)
+  local pbg = pill:CreateTexture(nil, "BACKGROUND")
+  pbg:SetAllPoints()
+  pbg:SetColorTexture(0.05, 0.08, 0.12, 0.92)
+  local ptxt = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  ptxt:SetPoint("CENTER", 0, 0)
+  ptxt:SetText("|cff64d7ffDrag Halo|r · Right-Click to Lock")
+
+  local function reportNormalizedPos()
+    local physW, physH, pxToUi = self:AttachParent()
+    local cx, cy = m:GetCenter()
+    if not (cx and cy) then return end
+    local scale = (m:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+    local physCx = (cx * scale) / pxToUi
+    local physCy = physH - (cy * scale) / pxToUi
+    local nx = max(0.05, min(0.95, physCx / physW))
+    local ny = max(0.05, min(0.95, physCy / physH))
+    if m._onMoved then m._onMoved(nx, ny, true) end
+  end
+
+  local dragElapsed = 0
+  m:SetScript("OnDragStart", function(selfFrame)
+    selfFrame._dragging = true
+    selfFrame:StartMoving()
+    dragElapsed = 0
+    selfFrame:SetScript("OnUpdate", function(_, dt)
+      dragElapsed = dragElapsed + (dt or 0.016)
+      if dragElapsed < 0.033 then return end
+      dragElapsed = 0
+      reportNormalizedPos()
+    end)
+  end)
+  m:SetScript("OnDragStop", function(selfFrame)
+    selfFrame._dragging = false
+    selfFrame:StopMovingOrSizing()
+    selfFrame:SetScript("OnUpdate", nil)
+    reportNormalizedPos()
+  end)
+  m:SetScript("OnMouseUp", function(selfFrame, btn)
+    if btn == "RightButton" then
+      self:SetMoveMode(false)
+      if selfFrame._onLocked then selfFrame._onLocked() end
+    end
+  end)
+
+  self.mover = m
+  return m
+end
+
+function Renderer:SyncMoverVisual(nx, ny, h, cellPx)
+  if not self.mover then return end
+  local physW, physH, pxToUi = self:AttachParent()
+  local x0, y0, x1, y1 = (h.keystone == "clasp") and Shapes.Bounds(h) or Glyphs.Bounds(h)
+  local wPx = max(120, (x1 - x0 + 4) * cellPx)
+  local hPx = max(120, (y1 - y0 + 4) * cellPx)
+  local scale = (self.mover:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+  if scale <= 0 then scale = 1 end
+  self.mover:SetSize((wPx * pxToUi) / scale, (hPx * pxToUi) / scale)
+  if not self.mover._dragging then
+    local physCx = (nx or 0.50) * physW
+    local physCy = (ny or 0.24) * physH
+    self.mover:ClearAllPoints()
+    self.mover:SetPoint("CENTER", UIParent, "TOPLEFT", (physCx * pxToUi) / scale, -(physCy * pxToUi) / scale)
+  end
+end
+
+function Renderer:SetMoveMode(on, nx, ny, h, cellPx, onMoved, onLocked)
+  self.moveMode = on and true or false
+  if self.moveMode then
+    local m = self:EnsureMover(onMoved, onLocked)
+    if h and cellPx then self:SyncMoverVisual(nx, ny, h, cellPx) end
+    m:Show()
+  elseif self.mover then
+    self.mover._dragging = false
+    self.mover:SetScript("OnUpdate", nil)
+    self.mover:Hide()
+  end
 end
 
 function Renderer:AttachParent()
@@ -138,7 +272,7 @@ end
 -- Computes an integer physical-pixel keystone origin (kx, ky) for Runes OR any of
 -- the 10 Shape paradigms, clamped cleanly on-screen.
 -- `lastOrigin` = { kx, ky } preserves "Finish Where Cast" if the window closes mid-send!
-function Renderer:ResolveOrigin(anchor, h, cellPx, lastOrigin)
+function Renderer:ResolveOrigin(anchor, h, cellPx, lastOrigin, moverPos)
   local physW, physH, pxToUi = self:AttachParent()
   local isShape = h.keystone == "clasp"
   local x0, y0, x1, y1
@@ -209,7 +343,19 @@ function Renderer:ResolveOrigin(anchor, h, cellPx, lastOrigin)
   local targetCy = floor(physH * 0.44)
   local foundLiveAnchor = true
 
-  if anchor == "portrait" then
+  if anchor == "halo" then
+    -- Independent always-on-top movable frame: follow live drag frame when unlocked,
+    -- otherwise use saved normalized screen coordinates (completely unaffected by UI windows!).
+    local mx, my = frameToPhys(self.mover)
+    if mx and my then
+      targetCx, targetCy = mx, my
+    else
+      local nx = (moverPos and moverPos.x) or 0.50
+      local ny = (moverPos and moverPos.y) or 0.24
+      targetCx = floor(physW * nx + 0.5)
+      targetCy = floor(physH * ny + 0.5)
+    end
+  elseif anchor == "portrait" then
     local pb = activeWin and activeWin.portraitBtn
     local px, py = frameToPhys(pb)
     if not px then px, py = frameToPhys(activeWin) end
@@ -359,29 +505,51 @@ function Renderer:DrawBeat(built, pal, opts, anim)
       gk:Show()
     end
 
-    -- Orbiting motes along the constellation arc/ring.
+    -- Orbiting motes along the constellation arc/ring (dual counter-rotating rings for Twin Halo).
     local step = h.step
     if step == nil then step = floor(64 / h.N) end
-    local full = (step == 0) or (step * h.N >= 60)
-    local a0 = full and 0 or ((TAU * built.slots[1].angle) / 64 - (step * TAU / 64) * 0.65)
-    local a1 = full and TAU or ((TAU * built.slots[#built.slots].angle) / 64 + (step * TAU / 64) * 0.65)
-    local span = ((a1 - a0) % TAU + TAU) % TAU
-    if span < 0.01 then span = TAU end
-    for m = 1, 16 do
-      local speed = 0.18 + (m % 5) * 0.03
-      local frac = (tNow * speed + m * 0.137) % 1
-      local th = a0 + frac * span
-      local rr = h.R * cellPx * (0.91 + 0.18 * (((m * 37) % 10) / 10))
-      local mx = cxPx + cos(th) * rr
-      local my = cyPx + sin(th) * rr
-      local mSize = max(4, cellPx * 2.4)
-      local mt; mt, uM = acquire(self.motePool, uM, function() return makeFeatheredGlow(root, "BACKGROUND", -1) end)
-      mt:ClearAllPoints()
-      mt:SetPoint("TOPLEFT", root, "TOPLEFT", (mx - mSize * 0.5) * pxToUi, -(my - mSize * 0.5) * pxToUi)
-      mt:SetSize(mSize * pxToUi, mSize * pxToUi)
-      local tw = 0.35 + 0.45 * sin(tNow * 4.5 + m)
-      mt:SetVertexColor(glR, glG, glB, max(0.08, tw) * alpha)
-      mt:Show()
+    if step == 10 then
+      local rInPx = max(16, floor((h.R * 53) / 100)) * cellPx
+      local rOutPx = h.R * cellPx
+      for m = 1, 18 do
+        local isInner = (m <= 8)
+        local speed = (isInner and -0.24 or 0.18) + (m % 4) * (isInner and -0.025 or 0.025)
+        local th = ((tNow * speed + m * 0.137) % 1) * TAU
+        local baseR = isInner and rInPx or rOutPx
+        local rr = baseR * (0.93 + 0.14 * (((m * 37) % 10) / 10))
+        local mx = cxPx + cos(th) * rr
+        local my = cyPx + sin(th) * rr
+        local mSize = max(4, cellPx * (isInner and 2.1 or 2.5))
+        local mt; mt, uM = acquire(self.motePool, uM, function() return makeFeatheredGlow(root, "BACKGROUND", -1) end)
+        mt:ClearAllPoints()
+        mt:SetPoint("TOPLEFT", root, "TOPLEFT", (mx - mSize * 0.5) * pxToUi, -(my - mSize * 0.5) * pxToUi)
+        mt:SetSize(mSize * pxToUi, mSize * pxToUi)
+        local tw = 0.35 + 0.45 * sin(tNow * 4.5 + m)
+        mt:SetVertexColor(glR, glG, glB, max(0.08, tw) * alpha)
+        mt:Show()
+      end
+    else
+      local full = (step == 0) or (step * h.N >= 60)
+      local a0 = full and 0 or ((TAU * built.slots[1].angle) / 64 - (step * TAU / 64) * 0.65)
+      local a1 = full and TAU or ((TAU * built.slots[#built.slots].angle) / 64 + (step * TAU / 64) * 0.65)
+      local span = ((a1 - a0) % TAU + TAU) % TAU
+      if span < 0.01 then span = TAU end
+      for m = 1, 16 do
+        local speed = 0.18 + (m % 5) * 0.03
+        local frac = (tNow * speed + m * 0.137) % 1
+        local th = a0 + frac * span
+        local rr = h.R * cellPx * (0.91 + 0.18 * (((m * 37) % 10) / 10))
+        local mx = cxPx + cos(th) * rr
+        local my = cyPx + sin(th) * rr
+        local mSize = max(4, cellPx * 2.4)
+        local mt; mt, uM = acquire(self.motePool, uM, function() return makeFeatheredGlow(root, "BACKGROUND", -1) end)
+        mt:ClearAllPoints()
+        mt:SetPoint("TOPLEFT", root, "TOPLEFT", (mx - mSize * 0.5) * pxToUi, -(my - mSize * 0.5) * pxToUi)
+        mt:SetSize(mSize * pxToUi, mSize * pxToUi)
+        local tw = 0.35 + 0.45 * sin(tNow * 4.5 + m)
+        mt:SetVertexColor(glR, glG, glB, max(0.08, tw) * alpha)
+        mt:Show()
+      end
     end
   end
 
@@ -795,12 +963,13 @@ function Renderer:PlayBurst(builtBeats, pal, opts, onDone)
     kx = opts.kx,
     ky = opts.ky,
     anchor = opts.anchor,
+    moverPos = opts.moverPos,
     showOutline = opts.showOutline,
     showGlow = opts.showGlow,
   }
   local function snapOriginFor(beatIdx)
     if opts.anchor then
-      local nx, ny = self:ResolveOrigin(opts.anchor, builtBeats[beatIdx].h, opts.cellPx, lastOrigin)
+      local nx, ny = self:ResolveOrigin(opts.anchor, builtBeats[beatIdx].h, opts.cellPx, lastOrigin, opts.moverPos)
       beatOpts.kx, beatOpts.ky = nx, ny
       lastOrigin.kx, lastOrigin.ky = nx, ny
     end

@@ -896,7 +896,7 @@ export function runeSlots(h) {
     // Concentric Twin Halo: inner ring (floor(N*0.4), min 4) + outer ring (rest), counter-rotating.
     const nIn = Math.max(4, Math.floor((N * 2) / 5));
     const nOut = N - nIn;
-    const rIn = Math.max(16, Math.floor((h.R * 58) / 100));
+    const rIn = Math.max(16, Math.floor((h.R * 53) / 100));
     const phIn = (64 - (h.phase % 64)) % 64;
     for (let i = 0; i < nIn; i++) {
       const a = (phIn + Math.floor((i * 64 + Math.floor(nIn / 2)) / nIn)) % 64;

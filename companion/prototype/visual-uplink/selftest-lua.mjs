@@ -127,7 +127,7 @@ function runLuaRender(cases) {
     end
 
     -- Minimal render helper called per test case from JS
-    function RenderCase(paradigm, keystone, glyphSet, palette, layout, cellPx, payload, beatIdx, showOutline, showGlow)
+    function RenderCase(paradigm, keystone, glyphSet, palette, layout, cellPx, payload, beatIdx, showOutline, showGlow, anchor)
       ForeverAICompanionRuneLab_DB = {
         paradigm = paradigm or "runes",
         keystone = keystone,
@@ -135,7 +135,9 @@ function runLuaRender(cases) {
         palette = palette,
         layout = layout,
         cellPx = cellPx,
-        anchor = "center",
+        anchor = anchor or "center",
+        moverX = 0.72,
+        moverY = 0.26,
         payload = payload,
         showOutline = showOutline,
         showGlow = showGlow,
@@ -174,7 +176,7 @@ function runLuaRender(cases) {
   }
 
   return function render(c) {
-    const call = `R_RECTS, R_TEXT, R_NBEATS, R_KX, R_KY, R_CAP = RenderCase(${JSON.stringify(c.paradigm || 'runes')}, ${JSON.stringify(c.keystone)}, ${JSON.stringify(c.glyphSet)}, ${JSON.stringify(c.palette)}, ${JSON.stringify(c.layout)}, ${c.cellPx}, ${JSON.stringify(c.payload)}, ${c.beatIdx}, ${c.showOutline}, ${c.showGlow})`;
+    const call = `R_RECTS, R_TEXT, R_NBEATS, R_KX, R_KY, R_CAP = RenderCase(${JSON.stringify(c.paradigm || 'runes')}, ${JSON.stringify(c.keystone)}, ${JSON.stringify(c.glyphSet)}, ${JSON.stringify(c.palette)}, ${JSON.stringify(c.layout)}, ${c.cellPx}, ${JSON.stringify(c.payload)}, ${c.beatIdx}, ${c.showOutline}, ${c.showGlow}, ${JSON.stringify(c.anchor || 'center')})`;
     if (lauxlib.luaL_dostring(L, to_luastring(call)) !== 0) {
       throw new Error(lua.lua_tojsstring(L, -1));
     }
@@ -241,9 +243,20 @@ matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi16', layou
 matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'rizzik16', layout: 'arc16', cellPx: 2, payload: 'turn1', showOutline: false, showGlow: true });
 matrix.push({ keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi8', layout: 'ring12', cellPx: 2, payload: 'tip', showOutline: false, showGlow: true });
 matrix.push({ keystone: 'band', glyphSet: 'tinker', palette: 'fizzi8', layout: 'arc8', cellPx: 3, payload: 'tip', showOutline: true, showGlow: true });
-// 4 new Rune constellation shapes (Twin Halo, Winged Crest, Diamond Ward, Twin Pillars) with 4c + outline + glow
+// 4 new Rune constellation shapes (Twin Halo centered-Capstone, Winged Crest, Diamond Ward, Twin Pillars) with 4c + outline + glow
 for (const layout of ['halo16', 'wings12', 'diamond12', 'pillars12']) {
   matrix.push({ paradigm: 'runes', keystone: 'capstone', glyphSet: 'titan', palette: 'fizzi4', layout, cellPx: 2, payload: 'ask', showOutline: true, showGlow: true });
+}
+// Winner regression: Centered-Capstone Titan Twin Halo (halo16, 4c, outline+glow, movable 'halo' anchor, Fizzi + Rizzik, tip/ask/context/turn1)
+for (const [palette, payload, cellPx] of [
+  ['fizzi4', 'tip', 2],
+  ['fizzi4', 'ask', 2],
+  ['rizzik4', 'ask', 2],
+  ['fizzi4', 'context', 2],
+  ['rizzik4', 'turn1', 2],
+  ['fizzi4', 'ask', 3],
+]) {
+  matrix.push({ paradigm: 'runes', keystone: 'capstone', glyphSet: 'titan', palette, layout: 'halo16', cellPx, payload, showOutline: true, showGlow: true, anchor: 'halo' });
 }
 // All 10 new non-QR Visual Uplink paradigms (4c + outline + glow, full multi-beat round-trip!)
 for (const paradigm of ['bezel', 'starlight', 'leylines', 'mandala', 'heptapod', 'aurora', 'naaru', 'helix', 'orbs', 'sunwell']) {

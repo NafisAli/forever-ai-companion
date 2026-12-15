@@ -618,10 +618,10 @@ function Glyphs.Slots(h)
   local N = h.N
   local out = {}
   if step == 10 then
-    -- Concentric Twin Halo: counter-rotating inner + outer rings.
+    -- Concentric Twin Halo: counter-rotating inner + outer rings (rIn=53% -> 0 overlap @ R=44, centered Capstone).
     local nIn = max(4, floor((N * 2) / 5))
     local nOut = N - nIn
-    local rIn = max(16, floor((h.R * 58) / 100))
+    local rIn = max(16, floor((h.R * 53) / 100))
     local phIn = (64 - (h.phase % 64)) % 64
     for i = 0, nIn - 1 do
       local a = (phIn + floor((i * 64 + floor(nIn / 2)) / nIn)) % 64

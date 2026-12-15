@@ -34,18 +34,20 @@ local PARADIGM_LABELS = {
 }
 
 local DEFAULTS = {
-  paradigm    = "bezel",    -- "runes" | "bezel" | "starlight" | "leylines" | "mandala" | "heptapod" | "aurora" | "naaru" | "helix" | "orbs" | "sunwell"
+  paradigm    = "runes",    -- Winner: Titan Runes Twin Halo + Centered Capstone + 4c
   keystone    = "capstone", -- "capstone" (A) | "band" (B) | "bar" (C)
   glyphSet    = "titan",    -- "titan" | "tinker"
   palette     = "fizzi4",   -- 4c default per live feedback (outline ON + glow ON)
-  layout      = "ring12",   -- "arc8" | "arc12" | "arc16" | "ring8" | "ring12" | "ring16" | "halo16" | "wings12" | "diamond12" | "pillars12"
+  layout      = "halo16",   -- Winner: Twin Halo (6 inner + 10 outer, Capstone centered)
   cellPx      = 2,          -- 2 | 3 | 4
-  anchor      = "portrait", -- "portrait" | "window" | "launcher" | "top" | "center"
+  anchor      = "halo",     -- "halo" (independent movable always-on-top) | "portrait" | "window" | "launcher" | "top" | "center"
   payload     = "ask",      -- "cancel" | "tip" | "ask" | "context" | "turn1"
   timing      = "fast",     -- "fast" (250ms/beat) | "classic" (460ms/beat)
   showOutline = true,       -- 4c + outline ON + feathered glow ON
   showGlow    = true,
   beatIdx     = 1,
+  moverX      = 0.50,       -- Saved normalized screen X for independent movable Halo frame
+  moverY      = 0.24,       -- Saved normalized screen Y (upper-center, clear of bars & frames)
 }
 
 -- Realistic payloads calibrated to live Packetloss- context-cache.json LZW wire sizes:
@@ -100,10 +102,15 @@ local PAYLOADS = {
 
 local function db()
   if not ForeverAICompanionRuneLab_DB then ForeverAICompanionRuneLab_DB = {} end
-  if ForeverAICompanionRuneLab_DB.paradigm == nil and ForeverAICompanionRuneLab_DB._v ~= 2 then
-    ForeverAICompanionRuneLab_DB._v = 2
+  if (ForeverAICompanionRuneLab_DB.paradigm == nil and ForeverAICompanionRuneLab_DB._v ~= 3)
+     or ForeverAICompanionRuneLab_DB._v == 2 then
+    ForeverAICompanionRuneLab_DB._v = 3
     ForeverAICompanionRuneLab_DB.paradigm = DEFAULTS.paradigm
+    ForeverAICompanionRuneLab_DB.layout = DEFAULTS.layout
+    ForeverAICompanionRuneLab_DB.keystone = DEFAULTS.keystone
+    ForeverAICompanionRuneLab_DB.glyphSet = DEFAULTS.glyphSet
     ForeverAICompanionRuneLab_DB.palette = DEFAULTS.palette
+    ForeverAICompanionRuneLab_DB.anchor = DEFAULTS.anchor
     ForeverAICompanionRuneLab_DB.showOutline = DEFAULTS.showOutline
     ForeverAICompanionRuneLab_DB.showGlow = DEFAULTS.showGlow
   end
@@ -130,9 +137,12 @@ function Lab:MakeLayout(cfg)
   local capPad = (mode == "capstone") and 18 or ((mode == "band") and 16 or 14)
 
   if cfg.layout == "halo16" or cfg.layout == "halo12" then
+    -- Winner layout: Twin Halo with Capstone centered dead-middle (cx=5, cy=4).
+    -- R=44, rIn=23 (53%): 0 stroke clips, 0 outline touches, 0 Capstone touches across all 64 phases!
     local N = (cfg.layout == "halo16") and 16 or 12
-    local R = (N == 16) and 48 or 42
-    return { N = N, step = 10, R = R, cx = cx, cy = R + capPad, phase = 2, keystone = mode, glyphSet = cfg.glyphSet }
+    local R = (N == 16) and 44 or 42
+    local cyCenter = (mode == "capstone") and 4 or 1
+    return { N = N, step = 10, R = R, cx = cx, cy = cyCenter, phase = 2, keystone = mode, glyphSet = cfg.glyphSet }
   elseif cfg.layout == "wings12" or cfg.layout == "wings8" then
     local N = (cfg.layout == "wings12") and 12 or 8
     return { N = N, step = 11, R = 40, cx = cx, cy = 22, phase = 1, keystone = mode, glyphSet = cfg.glyphSet }
@@ -234,15 +244,20 @@ function Lab:BuildAll()
     perRune = floor(capBytes / layout.N)
   end
 
-  local kx, ky = Renderer:ResolveOrigin(cfg.anchor, beats[1].h, cfg.cellPx)
+  local moverPos = { x = cfg.moverX or 0.50, y = cfg.moverY or 0.24 }
+  local kx, ky = Renderer:ResolveOrigin(cfg.anchor, beats[1].h, cfg.cellPx, nil, moverPos)
   local opts = {
     cellPx = cfg.cellPx,
     kx = kx,
     ky = ky,
     anchor = cfg.anchor,
+    moverPos = moverPos,
     showOutline = cfg.showOutline,
     showGlow = cfg.showGlow,
   }
+  if Renderer.moveMode and Renderer.mover then
+    Renderer:SyncMoverVisual(cfg.moverX, cfg.moverY, beats[1].h, cfg.cellPx)
+  end
   if cfg.beatIdx > #builtBeats then cfg.beatIdx = 1 end
   self.state = {
     cfg = cfg,
@@ -294,6 +309,7 @@ end
 
 function Lab:HideConstellation()
   self:StopTour()
+  Renderer:SetMoveMode(false)
   Renderer.looping = false
   Renderer:Stop()
   self:UpdatePanel()
@@ -348,7 +364,39 @@ function Lab:ToggleTour()
 end
 
 -- Captures a lossless TGA screenshot during a guaranteed opaque integer-pixel Hold.
+function Lab:ToggleMoveMode(forceOn)
+  self:StopTour()
+  local cfg = db()
+  local nextOn = (forceOn ~= nil) and forceOn or (not Renderer.moveMode)
+  if nextOn then
+    cfg.anchor = "halo"
+    local st = self:BuildAll()
+    Renderer.looping = false
+    Renderer:SetMoveMode(true, cfg.moverX, cfg.moverY, st.beats[st.cfg.beatIdx].h, cfg.cellPx,
+      function(nx, ny)
+        cfg.moverX, cfg.moverY = nx, ny
+        if self.state then
+          local kx, ky = Renderer:ResolveOrigin("halo", self.state.beats[cfg.beatIdx].h, cfg.cellPx, nil, { x = nx, y = ny })
+          self.state.opts.kx, self.state.opts.ky = kx, ky
+          self.state.opts.moverPos = { x = nx, y = ny }
+          Renderer:ShowHold(self.state.builtBeats[cfg.beatIdx], self.state.pal, self.state.opts)
+        end
+      end,
+      function()
+        self:PlayBurst(false)
+      end
+    )
+    self:ShowHold()
+  else
+    Renderer:SetMoveMode(false)
+    self:PlayBurst(false)
+  end
+  self:UpdatePanel()
+end
+
 function Lab:TakeDecodeShot()
+  local wasMoving = Renderer.moveMode
+  if wasMoving then Renderer:SetMoveMode(false) end
   local st = self:BuildAll()
   Renderer.looping = false
   -- Hide the lab control panel briefly if it might overlap the constellation.
@@ -389,8 +437,8 @@ end
 -- ------------------------------------------------ Floating Studio Bar UI ---
 
 local BACKDROP_TEMPLATE = BackdropTemplateMixin and "BackdropTemplate" or nil
-local ANCHOR_ORDER = { "portrait", "window", "launcher", "top", "center" }
-local ANCHOR_LABELS = { portrait = "Portrait", window = "Win Top", launcher = "Launcher", top = "Top", center = "Center" }
+local ANCHOR_ORDER = { "halo", "portrait", "window", "launcher", "top", "center" }
+local ANCHOR_LABELS = { halo = "Movable", portrait = "Portrait", window = "Win Top", launcher = "Launcher", top = "Top", center = "Center" }
 
 local function styleBox(f, bgR, bgG, bgB, bgA, bdR, bdG, bdB, bdA, edge)
   if not f.SetBackdrop then return end
@@ -550,6 +598,7 @@ function Lab:BuildPanel()
 
   local bClose = makeChip(f, "X", 24, 30, function()
     self:StopTour()
+    Renderer:SetMoveMode(false)
     f:Hide()
   end)
   bClose:SetPoint("LEFT", bDrawer, "RIGHT", 4, 0)
@@ -631,19 +680,25 @@ function Lab:BuildPanel()
   end)
   togGlow:SetPoint("LEFT", togOut, "RIGHT", 3, 0)
 
-  local togFast = makeChip(f, "Fast", 46, 20, function()
+  local togFast = makeChip(f, "Fast", 40, 20, function()
     local cfg = db(); cfg.timing = (cfg.timing == "fast") and "classic" or "fast"; self:Refresh(true)
   end)
   togFast:SetPoint("LEFT", togGlow, "RIGHT", 3, 0)
 
-  local bAnchor = makeChip(f, "Anchor: Portrait", 106, 20, function()
+  local bMove = makeChip(f, "Move Halo", 74, 20, function()
+    self:ToggleMoveMode()
+  end, "gold")
+  bMove:SetPoint("LEFT", togFast, "RIGHT", 4, 0)
+
+  local bAnchor = makeChip(f, "Movable", 64, 20, function()
     local cfg = db()
+    if Renderer.moveMode then Renderer:SetMoveMode(false) end
     local idx = 1
     for i = 1, #ANCHOR_ORDER do if ANCHOR_ORDER[i] == cfg.anchor then idx = i; break end end
     cfg.anchor = ANCHOR_ORDER[(idx % #ANCHOR_ORDER) + 1]
     self:Refresh(true, Renderer.mode ~= "hold")
   end)
-  bAnchor:SetPoint("LEFT", togFast, "RIGHT", 4, 0)
+  bAnchor:SetPoint("LEFT", bMove, "RIGHT", 3, 0)
 
   local bShot = makeChip(f, "TGA Shot", 62, 20, function() self:TakeDecodeShot() end, "green")
   bShot:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, y3)
@@ -762,7 +817,7 @@ function Lab:BuildPanel()
   self.bTour, self.bDrawer = bTour, bDrawer
   self.bHold, self.bCast, self.bLoop = bHold, bCast, bLoop
   self.bFiz, self.bRiz, self.bDepth = bFiz, bRiz, bDepth
-  self.togOut, self.togGlow, self.togFast, self.bAnchor, self.togCell = togOut, togGlow, togFast, bAnchor, bCell
+  self.togOut, self.togGlow, self.togFast, self.bMove, self.bAnchor, self.togCell = togOut, togGlow, togFast, bMove, bAnchor, bCell
   self.panel = f
   f:Hide()
   return f
@@ -782,8 +837,8 @@ function Lab:UpdatePanel()
   local idx = 1
   for i = 1, #PARADIGM_ORDER do if PARADIGM_ORDER[i] == paradigm then idx = i; break end end
   local meta = Shapes.META[paradigm]
-  local titleStr = meta and meta.name or "Titan Runes"
-  local subStr = meta and meta.sub or "6 constellation shapes · 2px Capstone gap"
+  local titleStr = meta and meta.name or ((cfg.layout == "halo16" or cfg.layout == "halo12") and "Titan Runes · Twin Halo" or "Titan Runes")
+  local subStr = meta and meta.sub or ((cfg.layout == "halo16" or cfg.layout == "halo12") and "Centered Capstone · 4c · Always-on-top movable frame" or "6 constellation shapes · Capstone keystone")
   self.heroTitle:SetText(string.format("[ %d / %d ]  %s", idx, #PARADIGM_ORDER, titleStr))
   self.heroSub:SetText(subStr .. "  (wheel to browse)")
 
@@ -803,7 +858,12 @@ function Lab:UpdatePanel()
   local isFast = (cfg.timing or "fast") == "fast"
   self.togFast:SetActive(isFast)
   self.togFast.label:SetText(isFast and "Fast" or "Slow")
-  self.bAnchor.label:SetText("Anchor: " .. (ANCHOR_LABELS[cfg.anchor] or cfg.anchor))
+  if self.bMove then
+    self.bMove:SetActive(Renderer.moveMode)
+    self.bMove.label:SetText(Renderer.moveMode and "Lock Halo" or "Move Halo")
+  end
+  self.bAnchor.label:SetText(ANCHOR_LABELS[cfg.anchor] or cfg.anchor)
+  self.bAnchor:SetActive(cfg.anchor == "halo")
   self.togCell:SetActive(cfg.cellPx == 3)
   self.togCell.label:SetText(tostring(cfg.cellPx) .. "px")
 
@@ -849,6 +909,14 @@ local function handleSlash(msg)
   elseif cmd == "tour" then
     Lab:BuildPanel():Show()
     Lab:ToggleTour()
+  elseif cmd == "move" then
+    Lab:BuildPanel():Show()
+    Lab:ToggleMoveMode()
+  elseif cmd == "resetpos" then
+    cfg.moverX, cfg.moverY = DEFAULTS.moverX, DEFAULTS.moverY
+    cfg.anchor = "halo"
+    Lab:Refresh(true)
+    chat("Twin Halo position reset to upper-center (50%, 24%).")
   elseif cmd == "shot" then
     Lab:TakeDecodeShot()
   elseif cmd == "key" and (args[2] == "capstone" or args[2] == "band" or args[2] == "bar") then
@@ -867,7 +935,7 @@ local function handleSlash(msg)
     cfg.paradigm = "runes"; cfg.layout = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
   elseif cmd == "cell" and (args[2] == "2" or args[2] == "3" or args[2] == "4") then
     cfg.cellPx = tonumber(args[2]); Lab:Refresh(true)
-  elseif cmd == "anchor" and (args[2] == "portrait" or args[2] == "window" or args[2] == "launcher" or args[2] == "top" or args[2] == "center") then
+  elseif cmd == "anchor" and (args[2] == "halo" or args[2] == "portrait" or args[2] == "window" or args[2] == "launcher" or args[2] == "top" or args[2] == "center") then
     cfg.anchor = args[2]; Lab:Refresh(true)
   elseif cmd == "payload" and PAYLOADS[args[2]] then
     cfg.payload = args[2]; cfg.beatIdx = 1; Lab:Refresh(true)
