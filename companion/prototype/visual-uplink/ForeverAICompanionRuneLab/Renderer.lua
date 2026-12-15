@@ -12,7 +12,7 @@ ns.Renderer = Renderer
 
 local Glyphs = ns.Glyphs
 local Shapes = ns.Shapes
-local floor, min, max, sin, cos, pi = math.floor, math.min, math.max, math.sin, math.cos, math.pi
+local floor, min, max, abs, sin, cos, pi = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.pi
 local TAU = pi * 2
 
 local GLOW_TEX = "Interface\\AddOns\\ForeverAICompanionRuneLab\\glow"
@@ -83,6 +83,123 @@ function Renderer:Init()
   self.mode = "idle" -- "idle" | "hold" | "burst"
   self.looping = false
   self.moveMode = false
+  self.duiUnlocked = false
+end
+
+-- Native DaylightUI mover integration (via semver-gated DaylightUI.API v1,
+-- no RegisterPlugin required). Registers an invisible, click-through anchor
+-- frame so "Companion Uplink Runes" appears automatically inside DaylightUI
+-- Unlocked Mode (/dui unlock) with full magnet snapping, alignment guides,
+-- arrow-nudge editor, profile persistence, and live glowing Twin Halo preview!
+function Renderer:InitDaylightMover(onUnlockChanged, onAnchorMoved)
+  self:Init()
+  if self.duiAnchor then return true end
+  local dui = _G.DaylightUI
+  local api = type(dui) == "table" and dui.API or nil
+  if type(api) ~= "table" or api.major ~= 1 or type(api.For) ~= "function" then
+    return false
+  end
+  local okFor, me = pcall(api.For, "ForeverAICompanionRuneLab")
+  if not (okFor and type(me) == "table" and type(me.RegisterMover) == "function") then
+    return false
+  end
+
+  local physW, physH, pxToUi = self:AttachParent()
+  local sizeUi = 208 * pxToUi
+  local defaultY = -floor(physH * 0.24 * pxToUi + 0.5)
+
+  local anchor = CreateFrame("Frame", "ForeverAICompanionRuneDuiAnchor", UIParent)
+  anchor:SetSize(sizeUi, sizeUi)
+  anchor:SetPoint("CENTER", UIParent, "TOP", 0, defaultY)
+  anchor:SetFrameStrata("TOOLTIP")
+  anchor:SetFrameLevel(8999)
+  anchor:EnableMouse(false)
+  anchor:Show()
+
+  local okReg, regRes = pcall(me.RegisterMover, anchor, "uplink", "Companion Uplink Runes", { "CENTER", UIParent, "TOP", 0, defaultY })
+  if not (okReg and regRes ~= false) then
+    anchor:Hide()
+    return false
+  end
+
+  self.duiAnchor = anchor
+  self.duiApi = api
+  self.duiMe = me
+  self.duiTracker = self.duiTracker or CreateFrame("Frame")
+
+  local lastPxX, lastPxY = nil, nil
+  local function readAnchorNorm()
+    local pw, ph, p2u = self:AttachParent()
+    local cx, cy = anchor:GetCenter()
+    if not (cx and cy) then return nil end
+    local scale = (anchor:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+    local physCx = floor((cx * scale) / p2u + 0.5)
+    local physCy = floor(ph - (cy * scale) / p2u + 0.5)
+    local nx = max(0.05, min(0.95, physCx / pw))
+    local ny = max(0.05, min(0.95, physCy / ph))
+    return nx, ny, physCx, physCy
+  end
+
+  local function handleUnlock(unlocked)
+    self.duiUnlocked = unlocked and true or false
+    if self.duiUnlocked then
+      if self.moveMode then self:SetMoveMode(false) end
+      lastPxX, lastPxY = nil, nil
+      local elapsed = 0
+      self.duiTracker:SetScript("OnUpdate", function(_, dt)
+        if not self.duiUnlocked then return end
+        elapsed = elapsed + (dt or 0.016)
+        if elapsed < 0.033 then return end
+        elapsed = 0
+        local nx, ny, px, py = readAnchorNorm()
+        if nx and (px ~= lastPxX or py ~= lastPxY) then
+          lastPxX, lastPxY = px, py
+          if onAnchorMoved then onAnchorMoved(nx, ny) end
+        end
+      end)
+      if onUnlockChanged then onUnlockChanged(true) end
+    else
+      self.duiTracker:SetScript("OnUpdate", nil)
+      -- Keep Opaque Core Gate exact: reset mover scale to 1.0 if wheel-scaled.
+      if me.SetMoverScale and anchor.GetScale and abs((anchor:GetScale() or 1) - 1) > 0.01 then
+        pcall(me.SetMoverScale, "uplink", 1)
+      end
+      local nx, ny = readAnchorNorm()
+      if nx and onAnchorMoved then onAnchorMoved(nx, ny) end
+      if onUnlockChanged then onUnlockChanged(false) end
+    end
+  end
+
+  if type(api.On) == "function" then
+    pcall(api.On, "UnlockChanged", handleUnlock, "ForeverAICompanionRuneLab")
+  end
+  if type(api.IsUnlocked) == "function" then
+    local okU, isU = pcall(api.IsUnlocked)
+    if okU and isU then handleUnlock(true) end
+  end
+  return true
+end
+
+function Renderer:SyncDuiAnchorSize(h, cellPx)
+  if not self.duiAnchor then return end
+  local _, _, pxToUi = self:AttachParent()
+  local x0, y0, x1, y1
+  if h.keystone == "clasp" then
+    x0, y0, x1, y1 = Shapes.Bounds(h)
+  else
+    x0, y0, x1, y1 = Glyphs.Bounds(h)
+  end
+  local wPx = max(120, (x1 - x0 + 4) * cellPx)
+  local hPx = max(120, (y1 - y0 + 4) * cellPx)
+  local scale = (self.duiAnchor:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+  if scale <= 0 then scale = 1 end
+  self.duiAnchor:SetSize((wPx * pxToUi) / scale, (hPx * pxToUi) / scale)
+end
+
+function Renderer:ResetDuiMover()
+  if self.duiMe and type(self.duiMe.ResetMover) == "function" then
+    pcall(self.duiMe.ResetMover, "uplink")
+  end
 end
 
 -- Independent always-on-top movable anchor frame for the Twin Halo.
@@ -190,7 +307,12 @@ end
 function Renderer:SyncMoverVisual(nx, ny, h, cellPx)
   if not self.mover then return end
   local physW, physH, pxToUi = self:AttachParent()
-  local x0, y0, x1, y1 = (h.keystone == "clasp") and Shapes.Bounds(h) or Glyphs.Bounds(h)
+  local x0, y0, x1, y1
+  if h.keystone == "clasp" then
+    x0, y0, x1, y1 = Shapes.Bounds(h)
+  else
+    x0, y0, x1, y1 = Glyphs.Bounds(h)
+  end
   local wPx = max(120, (x1 - x0 + 4) * cellPx)
   local hPx = max(120, (y1 - y0 + 4) * cellPx)
   local scale = (self.mover:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
@@ -344,9 +466,14 @@ function Renderer:ResolveOrigin(anchor, h, cellPx, lastOrigin, moverPos)
   local foundLiveAnchor = true
 
   if anchor == "halo" then
-    -- Independent always-on-top movable frame: follow live drag frame when unlocked,
-    -- otherwise use saved normalized screen coordinates (completely unaffected by UI windows!).
+    -- Independent always-on-top movable frame:
+    -- 1) Live standalone Move Halo drag box when open,
+    -- 2) Native DaylightUI mover anchor when DaylightUI is loaded (tracks /dui unlock & profiles!),
+    -- 3) Saved normalized screen coordinates fallback (Blizzard mode).
     local mx, my = frameToPhys(self.mover)
+    if not (mx and my) and self.duiAnchor then
+      mx, my = frameToPhys(self.duiAnchor)
+    end
     if mx and my then
       targetCx, targetCy = mx, my
     else

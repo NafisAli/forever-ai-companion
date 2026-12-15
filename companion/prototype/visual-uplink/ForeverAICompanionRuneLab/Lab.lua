@@ -258,6 +258,9 @@ function Lab:BuildAll()
   if Renderer.moveMode and Renderer.mover then
     Renderer:SyncMoverVisual(cfg.moverX, cfg.moverY, beats[1].h, cfg.cellPx)
   end
+  if Renderer.duiAnchor then
+    Renderer:SyncDuiAnchorSize(beats[1].h, cfg.cellPx)
+  end
   if cfg.beatIdx > #builtBeats then cfg.beatIdx = 1 end
   self.state = {
     cfg = cfg,
@@ -375,6 +378,13 @@ function Lab:ToggleMoveMode(forceOn)
     Renderer:SetMoveMode(true, cfg.moverX, cfg.moverY, st.beats[st.cfg.beatIdx].h, cfg.cellPx,
       function(nx, ny)
         cfg.moverX, cfg.moverY = nx, ny
+        if Renderer.duiAnchor then
+          local pw, ph, p2u = Renderer:AttachParent()
+          local scale = (Renderer.duiAnchor:GetEffectiveScale() or 1) / (Renderer.root:GetEffectiveScale() or 1)
+          if scale <= 0 then scale = 1 end
+          Renderer.duiAnchor:ClearAllPoints()
+          Renderer.duiAnchor:SetPoint("CENTER", UIParent, "TOPLEFT", (nx * pw * p2u) / scale, -(ny * ph * p2u) / scale)
+        end
         if self.state then
           local kx, ky = Renderer:ResolveOrigin("halo", self.state.beats[cfg.beatIdx].h, cfg.cellPx, nil, { x = nx, y = ny })
           self.state.opts.kx, self.state.opts.ky = kx, ky
@@ -383,6 +393,9 @@ function Lab:ToggleMoveMode(forceOn)
         end
       end,
       function()
+        if Renderer.duiMe and Renderer.duiMe.SaveMover then
+          pcall(Renderer.duiMe.SaveMover, "uplink")
+        end
         self:PlayBurst(false)
       end
     )
@@ -915,6 +928,7 @@ local function handleSlash(msg)
   elseif cmd == "resetpos" then
     cfg.moverX, cfg.moverY = DEFAULTS.moverX, DEFAULTS.moverY
     cfg.anchor = "halo"
+    Renderer:ResetDuiMover()
     Lab:Refresh(true)
     chat("Twin Halo position reset to upper-center (50%, 24%).")
   elseif cmd == "shot" then
@@ -956,7 +970,30 @@ if CreateFrame then
   local ev = CreateFrame("Frame")
   ev:RegisterEvent("PLAYER_LOGIN")
   ev:SetScript("OnEvent", function()
-    db()
-    chat("Loaded. Type /runelab to open the Visual Uplink Rune Lab.")
+    local cfg = db()
+    local hookedDui = Renderer:InitDaylightMover(
+      function(unlocked)
+        if unlocked then
+          cfg.anchor = "halo"
+          Lab:ShowHold()
+        else
+          Lab:PlayBurst(false)
+        end
+      end,
+      function(nx, ny)
+        cfg.moverX, cfg.moverY = nx, ny
+        if Renderer.duiUnlocked and Lab.state then
+          local kx, ky = Renderer:ResolveOrigin("halo", Lab.state.beats[cfg.beatIdx].h, cfg.cellPx, nil, { x = nx, y = ny })
+          Lab.state.opts.kx, Lab.state.opts.ky = kx, ky
+          Lab.state.opts.moverPos = { x = nx, y = ny }
+          Renderer:ShowHold(Lab.state.builtBeats[cfg.beatIdx], Lab.state.pal, Lab.state.opts)
+        end
+      end
+    )
+    if hookedDui then
+      chat("Loaded + registered \"Companion Uplink Runes\" in DaylightUI Unlock Mode (/dui unlock). Type /runelab for controls.")
+    else
+      chat("Loaded. Type /runelab to open the Visual Uplink Rune Lab.")
+    end
   end)
 end

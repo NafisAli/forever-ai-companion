@@ -71,6 +71,8 @@ function runLuaRender(cases) {
       function t:ClearAllPoints() end
       function t:SetPoint(pt, rel, relPt, x, y) self.x = x or 0; self.y = y or 0 end
       function t:SetSize(w, h) self.w = w; self.h = h end
+      function t:SetWidth(w) self.w = w end
+      function t:SetHeight(h) self.h = h end
       function t:Show() self.shown = true end
       function t:Hide() self.shown = false end
       parent._textures[#parent._textures + 1] = t
@@ -100,7 +102,13 @@ function runLuaRender(cases) {
       function f:SetPoint() end
       function f:SetSize(w, h) self._w = w; self._h = h end
       function f:GetHeight() return self._h end
-      function f:GetEffectiveScale() return PHYS_H / UI_H end
+      function f:GetWidth() return self._w end
+      function f:GetCenter() return self._cx, self._cy end
+      function f:GetTop() return self._top end
+      function f:GetLeft() return self._left end
+      function f:GetScale() return self._scale or 1 end
+      function f:SetScale(s) self._scale = s end
+      function f:GetEffectiveScale() return (PHYS_H / UI_H) * (self._scale or 1) end
       function f:Show() self._shown = true end
       function f:Hide() self._shown = false end
       function f:IsShown() return self._shown end
@@ -169,6 +177,65 @@ function runLuaRender(cases) {
       end
       return table.concat(recs, ";"), st.text, #st.builtBeats, st.opts.kx, st.opts.ky, st.capBytes
     end
+    -- Exercise DaylightUI.API v1 native mover registration & UnlockChanged lifecycle
+    function TestDaylightMover()
+      local regArgs = nil
+      local unlockCb = nil
+      local scaleReset = nil
+      DaylightUI = {
+        API = {
+          major = 1,
+          minor = 28,
+          IsUnlocked = function() return false end,
+          On = function(ev, fn, owner)
+            if ev == "UnlockChanged" then unlockCb = fn end
+            return { dead = false }
+          end,
+          For = function(name)
+            return {
+              RegisterMover = function(frame, key, label, def)
+                regArgs = { name = name, frame = frame, key = key, label = label, def = def }
+                frame._cx = (PHYS_W * (UI_H / PHYS_H)) * 0.65
+                frame._cy = UI_H * 0.72
+                return true
+              end,
+              SetMoverScale = function(key, s) scaleReset = s; if regArgs then regArgs.frame._scale = s end end,
+              ResetMover = function() end,
+              SaveMover = function() end,
+            }
+          end,
+        },
+      }
+      local hooked = ns.Renderer:InitDaylightMover(
+        function(unlocked)
+          if unlocked then ns.Lab:ShowHold() else ns.Renderer:Stop() end
+        end,
+        function() end
+      )
+      assert(hooked == true, "InitDaylightMover failed")
+      assert(regArgs and regArgs.key == "uplink" and regArgs.label == "Companion Uplink Runes", "RegisterMover bad args")
+      assert(type(unlockCb) == "function", "UnlockChanged not subscribed")
+      -- Simulate entering /dui unlock, dragging + accidental wheel scale, then /dui lock
+      unlockCb(true)
+      assert(ns.Renderer.duiUnlocked == true, "duiUnlocked should be true")
+      assert(ns.Renderer.mode == "hold", "should preview Twin Halo on unlock")
+      regArgs.frame._scale = 1.4
+      unlockCb(false)
+      assert(ns.Renderer.duiUnlocked == false, "duiUnlocked should be false")
+      assert(scaleReset == 1, "wheel scale should reset to 1 on lock")
+      DaylightUI = nil
+      ns.Renderer.duiAnchor = nil
+      ns.Renderer.duiApi = nil
+      ns.Renderer.duiMe = nil
+      -- Also exercise standalone Move Halo mode (Blizzard mode / without DaylightUI)
+      ns.Lab:ToggleMoveMode(true)
+      assert(ns.Renderer.moveMode == true and ns.Renderer.mover and ns.Renderer.mover:IsShown(), "standalone mover should show")
+      ns.Lab:ToggleMoveMode(false)
+      assert(ns.Renderer.moveMode == false and not ns.Renderer.mover:IsShown(), "standalone mover should hide")
+      ns.Renderer:Stop()
+      return true
+    end
+    assert(TestDaylightMover() == true)
   `;
 
   if (lauxlib.luaL_dostring(L, to_luastring(harness)) !== 0) {
