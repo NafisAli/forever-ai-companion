@@ -11,7 +11,7 @@ Conventions: "Blizz" = official Blizzard post; "WH" = Wowhead's Forever database
 ## Dungeons and raids
 
 ### Dungeon overview (all instances, level ranges)
-keywords: dungeons, mazmorras, instancias, level range, rango de nivel, new dungeons, nuevas mazmorras, lista, list, HoT, RoL, CoD, ESW, DC, KDS, BMH
+keywords: dungeons, mazmorras, instancias, calabozos, level range, rango de nivel, new dungeons, nuevas mazmorras, lista, list, HoT, RoL, CoD, ESW, DC, KDS, BMH, which dungeon, qué mazmorra, qué calabozo, Ragefire Chasm, Sima Ígnea, Wailing Caverns, Cuevas de los Lamentos, Deadmines, Minas de la Muerte, Shadowfang Keep, SFK, Castillo de Colmillo Oscuro, Colmillo Oscuro, Blackfathom Deeps, Cavernas de Brazanegra, Stockade, Gnomeregan, Razorfen Kraul, Horado Rajacieno, Scarlet Monastery, Monasterio Escarlata, Razorfen Downs, Zahúrda Rajacieno, Uldaman, Zul'Farrak, Maraudon, Sunken Temple, Templo Sumergido, Templo de Atal'Hakkar, Blackrock Depths, Profundidades de Roca Negra, Dire Maul, La Masacre, Blackrock Spire, Cumbre de Roca Negra, Scholomance, Stratholme
 - Forever adds 9 NEW 5-player dungeons (6 Eastern Kingdoms, 3 Kalimdor) plus the 26 original dungeon entries/wings (Blizz).
 - Official level ranges of new dungeons (Blizz, reposted after Krol'dok correction): Hall of Thanes 13-18; Ruins of Lordaeron 15-20; Excavation Site: Wetlands 24-29; City of Dalaran 28-33; The Drowned City 35-40; Krol'dok Stronghold 40-45; Alcaz Prison 48-53; Blackmaw Hold 55-60; Shaper's Terrace 58-60.
 - Guides give slightly wider "recommended" ranges (WarcraftTavern/Wowhead): HoT 13-20, RoL 15-22/16-22, ESW 26-32/26-33 (last boss lvl 31), CoD 28-34/28-35, DC 35-42, KDS 40-45/40-47, Alcaz 48-55/49-54.
@@ -211,7 +211,7 @@ keywords: Onyxia, Onyxia's Lair, Guarida de Onyxia, Ony, Drakefire Amulet, amule
 ## Zones, leveling, travel, reputations and PvP
 
 ### Zone level table (all zones)
-keywords: zone levels, level range, rango de niveles, zonas, qué nivel, mapa, Eastern Kingdoms, Reinos del Este, Kalimdor
+keywords: zone levels, level range, rango de niveles, zonas, qué nivel, mapa, Eastern Kingdoms, Reinos del Este, Kalimdor, qué zona, which zone, zona para mi nivel, zone for my level, nivel de la zona
 - Format: Zone (es) | WH-DB level range | WT "recommended minimum level to quest" | territory.
 - The WH-DB range is the creature-level span stored for the zone. It can include outliers (Dun Morogh shows 1-56). For "where should I quest" advice, prefer the WT minimum and the leveling-route section.
 - Eastern Kingdoms:
@@ -332,7 +332,7 @@ keywords: Mount Hyjal, Monte Hyjal, Hyjal, Darkwhisper Gorge, Garganta Negro Rum
 - Hotfixes: Nov 9, players below level 60 can loot the Hyjal Owl Nests for "Feathers in Flight". Nov 13, the Crow Effigy is visible when its requirements are met. Nov 20, Toron Rockhoof's forge and anvil at the Summit of Eternity work for blacksmithing and smelting. Dec 14, more guards at the Summit of Eternity flight point "to reduce brawling".
 
 ### Leveling routes by faction and bracket
-keywords: leveling route, ruta de subida, dónde subir, where to level, zonas por nivel, 1-60, Horda, Alianza, Horde, Alliance
+keywords: leveling route, ruta de subida, dónde subir, where to level, zonas por nivel, 1-60, Horda, Alianza, Horde, Alliance, levear, levelear, lvl, subir de nivel, subir nivel, level up, leveling, where should I level, dónde levear, dónde subo, qué zona, which zone, qué hago ahora, what should I do now, perdido, lost
 - Factions mostly level apart until about level 30. Contested zones are shared after that (per guides).
 - Alliance (boostroom, Sep 16, 2026, pre-launch; WT minimums agree):
   - 1-10: Elwynn (Human), Dun Morogh (Dwarf/Gnome), Teldrassil (Night Elf), Zephras Isle (Skyborne, 1-12).
@@ -369,7 +369,7 @@ keywords: experiencia, XP, rested, descansado, saco de dormir, Cozy Sleeping Bag
 - There are no level boosts and no catch-up mechanics. Developers have said they avoid catch-up (kami-labs).
 
 ### Travel: flight points, ships, zeppelins, tram
-keywords: flight path, ruta de vuelo, maestro de vuelo, grifo, wyvern, barco, zepelín, tranvía, Deeprun Tram, transporte, viajar
+keywords: flight path, ruta de vuelo, maestro de vuelo, grifo, wyvern, barco, zepelín, tranvía, Deeprun Tram, transporte, viajar, viaje, ruta, cómo llego, cómo llegar, llegar a, ir a, ir hasta, get to, how do I get, route, travel, boat, ship, zeppelin, tram, Southshore, Costasur, Menethil, Puerto de Menethil, Auberdine, Theramore, Ratchet, Trinquete, Booty Bay, Bahía del Botín, Grom'gol
 - Flight points: Alliance has 17 in Kalimdor and 17 in the Eastern Kingdoms. Horde has 20 in Kalimdor and 13 in the Eastern Kingdoms (Wowhead travel guide). "Request Stop" drops you at the next flight point on the route.
 - New Alliance flight points: Farholde Keep in Riverglades (60.6,81.6) and Mount Hyjal (Bluebell, 55.0,82.8). The rest are Classic, including Talrendis Point (Azshara), Talonbranch Glade (Felwood), Thalanaar (Feralas), Cenarion Hold, Marshal's Refuge, Chillwind Camp and Light's Hope.
 - New Horde flight points: Rog'mar in Riverglades (59.6,45.0) and Mount Hyjal (Fayran Elthas, 68.6,44.0). The rest are Classic, including Zoram'gar, Valormok, Shadowprey, Bloodvenom, Flame Crest, Revantusk, Kargath and The Sepulcher.
@@ -988,7 +988,7 @@ keywords: professions, profesiones, oficios, max skill, habilidad máxima, craft
 - Vendor-sell loop nerfed: Nov 10 hotfix cut vendor prices of some crafted LW, Tailoring and BS armor. Many crafted items sell for very little.
 
 ### Artisan and Expert trainers (where to train 225-300)
-keywords: artisan trainer, instructor artesano, maestro artesano, Expert trainer, where to train artisan, dónde aprender artesano
+keywords: artisan trainer, instructor artesano, maestro artesano, Expert trainer, where to train artisan, dónde aprender artesano, artesano, artisan, experto, 150, 225, 300, entrenar profesión, entreno, train profession, profession trainer, instructor de profesión
 - Per Warcraft Tavern trainer list (Nov 2026). Two new NPCs verified on WH.
 - Alchemy: Artisan Kylanna Windwhisper (Feathermoon Stronghold, Feralas, Alliance); Rogvar (Stonard, Swamp of Sorrows, Horde); Master Mycologist Shurome (es: Maestro micólogo Shurome), both factions, Emerald Sanctuary, Felwood 51.4,82 (WH). Expert trainers in Darnassus, Dalaran, Undercity.
 - Blacksmithing: Artisan Brikk Keencraft, Booty Bay (both). Expert: Bengus Deepforge (Ironforge), Alard Schmied (Dalaran), Saru Steelfury (Orgrimmar).
