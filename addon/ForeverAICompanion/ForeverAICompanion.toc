@@ -6,6 +6,7 @@
 ## Notes-deDE: Dein persönlicher Assistent in Azeroth: Fizzi (Gnomin, Allianz) oder Rizzik (Goblin, Horde). Benötigt die Begleit-App.
 ## Author: Forever AI Companion
 ## Version: 1.13.1
+## OptionalDeps: DaylightUI
 ## SavedVariables: ForeverAICompanion_DB
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## AddonCompartmentFunc: ForeverAICompanion_Toggle
@@ -19,11 +20,12 @@ transport\DownlinkCodec.lua
 transport\Live.lua
 Chats.lua
 Personas.lua
-UI.lua
-Button.lua
-Notify.lua
+ui\Theme.lua
+ui\Window.lua
+ui\Bubble.lua
+ui\Button.lua
 Probe.lua
 ZoneLevels.lua
 Proactive.lua
 Core.lua
-Options.lua
+ui\Options.lua

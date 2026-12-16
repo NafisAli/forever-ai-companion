@@ -85,7 +85,7 @@ const SETUP = `
 const lua = (script) => runLua(SETUP + script, {}, LUA_FILES, LUA_STUBS);
 
 test('the options page loads and waits for the addon to finish loading', () => {
-  const out = runLua(`RESULT = "loaded"`, {}, ['Locale.lua', 'Proactive.lua', 'Options.lua'], `
+  const out = runLua(`RESULT = "loaded"`, {}, ['Locale.lua', 'Proactive.lua', 'ui/Options.lua'], `
     CreateFrame = function()
       return { RegisterEvent = function() end, SetScript = function() end, UnregisterEvent = function() end }
     end

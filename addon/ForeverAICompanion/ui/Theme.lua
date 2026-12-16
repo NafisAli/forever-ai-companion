@@ -1,0 +1,1258 @@
+-- Single dual-theme seam (ADR-0010, ADR-0012).
+-- Resolves Theme Mode once per session ("auto" -> daylight if DaylightUI.API
+-- major == 1 is loaded, else blizzard; "blizzard" forces native client chrome;
+-- "daylight" uses DaylightUI.API alone when major == 1, falling back to blizzard
+-- when absent or incompatible). Mode changes save immediately and prompt a
+-- hardware-event /reload (never calling ReloadUI from C_Timer.After).
+local ADDON, ns = ...
+local ADDON_FOLDER = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"
+local L = ns.L
+
+local Theme = {}
+ns.Theme = Theme
+
+Theme.MODES = { auto = true, blizzard = true, daylight = true }
+Theme.MODE_ORDER = { "auto", "blizzard", "daylight" }
+Theme.MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+Theme.WHITE = "Interface\\Buttons\\WHITE8X8"
+Theme.TOOLTIP_EDGE = "Interface\\Tooltips\\UI-Tooltip-Border"
+Theme.DIALOG_BORDER = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border"
+Theme.DIALOG_BORDER_ALT = "Interface\\DialogFrame\\UI-DialogBox-Border"
+Theme.ROCK = "Interface\\FrameGeneral\\UI-Background-Rock"
+Theme.ROW_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestLogTitleHighlight"
+Theme.GRIP_ART = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber"
+
+local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
+local FONT_MIN, FONT_MAX, FONT_DEFAULT = 10, 20, 13
+
+Theme.tokens = {}
+Theme.T = Theme.tokens
+Theme.listeners = {}
+Theme.spinners = setmetatable({}, { __mode = "k" })
+Theme.fades = setmetatable({}, { __mode = "k" })
+Theme.tplCache = {}
+Theme.fonts = {}
+Theme.used = {}
+
+local function fileExists(path)
+  if not GetFileIDFromPath then return true end
+  local ok, id = pcall(GetFileIDFromPath, path)
+  return ok and id ~= nil
+end
+
+local function uiSettings()
+  if not ns.db then return {} end
+  ns.db.ui = ns.db.ui or {}
+  if ns.db.ui.theme == nil then ns.db.ui.theme = "auto" end
+  if ns.db.ui.fontSize == nil then ns.db.ui.fontSize = FONT_DEFAULT end
+  return ns.db.ui
+end
+
+function Theme.CopyColor(c, alphaOverride)
+  if type(c) ~= "table" then return { 1, 1, 1, alphaOverride or 1 } end
+  return { c[1] or 1, c[2] or 1, c[3] or 1, alphaOverride or c[4] or 1 }
+end
+
+function Theme.PaintColor(tex, c, alphaOverride)
+  if type(tex) ~= "table" or type(c) ~= "table" then return end
+  if type(tex.SetColorTexture) == "function" then
+    tex:SetColorTexture(c[1] or 1, c[2] or 1, c[3] or 1, alphaOverride or c[4] or 1)
+  end
+end
+
+function Theme.Ink(fs, c)
+  if type(fs) == "table" and type(c) == "table" and type(fs.SetTextColor) == "function" then
+    fs:SetTextColor(c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 1)
+  end
+end
+
+function Theme.MaskCircle(owner, tex)
+  if type(owner) ~= "table" or type(tex) ~= "table" then return nil end
+  if not (owner.CreateMaskTexture and tex.AddMaskTexture) then return nil end
+  local mask = owner:CreateMaskTexture()
+  if not mask then return nil end
+  mask:SetTexture(Theme.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  mask:SetAllPoints(tex)
+  tex:AddMaskTexture(mask)
+  return mask
+end
+
+function Theme.Outline(frame, c)
+  frame.themeEdges = type(frame.themeEdges) == "table" and frame.themeEdges or {}
+  for i = 1, 4 do
+    local t = frame.themeEdges[i] or frame:CreateTexture(nil, "BORDER")
+    frame.themeEdges[i] = t
+    Theme.PaintColor(t, c)
+    t:ClearAllPoints()
+  end
+  local e = frame.themeEdges
+  e[1]:SetPoint("TOPLEFT"); e[1]:SetPoint("TOPRIGHT"); e[1]:SetHeight(1)
+  e[2]:SetPoint("BOTTOMLEFT"); e[2]:SetPoint("BOTTOMRIGHT"); e[2]:SetHeight(1)
+  e[3]:SetPoint("TOPLEFT"); e[3]:SetPoint("BOTTOMLEFT"); e[3]:SetWidth(1)
+  e[4]:SetPoint("TOPRIGHT"); e[4]:SetPoint("BOTTOMRIGHT"); e[4]:SetWidth(1)
+end
+
+-- DaylightUI detection & semver guard ----------------------------------------
+
+function Theme:DetectDaylightAPI()
+  local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  if type(isLoaded) == "function" then
+    local ok, loaded = pcall(isLoaded, "DaylightUI")
+    if ok and loaded == false then return nil end
+  end
+  local dui = _G.DaylightUI
+  local api = type(dui) == "table" and dui.API or nil
+  if type(api) ~= "table" or api.major ~= 1 then return nil end
+  return api
+end
+
+function Theme:CallAPI(name, ...)
+  local fn = self.api and self.api[name]
+  if type(fn) ~= "function" then return nil end
+  local ok, a, b, c, d = pcall(fn, ...)
+  if not ok then return nil end
+  return a, b, c, d
+end
+
+function Theme:CallMe(name, ...)
+  local fn = self.me and self.me[name]
+  if type(fn) ~= "function" then return nil end
+  local ok, a, b, c = pcall(fn, ...)
+  if not ok then return nil end
+  return a, b, c
+end
+
+function Theme:WantMode()
+  local s = ns.db and ns.db.ui
+  local want = type(s) == "table" and s.theme or "auto"
+  if type(want) == "string" and self.MODES[want] then return want end
+  return "auto"
+end
+
+function Theme:EffectiveFor(want)
+  if want == "blizzard" then return "blizzard" end
+  if self.hasDaylight then return "daylight" end
+  return "blizzard"
+end
+
+function Theme:HasDaylight()
+  if not self.initialized then self:Init() end
+  return self.hasDaylight == true
+end
+
+function Theme:IsDaylight()
+  if not self.initialized then self:Init() end
+  return self.mode == "daylight"
+end
+
+function Theme:NeedsReload()
+  return self.reloadNeeded == true
+end
+
+function Theme:ProtectFonts()
+  if self.mode ~= "blizzard" or not self.hasDaylight or not self.me then return false end
+  if type(self.me.OwnFonts) ~= "function" then return false end
+  self:CallMe("OwnFonts",
+    "ForeverAICompanionFontBody",
+    "ForeverAICompanionFontSmall",
+    "ForeverAICompanionFontTitle",
+    "ForeverAICompanionFontWhisper"
+  )
+  self.used.ownFonts = true
+  return true
+end
+
+function Theme:FontSize()
+  local s = ns.db and ns.db.ui
+  local n = tonumber(s and s.fontSize) or FONT_DEFAULT
+  return math.max(FONT_MIN, math.min(FONT_MAX, math.floor(n + 0.5)))
+end
+
+function Theme:SetFontSize(size)
+  local s = uiSettings()
+  local clamped = math.max(FONT_MIN, math.min(FONT_MAX, math.floor((tonumber(size) or FONT_DEFAULT) + 0.5)))
+  s.fontSize = clamped
+  self:EnsureFonts(clamped)
+  self:EmitRefresh()
+  return clamped
+end
+
+function Theme:EnsureFonts(sizeOverride)
+  local size = sizeOverride or self:FontSize()
+  local duiFont = (self.mode == "daylight") and self:CallAPI("Font") or nil
+
+  local function buildFont(name, baseObj, delta, overrideFile)
+    local f = self.fonts[name]
+    if not f and CreateFont then
+      f = CreateFont("ForeverAICompanionFont" .. name)
+      self.fonts[name] = f
+    end
+    if not f then return nil end
+    local file, flags
+    if overrideFile then
+      file, flags = overrideFile, ""
+    elseif baseObj and baseObj.GetFont then
+      file, _, flags = baseObj:GetFont()
+    end
+    if file and f.SetFont then
+      pcall(f.SetFont, f, file, math.max(8, size + delta), flags or "")
+    end
+    return f
+  end
+
+  buildFont("Body", GameFontHighlight, 0, duiFont)
+  buildFont("Small", GameFontHighlightSmall, -2, duiFont)
+  buildFont("Title", GameFontNormalLarge, 3, duiFont)
+  buildFont("Whisper", GameFontHighlightSmall, -2, duiFont)
+  if self.mode == "blizzard" and self.hasDaylight then
+    self:ProtectFonts()
+  end
+  return self.fonts
+end
+
+function Theme:RefreshTokens()
+  local p = ns.Personas and ns.Personas:Current()
+  local pc = (p and p.colors) or {}
+  local t = self.tokens
+
+  -- Persona colors are reserved strictly for identity touches (rim, spinner, AI stripe).
+  t.persona = self.CopyColor(pc.accent or { 0.25, 0.80, 0.95, 1 })
+  t.personaUser = self.CopyColor(pc.user or { 0.09, 0.27, 0.34, 0.95 })
+  t.personaRing = self.CopyColor(pc.ring or t.persona)
+
+  if self.mode == "daylight" then
+    local inkT = self:CallAPI("Colors") or {}
+    local ar, ag, ab = self:CallAPI("Accent")
+    local cc = self:CallAPI("CardColors") or {}
+    t.mode = "daylight"
+    t.title = self.CopyColor(inkT.VALUE or { 1, 1, 1 })
+    t.text = self.CopyColor(inkT.TEXT or { 0.949, 0.933, 0.902 })
+    t.label = self.CopyColor(inkT.LABEL or { 0.76, 0.71, 0.62 })
+    t.off = self.CopyColor(inkT.OFF or { 0.55, 0.51, 0.45 })
+    t.accent = { ar or 1, ag or 0.82, ab or 0, 1 }
+    t.ok = self.CopyColor(inkT.GOOD or { 0.55, 0.85, 0.55, 1 })
+    t.warn = self.CopyColor(inkT.WARN or { 0.95, 0.72, 0.32, 1 })
+    t.bad = self.CopyColor(inkT.BAD or { 0.93, 0.36, 0.30, 1 })
+    t.card = self.CopyColor(cc.card or { 0.106, 0.106, 0.122, 1 })
+    t.cardEdge = self.CopyColor(cc.cardEdge or { 0.165, 0.165, 0.188, 1 })
+    t.side = self.CopyColor(cc.sidebar or { 0.063, 0.063, 0.071, 1 })
+    t.stage = self.CopyColor(cc.stage or { 0.055, 0.055, 0.063, 1 })
+    t.control = self.CopyColor(cc.control or { 0.133, 0.133, 0.153, 1 })
+    t.line = self.CopyColor(cc.line or { 1, 1, 1, 0.06 })
+    t.errorCard = { 0.22, 0.08, 0.08, 0.95 }
+    t.errorEdge = { t.bad[1], t.bad[2], t.bad[3], 0.85 }
+    t.cancelledCard = { t.card[1], t.card[2], t.card[3], 0.9 }
+    t.animate = (self:CallAPI("MotionOn") == true)
+  else
+    t.mode = "blizzard"
+    t.title = { 1, 0.82, 0, 1 }
+    t.text = { 1, 1, 1, 1 }
+    t.label = { 0.82, 0.80, 0.75, 1 }
+    t.off = { 0.55, 0.55, 0.55, 1 }
+    t.accent = { 1, 0.82, 0, 1 }
+    t.ok = { 0.25, 0.95, 0.30, 1 }
+    t.warn = { 1.00, 0.75, 0.20, 1 }
+    t.bad = { 0.95, 0.30, 0.25, 1 }
+    t.card = { 0.04, 0.04, 0.04, 0.72 }
+    t.cardEdge = { 0.45, 0.40, 0.33, 0.90 }
+    t.side = { 0, 0, 0, 0.38 }
+    t.stage = { 0, 0, 0, 0.38 }
+    t.control = { 0.12, 0.10, 0.08, 0.85 }
+    t.line = { 0.78, 0.64, 0.38, 0.35 }
+    t.errorCard = { 0.28, 0.06, 0.05, 0.92 }
+    t.errorEdge = { 0.80, 0.30, 0.25, 0.90 }
+    t.cancelledCard = { 0.05, 0.05, 0.05, 0.65 }
+    t.animate = false
+  end
+  return t
+end
+
+function Theme:OnRefresh(fn)
+  if type(fn) ~= "function" then return end
+  self.listeners[#self.listeners + 1] = fn
+end
+
+function Theme:EmitRefresh()
+  for _, fn in ipairs(self.listeners) do
+    pcall(fn, self)
+  end
+end
+
+function Theme:Init(force)
+  if self.initialized and not force then return self.mode end
+  self.initialized = true
+  self.want = self:WantMode()
+  self.api = self:DetectDaylightAPI()
+  self.hasDaylight = self.api ~= nil
+  self.me = self.api and self:CallAPI("For", ADDON_FOLDER) or nil
+  self.mode = self:EffectiveFor(self.want)
+  self.reloadNeeded = false
+
+  self:EnsureFonts()
+  self:RefreshTokens()
+
+  if self.mode == "blizzard" and self.hasDaylight then
+    self:ProtectFonts()
+  elseif self.mode == "daylight" and self.me and type(self.me.On) == "function" and not self.styleHooked then
+    self.styleHooked = true
+    self:CallMe("On", "StyleChanged", function()
+      Theme:EnsureFonts()
+      Theme:RefreshTokens()
+      Theme:EmitRefresh()
+    end)
+  end
+  return self.mode
+end
+
+function Theme:SetWantMode(mode)
+  if not self.initialized then self:Init() end
+  if not self.MODES[mode] then return self:WantMode(), false end
+  local s = uiSettings()
+  s.theme = mode
+  self.want = mode
+  self.reloadNeeded = (self:EffectiveFor(mode) ~= self.mode)
+  self:EmitRefresh()
+  return mode, self.reloadNeeded
+end
+
+function Theme:ModeLabel(mode)
+  if mode == "daylight" then return L.THEME_DAYLIGHT end
+  if mode == "blizzard" then return L.THEME_BLIZZARD end
+  return L.THEME_AUTO
+end
+
+-- Hardware-event ReloadUI prompt (ReloadUI is blocked inside C_Timer.After on 1.60.1).
+function Theme:PromptReload(targetMode)
+  if not self.initialized then self:Init() end
+  if not self.reloadPrompt then
+    local p = CreateFrame("Frame", "ForeverAICompanionReloadPrompt", UIParent, BACKDROP)
+    p:SetSize(330, 126)
+    p:SetPoint("CENTER", 0, 100)
+    p:SetFrameStrata("FULLSCREEN_DIALOG")
+    p:SetClampedToScreen(true)
+    p:EnableMouse(true)
+    if self.mode == "daylight" then
+      self:CallAPI("Skin", p, { window = true, borderPx = 2 })
+      local line = p:CreateTexture(nil, "ARTWORK")
+      line:SetHeight((self.api and self.api.LINE) or 2)
+      line:SetPoint("TOPLEFT", 6, -2)
+      line:SetPoint("TOPRIGHT", -6, -2)
+      self:CallAPI("PaintAccent", line, 0.7)
+    else
+      local bg = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+      bg:SetPoint("TOPLEFT", 4, -4)
+      bg:SetPoint("BOTTOMRIGHT", -4, 4)
+      bg:SetColorTexture(0.05, 0.04, 0.03, 0.96)
+      if p.SetBackdrop then
+        p:SetBackdrop({ edgeFile = self.TOOLTIP_EDGE, edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+        p:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.95)
+      end
+    end
+
+    local title = self:CreateText(p, "head", self.tokens.title)
+    title:SetPoint("TOPLEFT", 16, -14)
+    title:SetPoint("TOPRIGHT", -16, -14)
+    title:SetText(L.THEME_RELOAD_TITLE)
+
+    local body = self:CreateText(p, "body", self.tokens.text)
+    body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    body:SetPoint("TOPRIGHT", -16, -38)
+    body:SetWordWrap(true)
+    p.body = body
+
+    local reloadBtn = self:CreateButton(p, L.THEME_RELOAD_BTN, 110, 24, true)
+    reloadBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+    reloadBtn:SetScript("OnClick", function()
+      p:Hide()
+      if ReloadUI then ReloadUI() end
+    end)
+
+    local laterBtn = self:CreateButton(p, L.THEME_RELOAD_LATER, 86, 24, false)
+    laterBtn:SetPoint("RIGHT", reloadBtn, "LEFT", -8, 0)
+    laterBtn:SetScript("OnClick", function() p:Hide() end)
+
+    p.reloadBtn = reloadBtn
+    p.laterBtn = laterBtn
+    p:Hide()
+    self.reloadPrompt = p
+  end
+  local f = self.reloadPrompt
+  local label = self:ModeLabel(targetMode or self:WantMode())
+  f.body:SetText(string.format(L.THEME_RELOAD_TEXT, label))
+  f:Show()
+  return f
+end
+
+-- Template probing -------------------------------------------------------------
+
+function Theme:HasTemplate(name, kind, marker)
+  local cached = self.tplCache[name]
+  if cached ~= nil then return cached end
+  local yes
+  if C_XMLUtil and C_XMLUtil.GetTemplateInfo then
+    local ok, info = pcall(C_XMLUtil.GetTemplateInfo, name)
+    if ok then yes = info ~= nil end
+  end
+  if yes == nil then
+    local ok, f = pcall(CreateFrame, kind or "Frame", nil, UIParent, name)
+    if ok and f then
+      f:Hide()
+      if marker == nil then
+        yes = true
+      elseif marker == "SetBackdrop" then
+        yes = type(f[marker]) == "function"
+      else
+        yes = type(f[marker]) == "table"
+      end
+    else
+      yes = false
+    end
+  end
+  self.tplCache[name] = yes
+  return yes
+end
+
+-- Widget factories -------------------------------------------------------------
+
+local BLIZZ_FONT = {
+  title = "GameFontNormalLarge",
+  head = "GameFontNormal",
+  body = "GameFontHighlight",
+  small = "GameFontHighlightSmall",
+  tiny = "GameFontDisableSmall",
+}
+
+function Theme:CreateText(parent, role, c)
+  if not self.initialized then self:Init() end
+  local fs
+  if self.mode == "daylight" then
+    fs = self:CallAPI("Text", parent, role or "body")
+  end
+  if not fs then
+    fs = parent:CreateFontString(nil, "OVERLAY", BLIZZ_FONT[role] or "GameFontHighlight")
+  end
+  if fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+  if c then self.Ink(fs, c) end
+  return fs
+end
+
+function Theme:CreateButton(parent, label, w, h, primary)
+  if not self.initialized then self:Init() end
+  local b
+  if self.mode == "daylight" then
+    b = self:CallAPI("Button", parent, label, h or 24)
+    if b and primary then self:CallAPI("MainButton", b, true) end
+  end
+  if not b then
+    b = CreateFrame("Button", nil, parent, self:HasTemplate("UIPanelButtonTemplate", "Button", "Left") and "UIPanelButtonTemplate" or nil)
+    if b.SetText then b:SetText(label) end
+  end
+  if w and h and b.SetSize then b:SetSize(w, h) end
+  return b
+end
+
+function Theme:CreateCloseButton(parent, onClick)
+  if not self.initialized then self:Init() end
+  local b
+  if self.mode == "daylight" then
+    b = self:CallAPI("Close", parent, onClick)
+  end
+  if not b then
+    b = CreateFrame("Button", nil, parent, self:HasTemplate("UIPanelCloseButton", "Button", nil) and "UIPanelCloseButton" or nil)
+    if onClick then b:SetScript("OnClick", onClick) end
+  end
+  return b
+end
+
+-- kind: "gear" | "collapse" | "expand" | "chats"
+function Theme:CreateToolButton(parent, kind, tip, onClick)
+  if not self.initialized then self:Init() end
+  if self.mode == "daylight" and (kind == "gear" or kind == "collapse" or kind == "expand") then
+    local file = kind == "gear" and "gear-small.png" or "ui-chevron.png"
+    local b = self:CallAPI("IconButton", parent, file, tip, onClick, 22)
+    if b then
+      if kind ~= "gear" and b.icon and b.icon.SetRotation then
+        pcall(b.icon.SetRotation, b.icon, kind == "collapse" and 0 or math.pi)
+      end
+      return b
+    end
+  end
+  local label = kind == "gear" and L.TINKER_TITLE
+    or kind == "collapse" and L.HUD_COLLAPSE
+    or kind == "expand" and L.HUD_EXPAND
+    or L.CHATS
+  local w = kind == "gear" and 74 or (kind == "chats" and 58 or 56)
+  local b = self:CreateButton(parent, label, w, 20, false)
+  if onClick then b:SetScript("OnClick", onClick) end
+  if tip then
+    b:SetScript("OnEnter", function(s)
+      if not GameTooltip then return end
+      GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+      GameTooltip:AddLine(tip)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  end
+  return b
+end
+
+function Theme:CreateInput(parent, hint, name)
+  if not self.initialized then self:Init() end
+  local e
+  if self.mode == "daylight" then
+    e = self:CallAPI("Input", parent, { hint = hint })
+  end
+  if not e then
+    if self:HasTemplate("InputBoxTemplate", "EditBox", "Left") then
+      e = CreateFrame("EditBox", name, parent, "InputBoxTemplate")
+      self.used.input = "InputBoxTemplate"
+    else
+      e = CreateFrame("EditBox", name, parent, BACKDROP)
+      if e.SetBackdrop then
+        e:SetBackdrop({
+          bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+          edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        e:SetBackdropColor(0, 0, 0, 0.65)
+        e:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+      end
+      if e.SetFontObject and (self.fonts.Body or ChatFontNormal) then
+        e:SetFontObject(self.fonts.Body or ChatFontNormal)
+      end
+      if e.SetTextInsets then e:SetTextInsets(8, 8, 0, 0) end
+      self.used.input = "backdrop"
+    end
+    local h = e:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    h:SetPoint("LEFT", 6, 0)
+    h:SetText(hint or "")
+    e.placeholder = h
+    e:HookScript("OnTextChanged", function(s) h:SetShown((s:GetText() or "") == "") end)
+    e:HookScript("OnEditFocusGained", function() h:Hide() end)
+    e:HookScript("OnEditFocusLost", function(s) h:SetShown((s:GetText() or "") == "") end)
+  elseif type(e.placeholder) ~= "table" then
+    local h = (type(e.hint) == "table" and e.hint) or nil
+    if not h then
+      h = e:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+      h:SetPoint("LEFT", 8, 0)
+      h:SetText(hint or "")
+      e:HookScript("OnTextChanged", function(s) h:SetShown((s:GetText() or "") == "") end)
+    end
+    e.placeholder = h
+  end
+  if e.SetAutoFocus then e:SetAutoFocus(false) end
+  if e.SetMaxLetters then e:SetMaxLetters(1000) end
+  return e
+end
+
+function Theme:CreateScroll(parent, name)
+  if not self.initialized then self:Init() end
+  local sf
+  if self.mode == "daylight" then
+    sf = CreateFrame("ScrollFrame", name, parent)
+    sf.bar = self:CallAPI("Scroll", sf, { x = 4 })
+    self.used.scroll = sf.bar and "DaylightUI.API.Scroll" or "bare"
+  else
+    for _, tpl in ipairs({ "ScrollFrameTemplate", "UIPanelScrollFrameTemplate" }) do
+      if self:HasTemplate(tpl, "ScrollFrame", "ScrollBar") then
+        local ok, made = pcall(CreateFrame, "ScrollFrame", name, parent, tpl)
+        if ok and made then
+          sf = made
+          self.used.scroll = tpl
+          break
+        end
+      end
+    end
+    if not sf then
+      sf = CreateFrame("ScrollFrame", name, parent)
+      self.used.scroll = "bare"
+    end
+  end
+  local child = CreateFrame("Frame", nil, sf)
+  child:SetSize(1, 1)
+  sf:SetScrollChild(child)
+  sf.child = child
+  if type(sf.bar) ~= "table" and type(sf.ScrollBar) ~= "table" then
+    sf:EnableMouseWheel(true)
+    sf:SetScript("OnMouseWheel", function(s, delta)
+      local range = s:GetVerticalScrollRange() or 0
+      local cur = s:GetVerticalScroll() or 0
+      s:SetVerticalScroll(math.max(0, math.min(range, cur - delta * 40)))
+    end)
+  end
+  return sf
+end
+
+function Theme:CreateWell(frame, kind)
+  if not self.initialized then self:Init() end
+  local t = self.tokens
+  if self.mode == "daylight" then
+    frame.wellBg = type(frame.wellBg) == "table" and frame.wellBg or frame:CreateTexture(nil, "BACKGROUND")
+    frame.wellBg:SetAllPoints()
+    self.PaintColor(frame.wellBg, kind == "side" and t.side or t.stage)
+    return
+  end
+  if self:HasTemplate("InsetFrameTemplate", "Frame", "Bg") and type(frame.wellInset) ~= "table" then
+    local inset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    inset:SetPoint("TOPLEFT", -3, 3)
+    inset:SetPoint("BOTTOMRIGHT", 3, -3)
+    inset:SetFrameLevel(math.max(0, (frame:GetFrameLevel() or 1) - 1))
+    frame.wellInset = inset
+    self.used.well = "InsetFrameTemplate"
+  elseif frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+      edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    frame:SetBackdropColor(0, 0, 0, 0.45)
+    frame:SetBackdropBorderColor(0.45, 0.40, 0.33, 0.9)
+    self.used.well = "backdrop"
+  end
+end
+
+-- Styles a card: kind = "ai" | "user" | "error" | "cancelled" | "bubble" | "chooser"
+function Theme:StyleCard(frame, kind, personaOverride)
+  if not self.initialized then self:Init() end
+  local t = self.tokens
+  local pColor = (type(personaOverride) == "table" and type(personaOverride.colors) == "table" and personaOverride.colors.accent) or t.persona
+  if self.mode == "daylight" then
+    if kind == "bubble" then
+      self:CallAPI("Skin", frame, { window = true, borderPx = 2 })
+      if type(frame.topAccent) ~= "table" then
+        local line = frame:CreateTexture(nil, "ARTWORK")
+        line:SetHeight((self.api and self.api.LINE) or 2)
+        line:SetPoint("TOPLEFT", 6, -2)
+        line:SetPoint("TOPRIGHT", -6, -2)
+        frame.topAccent = line
+      end
+      self:CallAPI("PaintAccent", frame.topAccent, 0.7)
+      return
+    end
+    frame.bg = type(frame.bg) == "table" and frame.bg or frame:CreateTexture(nil, "BACKGROUND")
+    frame.bg:SetAllPoints()
+    local bg = t.card
+    local edge = t.cardEdge
+    if kind == "user" then
+      bg = {
+        t.card[1] * 0.75 + pColor[1] * 0.25,
+        t.card[2] * 0.75 + pColor[2] * 0.25,
+        t.card[3] * 0.75 + pColor[3] * 0.25,
+        1,
+      }
+    elseif kind == "error" then
+      bg, edge = t.errorCard, t.errorEdge
+    elseif kind == "cancelled" then
+      bg = t.cancelledCard
+    end
+    self.PaintColor(frame.bg, bg)
+    self.Outline(frame, edge)
+    frame.stripe = type(frame.stripe) == "table" and frame.stripe or frame:CreateTexture(nil, "ARTWORK")
+    frame.stripe:ClearAllPoints()
+    if kind == "chooser" then
+      frame.stripe:SetPoint("TOPLEFT", 1, -1)
+      frame.stripe:SetPoint("TOPRIGHT", -1, -1)
+      frame.stripe:SetHeight(3)
+      self.PaintColor(frame.stripe, pColor, 0.85)
+      frame.stripe:Show()
+    elseif kind == "ai" then
+      frame.stripe:SetPoint("TOPLEFT", 1, -1)
+      frame.stripe:SetPoint("BOTTOMLEFT", 1, 1)
+      frame.stripe:SetWidth(2)
+      self.PaintColor(frame.stripe, pColor, 0.75)
+      frame.stripe:Show()
+    else
+      frame.stripe:SetPoint("TOPLEFT", 1, -1)
+      frame.stripe:SetSize(1, 1)
+      frame.stripe:Hide()
+    end
+    return
+  end
+
+  -- Blizzard mode
+  if kind == "bubble" and frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = self.TOOLTIP_EDGE,
+      tile = true, tileSize = 16, edgeSize = 16,
+      insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    frame:SetBackdropColor(0.05, 0.04, 0.03, 0.94)
+    local ok = personaOverride ~= false
+    if ok then
+      frame:SetBackdropBorderColor(0.85, 0.70, 0.35, 0.95)
+    else
+      frame:SetBackdropBorderColor(0.90, 0.25, 0.20, 0.95)
+    end
+    return
+  end
+
+  if frame.SetBackdrop then
+    frame:SetBackdrop({
+      bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+      edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    local bg = t.card
+    local edge = t.cardEdge
+    if kind == "user" then
+      bg = t.personaUser
+      edge = pColor
+    elseif kind == "error" then
+      bg, edge = t.errorCard, t.errorEdge
+    elseif kind == "cancelled" then
+      bg = t.cancelledCard
+    elseif kind == "chooser" then
+      edge = { 0.78, 0.64, 0.38, 0.95 }
+    end
+    frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+    frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], kind == "user" and 0.65 or (edge[4] or 1))
+  end
+
+  if kind == "ai" or kind == "chooser" then
+    frame.stripe = type(frame.stripe) == "table" and frame.stripe or frame:CreateTexture(nil, "ARTWORK")
+    frame.stripe:ClearAllPoints()
+    if kind == "chooser" then
+      frame.stripe:SetPoint("TOPLEFT", 4, -4)
+      frame.stripe:SetPoint("TOPRIGHT", -4, -4)
+      frame.stripe:SetHeight(3)
+      self.PaintColor(frame.stripe, pColor, 0.9)
+    else
+      frame.stripe:SetPoint("TOPLEFT", 3, -3)
+      frame.stripe:SetPoint("BOTTOMLEFT", 3, 3)
+      frame.stripe:SetWidth(2)
+      self.PaintColor(frame.stripe, pColor, 0.8)
+    end
+    frame.stripe:Show()
+  elseif type(frame.stripe) == "table" then
+    frame.stripe:Hide()
+  end
+end
+
+-- Round portrait button using TempPortraitAlphaMask (never SetPortraitToTexture).
+function Theme:CreatePortrait(parent, size, opts)
+  if not self.initialized then self:Init() end
+  size = size or 40
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(size, size)
+  if self.mode == "daylight" then
+    local rim = b:CreateTexture(nil, "BACKGROUND")
+    rim:SetPoint("TOPLEFT", -2, 2)
+    rim:SetPoint("BOTTOMRIGHT", 2, -2)
+    self.PaintColor(rim, self.tokens.persona, 0.75)
+    self.MaskCircle(b, rim)
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    self.MaskCircle(b, icon)
+    b.icon, b.rim = icon, rim
+  else
+    local disc = b:CreateTexture(nil, "BACKGROUND")
+    disc:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    disc:SetSize(size * 0.88, size * 0.88)
+    disc:SetPoint("CENTER", 0, 0)
+    disc:SetVertexColor(0.04, 0.04, 0.04, 1)
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(size * 0.76, size * 0.76)
+    icon:SetPoint("CENTER", 0, 0)
+    self.MaskCircle(b, icon)
+    local ring = b:CreateTexture(nil, "OVERLAY")
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    ring:SetSize(size * 1.92, size * 1.92)
+    ring:SetPoint("TOPLEFT", -size * 0.12, size * 0.12)
+    b.icon, b.ring, b.disc = icon, ring, disc
+  end
+  local p = (opts and opts.persona) or (ns.Personas and ns.Personas:Current())
+  if p and ns.Personas and ns.Personas.SetPortrait then
+    ns.Personas.SetPortrait(b.icon, p)
+  end
+  return b
+end
+
+function Theme:CreateSpinner(parent, size)
+  if not self.initialized then self:Init() end
+  size = size or 12
+  local t
+  if self.mode == "daylight" then
+    t = self:CallAPI("Icon", parent, "gear-small.png", size, self.tokens.persona)
+  end
+  if not t then
+    t = parent:CreateTexture(nil, "ARTWORK")
+    t:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
+    t:SetSize(size, size)
+    t:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+    if t.SetVertexColor and self.tokens.persona then
+      local c = self.tokens.persona
+      t:SetVertexColor(c[1], c[2], c[3], 1)
+    end
+    self.MaskCircle(parent, t)
+  end
+  self.spinners[t] = true
+  return t
+end
+
+function Theme:CreateStatusBar(parent)
+  if not self.initialized then self:Init() end
+  local bar
+  if self.mode == "daylight" then
+    bar = self:CallAPI("ProgressBar", parent, 6)
+    if bar then self:CallAPI("BarAccent", bar, 1) end
+  end
+  if not bar then
+    bar = CreateFrame("StatusBar", nil, parent)
+    if bar.SetStatusBarTexture then pcall(bar.SetStatusBarTexture, bar, "Interface\\TargetingFrame\\UI-StatusBar") end
+    if bar.SetStatusBarColor then pcall(bar.SetStatusBarColor, bar, 0.12, 0.85, 0.16) end
+    bar:SetHeight(8)
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.65)
+    bar.bg = bg
+  end
+  if bar.SetMinMaxValues then bar:SetMinMaxValues(0, 1) end
+  return bar
+end
+
+function Theme:CreateGrip(frame)
+  if not self.initialized then self:Init() end
+  if self.mode == "daylight" then
+    local g = self:CallAPI("Grip", frame, { minW = 580, minH = 420 })
+    if g then
+      self.used.grip = "DaylightUI.API.Grip"
+      return g
+    end
+  end
+  local g = CreateFrame("Button", nil, frame)
+  g:SetSize(16, 16)
+  g:SetPoint("BOTTOMRIGHT", -6, 6)
+  g:SetFrameLevel((frame:GetFrameLevel() or 1) + 12)
+  g:SetNormalTexture(self.GRIP_ART .. "-Up")
+  g:SetHighlightTexture(self.GRIP_ART .. "-Highlight")
+  g:SetPushedTexture(self.GRIP_ART .. "-Down")
+  self.used.grip = "blizzard"
+  return g
+end
+
+function Theme:CreatePill(parent, label, iconPath)
+  if not self.initialized then self:Init() end
+  local pill
+  if self.mode == "daylight" then
+    pill = self:CallAPI("Chip", parent, label or "")
+  end
+  if not pill then
+    pill = CreateFrame("Frame", nil, parent, BACKDROP)
+    if pill.SetBackdrop then
+      pill:SetBackdrop({
+        bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+        edgeSize = 8, insets = { left = 2, right = 2, top = 2, bottom = 2 },
+      })
+      pill:SetBackdropColor(0, 0, 0, 0.52)
+      pill:SetBackdropBorderColor(0.55, 0.48, 0.34, 0.85)
+    end
+    local icon = pill:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(12, 12)
+    icon:SetPoint("LEFT", 4, 0)
+    if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    pill.icon = icon
+    local fs = self:CreateText(pill, "tiny", self.tokens.label)
+    fs:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+    pill.text = fs
+  elseif type(pill.icon) ~= "table" then
+    local icon = pill:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(12, 12)
+    icon:SetPoint("LEFT", 4, 0)
+    pill.icon = icon
+  end
+  if pill.EnableMouse then pill:EnableMouse(false) end -- display-only
+  if type(pill.text) == "table" and pill.text.SetText then pill.text:SetText(label or "") end
+  if type(pill.icon) == "table" and iconPath then pill.icon:SetTexture(iconPath) end
+  return pill
+end
+
+function Theme:CreateChip(parent, label, onClick)
+  if not self.initialized then self:Init() end
+  local chip
+  if self.mode == "daylight" then
+    chip = self:CallAPI("Chip", parent, label or "")
+  end
+  if not chip then
+    chip = CreateFrame("Button", nil, parent, BACKDROP)
+    if chip.SetBackdrop then
+      chip:SetBackdrop({
+        bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+        edgeSize = 10, insets = { left = 2, right = 2, top = 2, bottom = 2 },
+      })
+      chip:SetBackdropColor(0.08, 0.06, 0.02, 0.78)
+      chip:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.82)
+    end
+    local icon = chip:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\GossipFrame\\GossipGossipIcon")
+    icon:SetSize(13, 13)
+    icon:SetPoint("LEFT", 5, 0)
+    chip.icon = icon
+    local fs = self:CreateText(chip, "small", self.tokens.title)
+    fs:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+    chip.text = fs
+    local hl = chip:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetTexture(self.ROW_HIGHLIGHT)
+    if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+    hl:SetAllPoints()
+    hl:SetVertexColor(1, 0.82, 0.3, 0.35)
+  end
+  if type(chip.text) == "table" and chip.text.SetText then chip.text:SetText(label or "") end
+  if onClick then chip:SetScript("OnClick", onClick) end
+  return chip
+end
+
+function Theme:CreateWindowShell(name, w, h, onClose)
+  if not self.initialized then self:Init() end
+  local p = ns.Personas and ns.Personas:Current() or { fullName = "Fizzi Sparkwrench" }
+
+  if self.mode == "daylight" then
+    local f = CreateFrame("Frame", name, UIParent)
+    f:SetSize(w, h)
+    self:CallAPI("Skin", f, { window = true })
+    f:HookScript("OnSizeChanged", function(s) Theme:CallAPI("Skin", s, { window = true }) end)
+    local line = f:CreateTexture(nil, "ARTWORK")
+    line:SetHeight((self.api and self.api.LINE) or 2)
+    line:SetPoint("TOPLEFT", 6, -2)
+    line:SetPoint("TOPRIGHT", -6, -2)
+    self:CallAPI("PaintAccent", line, 0.7)
+    f.topAccentLine = line
+
+    local pb = self:CreatePortrait(f, 40)
+    pb:SetPoint("TOPLEFT", 16, -8)
+    f.portraitBtn, f.portraitTex = pb, pb.icon
+
+    f.titleFS = self:CreateText(f, "title", self.tokens.title)
+    f.titleFS:SetPoint("TOPLEFT", pb, "TOPRIGHT", 10, -2)
+    f.titleFS:SetText(p.fullName or p.name or "")
+
+    f.sub = self:CreateText(f, "small", self.tokens.label)
+    f.sub:SetPoint("TOPLEFT", f.titleFS, "BOTTOMLEFT", 0, -4)
+
+    f.closeBtn = self:CreateCloseButton(f, onClose)
+    if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -9, -15) end
+
+    local rule = self:CallAPI("Rule", f)
+    if not rule then
+      rule = f:CreateTexture(nil, "ARTWORK")
+      rule:SetHeight(1)
+      self.PaintColor(rule, self.tokens.line)
+    end
+    rule:SetPoint("TOPLEFT", 1, -56)
+    rule:SetPoint("TOPRIGHT", -1, -56)
+    f.rule = rule
+
+    f.grip = self:CreateGrip(f)
+    f.headerH, f.padL, f.padR, f.padB = 57, 8, -8, 8
+    f.shellType = "DaylightUI.API.Skin"
+    self.used.window = f.shellType
+    return f
+  end
+
+  -- Blizzard mode: genuine ButtonFrameTemplate / PortraitFrameTemplate when available.
+  local f, usedTpl
+  for _, tpl in ipairs({ "ButtonFrameTemplate", "PortraitFrameTemplate" }) do
+    if self:HasTemplate(tpl, "Frame", "CloseButton") then
+      local ok, made = pcall(CreateFrame, "Frame", name, UIParent, tpl)
+      if ok and made and (type(made.CloseButton) == "table" or type(made.NineSlice) == "table" or type(made.Inset) == "table") then
+        f, usedTpl = made, tpl
+        break
+      end
+    end
+  end
+
+  if f then
+    f:SetSize(w, h)
+    if type(f.Inset) == "table" and f.Inset.Hide then f.Inset:Hide() end
+    if usedTpl == "ButtonFrameTemplate" and ButtonFrameTemplate_HideButtonBar then
+      pcall(ButtonFrameTemplate_HideButtonBar, f)
+    end
+    local tex
+    if f.GetPortrait then
+      local ok, t = pcall(f.GetPortrait, f)
+      if ok and type(t) == "table" then tex = t end
+    end
+    if not tex then
+      local pc = type(f.PortraitContainer) == "table" and f.PortraitContainer
+      tex = (pc and type(pc.portrait) == "table" and pc.portrait) or (type(f.portrait) == "table" and f.portrait) or nil
+    end
+    local pb = CreateFrame("Button", nil, f)
+    if tex then
+      self.MaskCircle((tex.GetParent and tex:GetParent()) or f, tex)
+      if ns.Personas and ns.Personas.SetPortrait then ns.Personas.SetPortrait(tex, p) end
+      pb:SetAllPoints(tex)
+      f.portraitTex = tex
+    else
+      local own = self:CreatePortrait(f, 56)
+      own:SetPoint("TOPLEFT", -6, 8)
+      pb:SetAllPoints(own)
+      f.portraitTex = own.icon
+    end
+    pb:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+    f.portraitBtn = pb
+
+    local titleObj = (type(f.TitleText) == "table" and f.TitleText)
+      or (type(f.TitleContainer) == "table" and type(f.TitleContainer.TitleText) == "table" and f.TitleContainer.TitleText)
+      or nil
+    if f.SetTitle then
+      pcall(f.SetTitle, f, p.fullName or p.name or "")
+    elseif titleObj then
+      titleObj:SetText(p.fullName or p.name or "")
+    end
+    if not titleObj then
+      titleObj = self:CreateText(f, "title", self.tokens.title)
+      titleObj:SetPoint("TOPLEFT", 64, -14)
+      titleObj:SetText(p.fullName or p.name or "")
+    end
+    f.titleFS = titleObj
+    f.closeBtn = (type(f.CloseButton) == "table" and f.CloseButton) or self:CreateCloseButton(f, onClose)
+    if f.closeBtn and onClose then f.closeBtn:SetScript("OnClick", onClose) end
+    f.sub = self:CreateText(f, "small", self.tokens.label)
+    f.sub:SetPoint("TOPLEFT", 64, -32)
+    f.grip = self:CreateGrip(f)
+    f.headerH, f.padL, f.padR, f.padB = 58, 10, -10, 10
+    f.shellType = usedTpl
+    self.used.window = usedTpl
+    return f
+  end
+
+  -- Fallback Blizzard dialog chrome when portrait templates are unavailable (e.g., headless tests).
+  f = CreateFrame("Frame", name, UIParent, BACKDROP)
+  f:SetSize(w, h)
+  local base = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+  base:SetPoint("TOPLEFT", 6, -6)
+  base:SetPoint("BOTTOMRIGHT", -6, 6)
+  base:SetColorTexture(0.06, 0.055, 0.05, 0.97)
+  if fileExists(self.ROCK) then
+    local rock = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+    rock:SetPoint("TOPLEFT", 6, -6)
+    rock:SetPoint("BOTTOMRIGHT", -6, 6)
+    rock:SetTexture(self.ROCK, "REPEAT", "REPEAT")
+    if rock.SetHorizTile then rock:SetHorizTile(true); rock:SetVertTile(true) end
+    rock:SetVertexColor(0.55, 0.55, 0.55, 1)
+  end
+  if f.SetBackdrop then
+    local edge = fileExists(self.DIALOG_BORDER) and self.DIALOG_BORDER or self.DIALOG_BORDER_ALT
+    f:SetBackdrop({ edgeFile = edge, edgeSize = 26, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+  end
+  local pb = self:CreatePortrait(f, 58)
+  pb:SetPoint("TOPLEFT", -8, 10)
+  pb:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+  f.portraitBtn, f.portraitTex = pb, pb.icon
+  f.titleFS = self:CreateText(f, "title", self.tokens.title)
+  f.titleFS:SetPoint("TOPLEFT", 64, -14)
+  f.titleFS:SetText(p.fullName or p.name or "")
+  f.sub = self:CreateText(f, "small", self.tokens.label)
+  f.sub:SetPoint("TOPLEFT", f.titleFS, "BOTTOMLEFT", 0, -4)
+  f.closeBtn = self:CreateCloseButton(f, onClose)
+  if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -4, -4) end
+  f.grip = self:CreateGrip(f)
+  f.headerH, f.padL, f.padR, f.padB = 58, 12, -12, 12
+  f.shellType = "blizzard-fallback"
+  self.used.window = f.shellType
+  return f
+end
+
+function Theme:CreateDialogShell(name, w, h, onClose)
+  if not self.initialized then self:Init() end
+  local f = CreateFrame("Frame", name, UIParent, BACKDROP)
+  f:SetSize(w, h)
+  if self.mode == "daylight" then
+    self:CallAPI("Skin", f, { window = true })
+    local line = f:CreateTexture(nil, "ARTWORK")
+    line:SetHeight((self.api and self.api.LINE) or 2)
+    line:SetPoint("TOPLEFT", 6, -2)
+    line:SetPoint("TOPRIGHT", -6, -2)
+    self:CallAPI("PaintAccent", line, 0.7)
+    f.closeBtn = self:CreateCloseButton(f, onClose)
+    if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -8, -10) end
+  else
+    local base = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+    base:SetPoint("TOPLEFT", 6, -6)
+    base:SetPoint("BOTTOMRIGHT", -6, 6)
+    base:SetColorTexture(0.06, 0.055, 0.05, 0.97)
+    if f.SetBackdrop then
+      local edge = fileExists(self.DIALOG_BORDER) and self.DIALOG_BORDER or self.DIALOG_BORDER_ALT
+      f:SetBackdrop({ edgeFile = edge, edgeSize = 26, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+    end
+    f.closeBtn = self:CreateCloseButton(f, onClose)
+    if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -3, -3) end
+  end
+  f.title = self:CreateText(f, "head", self.tokens.title)
+  f.title:SetPoint("TOPLEFT", 16, -14)
+  return f
+end
+
+-- Flat context menu (MenuUtil on Blizzard / API.Menu on DaylightUI; NEVER EasyMenu).
+function Theme:OpenMenu(owner, title, items, onPick)
+  if not self.initialized then self:Init() end
+  local keys, values = {}, {}
+  for _, item in ipairs(items or {}) do
+    keys[#keys + 1] = item.key
+    values[item.key] = item.label
+  end
+  if self.mode == "daylight" and self.api and type(self.api.Menu) == "function" then
+    self.used.menu = "DaylightUI.API.Menu"
+    self:CallAPI("Menu", owner, keys, values, nil, onPick, 240)
+    return "DaylightUI.API.Menu"
+  end
+  if MenuUtil and type(MenuUtil.CreateContextMenu) == "function" then
+    local ok = pcall(MenuUtil.CreateContextMenu, owner, function(_, root)
+      if root and root.CreateTitle and title then root:CreateTitle(title) end
+      for _, item in ipairs(items or {}) do
+        if root and root.CreateButton then
+          local k = item.key
+          root:CreateButton(item.label, function()
+            if onPick then onPick(k) end
+          end)
+        end
+      end
+    end)
+    if ok then
+      self.used.menu = "MenuUtil"
+      return "MenuUtil"
+    end
+  end
+  -- Lightweight flat fallback menu when neither API.Menu nor MenuUtil is available.
+  if self.fallbackMenu and self.fallbackMenu:IsShown() and self.fallbackMenu.owner == owner then
+    self.fallbackMenu:Hide()
+    return "fallback"
+  end
+  local m = self.fallbackMenu
+  if not m then
+    m = CreateFrame("Frame", "ForeverAICompanionFlatMenu", UIParent, BACKDROP)
+    m:SetFrameStrata("FULLSCREEN_DIALOG")
+    m:SetClampedToScreen(true)
+    m.rows = {}
+    self.fallbackMenu = m
+  end
+  m.owner = owner
+  if m.SetBackdrop then
+    m:SetBackdrop({
+      bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+      edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    m:SetBackdropColor(0.06, 0.06, 0.07, 0.96)
+    m:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+  end
+  local y = -8
+  for i, item in ipairs(items or {}) do
+    local btn = m.rows[i]
+    if not btn then
+      btn = CreateFrame("Button", nil, m)
+      btn:SetHeight(20)
+      btn.text = self:CreateText(btn, "small", self.tokens.text)
+      btn.text:SetPoint("LEFT", 8, 0)
+      btn.text:SetPoint("RIGHT", -8, 0)
+      local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+      hl:SetAllPoints()
+      hl:SetColorTexture(1, 0.82, 0.3, 0.18)
+      m.rows[i] = btn
+    end
+    btn:ClearAllPoints()
+    btn:SetPoint("TOPLEFT", 6, y)
+    btn:SetPoint("TOPRIGHT", -6, y)
+    btn.text:SetText(item.label)
+    local k = item.key
+    btn:SetScript("OnClick", function()
+      m:Hide()
+      if onPick then onPick(k) end
+    end)
+    btn:Show()
+    y = y - 22
+  end
+  for i = #(items or {}) + 1, #m.rows do m.rows[i]:Hide() end
+  m:SetSize(230, math.max(32, -y + 6))
+  m:ClearAllPoints()
+  if owner then
+    m:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -2)
+  else
+    m:SetPoint("CENTER")
+  end
+  m:Show()
+  self.used.menu = "fallback"
+  return "fallback"
+end
+
+-- Motion & animations ----------------------------------------------------------
+
+function Theme:Fade(region, toAlpha, dur)
+  if not region then return end
+  if self.mode == "daylight" and self.api and type(self.api.Fade) == "function" then
+    self:CallAPI("Fade", region, toAlpha, dur or "SLOW")
+    return
+  end
+  if self.mode == "blizzard" or not self.tokens.animate then
+    if region.SetAlpha then region:SetAlpha(toAlpha) end
+    self.fades[region] = nil
+    return
+  end
+  local from = (region.GetAlpha and region:GetAlpha()) or 1
+  self.fades[region] = { from = from, to = toAlpha, t0 = GetTime and GetTime() or 0, dur = tonumber(dur) or 0.35 }
+end
+
+function Theme:TickSpinners(elapsed)
+  if not next(self.spinners) then return end
+  self.spinAngle = ((self.spinAngle or 0) - (elapsed or 0) * 3) % (math.pi * 2)
+  for tex in pairs(self.spinners) do
+    local visible = (not tex.IsVisible) or tex:IsVisible()
+    if visible and tex.SetRotation then
+      pcall(tex.SetRotation, tex, self.spinAngle)
+    end
+  end
+end
+
+function Theme:TickFades()
+  if not next(self.fades) then return end
+  local now = GetTime and GetTime() or 0
+  for region, fd in pairs(self.fades) do
+    local k = fd.dur > 0 and math.min(1, math.max(0, (now - fd.t0) / fd.dur)) or 1
+    if region.SetAlpha then region:SetAlpha(fd.from + (fd.to - fd.from) * k) end
+    if k >= 1 then self.fades[region] = nil end
+  end
+end
+
+-- DaylightUI coexistence seams -------------------------------------------------
+
+function Theme:RegisterMover(frame, key, label, defaultPoint)
+  if not self.initialized then self:Init() end
+  if not (self.hasDaylight and self.me and type(self.me.RegisterMover) == "function") then
+    return false
+  end
+  local ok = self:CallMe("RegisterMover", frame, key, label, defaultPoint)
+  if ok then self.used.mover = "me.RegisterMover" end
+  return ok and true or false
+end
+
+function Theme:SaveMover(key)
+  if not (self.hasDaylight and self.me and type(self.me.SaveMover) == "function") then
+    return false
+  end
+  self:CallMe("SaveMover", key)
+  return true
+end
+
+function Theme:RegisterDataText(key, def)
+  if not self.initialized then self:Init() end
+  if not (self.hasDaylight and self.me and type(self.me.AddDataText) == "function") then
+    return false
+  end
+  self:CallMe("AddDataText", key, def)
+  return true
+end
+
+function Theme:GetDaylightFrame(name)
+  if not self.initialized then self:Init() end
+  if not (self.hasDaylight and self.api) then return nil end
+  return self:CallAPI("GetFrame", name)
+end
+
+function Theme:IsSuppressedOverlay()
+  if not self.hasDaylight or not self.api then return false end
+  if self:CallAPI("IsSetupShown") == true then return true end
+  if self:CallAPI("IsAfkScreen") == true then return true end
+  return false
+end
+
+function Theme:StatusSummary()
+  if not self.initialized then self:Init() end
+  local apiVer = self.api and string.format("%d.%d", self.api.major or 0, self.api.minor or 0) or "absent"
+  return string.format("theme=%s->%s (DaylightUI API %s)", tostring(self.want), tostring(self.mode), apiVer)
+end
