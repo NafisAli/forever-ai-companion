@@ -444,6 +444,7 @@ export async function askClaudeCode(engine, cfg, system, messages, req = {}, opt
         compactor: opts.compactor || null,
         wowMcp: opts.wowMcp || null,
         almanac: opts.almanac || null,
+        memory: opts.memory || null,
         provider: 'claude-code',
         cfg,
         messages,

@@ -18,6 +18,7 @@ import { createAcpEngine } from '../acp/engine.js';
 import { askAntigravity } from '../acp/antigravity.js';
 import { askClaudeCode, claudeCodeArgs, claudeCodeUsage } from '../acp/claude.js';
 import { createCompactionCoordinator } from '../context/compactor.js';
+import { createCompanionMemory } from '../context/memory.js';
 import { createWowMcpServer } from '../context/wow-mcp.js';
 
 export {
@@ -158,14 +159,24 @@ async function codex(cfg, system, messages) {
 }
 
 const acpEngine = createAcpEngine();
-const wowMcpServer = createWowMcpServer();
+const companionMemory = createCompanionMemory();
+const wowMcpServer = createWowMcpServer({ memory: companionMemory });
 let compactionSummaryHook = null;
 const acpCompactor = createCompactionCoordinator({
   engine: acpEngine,
-  onCompactionSummary: (payload) => compactionSummaryHook?.(payload),
+  memory: companionMemory,
+  onCompactionSummary: (payload) => {
+    if (payload?.memoryDeltas && !payload.memoryApplied) {
+      try {
+        companionMemory.applyCompactionDeltas(payload.memoryDeltas, { charKey: payload.charKey || null });
+      } catch { /* ignore */ }
+    }
+    return compactionSummaryHook?.(payload);
+  },
 });
 
 export const getAcpEngine = () => acpEngine;
+export const getCompanionMemory = () => companionMemory;
 export const getWowMcpServer = () => wowMcpServer;
 export const getAcpCompactor = () => acpCompactor;
 export function setCompactionSummaryHook(fn) {
@@ -209,12 +220,14 @@ const PROVIDERS = {
   'claude-code': (cfg, system, messages, req, opts) => askClaudeCode(acpEngine, cfg, system, messages, req, {
     wowMcp: wowMcpServer,
     compactor: acpCompactor,
+    memory: companionMemory,
     ...opts,
   }),
   codex,
   antigravity: (cfg, system, messages, req, opts) => askAntigravity(acpEngine, cfg, system, messages, req, {
     wowMcp: wowMcpServer,
     compactor: acpCompactor,
+    memory: companionMemory,
     ...opts,
   }),
   echo,

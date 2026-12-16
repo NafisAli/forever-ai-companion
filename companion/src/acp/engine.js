@@ -1563,6 +1563,7 @@ export function createAcpEngine({
             turnCount: entry.turnCount || 0,
             contextUsage: entry.contextUsage ?? null,
             lastTurnId: entry.lastTurnId ?? null,
+            lastMemoryRev: entry.contextState?.lastMemoryRev ?? null,
           };
         }
       }
@@ -1576,6 +1577,7 @@ export function createAcpEngine({
         turnCount: rec.turnCount || 0,
         contextUsage: rec.contextUsage ?? null,
         lastTurnId: rec.lastTurnId ?? null,
+        lastMemoryRev: rec.contextState?.lastMemoryRev ?? null,
       };
     },
 

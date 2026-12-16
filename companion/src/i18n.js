@@ -169,6 +169,17 @@ const MESSAGES = {
     trayRemember: 'Remember my choice',
     trayKeep: 'Keep running in the background',
     trayQuit: 'Close the app',
+
+    memoryInvalidScope: 'Memory scope must be "account" or "character".',
+    memoryInvalidCategory: 'Invalid memory category "{category}" for {scope} scope.',
+    memoryCharRequired: 'A character key (Name-Realm) is required for character-scoped notes.',
+    memoryTextRequired: 'Memory note text cannot be empty.',
+    memoryNoteTooLong: 'Memory note must be at most {max} characters (got {len}).',
+    memoryCapReached: 'Memory limit reached ({cap}/{cap} protected notes). Edit or delete an existing note first.',
+    memoryIdRequired: 'A memory note ID is required.',
+    memoryNotFound: 'Memory note "{id}" was not found.',
+    memoryProactiveLocked: 'Memory writes are disabled on proactive Field Notes turns.',
+    memoryWrongCharacter: 'Character-scoped memory operations are bound to the active character ({charKey}).',
   },
   es: {
     needGameFolder: 'Primero elige la carpeta del juego.',
