@@ -16,6 +16,22 @@ _Avoid_: Silent voice, TTS channel, speech bridge
 An **Uplink** path that renders encoded request cells inside the game window for the companion app to capture from the rendered frame.
 _Avoid_: Pixel Strip, on-screen line, QR strip, screen reader grid
 
+**Rune Halo**:
+The **Visual Uplink** display made of two counter-rotating rings of Titan-forged runes surrounding a centered **Capstone** on an independent movable frame.
+_Avoid_: Rune constellation, pixel grid, arcane circle, rune ring
+
+**Capstone**:
+The central keystone glyph at the heart of a **Rune Halo** carrying its locator ruler, colour calibration swatches, and layout header.
+_Avoid_: Sync bar, keystone header, marker slab, clasp
+
+**Beat**:
+One opaque capture slice of a **Visual Uplink** transmission carrying either a complete short request or one numbered slice of a multi-slice burst.
+_Avoid_: Burst frame, pulse, tick, slice frame
+
+**Opaque Core Gate**:
+The rendering invariant separating opaque, integer-pixel-snapped read cells from strictly underlying glow, outline, and motion ornaments so animations never corrupt **Visual Uplink** decoding.
+_Avoid_: Safe-glow rule, hold gate, layer split
+
 **Downlink**:
 The communication direction from the companion app to the WoW addon.
 _Avoid_: Inbound, app-to-game
@@ -33,7 +49,7 @@ One **Downlink Frame** carrying a sequential slice of an AI response, either sta
 _Avoid_: Fragment, part, segment
 
 **Control Frame**:
-A non-reply **Downlink Frame** carrying companion status, request receipt acknowledgment, turn progress, turn cancellation, read-failure notice, or cache resynchronization over the same sequential **Downlink** stream as **Reply Chunks**.
+A non-reply **Downlink Frame** carrying companion status, request receipt acknowledgment, turn progress, turn cancellation, missing-**Beat** retransmit request, read-failure notice, or cache resynchronization over the same sequential **Downlink** stream as **Reply Chunks**.
 _Avoid_: Status packet, heartbeat file, doorbell, signal
 
 **Turn Progress Frame**:
@@ -53,7 +69,7 @@ One numbered **Metric Font** file pre-created as an empty stub before WoW launch
 _Avoid_: Mailbox, inbox folder, signal file
 
 **Slot Pool**:
-The fixed set of pre-created **Slots** plus the static **Sentinel Font** inside the addon's runtime folder, reset between WoW sessions under a new generation number.
+The fixed set of pre-created **Slots** plus the static **Sentinel Font** inside the addon's runtime folder, reset between WoW sessions under a new generation number or rolled over into a fresh overflow generation on `/reload` if exhausted.
 _Avoid_: Inbox pool, mailbox array, sig folder
 
 **Chat**:
@@ -67,6 +83,14 @@ _Avoid_: Native thread, agent thread, session key
 **Context Delta**:
 The compact set of character-state changes sent on a follow-up turn inside an **ACP Session** relative to the last committed turn, omitting unchanged sections.
 _Avoid_: State diff, incremental payload, context patch
+
+**Context Sync Token**:
+A compact digest representing the set of unchanged character-state sections the companion app already holds for a character, replacing per-section hash maps on **Uplink** requests.
+_Avoid_: Same map, cache hash, sync key, state checksum
+
+**Ambient Sync**:
+A background, zero-AI **Uplink** refresh that keeps the companion app's cached character state and **Context Sync Token** warm after login, ephemeral window updates, or periodic state changes without creating a **Field Notes** entry or **Companion Bubble**.
+_Avoid_: Background ping, pre-warm cast, silent heartbeat, cache push
 
 **Auto-Compaction**:
 The invisible retirement and replacement of a long-running **ACP Session** once context occupancy crosses threshold, preserving **Chat** continuity without user-triggered commands or visible resets.
