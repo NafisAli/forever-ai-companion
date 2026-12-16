@@ -304,6 +304,7 @@ export function createDownlink({
           gen: currentGen,
           ts: now(),
           state: 'restart',
+          errCode: 'slots_exhausted',
           tier: 'final-only',
           detail: notice,
         },
@@ -329,6 +330,7 @@ export function createDownlink({
         gen: currentGen,
         ts: now(),
         state: 'reload-pool',
+        errCode: 'slots_exhausted',
         overflowGen: nextOverflowGen,
         tier: 'final-only',
         detail: notice,
@@ -439,6 +441,9 @@ export function createDownlink({
     sendControl(ctrl, { lang } = {}) {
       if (!ctrl || typeof ctrl !== 'object' || typeof ctrl.kind !== 'string') {
         throw new TypeError('sendControl requires an object with string kind');
+      }
+      if (ctrl.kind === 'progress' && computeBudgetTier(state.nextSlot, poolSize) === 'final-only') {
+        return { ok: false, skipped: true, tier: 'final-only', exhausted: false, written: 0, slots: [] };
       }
       if (state.nextSlot > poolSize) {
         return { ok: false, exhausted: true, written: 0, slots: [] };

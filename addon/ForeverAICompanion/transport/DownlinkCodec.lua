@@ -471,6 +471,66 @@ function DownlinkCodec.NewReassembler(opts)
     return n
   end
 
+  function r:ExportPending()
+    local nowSec = self.now()
+    self:Prune(nowSec)
+    local out = {}
+    local count = 0
+    for mid, buf in pairs(self.pending) do
+      local partsCopy = {}
+      for i = 1, #buf.parts do partsCopy[i] = buf.parts[i] end
+      out[tostring(mid)] = {
+        messageId = buf.messageId,
+        id = buf.id,
+        gen = buf.gen,
+        parts = partsCopy,
+        nextSeq = buf.nextSeq,
+        age = math.max(0, nowSec - (buf.updatedAt or nowSec)),
+      }
+      count = count + 1
+    end
+    if count == 0 then return nil end
+    return out
+  end
+
+  function r:ImportPending(saved)
+    if type(saved) ~= "table" then return 0 end
+    local nowSec = self.now()
+    local loaded = 0
+    for _, rec in pairs(saved) do
+      if type(rec) == "table" and type(rec.messageId) == "number" and type(rec.parts) == "table" then
+        local nextSeq = tonumber(rec.nextSeq)
+        local age = tonumber(rec.age) or 0
+        if nextSeq and nextSeq >= 1 and nextSeq <= self.maxChunks and #rec.parts == nextSeq
+          and age >= 0 and age <= self.timeout
+        then
+          local partsCopy = {}
+          local valid = true
+          for i = 1, nextSeq do
+            if type(rec.parts[i]) ~= "string" then
+              valid = false
+              break
+            end
+            partsCopy[i] = rec.parts[i]
+          end
+          if valid then
+            self.pending[rec.messageId] = {
+              messageId = rec.messageId,
+              id = rec.id,
+              gen = rec.gen,
+              parts = partsCopy,
+              nextSeq = nextSeq,
+              startedAt = nowSec - age,
+              updatedAt = nowSec - age,
+            }
+            loaded = loaded + 1
+          end
+        end
+      end
+    end
+    return loaded
+  end
+
   function r:Fail(messageId, err)
     if messageId ~= nil then
       self.pending[messageId] = nil

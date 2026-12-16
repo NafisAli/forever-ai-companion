@@ -4,16 +4,16 @@
 -- Slot Pool (Interface\AddOns\ForeverAICompanionNext\slots\0\0001.ttf..
 -- 9\1000.ttf, or overflow slots\g<k>\0\0001.ttf.. after /reload rollover)
 -- carrying both REPLY frames (type = 1) and Control Frames (type = 2: status,
--- ack, failed, resync), plus a static Sentinel Font (sentinel.ttf) probed once
--- on login.
+-- ack, progress, cancelled, failed, resync), plus a static Sentinel Font
+-- (sentinel.ttf) probed once on login.
 --
 -- Five-state poller keeps non-GC'd FontString creation minimal while working
 -- identically when muted, under audio Error 13, and in active combat:
---   AWAITING_ACK     : 0.25 s cadence until CONTROL(ack) arrives
---   AWAITING_REPLY   : 0.5 s for first 30 s, then 1.0 s until REPLY FIN = 1
+--   AWAITING_ACK     : 0.25 s cadence until CONTROL(ack) / CONTROL(cancelled) arrives
+--   AWAITING_REPLY   : 0.5 s for first 30 s after last activity, then 1.0 s until REPLY FIN = 1
 --   BURST_DRAIN      : 0 ms kick + 0.1 s follow-up across filled slots; exits
---                      after 2 consecutive empty polls
---   WINDOW_OPEN_IDLE : immediate 2-poll on UI:OnShow, then 3.0 s while shown
+--                      after 1 empty poll (ADR-0009)
+--   WINDOW_OPEN_IDLE : immediate drain on UI:OnShow, then 3.0 s while shown
 --   BACKGROUND_IDLE  : 0 polling (startup drain + on-demand Proactive / /ai inbox)
 local ADDON, ns = ...
 local ADDON_FOLDER = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"
@@ -267,11 +267,12 @@ function Live:ComputeSteadyState()
   if self:IsStopped() then return "BACKGROUND_IDLE", nil end
   local hasPending = ns.Core and ns.Core.HasPending and ns.Core:HasPending() or false
   local hasUnacked = ns.Core and ns.Core.HasUnackedPending and ns.Core:HasUnackedPending() or false
-  if hasUnacked then
+  local hasCancelling = ns.Core and ns.Core.HasCancellingPending and ns.Core:HasCancellingPending() or false
+  if hasUnacked or hasCancelling then
     return "AWAITING_ACK", self.CADENCE_AWAITING_ACK
   end
   if hasPending then
-    local base = self.ackAt or self.sentAt or self:Now()
+    local base = self.lastActivityAt or self.ackAt or self.sentAt or self:Now()
     local cadence = (self:Now() - base) < self.REPLY_FAST_WINDOW
       and self.CADENCE_AWAITING_REPLY_FAST
       or self.CADENCE_AWAITING_REPLY_SLOW
@@ -281,6 +282,15 @@ function Live:ComputeSteadyState()
     return "WINDOW_OPEN_IDLE", self.CADENCE_WINDOW_IDLE
   end
   return "BACKGROUND_IDLE", nil
+end
+
+function Live:SavePendingReassembly()
+  if not ns.db then return end
+  if self.reassembler and self.reassembler.ExportPending then
+    ns.db.reassemblerPending = self.reassembler:ExportPending()
+  else
+    ns.db.reassemblerPending = nil
+  end
 end
 
 function Live:TransitionToSteady()
@@ -348,10 +358,30 @@ function Live:DispatchFrame(frame)
         self.app.tier = payload.tier
       end
     elseif kind == "ack" then
-      if isFresh and type(payload.tier) == "string" and payload.tier ~= "" then
-        self.app = self.app or { state = "checking" }
-        self.app.tier = payload.tier
+      if isFresh then
+        self.lastActivityAt = self:Now()
+        if type(payload.tier) == "string" and payload.tier ~= "" then
+          self.app = self.app or { state = "checking" }
+          self.app.tier = payload.tier
+        end
+        if self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
+          self:SetAppState("ready", nil)
+        end
       end
+      if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
+    elseif kind == "progress" then
+      if isFresh then
+        self.lastActivityAt = self:Now()
+        if type(payload.tier) == "string" and payload.tier ~= "" then
+          self.app = self.app or { state = "checking" }
+          self.app.tier = payload.tier
+        end
+        if self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
+          self:SetAppState("ready", nil)
+        end
+      end
+      if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
+    elseif kind == "cancelled" then
       if isFresh and self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
         self:SetAppState("ready", nil)
       end
@@ -375,6 +405,7 @@ function Live:DispatchFrame(frame)
     end
     if self.reassembler then
       local res = self.reassembler:Push(frame)
+      self:SavePendingReassembly()
       if res.status == "complete" then
         if ns.Core and ns.Core.ApplyReply then ns.Core:ApplyReply(res.reply) end
       elseif res.status == "error" then
@@ -434,7 +465,10 @@ function Live:RunPoll()
       -- the cached slot (never retry in place).
       self.lastError = res.err or "slot_error"
       self.poisonedSlots = (self.poisonedSlots or 0) + 1
-      if self.reassembler then self.reassembler:AbortPending(res.err) end
+      if self.reassembler then
+        self.reassembler:AbortPending(res.err)
+        self:SavePendingReassembly()
+      end
       db.nextSlot = (db.nextSlot or 1) + 1
       if db.nextSlot > self.POOL_SIZE then
         self:TriggerExhausted()
@@ -445,19 +479,9 @@ function Live:RunPoll()
       return
     end
 
-    -- Slot is empty.
-    if self.pollState == "BURST_DRAIN" then
-      self.burstEmpty = (self.burstEmpty or 0) + 1
-      if self.burstEmpty < 2 then
-        self:Schedule(self.CADENCE_BURST_FOLLOWUP)
-      else
-        self:TransitionToSteady()
-        self:FlushDrainCallbacks()
-      end
-    else
-      self:TransitionToSteady()
-      self:FlushDrainCallbacks()
-    end
+    -- Slot is empty: exit BURST_DRAIN after 1 empty poll (ADR-0009).
+    self:TransitionToSteady()
+    self:FlushDrainCallbacks()
   end)
 end
 
@@ -473,6 +497,8 @@ function Live:HandleSlot1ProbeFrame(frame)
     db.lastFrameTs = nil
     db.lastAppState = nil
     db.lastAppDetail = nil
+    db.reassemblerPending = nil
+    if self.reassembler then self.reassembler:AbortPending("pool_reset") end
     self.stopped = false
     self:DispatchFrame(frame)
     if not self:IsStopped() then
@@ -520,6 +546,8 @@ function Live:RunSlot1StartupProbe(initToken)
         db.lastFrameTs = nil
         db.lastAppState = nil
         db.lastAppDetail = nil
+        db.reassemblerPending = nil
+        if self.reassembler then self.reassembler:AbortPending("pool_reset") end
         self.stopped = false
         self:TransitionToSteady()
         self:FlushDrainCallbacks()
@@ -554,12 +582,16 @@ function Live:Init()
   self.hasFreshFrame = false
   self.sentAt = nil
   self.ackAt = nil
+  self.lastActivityAt = nil
   self.lastError = nil
   self.poisonedSlots = 0
   self.drainCallbacks = {}
   self.app = { state = "checking", detail = nil, provider = nil, version = nil, tier = nil }
   if ns.DownlinkCodec and ns.DownlinkCodec.NewReassembler then
     self.reassembler = ns.DownlinkCodec.NewReassembler({ now = function() return self:Now() end })
+    if db.nextSlot > 1 and db.reassemblerPending then
+      self.reassembler:ImportPending(db.reassemblerPending)
+    end
   end
 
   local sentinelOk = self:ProbeSentinel(db.overflowGen)
@@ -571,6 +603,8 @@ function Live:Init()
     db.lastFrameTs = nil
     db.lastAppState = nil
     db.lastAppDetail = nil
+    db.reassemblerPending = nil
+    if self.reassembler then self.reassembler:AbortPending("pool_reset") end
     sentinelOk = self:ProbeSentinel(0)
   end
   if not sentinelOk then
@@ -614,8 +648,28 @@ end
 function Live:OnAck()
   if self:IsStopped() then return end
   self.ackAt = self:Now()
+  self.lastActivityAt = self.ackAt
   if self.pollState == "AWAITING_ACK" then
     self:TransitionToSteady()
+  end
+end
+
+function Live:OnProgress()
+  if self:IsStopped() then return end
+  self.lastActivityAt = self:Now()
+  if self.pollState == "AWAITING_ACK" then
+    self:TransitionToSteady()
+  end
+end
+
+function Live:OnCancelSent()
+  if self:IsStopped() then return end
+  self.sentAt = self:Now()
+  if self.pollState ~= "BURST_DRAIN" then
+    self.pollState = "AWAITING_ACK"
+    if not self.reading then
+      self:Schedule(self.CADENCE_AWAITING_ACK)
+    end
   end
 end
 
@@ -637,7 +691,7 @@ function Live:OnWindowHide()
   end
 end
 
--- On-demand 2-poll drain (used by /ai inbox, UI:OnShow, and Proactive:AppReady).
+-- On-demand 1-empty-poll drain (used by /ai inbox, UI:OnShow, and Proactive:AppReady).
 function Live:PollNow(cb)
   if cb then
     self.drainCallbacks = self.drainCallbacks or {}

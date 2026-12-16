@@ -143,6 +143,33 @@ local EN = {
 
   -- Asking
   NO_ANSWER = "No answer arrived. Is the companion app open on your PC?",
+  STOP = "Stop",
+  CANCELLING = "Stopping...",
+  CANCELLED = "Stopped",
+  CONSULTED_LABEL = "Consulted",
+  CONSULTED_COUNT = "Consulted: %s",
+  CONTEXT_DELTA_LABEL = "Updated context",
+  CONTEXT_PILL_LABELS = {
+    character = "Character",
+    gear = "Gear",
+    quests = "Quests",
+    bags = "Bags",
+    bank = "Bank",
+    position = "Position",
+    screen = "Open window",
+    target = "Target",
+    linked = "Linked items",
+    pet = "Pet",
+    group = "Group",
+    professions = "Professions",
+    abilities = "Abilities",
+    world = "World",
+  },
+  THOUGHTS_LABEL = "Thought whispers",
+  RETENTION_LABEL = "Keep after reply",
+  RETENTION_SOURCES = "Sources",
+  RETENTION_MINIMAL = "Minimal",
+  RETENTION_ALL = "Sources & thoughts",
   FRAME_TOO_BIG = "%d bytes (JSON %d) even after trimming everything",
   COMBAT_ON = "In combat: keep an eye on the game",
   COMBAT_HIT = "You're being hit! Watch the game",
@@ -267,6 +294,71 @@ local EN = {
   FIZZI_ERROR_INTRO = "Kaboom! Something burned out in the communicator.",
   FIZZI_TOOLTIP_THINKING = "Fizzi is working on your question...",
   FIZZI_STATUS_ONLINE = "Gnomish communicator online",
+  FIZZI_CANCELLING = "Stopping the transmission...",
+  FIZZI_CANCELLED_PARTIAL = "Stopped mid-thought — ask again anytime if you want the rest!",
+  FIZZI_CANCELLED_EMPTY = "No worries — I stopped that question before finishing.",
+  FIZZI_CUES = {
+    compacting = "Tidying our workshop notes to keep things running smoothly",
+    web_search = { base = "Checking dispatches across Azeroth", withArg = "Checking dispatches on {arg}" },
+    web_read = { base = "Reading a field dispatch", withArg = "Reading field dispatch from {arg}" },
+    memory_save = { base = "Jotting a reminder in the workshop log", withArg = "Jotting down {arg} in the workshop log" },
+    memory_forget = { base = "Clearing an old note from the workshop log", withArg = "Crossing {arg} off the workshop log" },
+    window = { base = "Inspecting the open window", withArg = "Inspecting {arg}" },
+    storage = { base = "Sorting through your bags and vault", withArg = "Checking your gear and vault for {arg}" },
+    recipes = { base = "Flipping through your crafting schematics", withArg = "Checking your {arg} schematics" },
+    abilities = { base = "Checking your spellbook and bars", withArg = "Reviewing your {arg} abilities" },
+    world = { base = "Checking maps, flight routes, and standings", withArg = "Checking standings for {arg}" },
+    guide = { base = "Leafing through the Forever Almanac", withArg = "Looking up {arg} in the Forever Almanac" },
+    memory_read = { base = "Checking our earlier workshop notes", withArg = "Checking workshop notes on {arg}" },
+    thinking = "Calculating the angles",
+    streaming = "Writing down the answer",
+  },
+  FIZZI_ERRORS = {
+    rate_limit = {
+      headline = "My communicator's coils need a quick breather!",
+      recovery = "You hit a short rate limit. Wait a few seconds and try again.",
+    },
+    quota = {
+      headline = "The workshop meter just clicked empty on this plan.",
+      recovery = "Your AI plan or credit limit is exhausted. Check your account or switch AIs in the companion app.",
+    },
+    auth = {
+      headline = "The communicator's passkey isn't clicking in!",
+      recovery = "Sign in again or check your AI key in the companion app, then retry.",
+    },
+    overloaded = {
+      headline = "Too many tinkerers on the line—the relay is jammed!",
+      recovery = "Your AI service is temporarily overloaded. Try again in a moment.",
+    },
+    refused = {
+      headline = "Oh! My safety valves locked up on that request.",
+      recovery = "Your AI declined to answer this question. Try rephrasing what you asked.",
+    },
+    timeout = {
+      headline = "Hmm, the signal drifted off before a reply came back.",
+      recovery = "The request timed out. Check that the companion app is open, then try again.",
+    },
+    unreadable = {
+      headline = "Static on the lens! Something blocked the top edge of your screen.",
+      recovery = "Clear anything covering the top-left edge of the game window and try again.",
+    },
+    too_big = {
+      headline = "Whoa—that bundle is way too heavy for one pneumatic tube!",
+      recovery = "Your question and character details were too large to send. Shorten your question and retry.",
+    },
+    busy_sending = {
+      headline = "One gear at a time! I'm still transmitting your last note.",
+      recovery = "Wait a moment for the current send to finish, then try again.",
+    },
+    slots_exhausted = {
+      headline = "Whoa! We filled every dispatch canister in this game session.",
+      recovery = "Restart WoW completely to refresh message delivery (a /reload is not enough).",
+    },
+    unknown = {
+      headline = "Kaboom! Something sparked inside the communicator.",
+      recovery = "Something unexpected went wrong. Check the companion app and try again.",
+    },
+  },
 
   RIZZIK_FULLNAME = "Rizzik Fastfuse",
   RIZZIK_ROLE = "Goblin engineer and dealer",
@@ -290,6 +382,71 @@ local EN = {
   RIZZIK_ERROR_INTRO = "BOOM! The transmitter blew up. Occupational hazard, pal.",
   RIZZIK_TOOLTIP_THINKING = "Rizzik is negotiating your answer...",
   RIZZIK_STATUS_ONLINE = "Goblin transmitter online",
+  RIZZIK_CANCELLING = "Cutting the wire...",
+  RIZZIK_CANCELLED_PARTIAL = "Cut off mid-pitch — ping me again if you want the full breakdown.",
+  RIZZIK_CANCELLED_EMPTY = "Deal called off — stopped that one before it cost us.",
+  RIZZIK_CUES = {
+    compacting = "Consolidating the ledger so the back room stays sharp",
+    web_search = { base = "Checking my off-world contacts", withArg = "Checking contacts for {arg}" },
+    web_read = { base = "Skimming the cartel wire", withArg = "Reading wire from {arg}" },
+    memory_save = { base = "Writing a note in the ledger", withArg = "Recording {arg} in the ledger" },
+    memory_forget = { base = "Scratching an old line off the ledger", withArg = "Wiping {arg} off the ledger" },
+    window = { base = "Sizing up what's on the counter", withArg = "Sizing up {arg}" },
+    storage = { base = "Taking inventory of your bags and vault", withArg = "Checking your vault for {arg}" },
+    recipes = { base = "Scanning your crafting blueprints", withArg = "Checking your {arg} margins" },
+    abilities = { base = "Checking what tricks are on your bars", withArg = "Checking {arg} in your toolkit" },
+    world = { base = "Checking routes, lockouts, and standings", withArg = "Checking {arg} across the map" },
+    guide = { base = "Checking the Forever Almanac for an edge", withArg = "Looking up {arg} in the Almanac" },
+    memory_read = { base = "Flipping back through the ledger", withArg = "Checking the ledger for {arg}" },
+    thinking = "Weighing the odds",
+    streaming = "Drafting the bottom line",
+  },
+  RIZZIK_ERRORS = {
+    rate_limit = {
+      headline = "Whoa, slow down—my contacts charge extra for rush orders!",
+      recovery = "You hit a short rate limit. Wait a few seconds and try again.",
+    },
+    quota = {
+      headline = "Credit line's tapped out, pal—even Bilgewater wants payment up front.",
+      recovery = "Your AI plan or credit limit is exhausted. Check your billing or switch AIs in the companion app.",
+    },
+    auth = {
+      headline = "Door's locked, boss—our credentials didn't clear the bouncer.",
+      recovery = "Sign in again or check your AI key in the companion app, then retry.",
+    },
+    overloaded = {
+      headline = "The whole cartel is jamming the wire right now!",
+      recovery = "Your AI service is temporarily overloaded. Try again in a moment.",
+    },
+    refused = {
+      headline = "Can't touch that contract, pal—management shut it down.",
+      recovery = "Your AI declined to answer this question. Try rephrasing what you asked.",
+    },
+    timeout = {
+      headline = "Waiting around costs money, and nobody picked up on the other end.",
+      recovery = "The request timed out. Check that the companion app is open, then try again.",
+    },
+    unreadable = {
+      headline = "Hey, keep the top edge clear—I can't read a smudged slip!",
+      recovery = "Clear anything covering the top-left edge of the game window and try again.",
+    },
+    too_big = {
+      headline = "That crate won't fit through the chute, partner!",
+      recovery = "Your question and character details were too large to send. Shorten your question and retry.",
+    },
+    busy_sending = {
+      headline = "Easy, pal—we're still pushing the last order down the wire!",
+      recovery = "Wait a moment for the current send to finish, then try again.",
+    },
+    slots_exhausted = {
+      headline = "Every last courier pigeon in this session just retired, boss.",
+      recovery = "Restart WoW completely to refresh message delivery (a /reload is not enough).",
+    },
+    unknown = {
+      headline = "BOOM! The transmitter blew a fuse. Occupational hazard, pal.",
+      recovery = "Something unexpected went wrong. Check the companion app and try again.",
+    },
+  },
 }
 
 local ES = {

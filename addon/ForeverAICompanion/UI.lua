@@ -301,7 +301,7 @@ end
 
 local function stamp(t)
   if not t then return "" end
-  return date("%H:%M", t)
+  return date("%H:%M", floor(t))
 end
 
 -- Tokens ---------------------------------------------------------------------
@@ -662,16 +662,20 @@ function UI:Build()
     if ns.Live.OnWindowHide then pcall(ns.Live.OnWindowHide, ns.Live) end
   end)
 
-  -- "Thinking" animation: animated dots and what the assistant "is doing".
+  -- "Thinking" animation: animated dots and active cue / thought whisper.
   local elapsedTotal, ticks = 0, 0
+  UI.animTick = 0
   f:SetScript("OnUpdate", function(_, elapsed)
     elapsedTotal = elapsedTotal + (elapsed or 0)
     if elapsedTotal < 0.45 then return end
     elapsedTotal = 0
     ticks = ticks + 1
-    local phrase = ns.Personas:ThinkingText(ticks)
+    UI.animTick = ticks
     for _, b in ipairs(UI.bubbles or {}) do
-      if b:IsShown() and b.pending then b.text:SetText(phrase) end
+      if b:IsShown() and b.pending then
+        local txt = b.entry and UI.FormatPendingText(b.entry, ticks) or ns.Personas:ThinkingText(ticks)
+        b.text:SetText(txt)
+      end
     end
     UI:RefreshStatusBar()
   end)
@@ -932,8 +936,35 @@ function UI:Bubble(i)
   return b
 end
 
--- Lays out one message at height y. kind: "user", "ai", "pending", "error".
-function UI:PlaceBubble(i, y, kind, textValue, metaValue, onAction, actionLabel, tokens)
+-- Formats the pending bubble text: streamed partial (if any), else active cue + optional thought whisper.
+function UI.FormatPendingText(entry, tick)
+  local p = persona()
+  if type(entry) == "table" and type(entry.partial) == "string" and entry.partial ~= "" then
+    local out = renderAnswer(entry.partial)
+    if entry.cancelling then
+      out = out .. "\n\n|cff999999" .. escape(p.cancelling or L.CANCELLING) .. "|r"
+    end
+    return out
+  end
+  local line
+  if type(entry) == "table" and entry.cancelling then
+    line = escape(p.cancelling or L.CANCELLING)
+  elseif type(entry) == "table" and ns.Personas and ns.Personas.CueText then
+    line = escape(ns.Personas:CueText(entry.cue, entry.cueArg, tick))
+  else
+    line = escape(ns.Personas:ThinkingText(tick))
+  end
+  if type(entry) == "table" and not entry.cancelling and type(entry.thought) == "string" and entry.thought ~= "" then
+    local showThoughts = not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
+    if showThoughts then
+      line = line .. "\n|cff999999" .. escape(entry.thought) .. "|r"
+    end
+  end
+  return line
+end
+
+-- Lays out one message at height y. kind: "user", "ai", "pending", "streaming", "error".
+function UI:PlaceBubble(i, y, kind, textValue, metaValue, onAction, actionLabel, tokens, entry)
   local b = self:Bubble(i)
   local p = persona()
   local width = self.content:GetWidth()
@@ -948,9 +979,8 @@ function UI:PlaceBubble(i, y, kind, textValue, metaValue, onAction, actionLabel,
   -- none of them spills out of the box.
   local texts = { textValue }
   if kind == "pending" then
-    texts = {}
+    if type(entry) == "table" then texts[#texts + 1] = UI.FormatPendingText(entry, 2) end
     for _, phrase in ipairs(p.thinking or {}) do texts[#texts + 1] = phrase .. "..." end
-    if #texts == 0 then texts[1] = textValue end
   end
   local function naturalWidth()
     return (b.text.GetUnboundedStringWidth and b.text:GetUnboundedStringWidth()) or b.text:GetStringWidth() or maxText
@@ -1001,6 +1031,7 @@ function UI:PlaceBubble(i, y, kind, textValue, metaValue, onAction, actionLabel,
   b.text:SetTextColor(1, 1, 1)
   if kind == "pending" then b.text:SetTextColor(0.75, 0.75, 0.75) end
   b.pending = kind == "pending"
+  b.entry = entry
   b.meta:SetText(metaValue or "")
   b.metaHover.tokens = tokens
   b.metaHover:EnableMouse(tokens ~= nil)
@@ -1274,7 +1305,12 @@ function UI:RefreshConversation()
     y = y + self:PlaceBubble(n, y, "user", e.shown and withLinks(e.shown) or escape(e.question), stamp(e.t)) + 6
     n = n + 1
     if e.status == "pending" then
-      y = y + self:PlaceBubble(n, y, "pending", ns.Personas:ThinkingText(0), nil) + 12
+      local hasPartial = type(e.partial) == "string" and e.partial ~= ""
+      local bubbleKind = hasPartial and "streaming" or "pending"
+      local stopFn = (not e.proactive and not e.cancelling) and function() ns.Core:CancelPending(e.id) end or nil
+      local stopLabel = e.cancelling and L.CANCELLING or L.STOP
+      y = y + self:PlaceBubble(n, y, bubbleKind, UI.FormatPendingText(e, UI.animTick or 0), nil,
+        stopFn, stopLabel, nil, e) + 12
     elseif e.status == "done" then
       local answer = e.answer
       local meta = stamp(e.t)
@@ -1282,11 +1318,33 @@ function UI:RefreshConversation()
         meta = meta .. "  ·  " .. string.format(L.TOKENS, shortNumber(tokenTotal(e.tokens)))
         spent.i, spent.c, spent.o = spent.i + (e.tokens.i or 0), spent.c + (e.tokens.c or 0), spent.o + (e.tokens.o or 0)
       end
-      y = y + self:PlaceBubble(n, y, "ai", renderAnswer(answer), meta,
+      local rendered = renderAnswer(answer)
+      if type(e.sources) == "table" and #e.sources > 0 then
+        rendered = rendered .. "\n\n|cff999999" .. escape(string.format(L.CONSULTED_COUNT, table.concat(e.sources, ", "))) .. "|r"
+      end
+      y = y + self:PlaceBubble(n, y, "ai", rendered, meta,
         function() UI:ShowCopy(UI.PlainAnswer(answer)) end, L.COPY, e.tokens) + 12
+    elseif e.status == "cancelled" then
+      local meta = stamp(e.t)
+      if type(e.cancelFooter) == "string" and e.cancelFooter ~= "" then
+        local answer = e.answer or ""
+        local rendered = renderAnswer(answer) .. "\n\n|cff999999" .. escape(e.cancelFooter) .. "|r"
+        y = y + self:PlaceBubble(n, y, "ai", rendered, meta,
+          function() UI:ShowCopy(UI.PlainAnswer(answer)) end, L.COPY) + 12
+      else
+        local copy = e.answer or (ns.Personas and ns.Personas.CancelledCopy and ns.Personas:CancelledCopy(false)) or L.CANCELLED
+        y = y + self:PlaceBubble(n, y, "ai", "|cffaaaaaa" .. escape(copy) .. "|r", meta,
+          function() UI:Retry(e, current) end, L.RETRY) + 12
+      end
     else
-      y = y + self:PlaceBubble(n, y, "error",
-        p.errorIntro .. "\n|cffffb0b0" .. escape(e.answer or L.SOMETHING_WRONG) .. "|r", stamp(e.t),
+      local errBody
+      if type(e.errCode) == "string" and e.errCode ~= "" and ns.Personas and ns.Personas.ErrorCopy then
+        local headline, recovery = ns.Personas:ErrorCopy(e.errCode, e.errDetail)
+        errBody = escape(headline) .. "\n|cffffb0b0" .. escape(recovery) .. "|r"
+      else
+        errBody = p.errorIntro .. "\n|cffffb0b0" .. escape(e.answer or L.SOMETHING_WRONG) .. "|r"
+      end
+      y = y + self:PlaceBubble(n, y, "error", errBody, stamp(e.t),
         function() UI:Retry(e, current) end, L.RETRY) + 12
     end
   end

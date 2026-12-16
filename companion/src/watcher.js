@@ -11,9 +11,10 @@ import { PROACTIVE_KINDS, wowPaths } from './config.js';
 import { decodeImage } from './image.js';
 import { GridUnreadableError, decodeGrid } from './grid.js';
 import { createDownlink } from './downlink/pool.js';
+import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from './downlink/progress.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from './prompt.js';
 import { guideFreshness } from './guide.js';
-import { ask, canSearch, closeProviderSessions } from './providers/index.js';
+import { ask, canSearch, cancelActiveTurn, closeProviderSessions } from './providers/index.js';
 import { loadContextCache, resolveContext, saveContextCache } from './context-cache.js';
 import { startScreenReader } from './screen-reader.js';
 import { probeReport, startProbeMonitor } from './probe.js';
@@ -24,7 +25,11 @@ const SCREENSHOT_RE = /^WoWScrnShot_.*\.(png|tga|jpe?g)$/i;
 
 export function parseRequest(payload) {
   const req = JSON.parse(payload.toString('utf8'));
-  if (!req || typeof req.id !== 'string' || typeof req.question !== 'string') {
+  if (!req || typeof req.id !== 'string' || !req.id) {
+    throw new Error('Request without id or question');
+  }
+  if (req.cancel === true) return req;
+  if (typeof req.question !== 'string') {
     throw new Error('Request without id or question');
   }
   return req;
@@ -40,7 +45,12 @@ export function readRequest(file) {
 export async function handleRequest(req, {
   cfg, downlink, system, log = () => {}, onEvent = () => {},
   contextCache = {}, saveCache = () => {}, probeMonitor = null,
+  askFn = ask, turnControl = null, progressOpts = null,
 }) {
+  if (turnControl?.cancelled) {
+    downlink.markProcessed(req.id);
+    return { id: req.id, ok: false, cancelled: true };
+  }
   if (downlink.isProcessed(req.id)) return null;
   downlink.markProcessed(req.id);
 
@@ -82,27 +92,111 @@ export async function handleRequest(req, {
   }
   onEvent({ type: 'question', id: req.id, who, question: req.question });
   const started = Date.now();
+  const emitter = createTurnProgressEmitter({
+    id: req.id,
+    downlink,
+    req,
+    ...(progressOpts || {}),
+  });
+  turnControl?.onStart?.(emitter);
   let answer;
   try {
     // Channel probe: answered by the app itself, not by the AI. The addon
     // first asks the app to start watching the game's files (probeStart).
-    const { text, model, usage } = req.probeStart && probeMonitor
-      ? (probeMonitor.activate(), {
+    const askOpts = {
+      onUpdate: emitter.onUpdate,
+      ...(turnControl?.signal ? { signal: turnControl.signal } : {}),
+    };
+    const workPromise = req.probeStart && probeMonitor
+      ? (probeMonitor.activate(), Promise.resolve({
         text: runInLang(lang, () => t('probeRecording')), model: 'prueba de canales',
-      })
+      }))
       : req.probe && probeMonitor
-      ? { ...(await probeReport(req.probe, probeMonitor)), model: 'prueba de canales' }
-      : await runInLang(lang, () => ask(cfg, typeof system === 'function' ? system(req) : system, buildMessages(req), req));
+      ? Promise.resolve(probeReport(req.probe, probeMonitor)).then((r) => ({ ...r, model: 'prueba de canales' }))
+      : Promise.resolve(runInLang(lang, () => askFn(
+        cfg,
+        typeof system === 'function' ? system(req) : system,
+        buildMessages(req),
+        req,
+        askOpts,
+      )));
+
+    let res;
+    if (turnControl?.signal) {
+      const sig = turnControl.signal;
+      if (sig.aborted) {
+        workPromise.catch(() => {});
+        throw sig.reason || Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' });
+      }
+      res = await new Promise((resolve, reject) => {
+        const onAbort = () => {
+          workPromise.catch(() => {});
+          reject(sig.reason || Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' }));
+        };
+        sig.addEventListener('abort', onAbort, { once: true });
+        workPromise.then(
+          (val) => { sig.removeEventListener('abort', onAbort); resolve(val); },
+          (err) => { sig.removeEventListener('abort', onAbort); reject(err); },
+        );
+      });
+    } else {
+      res = await workPromise;
+    }
+
+    if (turnControl?.cancelled) {
+      const summary = emitter.cancel();
+      if (!turnControl.cancelledEmitted) {
+        turnControl.cancelledEmitted = true;
+        downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
+      }
+      onEvent({ type: 'cancelled', id: req.id, who, question: req.question, hadPartial: summary.hadPartial });
+      return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
+    }
+
+    const summary = emitter.finish();
+    const { text, model, usage } = res;
     const replyText = cleanAnswer(text) || runInLang(lang, () => t('emptyAnswer'));
-    answer = { id: req.id, ok: true, text: replyText, answer: replyText, model };
+    answer = {
+      id: req.id,
+      ok: true,
+      text: replyText,
+      answer: replyText,
+      model,
+      ...(summary.sources.length > 0 ? { sources: summary.sources } : {}),
+    };
     // Tokens the answer used, shown in the game under the answer.
     if (usage) answer.tokens = { i: usage.input, c: usage.cached, o: usage.output };
     const spent = usage ? `, ${usage.input + usage.output} tokens (${usage.input} read, ${usage.cached} cached, ${usage.output} written)` : '';
     log(`Respuesta (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
   } catch (e) {
+    if (turnControl?.cancelled || e?.code === 'ACP_CANCELLED') {
+      const summary = emitter.cancel();
+      if (!turnControl?.cancelledEmitted) {
+        if (turnControl) turnControl.cancelledEmitted = true;
+        try {
+          downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
+        } catch (sendErr) {
+          log(`Could not send cancelled control: ${sendErr.message}`);
+        }
+      }
+      log(`Turn cancelled (${req.id}).`);
+      onEvent({ type: 'cancelled', id: req.id, who, question: req.question, hadPartial: summary.hadPartial });
+      return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
+    }
+    emitter.finish();
+    const { errCode, detail } = normalizeErrorCode(e);
     const errText = `Error: ${e.message}`;
-    answer = { id: req.id, ok: false, text: errText, answer: errText };
+    answer = {
+      id: req.id,
+      ok: false,
+      errCode,
+      text: errText,
+      answer: errText,
+      ...(detail ? { detail } : {}),
+    };
     log(`Error: ${e.message}`);
+  } finally {
+    turnControl?.onEnd?.();
   }
   onEvent({ type: 'answer', id: req.id, who, question: req.question, ok: answer.ok, answer: plainAnswer(answer.answer), tokens: answer.tokens || null });
 
@@ -110,15 +204,22 @@ export async function handleRequest(req, {
     id: answer.id,
     ok: answer.ok,
     text: answer.text,
+    ...(answer.errCode ? { errCode: answer.errCode } : {}),
+    ...(answer.detail ? { detail: answer.detail } : {}),
     ...(answer.model ? { model: answer.model } : {}),
     ...(answer.tokens ? { tokens: answer.tokens } : {}),
+    ...(answer.sources ? { sources: answer.sources } : {}),
   }, { lang });
   return answer;
 }
 
 // Starts listening. Returns { stop(), enqueue() }.
 // guides: { current() -> newest Forever guide, onPatch() -> look for a newer one }.
-export function startWatcher({ cfg, wowDir, downlink: injectedDownlink = null, log = () => {}, onEvent = () => {}, screenReader = true, voiceInbox = true, guides = null }) {
+export function startWatcher({
+  cfg, wowDir, downlink: injectedDownlink = null, log = () => {}, onEvent = () => {},
+  screenReader = true, voiceInbox = true, guides = null,
+  askFn = ask, cancelTurnFn = cancelActiveTurn, progressOpts = null,
+}) {
   const paths = wowPaths(wowDir);
   fs.mkdirSync(paths.screenshots, { recursive: true });
   const downlink = injectedDownlink || createDownlink({ wowDir, log });
@@ -142,37 +243,155 @@ export function startWatcher({ cfg, wowDir, downlink: injectedDownlink = null, l
 
   // One request at a time, whatever the source.
   // CONTROL(ack) is emitted immediately on receipt, BEFORE awaiting earlier turns.
+  // Out-of-band cancel requests preempt the serial queue immediately.
   let queue = Promise.resolve();
   const queuedIds = new Set();
+  const pendingTurns = new Map();
+  const cancelledIds = new Set();
+
   const enqueue = (req) => {
     if (req.downlink) downlink.syncCursor(req.downlink);
+
+    if (req.cancel === true) {
+      if (cancelledIds.has(req.id)) {
+        return Promise.resolve({ id: req.id, cancelled: true, duplicate: true });
+      }
+      cancelledIds.add(req.id);
+      const rec = pendingTurns.get(req.id);
+      if (rec && rec.state === 'queued') {
+        rec.cancelled = true;
+        rec.cancelledEmitted = true;
+        downlink.markProcessed(req.id);
+        try {
+          downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: false });
+        } catch (e) {
+          log(`Could not send cancelled control: ${e.message}`);
+        }
+        onEvent({ type: 'cancelled', id: req.id, hadPartial: false, queued: true });
+        return Promise.resolve({ id: req.id, cancelled: true, hadPartial: false, wasQueued: true });
+      }
+      if (rec && rec.state === 'active') {
+        rec.cancelled = true;
+        const summary = rec.emitter ? rec.emitter.cancel() : { hadPartial: false };
+        const hadPartial = Boolean(summary?.hadPartial);
+        if (!rec.cancelledEmitted) {
+          rec.cancelledEmitted = true;
+          try {
+            downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial });
+          } catch (e) {
+            log(`Could not send cancelled control: ${e.message}`);
+          }
+        }
+        const sessionKey = rec.chatId || (req.chatId ? String(req.chatId) : null) || (req.chat?.id ? String(req.chat.id) : null);
+        const cancelPromise = Promise.resolve()
+          .then(() => cancelTurnFn(sessionKey ? { sessionKey } : {}))
+          .catch((e) => {
+            log(`Could not cancel active turn: ${e.message}`);
+            return { cancelled: false };
+          });
+        const abortErr = Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' });
+        rec.controller.abort(abortErr);
+        return cancelPromise.then(() => ({ id: req.id, cancelled: true, hadPartial }));
+      }
+      if (!downlink.isProcessed(req.id)) {
+        downlink.markProcessed(req.id);
+        try {
+          downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: false });
+        } catch (e) {
+          log(`Could not send cancelled control: ${e.message}`);
+        }
+        onEvent({ type: 'cancelled', id: req.id, hadPartial: false });
+      }
+      return Promise.resolve({ id: req.id, cancelled: true, hadPartial: false });
+    }
+
+    if (cancelledIds.has(req.id)) {
+      return Promise.resolve(null);
+    }
+
+    let rec = pendingTurns.get(req.id);
     if (!downlink.isProcessed(req.id) && !queuedIds.has(req.id)) {
       queuedIds.add(req.id);
+      const { ctx, delta } = deriveAckContext(req, contextCache);
+      const isAcp = cfg?.provider === 'antigravity' || cfg?.provider === 'claude-code';
       try {
-        downlink.sendControl({ kind: 'ack', id: req.id });
+        downlink.sendControl({
+          kind: 'ack',
+          id: req.id,
+          ctx,
+          delta,
+          ...(isAcp ? { acp: true } : {}),
+        });
       } catch (e) {
         log(`Could not send ack: ${e.message}`);
       }
+      rec = {
+        id: req.id,
+        chatId: req.chat?.id ? String(req.chat.id) : null,
+        state: 'queued',
+        cancelled: false,
+        cancelledEmitted: false,
+        controller: new AbortController(),
+        emitter: null,
+      };
+      pendingTurns.set(req.id, rec);
     }
+
+    const turnControl = rec
+      ? {
+        get cancelled() { return rec.cancelled; },
+        get cancelledEmitted() { return rec.cancelledEmitted; },
+        set cancelledEmitted(v) { rec.cancelledEmitted = v; },
+        signal: rec.controller.signal,
+        onStart(emitter) {
+          rec.state = 'active';
+          rec.emitter = emitter;
+        },
+        onEnd() {
+          rec.state = 'done';
+          rec.emitter = null;
+        },
+      }
+      : null;
+
     queue = queue
-      .then(() => handleRequest(req, {
-        cfg, downlink, system, log, onEvent, contextCache, saveCache: saveContextCache, probeMonitor,
-      }))
+      .then(() => {
+        if (rec?.cancelled) {
+          downlink.markProcessed(req.id);
+          return null;
+        }
+        return handleRequest(req, {
+          cfg,
+          downlink,
+          system,
+          log,
+          onEvent,
+          contextCache,
+          saveCache: saveContextCache,
+          probeMonitor,
+          askFn,
+          turnControl,
+          progressOpts,
+        });
+      })
       .catch((e) => log(`Error: ${e.message}`))
-      .finally(() => queuedIds.delete(req.id));
+      .finally(() => {
+        queuedIds.delete(req.id);
+        if (pendingTurns.get(req.id) === rec) pendingTurns.delete(req.id);
+      });
     return queue;
   };
 
   // A request we saw but could not read: tell the addon so the question
   // shows an error instead of "thinking..." forever.
-  const reportFailure = (message) => {
+  const reportFailure = (message, errCode = 'unreadable') => {
     const failedAt = Math.floor(Date.now() / 1000);
     try {
-      downlink.sendControl({ kind: 'failed', failedAt, message });
+      downlink.sendControl({ kind: 'failed', errCode, failedAt, message });
     } catch (e) {
       log(`Could not report read failure: ${e.message}`);
     }
-    onEvent({ type: 'problem', message });
+    onEvent({ type: 'problem', errCode, message });
   };
 
   // Strip read from the screen.

@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { messagesFor, normalizeLang, runInLang, t } from '../src/i18n.js';
+import { CUE_CODES, ERR_CODES } from '../src/downlink/progress.js';
 import { trayTexts } from '../src/tray.js';
+import { runLua } from './helpers.js';
 
 test('languages: Spanish locales map to es, German to de, everything else to English', () => {
   for (const l of ['es', 'es-CL', 'es_MX', 'esES', 'ES-AR']) assert.equal(normalizeLang(l), 'es', l);
@@ -36,4 +38,75 @@ test('the tray icon gets its texts in the app language', () => {
   assert.equal(es.quit, 'Cerrar la app');
   const de = runInLang('de', () => decode(trayTexts()));
   assert.equal(de.quit, 'App schließen');
+});
+
+test('addon Locale.lua and Personas.lua cover all 14 cues and 11 errors for Fizzi and Rizzik without jargon or es/de orphans', () => {
+  const out = runLua(`
+    ns.db = {}
+    local en, es, de = ns.Locales.en, ns.Locales.es, ns.Locales.de
+    local orphans = {}
+    for k in pairs(es) do if rawget(en, k) == nil then orphans[#orphans + 1] = "es:" .. k end end
+    for k in pairs(de) do if rawget(en, k) == nil then orphans[#orphans + 1] = "de:" .. k end end
+
+    local cueCodes = {}
+    for _, c in ipairs(ns.Personas.CUE_CODES) do cueCodes[#cueCodes + 1] = c end
+    local errCodes = {}
+    for _, e in ipairs(ns.Personas.ERR_CODES) do errCodes[#errCodes + 1] = e end
+
+    local issues = {}
+    local lines = {}
+    for _, pid in ipairs(ns.Personas.ORDER) do
+      local p = ns.Personas.list[pid]
+      ns.Personas:Set(pid)
+      if type(p.cancelling) ~= "string" or p.cancelling == "" then issues[#issues + 1] = pid .. ":cancelling" end
+      if type(p.cancelledPartial) ~= "string" or p.cancelledPartial == "" then issues[#issues + 1] = pid .. ":cancelledPartial" end
+      if type(p.cancelledEmpty) ~= "string" or p.cancelledEmpty == "" then issues[#issues + 1] = pid .. ":cancelledEmpty" end
+      lines[#lines + 1] = p.cancelling
+      lines[#lines + 1] = p.cancelledPartial
+      lines[#lines + 1] = p.cancelledEmpty
+      for _, c in ipairs(cueCodes) do
+        local tmpl = p.cues and p.cues[c]
+        if not tmpl then
+          issues[#issues + 1] = pid .. ":missing-cue:" .. c
+        else
+          local plain = ns.Personas:CueText(c, nil, 0)
+          local withArg = ns.Personas:CueText(c, "100% Frost", 1)
+          if type(plain) ~= "string" or plain == "" then issues[#issues + 1] = pid .. ":empty-cue:" .. c end
+          if type(tmpl) == "table" and tmpl.withArg and not withArg:find("100% Frost", 1, true) then
+            issues[#issues + 1] = pid .. ":arg-sub:" .. c
+          end
+          lines[#lines + 1] = plain
+          lines[#lines + 1] = withArg
+        end
+      end
+      for _, ec in ipairs(errCodes) do
+        local entry = p.errors and p.errors[ec]
+        if not entry or type(entry.headline) ~= "string" or entry.headline == ""
+          or type(entry.recovery) ~= "string" or entry.recovery == "" then
+          issues[#issues + 1] = pid .. ":missing-err:" .. ec
+        else
+          local h, r, rc = ns.Personas:ErrorCopy(ec)
+          if rc ~= ec then issues[#issues + 1] = pid .. ":err-resolve:" .. ec end
+          lines[#lines + 1] = h
+          lines[#lines + 1] = r
+        end
+      end
+    end
+
+    RESULT = table.concat({
+      table.concat(orphans, ","),
+      table.concat(cueCodes, ","),
+      table.concat(errCodes, ","),
+      table.concat(issues, ","),
+      table.concat(lines, "\\n"),
+    }, "#")
+  `, {}, ['Locale.lua', 'Personas.lua'], 'GetLocale = function() return "enUS" end');
+
+  const [orphans, luaCues, luaErrs, issues, allLines] = out.split('#');
+  assert.equal(orphans, '', 'no orphan keys in es or de');
+  assert.deepEqual(luaCues.split(','), [...CUE_CODES]);
+  assert.deepEqual(luaErrs.split(','), [...ERR_CODES]);
+  assert.equal(issues, '', `missing or broken cue/error entries: ${issues}`);
+  assert.doesNotMatch(allLines, /\b(?:JSON|MCP|ACP|LLM|API|UTF-8|\.ttf)\b/, 'diegetic copy must contain zero dev jargon');
+  assert.doesNotMatch(allLines, /\b(?:wot|fer|gonna|wanna|ya'll|dat|dis)\b/i, 'diegetic copy must avoid phonetic slang');
 });
