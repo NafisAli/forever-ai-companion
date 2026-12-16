@@ -11,7 +11,7 @@ test('the AI is told to mark items it saw in the data, never invented ones', () 
 
 test('item marks survive the answer cleanup and read as [Name] outside the game', () => {
   const answer = cleanAnswer('**Equípate** {{item:9999|Anillo del alba}} y vende {{item:858|Poción de sanación inferior}}.');
-  assert.equal(answer, 'Equípate {{item:9999|Anillo del alba}} y vende {{item:858|Poción de sanación inferior}}.');
+  assert.equal(answer, '{{b:Equípate}} {{item:9999|Anillo del alba}} y vende {{item:858|Poción de sanación inferior}}.');
   assert.equal(plainAnswer(answer), 'Equípate [Anillo del alba] y vende [Poción de sanación inferior].');
   assert.equal(plainAnswer('sin objetos {llaves}'), 'sin objetos {llaves}');
 });

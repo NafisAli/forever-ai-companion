@@ -1047,6 +1047,11 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
     end
   elseif cmd == "probe" and rest == "" then
     ns.Probe:Run()
+  elseif cmd == "probe" and (rest == "links" or rest == "enlaces") then
+    if ns.Probe and ns.Probe.RunLinks then
+      local summary = ns.Probe:RunLinks()
+      if type(summary) == "string" and summary ~= "" then chat(summary) end
+    end
   elseif cmd == "voice" and rest == "" then
     ns.Voice:Diagnose()
   elseif cmd == "button" and rest == "" then

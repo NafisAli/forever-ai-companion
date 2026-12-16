@@ -37,10 +37,15 @@ local function regionVisible(r)
 end
 
 local function preview(text, chars)
-  if ns.Window and ns.Window.PlainAnswer then
+  if ns.RichText and type(ns.RichText.Plain) == "function" then
+    local ok, plainText = pcall(ns.RichText.Plain, text)
+    if ok and type(plainText) == "string" then
+      text = plainText
+    end
+  elseif ns.Window and ns.Window.PlainAnswer then
     text = ns.Window.PlainAnswer(text)
   end
-  text = tostring(text or ""):gsub("\n+", " "):gsub("%s+", " ")
+  text = tostring(text or ""):gsub("\r\n", "\n"):gsub("\n+", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
   text = text:gsub("|", "||")
   if #text <= chars then return text end
   return text:sub(1, chars):gsub("[\192-\255][\128-\191]*$", "") .. "…"

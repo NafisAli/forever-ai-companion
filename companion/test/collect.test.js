@@ -187,8 +187,8 @@ test('quests carry the game map coordinates; items, race and lockouts are includ
   `;
   const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
   const q = snap.quests[0];
-  assert.deepEqual(q.where, { zone: 'Dun Morogh', x: 51.2, y: 63.3 });
-  assert.deepEqual(q.waypoint, { zone: 'Dun Morogh', x: 24.4, y: 39.1 });
+  assert.deepEqual(q.where, { mapId: 1426, zone: 'Dun Morogh', x: 51.2, y: 63.3 });
+  assert.deepEqual(q.waypoint, { mapId: 1426, zone: 'Dun Morogh', x: 24.4, y: 39.1 });
   assert.equal(q.rewardChoices[0].itemId, 9999, 'item id, to look it up in English');
   assert.equal(snap.gear[0].itemId, 3000);
   assert.equal(snap.character.raceToken, 'Skyborne');
@@ -447,8 +447,8 @@ test('action bars with keys, and known spells that are on no bar', () => {
   const extra = `
     Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1, FutureSpell = 2 } }
     local book = {
-      { name = "Arcane Shot", subName = "Rank 1", itemType = 1 }, { name = "Serpent Sting", subName = "Rank 1", itemType = 1 },
-      { name = "Aspect of the Hawk", itemType = 1 }, { name = "Volley", itemType = 2 },
+      { name = "Arcane Shot", subName = "Rank 1", itemType = 1, spellID = 3044 }, { name = "Serpent Sting", subName = "Rank 1", itemType = 1, spellID = 1978 },
+      { name = "Aspect of the Hawk", itemType = 1, spellID = 13165 }, { name = "Volley", itemType = 2, spellID = 1510 },
     }
     C_SpellBook = {
       GetNumSpellBookSkillLines = function() return 1 end,
@@ -468,7 +468,15 @@ test('action bars with keys, and known spells that are on no bar', () => {
   const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
   assert.deepEqual(snap.actionBars, ['Arcane Shot [1]', 'Aspect', 'macro PetAttack [SHIFT-1]']);
   assert.deepEqual(snap.spellsNotOnBars, ['Serpent Sting']);
-  assert.deepEqual(snap.spells, [{ tab: 'Marksmanship', spells: ['Arcane Shot (Rank 1)', 'Serpent Sting (Rank 1)', 'Aspect of the Hawk'], notLearned: ['Volley (level 40)'] }]);
+  assert.deepEqual(snap.spells, [{
+    tab: 'Marksmanship',
+    spells: [
+      { name: 'Arcane Shot', rank: 'Rank 1', spellId: 3044 },
+      { name: 'Serpent Sting', rank: 'Rank 1', spellId: 1978 },
+      { name: 'Aspect of the Hawk', spellId: 13165 },
+    ],
+    notLearned: [{ name: 'Volley', spellId: 1510, level: 40 }],
+  }]);
 });
 
 test('recent red error messages and deaths go along for a while', () => {

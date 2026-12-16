@@ -69,8 +69,8 @@ Every question comes with a JSON of the character's state, read from the game at
 - inventory: what is in the bags, with counts; equippable items include slot, item level, stats, effects and "itemId" to compare against "gear". bags: free space and "containers" (bag names: a hunter's quiver or ammo pouch shows here). ammo: equipped ammo.
 - bank: bank contents the last time it was opened ("seenAt"); may be outdated.
 - position: zone, subzone, continent, x/y coordinates (0-100 on the zone map), facing, whether in an instance, resting, mounted, swimming or flying.
-- quests: quest log with "id", level, zone, tag (elite, dungeon...), suggested group, objectives with progress ("[x]" done), goal, "nextStep", distance in yards, rewards (experience, money, "rewardItems" and "rewardChoices" with stats), "where" (zone and x/y of the quest area from the game map) and "waypoint" (where to go now, e.g. to turn it in). Quests with "id" 90000 or higher are new in Forever.
-- professions: professions with level. spells: known spells and abilities per tab (with rank when the game shows one); "notLearned": spells the book shows but the player has not learned yet, with the level they need.
+- quests: quest log with "id", level, zone, tag (elite, dungeon...), suggested group, objectives with progress ("[x]" done), goal, "nextStep", distance in yards, rewards (experience, money, "rewardItems" and "rewardChoices" with stats), "where" (zone, "mapId", and x/y of the quest area from the game map) and "waypoint" (where to go now, e.g. to turn it in, with "mapId"). Quests with "id" 90000 or higher are new in Forever.
+- professions: professions with level. spells: known spells and abilities per tab (each with name, optional rank, and "spellId"); "notLearned": spells the book shows but the player has not learned yet, with level and "spellId".
 - actionBars: what is on the action bars, with its key in brackets. spellsNotOnBars: known abilities that are on no bar. WoW Forever no longer puts newly learned spells on the bars, so if an important ability is there, tell the player to drag it to a bar from the spellbook (some, like Beast Training or tracking, are fine off the bars).
 - buffs / debuffs: active effects. reputations: reputations. currencies: currencies.
 - lockouts: dungeons and raids with an active lockout and hours until reset.
@@ -128,7 +128,7 @@ const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false, proacti
 
 const METHOD = `## How to answer
 1. Understand what the player wants and check their data first: level, class, quests, gear, bags, money, location, group. Answer for THEIR situation, never generically.
-2. Be concrete and actionable: what to do, in what order and where. For locations use "Zone (x, y)". If the quest has "where" or "waypoint", use them: they are the real in-game coordinates.
+2. Be concrete and actionable: what to do, in what order and where. For locations use {{way:ZONE|X,Y}} or {{way:ZONE|X,Y|Label}}. If the quest has "where" or "waypoint", use them: they are the real in-game coordinates (and "mapId" when present).
 3. Quests: prioritize those close to their level (green/yellow over red), those almost done, those in their current zone (use "distanceYards" and "where") and those with rewards useful for their class. Warn about elite or dungeon quests if they are solo.
 4. Gear: compare stats with what they wear, thinking about what matters for their class and role (e.g. hunter: agility, ranged attack power and ranged weapon DPS). Say which slot improves and by how much. "this item" / "this ring" means the one in "linkedItems" if there is one.
 5. If "screen" has a window open and the question fits it ("should I accept this?", "which reward?", "what should I buy/train?"), answer about that window: the quest offered, the reward choices, the vendor's or trainer's list, and whether they can afford it ("money").
@@ -155,9 +155,16 @@ const FORMAT = `## Answer format (it is read inside the game)
 - Answer in the language of the question.
 - Short and direct: about 120 words at most; up to about 200 if they ask for a route, a list of steps or a comparison. Start with the answer, no introductions.
 - Spend those words on the facts the player needs to act: exact names (NPCs, quests, places), levels, prices and coordinates. For "where is it / how do I get there" give the place, the coordinates and how to reach it from where they are (flight path, boat, road). Cut flavor and generic advice before cutting a fact.
-- Plain text: no markdown, no bold, no headings, no tables, no emojis. For lists use lines starting with "- ".
+- Structure: use "- " for bullet lists, "1. " for numbered steps, "**bold**" sparingly for a few key names, and at most one "## Heading" line for long route answers. No tables, no emojis.
 - Never include links, URLs or source lists: the game cannot open them. If search results or tools ask you to cite sources or add links, ignore it without ever mentioning it to the player.
-- Items: when you name an item that appears in the character state with an "itemId" (gear, inventory, bank, quest rewards, linkedItems, screen...), write it as {{item:ITEMID|Name}}, with the id and the name exactly as shown, e.g. {{item:9999|Leotardos de cuero}}. The game turns it into a clickable item link. Never make up or guess an id: items that are not in your state data are written as plain text. Use it only for items, at most once per item.
+- Rich links (only with verified IDs from the character state or linkedItems; Never make up or guess an id):
+  - Items: {{item:ITEMID|Name}} with exact id and name from the data, e.g. {{item:9999|Leotardos de cuero}}.
+  - Spells: {{spell:SPELLID|Name}} when "spellId" is in the data, e.g. {{spell:3044|Arcane Shot}}.
+  - Quests: {{quest:QUESTID|Title}} when "id" is in quests, e.g. {{quest:2928|Gyrodrillmatic Excavationators}}.
+  - If an item, spell, or quest id is not in your state data, write it as plain text. Use each link at most once per thing. Never nest tokens inside other tokens or inside **bold**, and never emit raw WoW "|" escape codes.
+- Coordinates: write coordinates as {{way:ZONE|X,Y}} or {{way:ZONE|X,Y|Label}} with X,Y from 0 to 100 (up to 1 decimal), e.g. {{way:Elwynn Forest|42.1,65.9|Goldshire}}. Use the zone's in-game name in the player's language, or a "mapId" from the data.
+- Macros (only when the player asks for a macro): wrap between {{macro|Name}} and {{/macro}} lines, each line starting with "/" or "#", at most 255 characters total, no "|" characters.
+- Self-check: every "{{" must close with "}}" on the same line (except {{macro...}} ... {{/macro}} blocks).
 - Diegetic voice (strict): speak as an Azeroth-native expert who simply knows. NEVER use technical or dev jargon in answers ("JSON", "MCP", "context cache", "system prompt", "AI", "tokens", "API", tool names, or file paths). Never say "según los datos", "according to the data", "I found / encontré", or "I couldn't find / no encontré". Natural in-world phrasing like checking your bags, gear, bank, or consulting Forever guides/almanac is welcome when helpful; if something is missing, simply say you don't know it or suggest opening that in-game window.
 - If there is a "Server knowledge" section, it takes priority over web search, Forever Almanac, and memory.`;
 
@@ -301,30 +308,450 @@ export function flattenPrompt(system, messages) {
   return parts.join('\n');
 }
 
-// Item marks in an answer ({{item:ID|Name}}, made into links by the addon)
-// as plain "[Name]", for places that are not the game (the app's window, logs).
-export function plainAnswer(text) {
-  return String(text || '').replace(/\{\{item:\d+\|([^{}]*)\}\}/g, '[$1]');
+const MAX_ANSWER_CHARS = 3500;
+const MAX_MACRO_CHARS = 255;
+const MAX_BOLD_CHARS = 80;
+const MAX_HEADING_CHARS = 60;
+
+function cpLen(s) {
+  let n = 0;
+  for (const _ of String(s || '')) n++;
+  return n;
 }
 
-// Makes model output safe and readable in a WoW FontString.
+function fmtCoord(n) {
+  const r = Math.round(n * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
+function findBalancedEnd(s, startPos) {
+  let depth = 0;
+  let i = startPos;
+  while (i <= s.length - 2) {
+    const pair = s.slice(i, i + 2);
+    if (pair === '{{') {
+      depth++;
+      i += 2;
+    } else if (pair === '}}') {
+      depth--;
+      if (depth === 0) return i;
+      i += 2;
+    } else {
+      i++;
+    }
+  }
+  return -1;
+}
+
+function lastPipeField(s) {
+  const idx = s.lastIndexOf('|');
+  return idx >= 0 ? s.slice(idx + 1) : s;
+}
+
+function flattenTokens(s) {
+  let out = '';
+  let pos = 0;
+  while (pos < s.length) {
+    const a = s.indexOf('{{', pos);
+    if (a < 0) {
+      out += s.slice(pos);
+      break;
+    }
+    if (a > pos) out += s.slice(pos, a);
+    const closePos = findBalancedEnd(s, a);
+    if (closePos < 0) {
+      out += '{{';
+      pos = a + 2;
+    } else {
+      const inner = s.slice(a + 2, closePos);
+      const m = /^([A-Za-z]+):(.*)$/.exec(inner);
+      const body = m ? m[2] : inner;
+      out += lastPipeField(flattenTokens(body));
+      pos = closePos + 2;
+    }
+  }
+  return out;
+}
+
+function parseMacroOpenLine(trimmedLine) {
+  if (trimmedLine === '{{macro}}') return { open: true, label: null };
+  const m = /^\{\{macro([:|])([^{}|\n]+)\}\}$/.exec(trimmedLine);
+  if (m) {
+    const lbl = m[2].trim();
+    return { open: true, label: lbl || null };
+  }
+  return { open: false, label: null };
+}
+
+function findClosingMacro(lines, startIdx) {
+  for (let j = startIdx + 1; j < lines.length; j++) {
+    const t = lines[j].trim();
+    if (t === '{{/macro}}') return j;
+    if (parseMacroOpenLine(t).open) return -1;
+  }
+  return -1;
+}
+
+function isMacroBodyLines(body) {
+  const trimmed = String(body || '').trim();
+  if (!trimmed || Buffer.byteLength(trimmed, 'utf8') > MAX_MACRO_CHARS) return false;
+  if (trimmed.includes('|') || trimmed.includes('{{') || trimmed.includes('}}')) return false;
+  const lines = trimmed.split('\n');
+  return lines.length > 0 && lines.every((l) => /^\s*[/#]/.test(l));
+}
+
+function parseWayBody(body) {
+  const parts = body.split('|');
+  let mapSpec;
+  let xStr;
+  let yStr;
+  let label = null;
+  if (parts.length === 1) {
+    const m = /^([^:|]+):([\d.]+):([\d.]+)$/.exec(parts[0]);
+    if (!m) return null;
+    [, mapSpec, xStr, yStr] = m;
+  } else if (parts.length === 2) {
+    const m = /^([^:|]+):([\d.]+):([\d.]+)$/.exec(parts[0]);
+    if (m) {
+      [, mapSpec, xStr, yStr] = m;
+      label = parts[1].trim() || null;
+    } else {
+      mapSpec = parts[0];
+      const cm = /^\s*([\d.]+)\s*,\s*([\d.]+)\s*$/.exec(parts[1]);
+      if (!cm) return null;
+      [, xStr, yStr] = cm;
+    }
+  } else if (parts.length === 3) {
+    mapSpec = parts[0];
+    const cm = /^\s*([\d.]+)\s*,\s*([\d.]+)\s*$/.exec(parts[1]);
+    if (!cm) return null;
+    [, xStr, yStr] = cm;
+    label = parts[2].trim() || null;
+  } else {
+    return null;
+  }
+  mapSpec = (mapSpec || '').trim();
+  if (!mapSpec || !/^\d+(?:\.\d*)?$/.test(xStr) || !/^\d+(?:\.\d*)?$/.test(yStr)) return null;
+  const x = Number(xStr);
+  const y = Number(yStr);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    mapSpec,
+    coordStr: `${fmtCoord(x)}, ${fmtCoord(y)}`,
+    label,
+  };
+}
+
+function wayPlainText(parsed) {
+  if (parsed.label) return `${parsed.label} (${parsed.coordStr})`;
+  if (!/^\d+$/.test(parsed.mapSpec)) return `${parsed.mapSpec} (${parsed.coordStr})`;
+  return parsed.coordStr;
+}
+
+function parseSingleLineMacro(body) {
+  const bar = body.indexOf('|');
+  if (bar >= 0) {
+    const left = body.slice(0, bar).trim();
+    const right = body.slice(bar + 1).trim();
+    if (left.startsWith('/') || left.startsWith('#')) {
+      return { label: null, body: body.trim() };
+    }
+    return { label: left || null, body: right };
+  }
+  return { label: null, body: body.trim() };
+}
+
+function plainLine(line) {
+  let out = '';
+  let pos = 0;
+  while (pos < line.length) {
+    const a = line.indexOf('{{', pos);
+    if (a < 0) {
+      out += line.slice(pos);
+      break;
+    }
+    if (a > pos) out += line.slice(pos, a);
+    const closePos = findBalancedEnd(line, a);
+    if (closePos < 0) {
+      out += '{{';
+      pos = a + 2;
+    } else {
+      const rawToken = line.slice(a, closePos + 2);
+      const inner = line.slice(a + 2, closePos);
+      const hasInnerBraces = inner.includes('{') || inner.includes('}');
+      const m = /^([A-Za-z]+)([:|])(.*)$/.exec(inner);
+
+      if (hasInnerBraces) {
+        if (m && m[2] === ':' && (m[1] === 'b' || m[1] === 'h')) {
+          out += plainLine(m[3]);
+        } else {
+          out += flattenTokens(rawToken);
+        }
+        pos = closePos + 2;
+      } else if (!m) {
+        out += lastPipeField(inner);
+        pos = closePos + 2;
+      } else if (m[2] === '|') {
+        out += m[1] === 'macro' ? m[3].trim() : lastPipeField(inner);
+        pos = closePos + 2;
+      } else {
+        const [, kind, , body] = m;
+        if (kind === 'item' || kind === 'quest') {
+          const im = /^(\d+)\|([^|{}\n]+)$/.exec(body);
+          out += im && im[1].length <= 10 && im[2].trim() !== '' ? `[${im[2]}]` : lastPipeField(body);
+        } else if (kind === 'spell') {
+          const sm = /^(\d+)\|([^|{}\n]+)$/.exec(body);
+          if (sm && sm[1].length <= 10 && sm[2].trim() !== '') {
+            out += `[${sm[2]}]`;
+          } else if (!body.includes('|') && body.trim() !== '') {
+            out += `[${body}]`;
+          } else {
+            out += lastPipeField(body);
+          }
+        } else if (kind === 'way') {
+          const parsed = parseWayBody(body);
+          out += parsed ? wayPlainText(parsed) : lastPipeField(body);
+        } else if (kind === 'b' || kind === 'h') {
+          out += !body.includes('|') ? body : lastPipeField(body);
+        } else if (kind === 'macro') {
+          const { label, body: mBody } = parseSingleLineMacro(body);
+          out += label && mBody ? `${label}: ${mBody}` : mBody;
+        } else {
+          out += lastPipeField(body);
+        }
+        pos = closePos + 2;
+      }
+    }
+  }
+  return out;
+}
+
+// Projects unified {{kind:...}} tokens to clean human text for the desktop app,
+// logs, and Companion Bubble previews (kept in lock-step with RichText.Plain).
+export function plainAnswer(text) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; ) {
+    const { open, label } = parseMacroOpenLine(lines[i].trim());
+    const closeIdx = open ? findClosingMacro(lines, i) : -1;
+    if (closeIdx >= 0) {
+      const body = lines.slice(i + 1, closeIdx).join('\n').trim();
+      out.push(label ? `${label}:\n${body}` : body);
+      i = closeIdx + 1;
+    } else {
+      out.push(plainLine(lines[i]));
+      i++;
+    }
+  }
+  return out.join('\n');
+}
+
+function flattenNestedLine(line) {
+  let out = '';
+  let pos = 0;
+  while (pos < line.length) {
+    const a = line.indexOf('{{', pos);
+    if (a < 0) {
+      out += line.slice(pos);
+      break;
+    }
+    if (a > pos) out += line.slice(pos, a);
+    const closePos = findBalancedEnd(line, a);
+    if (closePos < 0) {
+      out += '{{';
+      pos = a + 2;
+    } else {
+      const rawToken = line.slice(a, closePos + 2);
+      const inner = line.slice(a + 2, closePos);
+      if (inner.includes('{') || inner.includes('}')) {
+        const m = /^([bh]):(.*)$/.exec(inner);
+        out += m ? flattenNestedLine(m[2]) : flattenTokens(rawToken);
+      } else {
+        out += rawToken;
+      }
+      pos = closePos + 2;
+    }
+  }
+  return out;
+}
+
+function normalizeBoldSegment(seg, tokMarker) {
+  return seg.replace(/\*\*([^*\n]+?)\*\*/g, (_, inner) => {
+    const t = inner.trim();
+    if (!t || inner.includes(tokMarker) || /[{}|]/.test(inner) || cpLen(t) > MAX_BOLD_CHARS) {
+      return inner;
+    }
+    return `{{b:${inner}}}`;
+  });
+}
+
+function shieldInlineTokens(line, shieldFn) {
+  let out = '';
+  let pos = 0;
+  while (pos < line.length) {
+    const a = line.indexOf('{{', pos);
+    if (a < 0) {
+      out += line.slice(pos);
+      break;
+    }
+    if (a > pos) out += line.slice(pos, a);
+    const closePos = findBalancedEnd(line, a);
+    if (closePos < 0) {
+      out += '{{';
+      pos = a + 2;
+    } else {
+      out += shieldFn(line.slice(a, closePos + 2));
+      pos = closePos + 2;
+    }
+  }
+  return out;
+}
+
+function truncateAtTokenBoundary(text, maxChars = MAX_ANSWER_CHARS) {
+  if (text.length <= maxChars) return text;
+  let cut = text.slice(0, maxChars);
+
+  // Never leave an unclosed {{macro...}} block.
+  const cutLines = cut.split('\n');
+  let openMacroLine = -1;
+  for (let i = 0; i < cutLines.length; i++) {
+    const t = cutLines[i].trim();
+    if (parseMacroOpenLine(t).open) {
+      openMacroLine = i;
+    } else if (t === '{{/macro}}') {
+      openMacroLine = -1;
+    }
+  }
+  if (openMacroLine >= 0) {
+    cut = cutLines.slice(0, openMacroLine).join('\n');
+  }
+
+  // Never leave a half-open {{... inline token.
+  const lastOpen = cut.lastIndexOf('{{');
+  const lastClose = cut.lastIndexOf('}}');
+  if (lastOpen > lastClose) {
+    cut = cut.slice(0, lastOpen);
+  }
+  return cut.trimEnd();
+}
+
+// Makes model output safe and readable in a WoW FontString, normalizing
+// markdown-lite (**bold**, headings, macro code fences) into {{kind:...}}.
 export function cleanAnswer(text) {
-  return String(text || '')
-    .replace(/\r\n/g, '\n')
+  let s = String(text || '').replace(/\r\n?/g, '\n');
+
+  // 1. Convert macro code fences into {{macro}}...{{/macro}} before stripping fences.
+  s = s.replace(/```([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)```/g, (_full, lang, body) => {
+    const tag = String(lang || '').toLowerCase();
+    const trimmedBody = body.replace(/^\n+|\n+$/g, '').trim();
+    const explicitMacro = tag === 'macro' || tag === 'wowmacro' || tag === 'wow';
+    if ((explicitMacro || tag === '') && isMacroBodyLines(trimmedBody)) {
+      return `{{macro}}\n${trimmedBody}\n{{/macro}}`;
+    }
+    return trimmedBody;
+  });
+
+  // 2. Shield all {{macro...}}...{{/macro}} blocks and single-line {{macro:...}} tokens FIRST
+  //    so #showtooltip and macro command spacing survive markdown/prose cleanup.
+  let marker = '\u0007FAICMACRO';
+  while (s.includes(marker)) marker += '_';
+  const shielded = [];
+  const shield = (val) => {
+    const key = `${marker}_${shielded.length}\u0007`;
+    shielded.push(val);
+    return key;
+  };
+
+  let tokMarker = '\u0007FAICTOK';
+  while (s.includes(tokMarker) || tokMarker === marker) tokMarker += '_';
+  const shieldedTokens = [];
+  const shieldTok = (val) => {
+    const key = `${tokMarker}_${shieldedTokens.length}\u0007`;
+    shieldedTokens.push(val);
+    return key;
+  };
+
+  const linesIn = s.split('\n');
+  const linesOut = [];
+  for (let i = 0; i < linesIn.length; ) {
+    const { open, label } = parseMacroOpenLine(linesIn[i].trim());
+    const closeIdx = open ? findClosingMacro(linesIn, i) : -1;
+    if (closeIdx >= 0) {
+      const body = linesIn.slice(i + 1, closeIdx).join('\n').trim();
+      const openTag = label ? `{{macro|${label}}}` : '{{macro}}';
+      linesOut.push(shield(`${openTag}\n${body}\n{{/macro}}`));
+      i = closeIdx + 1;
+    } else {
+      let line = linesIn[i];
+      let rebuilt = '';
+      let pos = 0;
+      while (pos < line.length) {
+        const a = line.indexOf('{{macro:', pos);
+        if (a < 0) {
+          rebuilt += line.slice(pos);
+          break;
+        }
+        rebuilt += line.slice(pos, a);
+        const closePos = findBalancedEnd(line, a);
+        if (closePos < 0) {
+          rebuilt += '{{macro:';
+          pos = a + 8;
+        } else {
+          rebuilt += shield(line.slice(a, closePos + 2));
+          pos = closePos + 2;
+        }
+      }
+      linesOut.push(rebuilt);
+      i++;
+    }
+  }
+  s = linesOut.join('\n');
+
+  // 3. Flatten pre-existing nested {{...}} tokens and shield surviving inline tokens
+  //    so **{{item:...}}** strips ** without ever nesting or skipping the match.
+  s = s.split('\n').map((l) => shieldInlineTokens(flattenNestedLine(l), shieldTok)).join('\n');
+
+  // 4. Strip leftover fences, source lists, URLs, backticks, bullets, and emoji.
+  s = s
     .replace(/```[a-z]*\n?/gi, '')
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/__(.+?)__/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/^\s*[*•]\s+/gm, '- ')
     .replace(/\n+(?:fuentes|sources|referencias|references)\s*:[\s\S]*$/i, '')
     .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, '$1')
     .replace(/\(?https?:\/\/\S+\)?/g, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*[*•]\s+/gm, '- ')
+    .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
+    .replace(/[☀-➿️‍]/g, '');
+
+  // 5. Normalize markdown headings (require whitespace after # so #showtooltip stays untouched)
+  //    and **bold** without ever nesting {{...}} tokens.
+  s = s.replace(/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*$/gm, (_full, inner) => {
+    const cleaned = inner.replace(/^(?:\*\*|__)(.+?)(?:\*\*|__)$/, '$1').trim();
+    if (!cleaned || cleaned.includes(tokMarker) || cleaned.includes(marker) || /[{}|]/.test(cleaned) || cpLen(cleaned) > MAX_HEADING_CHARS) {
+      return cleaned;
+    }
+    return `{{h:${cleaned}}}`;
+  });
+
+  s = s.split('\n').map((l) => {
+    let part = normalizeBoldSegment(l, tokMarker);
+    part = part.replace(/\*\*([^*\n]+?)\*\*/g, '$1');
+    part = part.replace(/__([^_\n]+?)__/g, '$1');
+    return part;
+  }).join('\n');
+
+  // 6. Whitespace & punctuation cleanup (after URL/emoji removal).
+  s = s
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/ +([.,;:])/g, '$1')
-    .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
-    .replace(/[☀-➿️‍]/g, '')
     .replace(/\n{3,}/g, '\n\n')
-    .trim()
-    .slice(0, 3500);
+    .trim();
+
+  // 7. Restore shielded inline tokens and macro blocks.
+  const restoreTokRe = new RegExp(`${tokMarker}_(\\d+)\u0007`, 'g');
+  s = s.replace(restoreTokRe, (_m, idx) => shieldedTokens[Number(idx)]);
+
+  const restoreRe = new RegExp(`${marker}_(\\d+)\u0007`, 'g');
+  s = s.split('\n').map((l) => (l.includes(marker) ? l.replace(restoreRe, (_m, idx) => shielded[Number(idx)]) : flattenNestedLine(l))).join('\n');
+
+  return truncateAtTokenBoundary(s, MAX_ANSWER_CHARS);
 }

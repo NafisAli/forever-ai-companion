@@ -314,6 +314,13 @@ export function createWowMcpServer({
         );
         const top = summarizeFreshness(Object.values(sections));
         const matchStr = (v) => !queryLower || String(v || '').toLowerCase().includes(queryLower);
+        const matchSpell = (v) => {
+          if (!queryLower) return true;
+          if (v && typeof v === 'object') {
+            return `${v.name || ''} ${v.rank || ''} ${v.spellId ?? ''}`.toLowerCase().includes(queryLower);
+          }
+          return String(v || '').toLowerCase().includes(queryLower);
+        };
 
         const out = {
           charKey: turnCtx?.charKey || null,
@@ -329,14 +336,14 @@ export function createWowMcpServer({
               .filter((t) => !tabFilter || String(t?.tab || '').toLowerCase().includes(tabFilter))
               .map((t) => ({
                 tab: t.tab,
-                ...(unlearnedOnly ? {} : { spells: (t.spells || []).filter(matchStr) }),
-                ...(Array.isArray(t.notLearned) ? { notLearned: t.notLearned.filter(matchStr) } : {}),
+                ...(unlearnedOnly ? {} : { spells: (t.spells || []).filter(matchSpell) }),
+                ...(Array.isArray(t.notLearned) ? { notLearned: t.notLearned.filter(matchSpell) } : {}),
               }))
             : null;
         }
         if (sections.notLearned && !notOnBarsOnly) {
           out.notLearned = Array.isArray(sections.notLearned.value)
-            ? sections.notLearned.value.filter(matchStr)
+            ? sections.notLearned.value.filter(matchSpell)
             : sections.notLearned.value;
         }
         if (sections.actionBars && !unlearnedOnly && !notOnBarsOnly) {

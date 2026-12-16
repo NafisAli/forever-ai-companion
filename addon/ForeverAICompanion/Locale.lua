@@ -538,6 +538,19 @@ local EN = {
   OPT_RETENTION_TIP = "Choose what turn history stays stored after a reply finishes.",
   OPT_SOUND = "Play alert sound",
   OPT_SOUND_TIP = "Play a sound when a Companion Bubble appears.",
+
+  -- Track 7: Rich interactive reply primitives & /ai probe links (EN-only on next)
+  COPY_MACRO = "Copy macro",
+  COPY_MACRO_NAMED = "Copy macro: %s",
+  COPY_MACRO_HEADING = "Copy macro: %s",
+  RICH_MACRO_COPY_LINK = "Copy macro",
+  RICH_MACRO_COPY_TIP = "Click to open the copy box (Ctrl+C). Macros are never created or run automatically.",
+  RICH_WAYPOINT_TIP_TOMTOM = "Click to set a TomTom waypoint.",
+  RICH_WAYPOINT_TIP_NATIVE = "Click to set a map pin.",
+  RICH_WAYPOINT_SET = "Map pin set: %s",
+  RICH_WAYPOINT_TOMTOM = "TomTom waypoint set: %s",
+  RICH_WAYPOINT_UNSUPPORTED = "Can't pin that here.",
+  PROBE_LINKS_SUMMARY = "Links probe: item=%s · spell=%s · quest=%s · way=%s (tomtom=%s, mapOpen=%s) — saved to SavedVariables.",
 }
 
 local ES = {

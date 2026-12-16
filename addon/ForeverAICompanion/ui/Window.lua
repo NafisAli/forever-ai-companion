@@ -1702,10 +1702,18 @@ function Window:Bubble(i)
   if box.SetHyperlinksEnabled then
     pcall(box.SetHyperlinksEnabled, box, true)
     box:SetScript("OnHyperlinkClick", function(selfBox, link, linkText, button)
+      if ns.RichText and type(ns.RichText.HandleLink) == "function" then
+        local ok, handled = pcall(ns.RichText.HandleLink, ns.RichText, link, linkText, button, selfBox)
+        if ok and handled then return end
+      end
       if SetItemRef then pcall(SetItemRef, link, linkText, button, selfBox) end
     end)
-    box:SetScript("OnHyperlinkEnter", function(selfBox, link)
+    box:SetScript("OnHyperlinkEnter", function(selfBox, link, linkText)
       if not GameTooltip then return end
+      if ns.RichText and type(ns.RichText.ShowTooltip) == "function" then
+        local ok, handled = pcall(ns.RichText.ShowTooltip, ns.RichText, selfBox, link, linkText)
+        if ok and handled then return end
+      end
       GameTooltip:SetOwner(selfBox, "ANCHOR_CURSOR")
       if pcall(GameTooltip.SetHyperlink, GameTooltip, link) then GameTooltip:Show() else GameTooltip:Hide() end
     end)
@@ -1739,6 +1747,7 @@ function Window:Bubble(i)
   if text.SetSpacing then text:SetSpacing(3) end
   if text.SetWordWrap then text:SetWordWrap(true) end
   b.text = text
+  b.macroBtns = {}
 
   local cancelNote = T:CreateText(box, "small", t.label)
   if cancelNote.SetWordWrap then cancelNote:SetWordWrap(true) end
@@ -1858,6 +1867,7 @@ function Window:PlaceCard(i, y, opts)
   b.cancelNote:Hide()
   b.drawer:Hide()
   b.drawerText:Hide()
+  for _, mb in ipairs(b.macroBtns or {}) do mb:Hide() end
 
   local innerH = pad
   local widest = 60
@@ -1925,6 +1935,40 @@ function Window:PlaceCard(i, y, opts)
       b.text:SetWidth(tw)
       widest = max(widest, tw)
       innerH = innerH + textHeight(b.text, tw, 1) + 4
+    end
+
+    local macros = opts.macros
+    if type(macros) == "table" and #macros > 0 then
+      b.macroBtns = b.macroBtns or {}
+      for idx = 1, min(3, #macros) do
+        local m = macros[idx]
+        local btnLabel = (type(m.label) == "string" and m.label ~= "")
+          and string.format(L.COPY_MACRO_NAMED or "Copy macro: %s", m.label)
+          or (L.COPY_MACRO or "Copy macro")
+        local btn = b.macroBtns[idx]
+        if not btn then
+          btn = T:CreateButton(b.box, btnLabel, 130, 20, false)
+          b.macroBtns[idx] = btn
+        elseif btn.SetText then
+          btn:SetText(btnLabel)
+        end
+        local fs = type(btn.GetFontString) == "function" and btn:GetFontString() or nil
+        local tw = (type(fs) == "table" and type(fs.GetStringWidth) == "function" and fs:GetStringWidth()) or (#btnLabel * 6)
+        local btnW = min(innerW, max(96, floor(tw + 24)))
+        if btn.SetSize then btn:SetSize(btnW, 20) end
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+        local macroBody = m.body
+        local heading = (type(m.label) == "string" and m.label ~= "")
+          and string.format(L.COPY_MACRO_HEADING or "Copy macro: %s", m.label)
+          or (L.COPY_MACRO or "Copy macro")
+        btn:SetScript("OnClick", function()
+          Window:ShowCopy(macroBody, heading)
+        end)
+        btn:Show()
+        widest = max(widest, btnW)
+        innerH = innerH + 24
+      end
     end
 
     if type(opts.cancelNote) == "string" and opts.cancelNote ~= "" then
@@ -2265,6 +2309,7 @@ function Window:RefreshConversation(keepScroll)
       }) + 10
     elseif e.status == "done" then
       local answer = e.answer or ""
+      local macros = (ns.RichText and type(ns.RichText.ExtractMacros) == "function") and ns.RichText.ExtractMacros(answer) or nil
       local showRetainedThought = (ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() == "all")
         and type(e.thought) == "string" and e.thought ~= ""
       y = y + self:PlaceCard(n, y, {
@@ -2273,6 +2318,7 @@ function Window:RefreshConversation(keepScroll)
         proactive = isProactive,
         header = cardHeader,
         text = Window.RenderAnswer(answer),
+        macros = macros,
         whisper = showRetainedThought and e.thought or nil,
         sources = e.sources,
         meta = stamp(e.t),
@@ -2284,12 +2330,14 @@ function Window:RefreshConversation(keepScroll)
       local hasPartialFooter = type(e.cancelFooter) == "string" and e.cancelFooter ~= ""
       if hasPartialFooter then
         local answer = e.answer or ""
+        local macros = (ns.RichText and type(ns.RichText.ExtractMacros) == "function") and ns.RichText.ExtractMacros(answer) or nil
         y = y + self:PlaceCard(n, y, {
           kind = "cancelled",
           cardStyle = "cancelled",
           proactive = isProactive,
           header = cardHeader,
           text = Window.RenderAnswer(answer),
+          macros = macros,
           cancelNote = e.cancelFooter,
           sources = e.sources,
           meta = stamp(e.t),
@@ -2510,6 +2558,7 @@ if events then
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
       if arg1 == nil or arg1 == "player" then Window:UpdateHealth() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
+      if ns.RichText then return end
       if not Window.waitingItems or Window.itemRefreshQueued then return end
       Window.itemRefreshQueued = true
       C_Timer.After(0.3, function()
