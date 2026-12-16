@@ -99,7 +99,7 @@ test('screenshot request -> Metric Font .ttf reply decoded by addon Lua', async 
 
 test('cleanAnswer strips markdown and emoji for the WoW font', () => {
   const raw = '## Ruta\n**Minas de la Muerte** 🗡️ es tu mejor opción.\n* Ve a `Páramos de Poniente (42, 72)`\n\n\n\nSuerte';
-  assert.equal(cleanAnswer(raw), 'Ruta\nMinas de la Muerte  es tu mejor opción.\n- Ve a Páramos de Poniente (42, 72)\n\nSuerte');
+  assert.equal(cleanAnswer(raw), '{{h:Ruta}}\n{{b:Minas de la Muerte}} es tu mejor opción.\n- Ve a Páramos de Poniente (42, 72)\n\nSuerte');
 });
 
 test('subscription mode runs Claude Code as a plain chat model', () => {

@@ -21,6 +21,7 @@ transport\Live.lua
 Chats.lua
 Personas.lua
 ui\Theme.lua
+ui\RichText.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua

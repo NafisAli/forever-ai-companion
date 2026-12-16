@@ -569,13 +569,20 @@ local function spells()
           local info = C_SpellBook.GetSpellBookItemInfo(j, bank)
           if info and info.name and not info.isPassive and not seen[info.name] then
             seen[info.name] = true
-            local name = (info.subName and info.subName ~= "") and (info.name .. " (" .. info.subName .. ")") or info.name
+            local sid = num(info.spellID) or num(info.actionID)
+            if not sid and C_SpellBook.GetSpellBookItemType then
+              local okType, _, id = pcall(C_SpellBook.GetSpellBookItemType, j, bank)
+              if okType then sid = num(id) end
+            end
+            local rank = (type(info.subName) == "string" and info.subName ~= "") and info.subName or nil
+            local entry = { name = info.name, rank = rank, spellId = (sid and sid > 0) and sid or nil }
             if FUTURE and info.itemType == FUTURE then
               -- Shown in the book but not learned yet.
               local level = C_SpellBook.GetSpellBookItemLevelLearned and num(safe(C_SpellBook.GetSpellBookItemLevelLearned, j, bank))
-              future[#future + 1] = level and level > 0 and string.format("%s (level %d)", name, level) or name
+              if level and level > 0 then entry.level = level end
+              future[#future + 1] = entry
             else
-              names[#names + 1] = name
+              names[#names + 1] = entry
             end
           end
         end
@@ -585,16 +592,28 @@ local function spells()
       end
     end
   elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemName then
+    local book = BOOKTYPE_SPELL or "spell"
     for t = 1, GetNumSpellTabs() do
-      local tabName, _, offset, num = GetSpellTabInfo(t)
+      local tabName, _, offset, count = GetSpellTabInfo(t)
       -- Keep the highest rank of each spell (ranks are listed in order).
       local order, best = {}, {}
-      for i = offset + 1, offset + num do
-        local name, rank = GetSpellBookItemName(i, BOOKTYPE_SPELL or "spell")
-        local passive = IsPassiveSpell and IsPassiveSpell(i, BOOKTYPE_SPELL or "spell")
+      for i = offset + 1, offset + count do
+        local name, rank = GetSpellBookItemName(i, book)
+        local passive = IsPassiveSpell and IsPassiveSpell(i, book)
         if name and not passive then
+          local sid
+          if GetSpellBookItemInfo then
+            local okInfo, a, b = pcall(GetSpellBookItemInfo, i, book)
+            if okInfo then
+              sid = type(a) == "table" and num(a.spellID or a.actionID) or num(b)
+            end
+          end
           if not best[name] then order[#order + 1] = name end
-          best[name] = (rank and rank ~= "") and (name .. " (" .. rank .. ")") or name
+          best[name] = {
+            name = name,
+            rank = (type(rank) == "string" and rank ~= "") and rank or nil,
+            spellId = (sid and sid > 0) and sid or nil,
+          }
         end
       end
       local names = {}
@@ -825,7 +844,7 @@ end
 local function spot(mapID, x, y)
   x, y = num(x), num(y)
   if not (mapID and x and y) or (x == 0 and y == 0) then return nil end
-  return { zone = mapName(mapID), x = round(x * 100, 1), y = round(y * 100, 1) }
+  return { mapId = num(mapID), zone = mapName(mapID), x = round(x * 100, 1), y = round(y * 100, 1) }
 end
 
 local function questLocation(q, questID, onMap)
@@ -1798,8 +1817,11 @@ local function actionBars()
   local missing = {}
   for _, tab in ipairs(safe(spells) or {}) do
     for _, s in ipairs(tab.spells or {}) do
-      local base = s:gsub(" %(.-%)$", "")
-      if not onBars[base] and not onBars[s] then missing[#missing + 1] = base end
+      local rawName = type(s) == "table" and s.name or s
+      if type(rawName) == "string" and rawName ~= "" then
+        local base = rawName:gsub(" %(.-%)$", "")
+        if not onBars[base] and not onBars[rawName] then missing[#missing + 1] = base end
+      end
     end
   end
   return { actionBars = list, spellsNotOnBars = #missing > 0 and missing or nil }

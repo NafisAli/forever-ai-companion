@@ -285,8 +285,8 @@ function formatQuestsIndex(quests) {
     ].filter(Boolean).join(', ');
     const obj = Array.isArray(q.objectives) ? q.objectives.join('; ') : '';
     const loc = [
-      q.where ? `where:${q.where.zone || ''} (${q.where.x},${q.where.y})` : null,
-      q.waypoint ? `wp:${q.waypoint.zone || ''} (${q.waypoint.x},${q.waypoint.y})` : null,
+      q.where ? `where:${q.where.zone || ''}${q.where.mapId ? `#${q.where.mapId}` : ''} (${q.where.x},${q.where.y})` : null,
+      q.waypoint ? `wp:${q.waypoint.zone || ''}${q.waypoint.mapId ? `#${q.waypoint.mapId}` : ''} (${q.waypoint.x},${q.waypoint.y})` : null,
       q.distanceYards !== undefined ? `${q.distanceYards}yd` : null,
       q.nextStep ? `next:${trunc(q.nextStep, 60)}` : null,
     ].filter(Boolean).join(' | ');

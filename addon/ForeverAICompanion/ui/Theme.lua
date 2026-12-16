@@ -243,6 +243,12 @@ function Theme:RefreshTokens()
     t.errorEdge = { t.bad[1], t.bad[2], t.bad[3], 0.85 }
     t.cancelledCard = { t.card[1], t.card[2], t.card[3], 0.9 }
     t.animate = (self:CallAPI("MotionOn") == true)
+    t.richBoldHex = "ffd200"
+    t.richHeadingHex = "ffd200"
+    t.richWayHex = "ffff00"
+    t.richQuestHex = "ffff00"
+    t.richActionHex = "7fb4e6"
+    t.richMacroBodyHex = "c8d8e8"
   else
     t.mode = "blizzard"
     t.title = { 1, 0.82, 0, 1 }
@@ -263,6 +269,12 @@ function Theme:RefreshTokens()
     t.errorEdge = { 0.80, 0.30, 0.25, 0.90 }
     t.cancelledCard = { 0.05, 0.05, 0.05, 0.65 }
     t.animate = false
+    t.richBoldHex = "ffd200"
+    t.richHeadingHex = "ffd200"
+    t.richWayHex = "ffff00"
+    t.richQuestHex = "ffff00"
+    t.richActionHex = "ffd200"
+    t.richMacroBodyHex = "d8d4c8"
   end
   return t
 end

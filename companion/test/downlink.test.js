@@ -991,11 +991,13 @@ test('ForeverAICompanion.toc loads ui/*, transport/DownlinkCodec.lua and transpo
   assert.ok(tocFiles.includes('transport/DownlinkCodec.lua'));
   assert.ok(tocFiles.includes('transport/Live.lua'));
   assert.ok(tocFiles.includes('ui/Theme.lua'));
+  assert.ok(tocFiles.includes('ui/RichText.lua'));
   assert.ok(tocFiles.includes('ui/Window.lua'));
   assert.ok(tocFiles.includes('ui/Bubble.lua'));
   assert.ok(tocFiles.includes('ui/Button.lua'));
   assert.ok(tocFiles.includes('ui/Options.lua'));
-  assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Window.lua'));
+  assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/RichText.lua'));
+  assert.ok(tocFiles.indexOf('ui/RichText.lua') < tocFiles.indexOf('ui/Window.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Bubble.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Button.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Options.lua'));
@@ -1006,7 +1008,7 @@ test('ForeverAICompanion.toc loads ui/*, transport/DownlinkCodec.lua and transpo
   const out = runLua(`
     assert(ns.DownlinkCodec and ns.DownlinkCodec.FONT_SIZE == 120)
     assert(ns.Live and ns.Live.POOL_SIZE == 10000 and ns.Live.BUCKET_SIZE == 1000)
-    assert(ns.Theme and ns.Window == ns.UI and ns.Bubble == ns.Notify and ns.Button and ns.Options)
+    assert(ns.Theme and ns.RichText and ns.Window == ns.UI and ns.Bubble == ns.Notify and ns.Button and ns.Options)
     RESULT = "ok"
   `, {}, tocFiles, LIVE_PRELUDE);
   assert.equal(out, 'ok');
