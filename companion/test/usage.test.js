@@ -1,7 +1,7 @@
 // Tokens each answer used, shown in the game (see watcher.js and the addon's UI).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeCodeArgs, claudeCodeUsage, tokenUsage } from '../src/providers.js';
+import { claudeCodeArgs, claudeCodeUsage, tokenUsage } from '../src/providers/index.js';
 
 test('token usage: Claude Code adds up every model call, cached input included', () => {
   const json = {

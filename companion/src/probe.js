@@ -116,7 +116,7 @@ export function startProbeMonitor({ wowDir, log = () => {}, intervalMs = 500, ac
 // macOS: the voices AVSpeechSynthesizer lists (the ones the game sees), in
 // the same shape as windowsVoices (all of them under "sapi").
 async function macSystemVoices() {
-  const { macVoices } = await import('./mac-voice.js');
+  const { macVoices } = await import('./platform/macos/mac-voice.js');
   return { sapi: (await macVoices()).map((v) => v.name), onecore: [] };
 }
 

@@ -1,18 +1,46 @@
-// Google Antigravity CLI (`agy`): lets players use their Google account or
-// Google AI Pro / Ultra subscription. Finds it on this PC, checks the sign-in,
-// helps install it and sign in, and wraps it via `agy acp --stdio`.
+// Google Antigravity CLI (`agy`) ACP adapter: isolated `--gemini-dir` profile
+// management, `agy acp` `session/list` auth probe, OAuth login flow, env var
+// sanitization, immutable `_meta.antigravity.systemPrompt.append` anchoring,
+// and `QUOTA_EXHAUSTED` -> refusal classification.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
-import { acpUsage, killChild, pickFallbackEffort } from './acp.js';
-import { macTerminal, spawnArgs, visibleConsole } from './claude-code.js';
-import { openUrl as defaultOpenUrl } from './app/system.js';
-import { pathDirs, shellQuote } from './codex.js';
-import { err, t } from './i18n.js';
+import { spawn } from 'node:child_process';
+import { env } from '../config.js';
+import { acpUsage, createAcpClient, killChild, pickFallbackEffort } from './rpc.js';
+import { macTerminal, spawnArgs, visibleConsole } from '../claude-code.js';
+import { openUrl as defaultOpenUrl } from '../app/system.js';
+import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
+import { flattenPrompt, splitSystemDetails } from '../prompt.js';
+import { err, t } from '../i18n.js';
 
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
+const CLIENT_INFO = { name: 'forever-ai-companion', version: '1.13.1' };
+
+function ensureSandboxDir() {
+  const dir = path.join(os.tmpdir(), 'forever-ai-companion-cli');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+// Dedicated Antigravity profile dir outside the player's default `~/.gemini`.
+export const antigravityProfileDir = () => path.join(env.dataDir, 'agy-profile');
+
+// Strips inherited ANTIGRAVITY_*, GEMINI_*, AGY_ACP_FORCE_FILE_STORAGE, and SSH_*
+// env vars (inherited SSH_CONNECTION silently switches agy to file-based token storage).
+export function cleanAntigravityEnv(baseEnv = process.env) {
+  const out = {};
+  for (const [k, v] of Object.entries(baseEnv || {})) {
+    if (v === undefined) continue;
+    if (/^(?:ANTIGRAVITY_|GEMINI_|SSH_)/i.test(k) || /^AGY_ACP_FORCE_FILE_STORAGE$/i.test(k)) {
+      continue;
+    }
+    out[k] = v;
+  }
+  out.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
+  return out;
+}
 
 // Base model slugs shown in the app window or mapped with an effort level.
 export const ANTIGRAVITY_MODELS = {
@@ -77,7 +105,7 @@ export function findAntigravity(configured) {
   return hit ? { path: hit[0], source: hit[1] } : null;
 }
 
-// --- Sign-in status, install and login --------------------------------------
+// --- Legacy model-line helpers (retained for unit test coverage) ------------
 
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const SKIP_MODEL_LINE = /^(?:fetching|error:|please sign in|usage:|available models)/i;
@@ -108,7 +136,6 @@ function extractModelsFromJson(ev) {
   return [];
 }
 
-// Parses `agy --output-format json models` or plain `agy models` output into [{ id, label }].
 export function parseAntigravityModels(text) {
   const cleaned = String(text || '').replace(ANSI_RE, '').trim();
   if (!cleaned) return [];
@@ -141,28 +168,58 @@ export function parseAntigravityAuthStatus(code, stdout, stderr) {
   return { loggedIn: false, models: [], error: t('antigravityStatusFailed') };
 }
 
-function execAntigravity(bin, args, timeout) {
-  return new Promise((resolve) => {
-    const { file, shell } = spawnArgs(bin);
-    execFile(file, args, {
-      shell,
-      windowsHide: true,
-      timeout,
-      encoding: 'utf8',
-      env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
-    }, (err, stdout, stderr) => {
-      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
-      resolve({ code, stdout, stderr });
-    });
-  });
+// --- Isolated profile launch arguments & ACP-based auth check ---------------
+
+export function antigravityAcpArgs(c = {}, { profileDir = antigravityProfileDir() } = {}) {
+  const base = c?.useDefaultProfile === true
+    ? ['acp', '--stdio']
+    : ['acp', '--stdio', '--gemini-dir', profileDir, '--app-data-dir', 'antigravity-acp', '--include-default-customizations=false'];
+  return [...base, ...(c?.extraArgs || [])];
 }
 
-export async function antigravityAuthStatus(bin, timeout = 20000) {
-  let res = await execAntigravity(bin, ['--output-format', 'json', 'models'], timeout);
-  if (res.code !== 0 && /flags? provided but not defined:.*output-format|unknown flag.*output-format/i.test(`${res.stdout || ''}\n${res.stderr || ''}`)) {
-    res = await execAntigravity(bin, ['models'], timeout);
+export function antigravityLoginArgs(c = {}, { mode = 'acp', profileDir = antigravityProfileDir() } = {}) {
+  const isolated = c?.useDefaultProfile === true
+    ? []
+    : ['--gemini-dir', profileDir, '--app-data-dir', 'antigravity-acp', '--include-default-customizations=false'];
+  return mode === 'code'
+    ? ['acp', '--login', ...isolated]
+    : ['acp', '--stdio', ...isolated, ...(c?.extraArgs || [])];
+}
+
+// Non-mutating auth check via `agy acp`: `initialize` -> `session/list`.
+// Never uses `agy models` (which fails on `--gemini-dir` in agy 1.5.29).
+export async function antigravityAuthStatus(bin, optsOrTimeout = {}) {
+  const opts = typeof optsOrTimeout === 'number' ? { timeout: optsOrTimeout } : (optsOrTimeout || {});
+  const timeout = opts.timeout ?? 20000;
+  const useDefaultProfile = Boolean(opts.useDefaultProfile);
+  const profileDir = opts.profileDir || antigravityProfileDir();
+  const cwd = opts.cwd || ensureSandboxDir();
+  if (!useDefaultProfile) {
+    fs.mkdirSync(profileDir, { recursive: true });
   }
-  return parseAntigravityAuthStatus(res.code, res.stdout, res.stderr);
+  const client = createAcpClient({
+    bin,
+    args: antigravityAcpArgs({ useDefaultProfile }, { profileDir }),
+    cwd,
+    env: cleanAntigravityEnv(opts.env || process.env),
+    timeoutMs: timeout,
+  });
+  try {
+    await client.request('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: {},
+      clientInfo: CLIENT_INFO,
+    }, { timeoutMs: timeout });
+    await client.request('session/list', {}, { timeoutMs: timeout });
+    return { loggedIn: true, models: [] };
+  } catch (e) {
+    if (isAntigravityAuthError(e)) {
+      return { loggedIn: false, models: [] };
+    }
+    return { loggedIn: false, models: [], error: t('antigravityStatusFailed') };
+  } finally {
+    await client.close();
+  }
 }
 
 export const ANTIGRAVITY_CODE_REDIRECT_URI = 'https://antigravity.google/oauth-callback';
@@ -265,15 +322,15 @@ function createLoginSession(mode, onLoggedIn) {
 
 const isCurrentSession = (session) => !session.cancelled && activeLogin === session && session.id === nextSessionId;
 
-function spawnAntigravityChild(bin, args, cwd, env) {
+function spawnAntigravityChild(bin, args, cwd, childEnv) {
   const { file, shell } = spawnArgs(bin);
   const finalArgs = shell ? shellQuote(args) : args;
   return spawn(file, finalArgs, {
-    cwd: cwd || os.tmpdir(),
+    cwd: cwd || ensureSandboxDir(),
     shell,
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
-    env,
+    env: childEnv,
   });
 }
 
@@ -338,12 +395,15 @@ async function startCodeFlow(bin, workDir, {
   onLoggedIn = () => {},
   authTimeoutMs = 300000,
   startupTimeoutMs = 30000,
-  env = null,
+  env: baseEnv = null,
+  useDefaultProfile = false,
+  profileDir = antigravityProfileDir(),
 } = {}) {
   const session = createLoginSession('code', onLoggedIn);
   loginState = { phase: 'starting', mode: 'code', authUrl: null, error: null };
 
-  const childEnv = { ...(env || process.env), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+  if (!useDefaultProfile) fs.mkdirSync(profileDir, { recursive: true });
+  const childEnv = cleanAntigravityEnv(baseEnv || process.env);
   if (!isWin && !isMac) {
     delete childEnv.DISPLAY;
     delete childEnv.WAYLAND_DISPLAY;
@@ -351,7 +411,8 @@ async function startCodeFlow(bin, workDir, {
 
   let child;
   try {
-    child = spawnAntigravityChild(bin, ['acp', '--login'], workDir, childEnv);
+    const args = antigravityLoginArgs({ useDefaultProfile }, { mode: 'code', profileDir });
+    child = spawnAntigravityChild(bin, args, workDir, childEnv);
   } catch {
     if (activeLogin === session) activeLogin = null;
     loginState = { phase: 'failed', mode: 'code', authUrl: null, error: t('antigravityLoginStartFailed') };
@@ -448,15 +509,19 @@ async function startAcpFlow(bin, workDir, opts = {}) {
     authTimeoutMs = 300000,
     startupTimeoutMs = 30000,
     settleMs = 1200,
-    env = null,
+    env: baseEnv = null,
+    useDefaultProfile = false,
+    profileDir = antigravityProfileDir(),
   } = opts;
   const session = createLoginSession('acp', onLoggedIn);
   loginState = { phase: 'starting', mode: 'acp', authUrl: null, error: null };
 
-  const childEnv = { ...(env || process.env), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+  if (!useDefaultProfile) fs.mkdirSync(profileDir, { recursive: true });
+  const childEnv = cleanAntigravityEnv(baseEnv || process.env);
   let child;
   try {
-    child = spawnAntigravityChild(bin, ['acp', '--stdio'], workDir, childEnv);
+    const args = antigravityLoginArgs({ useDefaultProfile }, { mode: 'acp', profileDir });
+    child = spawnAntigravityChild(bin, args, workDir, childEnv);
   } catch {
     if (activeLogin === session) activeLogin = null;
     loginState = { phase: 'failed', mode: 'acp', authUrl: null, error: t('antigravityLoginStartFailed') };
@@ -665,11 +730,6 @@ async function startAcpFlow(bin, workDir, opts = {}) {
   return { ...loginState };
 }
 
-// Signs in with Google Account without opening a terminal window.
-// Tier 1 (`auto`): `agy acp --stdio` -> `initialize` -> `authenticate(oauth-personal)`
-// (automatically handles browser launch & localhost OAuth callback).
-// Tier 2 (`code`, automatic fallback or user-requested): `agy acp --login` -> opens
-// the Google URL in the default browser and accepts the pasted code in-app.
 export async function startAntigravityLogin(bin, workDir, opts = {}) {
   await cancelAntigravityLogin();
   if (opts.mode === 'code') {
@@ -738,16 +798,12 @@ export async function submitAntigravityLoginCode(rawCode, { exchangeTimeoutMs = 
   throw new Error(message);
 }
 
-// --- Running chat turns via ACP ---------------------------------------------
+// --- Running chat turns via AcpEngine ---------------------------------------
 
 // Chat-only guardrail: replaces coding-agent assumptions when talking to the player.
 export const ANTIGRAVITY_NOTE = `## Tools
 Do not run commands or read or write files: nothing on this PC helps answer. Answer directly from the character data, the guide and, if allowed above, a web search.`;
 
-// Maps (model, effort) for Antigravity model slugs:
-// Bare Gemini 4 / 3.8 Flash names take effort as a suffix when the ACP server
-// only exposes variant slugs or uses legacy `session/set_model`; `default` keeps
-// effort for `thought_level`; explicit variants and Orchestrators stay untouched.
 export function resolveAntigravityModel(model, effort) {
   const m = String(model || '').trim();
   const e = String(effort || '').trim().toLowerCase();
@@ -756,9 +812,6 @@ export function resolveAntigravityModel(model, effort) {
   return { model: m, effort: null };
 }
 
-// If `default` + effort/thought_level is rejected (e.g. Orchestrator or a model
-// without `low`), returns the next effort string to retry with, `null` to skip
-// setting effort, or `undefined` when the error is unrelated.
 export function fallbackAntigravityEffort(errorText, currentEffort, available = null) {
   const text = String(errorText || '');
   if (/effort\s+(?:isn't|is not)\s+adjustable/i.test(text)) return null;
@@ -774,16 +827,12 @@ export function fallbackAntigravityEffort(errorText, currentEffort, available = 
   return parsed.length ? pickFallbackEffort(parsed, currentEffort) : null;
 }
 
-export function antigravityAcpArgs(c = {}) {
-  return ['acp', '--stdio', ...(c?.extraArgs || [])];
-}
-
-// Normalizes ACP PromptResponse usage or Antigravity CLI token stats into { input, cached, output }.
 export function antigravityUsage(u) {
   return acpUsage(u);
 }
 
 const AUTH_ERROR_RE = /authentication required|please sign in|not (?:signed|logged) in|log ?in required|\b401\b|unauthori[sz]ed/i;
+const QUOTA_ERROR_RE = /QUOTA_EXHAUSTED|RESOURCE_EXHAUSTED|usage limit|rate limit|weekly.*limit|\b429\b|quota|out of credits|exhausted|spend[- ]?cap/i;
 
 export function isAntigravityAuthError(error) {
   const msg = typeof error === 'string' ? error : String(error?.message || '');
@@ -795,13 +844,160 @@ export function friendlyAntigravityError(message) {
   if (AUTH_ERROR_RE.test(m)) {
     return t('antigravitySignedOut');
   }
-  if (/usage limit|rate limit|weekly.*limit|\b429\b|quota|out of credits|exhausted|spend[- ]?cap/i.test(m)) {
+  if (QUOTA_ERROR_RE.test(m)) {
     return t('antigravityLimit');
   }
   if (/unknown model(?:\s+id)?|invalid model|not recognized as a known model|model.*(?:not (?:supported|available|found|recognized)|does not exist)|access to model|not included in your plan|\bmodel\b.*\bis unavailable\b|^["'`]?[a-z0-9][a-z0-9._:/-]+["'`]?\s+is unavailable\b/i.test(m)) {
     return t('antigravityModel');
   }
   return t('antigravityError', { error: m.slice(0, 300) });
+}
+
+// Classifies QUOTA_EXHAUSTED / auth errors surfaced as stopReason='refusal' or empty text.
+export function classifyAntigravityResult(result) {
+  const text = String(result?.text || '');
+  const metaText = result?.meta ? JSON.stringify(result.meta) : '';
+  const diag = [result?.diagnostics, metaText, text].filter(Boolean).join('\n');
+
+  if (result?.stopReason === 'refusal' || !text.trim()) {
+    if (QUOTA_ERROR_RE.test(diag)) {
+      const e = err('antigravityLimit');
+      e.isQuotaError = true;
+      throw e;
+    }
+    if (isAntigravityAuthError(diag)) {
+      const e = err('antigravitySignedOut');
+      e.isAuthError = true;
+      throw e;
+    }
+  }
+  if (/\b(?:QUOTA_EXHAUSTED|RESOURCE_EXHAUSTED)\b/i.test(text)) {
+    const e = err('antigravityLimit');
+    e.isQuotaError = true;
+    throw e;
+  }
+  if (result?.stopReason === 'refusal' && !text.trim()) {
+    throw err('refused');
+  }
+  if (!text.trim()) {
+    throw err('antigravityNoAnswer');
+  }
+  return result.stopReason === 'max_tokens' ? `${text} [...]` : text;
+}
+
+let antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
+
+export function resetAntigravityAuthCache() {
+  antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
+}
+
+export async function askAntigravity(engine, cfg, system, messages, req = {}, opts = {}) {
+  const c = cfg.antigravity;
+  const found = findAntigravity(c.bin);
+  if (!found) {
+    throw err('antigravityMissing');
+  }
+
+  const useDefaultProfile = Boolean(c.useDefaultProfile);
+  const profileDir = antigravityProfileDir();
+  if (!useDefaultProfile) {
+    fs.mkdirSync(profileDir, { recursive: true });
+  }
+  const workDir = opts.cwd || ensureSandboxDir();
+
+  if (
+    !antigravityLogin.ok
+    || antigravityLogin.bin !== found.path
+    || antigravityLogin.useDefaultProfile !== useDefaultProfile
+    || Date.now() - antigravityLogin.at > 10 * 60000
+  ) {
+    const s = await antigravityAuthStatus(found.path, { useDefaultProfile, profileDir, cwd: workDir });
+    if (!s.loggedIn && !s.error) throw new Error(friendlyAntigravityError('not signed in'));
+    if (s.loggedIn) antigravityLogin = { ok: true, at: Date.now(), bin: found.path, useDefaultProfile };
+  }
+
+  const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
+  const { baseSystem, questionDetails, freshness } = splitSystemDetails(system);
+  const anchoredPrefix = baseSystem ? `${baseSystem}\n\n${ANTIGRAVITY_NOTE}` : ANTIGRAVITY_NOTE;
+  const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
+  const webSearch = !req?.proactive && cfg.webSearch !== false;
+
+  let result;
+  try {
+    result = await engine.prompt({
+      provider: 'antigravity',
+      sessionKey,
+      anchoredPrefix,
+      lastTurnId: req?.lastTurnId,
+      turnId: req?.id,
+      bin: found.path,
+      args: antigravityAcpArgs(c, { profileDir }),
+      cwd: workDir,
+      env: cleanAntigravityEnv(process.env),
+      clientInfo: CLIENT_INFO,
+      buildSessionParams: () => ({
+        _meta: {
+          antigravity: {
+            systemPrompt: { append: anchoredPrefix },
+          },
+        },
+      }),
+      buildPrompt({ isNewSession, state, capabilities }) {
+        const anchoredByMeta = Boolean(capabilities?.supportsAntigravitySystemPromptAppend);
+        if (isNewSession) {
+          state.sentDetails = questionDetails ? [questionDetails] : [];
+          state.lastFreshness = freshness || null;
+          if (anchoredByMeta) {
+            return [freshness, questionDetails, flattenPrompt(null, messages)].filter(Boolean).join('\n\n');
+          }
+          return flattenPrompt([anchoredPrefix, freshness, questionDetails].filter(Boolean).join('\n\n'), messages);
+        }
+        const parts = [];
+        if (freshness && freshness !== state.lastFreshness) {
+          state.lastFreshness = freshness;
+          parts.push(freshness);
+        }
+        if (questionDetails && !state.sentDetails?.includes(questionDetails)) {
+          if (!state.sentDetails) state.sentDetails = [];
+          state.sentDetails.push(questionDetails);
+          parts.push(questionDetails);
+        }
+        parts.push(String(lastUserMessage));
+        return parts.join('\n\n');
+      },
+      validateResult: (res) => classifyAntigravityResult(res),
+      model: c.model,
+      effort: c.effort,
+      webSearch,
+      allowTool: opts?.allowTool || null,
+      allowedMcpTools: opts?.allowedMcpTools || null,
+      mcpServers: opts?.mcpServers || [],
+      resolveModel: resolveAntigravityModel,
+      fallbackEffort: fallbackAntigravityEffort,
+      inputMode: 'exclusive',
+      recycleOnCancel: true,
+      timeoutMs: cfg.timeoutMs,
+      inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
+      shouldResetOnError: isAntigravityAuthError,
+      onUpdate: opts?.onUpdate || null,
+    });
+  } catch (e) {
+    if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'ACP_CANCELLED') throw e;
+    if (e?.isQuotaError || e?.message === t('refused') || e?.message === t('antigravityNoAnswer')) throw e;
+    if (isAntigravityAuthError(e) || e?.isAuthError) {
+      antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
+    }
+    throw new Error(friendlyAntigravityError(e?.message || String(e)));
+  }
+
+  const text = classifyAntigravityResult(result);
+  const name = prettyAntigravityModel(result.model || c.model);
+  return {
+    text,
+    model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
+    usage: result.usage,
+    contextUsage: result.contextUsage || null,
+  };
 }
 
 export { shellQuote };

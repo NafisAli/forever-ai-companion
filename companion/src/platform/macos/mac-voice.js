@@ -6,9 +6,9 @@
 // extension reads (it then offers no voice); uninstalling the app removes it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ID, roamingDir } from './config.js';
-import { VOICE_NAME } from './tts-voice.js';
-import { bundlePath, exec, nativeHelper, runNative } from './app/system.js';
+import { APP_ID, roamingDir } from '../../config.js';
+import { VOICE_NAME } from '../../tts-voice.js';
+import { bundlePath, exec, nativeHelper, runNative } from '../../app/system.js';
 
 export const VOICE_EXTENSION_ID = 'io.github.lucasmenares.ForeverAICompanion.Voice';
 // Read by the extension (macos/Voice.swift): while it exists, no voice is offered.

@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import {
   codexAssetName, codexInstallState, codexSearchState, codexVersion, findCodex, installCodex, isDesktopApp, isOpenAISignature,
   ownCodexExe, pickCodexAsset, searchCodex, subjectOrganization, walkForCodex,
-} from '../src/codex.js';
+} from '../src/providers/legacy/codex.js';
 
 const touch = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); return file; };
 
@@ -159,7 +159,7 @@ test('macOS: the search finds codex, never runs app bundles, and only runs what 
 });
 
 test('macOS: codesign\'s answer for the real Codex is read as signed by OpenAI', async () => {
-  const { parseCodesign } = await import('../src/codex.js');
+  const { parseCodesign } = await import('../src/providers/legacy/codex.js');
   // codesign -dvv of codex-aarch64-apple-darwin 0.169.0 (GitHub release).
   const real = 'Identifier=codex\nAuthority=Developer ID Application: OpenAI OpCo, LLC (2DC432GLL2)\nAuthority=Developer ID Certification Authority\nAuthority=Apple Root CA\nTeamIdentifier=2DC432GLL2\n';
   assert.equal(isOpenAISignature(parseCodesign(real)), true);

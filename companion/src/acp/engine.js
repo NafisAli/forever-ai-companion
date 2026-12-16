@@ -1,0 +1,1423 @@
+// Deep ACP Engine: dual ACP v1/v2 negotiation, warm shared subprocess pool
+// (1 active turn at a time per provider, multiplexing up to 60 ACP Sessions),
+// atomic session persistence + resume/rollover/quarantine, volatile turn-delta
+// rollback, normalized streaming updates, send-barrier cancellation, and
+// activity-based inactivity watchdogs.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { env } from '../config.js';
+import { writeAtomic } from '../state.js';
+import { err } from '../i18n.js';
+import {
+  acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, createAcpClient,
+  extractChunkText, findConfigOption, flattenConfigOptions, pickFallbackEffort,
+  setConfigOptionParams,
+} from './rpc.js';
+
+const STORE_VERSION = 1;
+const MAX_QUARANTINED = 100;
+const EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
+
+export const acpSessionsFile = () => path.join(env.dataDir, 'acp-sessions.json');
+
+// Detects ACP generation via `"info" in response` (never `protocolVersion`:
+// some v1 servers such as `agy` may report `protocolVersion: 2` while using
+// v1 `agentInfo` / `agentCapabilities`).
+export function detectAcpVersion(initResult) {
+  return initResult && typeof initResult === 'object' && 'info' in initResult ? 'v2' : 'v1';
+}
+
+export function extractCapabilities(initResult, protocolGen = detectAcpVersion(initResult)) {
+  if (protocolGen === 'v2') {
+    const sess = initResult?.capabilities?.session || {};
+    return {
+      protocolGen: 'v2',
+      supportsResume: true,
+      supportsAntigravitySystemPromptAppend: Boolean(initResult?._meta?.antigravity?.systemPrompt?.append),
+      supportsV2SystemPromptOverride: Boolean(sess?.systemPrompt?.mode?.override),
+      supportsCompaction: Boolean(sess?.compaction),
+    };
+  }
+  const ac = initResult?.agentCapabilities || {};
+  return {
+    protocolGen: 'v1',
+    supportsResume: Boolean(ac?.sessionCapabilities?.resume),
+    supportsAntigravitySystemPromptAppend: Boolean(ac?._meta?.antigravity?.systemPrompt?.append),
+    supportsV2SystemPromptOverride: false,
+    supportsCompaction: false,
+  };
+}
+
+export function hashAnchoredPrefix(prefix) {
+  return crypto.createHash('sha256').update(String(prefix ?? '')).digest('hex');
+}
+
+function defaultStore() {
+  return { version: STORE_VERSION, sessions: {}, quarantined: [] };
+}
+
+export function loadAcpSessions(file = acpSessionsFile()) {
+  if (!file) return defaultStore();
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaultStore();
+    const sessions = raw.sessions && typeof raw.sessions === 'object' && !Array.isArray(raw.sessions)
+      ? { ...raw.sessions }
+      : {};
+    const quarantined = Array.isArray(raw.quarantined) ? raw.quarantined.slice(-MAX_QUARANTINED) : [];
+    return { version: STORE_VERSION, sessions, quarantined };
+  } catch {
+    return defaultStore();
+  }
+}
+
+export function saveAcpSessions(store, file = acpSessionsFile()) {
+  if (!file) return store;
+  const clean = {
+    version: STORE_VERSION,
+    sessions: store?.sessions && typeof store.sessions === 'object' ? store.sessions : {},
+    quarantined: Array.isArray(store?.quarantined) ? store.quarantined.slice(-MAX_QUARANTINED) : [],
+  };
+  writeAtomic(file, JSON.stringify(clean, null, 2) + '\n');
+  return clean;
+}
+
+const sessionStoreKey = (provider, chatId) => `${String(provider || 'generic')}::${String(chatId)}`;
+
+function enforceMaxStoredSessions(store, provider, maxSessions) {
+  if (maxSessions <= 0) return;
+  const entries = Object.entries(store.sessions)
+    .filter(([, rec]) => rec && rec.provider === provider && !rec.quarantined);
+  if (entries.length <= maxSessions) return;
+  entries.sort((a, b) => (a[1].lastUsedAt || 0) - (b[1].lastUsedAt || 0));
+  const removeCount = entries.length - maxSessions;
+  for (let i = 0; i < removeCount; i++) {
+    delete store.sessions[entries[i][0]];
+  }
+}
+
+function selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias = false) {
+  const opts = flattenConfigOptions(modelOpt.options);
+  const values = new Set(opts.map((o) => o.value));
+  if (values.has(requestedModel)) {
+    return {
+      targetModel: requestedModel,
+      clearEffort: EFFORT_SUFFIX_RE.test(requestedModel),
+      overrideEffort: null,
+    };
+  }
+  if (resolved?.model && resolved.model !== requestedModel && values.has(resolved.model)) {
+    return { targetModel: resolved.model, clearEffort: true, overrideEffort: null };
+  }
+  const suffixed = EFFORT_SUFFIX_RE.exec(requestedModel);
+  if (suffixed && values.has(suffixed[1])) {
+    return {
+      targetModel: suffixed[1],
+      clearEffort: false,
+      overrideEffort: suffixed[2].toLowerCase(),
+    };
+  }
+  if (matchModelAlias && opts.length > 0) {
+    const reqLower = requestedModel.toLowerCase();
+    const aliasMatch = opts.find((o) => o.value.toLowerCase() === reqLower)
+      || opts.find((o) => o.value.toLowerCase().includes(reqLower) || String(o.name || '').toLowerCase().includes(reqLower));
+    if (aliasMatch) {
+      return {
+        targetModel: aliasMatch.value,
+        clearEffort: EFFORT_SUFFIX_RE.test(aliasMatch.value),
+        overrideEffort: null,
+      };
+    }
+  }
+  return {
+    targetModel: requestedModel,
+    clearEffort: EFFORT_SUFFIX_RE.test(requestedModel),
+    overrideEffort: null,
+  };
+}
+
+async function setSessionModel({
+  client,
+  protocolGen,
+  sessionId,
+  getConfigOptions,
+  setConfigOptions,
+  requestedModel,
+  resolved,
+  matchModelAlias = false,
+  afterResume = false,
+  fallbackConfigId = null,
+  timeoutMs = 0,
+}) {
+  const reqOpts = timeoutMs > 0 ? { timeoutMs } : undefined;
+  const configOptions = getConfigOptions();
+  const modelOpt = findConfigOption(configOptions, 'model');
+  if (modelOpt) {
+    const { targetModel, clearEffort, overrideEffort } = selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias);
+    if (afterResume || targetModel !== modelOpt.currentValue) {
+      try {
+        const res = await client.request(
+          'session/set_config_option',
+          setConfigOptionParams(protocolGen, sessionId, modelOpt, targetModel),
+          reqOpts,
+        );
+        if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+      } catch (e) {
+        if (e?.code !== -32601) throw e;
+        await client.request('session/set_model', {
+          sessionId,
+          modelId: resolved?.model || targetModel,
+        }, reqOpts);
+      }
+    }
+    const latestOpt = findConfigOption(getConfigOptions(), 'model');
+    return {
+      activeModel: latestOpt?.currentValue || targetModel,
+      clearEffort,
+      overrideEffort,
+    };
+  }
+
+  if (afterResume && fallbackConfigId) {
+    const targetModel = resolved?.model || requestedModel;
+    try {
+      const res = await client.request(
+        'session/set_config_option',
+        setConfigOptionParams(protocolGen, sessionId, fallbackConfigId, targetModel),
+        reqOpts,
+      );
+      if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+      return {
+        activeModel: targetModel,
+        clearEffort: EFFORT_SUFFIX_RE.test(targetModel),
+        overrideEffort: null,
+      };
+    } catch (e) {
+      if (e?.code !== -32601) throw e;
+    }
+  }
+
+  const legacyModelId = resolved?.model || requestedModel;
+  await client.request('session/set_model', { sessionId, modelId: legacyModelId }, reqOpts);
+  return {
+    activeModel: legacyModelId,
+    clearEffort: resolved?.effort === null,
+    overrideEffort: null,
+  };
+}
+
+async function setSessionEffort({
+  client,
+  protocolGen,
+  sessionId,
+  getConfigOptions,
+  setConfigOptions,
+  desiredEffort,
+  fallbackEffort,
+  afterResume = false,
+  fallbackConfigId = null,
+  timeoutMs = 0,
+}) {
+  const reqOpts = timeoutMs > 0 ? { timeoutMs } : undefined;
+  const effortOpt = findConfigOption(getConfigOptions(), 'thought_level');
+  if (!effortOpt) {
+    if (afterResume && fallbackConfigId && desiredEffort) {
+      try {
+        const res = await client.request(
+          'session/set_config_option',
+          setConfigOptionParams(protocolGen, sessionId, fallbackConfigId, desiredEffort),
+          reqOpts,
+        );
+        if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+      } catch (e) {
+        if (e?.code !== -32601) throw e;
+      }
+    }
+    return;
+  }
+
+  const opts = flattenConfigOptions(effortOpt.options);
+  const avail = opts.map((o) => o.value);
+  const matched = avail.find((v) => v.toLowerCase() === desiredEffort);
+  let targetEffort = matched;
+  if (!targetEffort) {
+    if (avail.length > 0) {
+      const fb = pickFallbackEffort(avail, desiredEffort);
+      targetEffort = avail.find((v) => v.toLowerCase() === fb) || fb;
+    } else {
+      targetEffort = desiredEffort;
+    }
+  }
+  if (!targetEffort || (!afterResume && targetEffort === effortOpt.currentValue)) return;
+
+  try {
+    const res = await client.request(
+      'session/set_config_option',
+      setConfigOptionParams(protocolGen, sessionId, effortOpt, targetEffort),
+      reqOpts,
+    );
+    if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+  } catch (e) {
+    const retry = typeof fallbackEffort === 'function' ? fallbackEffort(e.message, targetEffort, avail) : undefined;
+    if (typeof retry === 'string' && retry && retry !== targetEffort) {
+      const retryTarget = avail.find((v) => v.toLowerCase() === retry.toLowerCase()) || retry;
+      const res = await client.request(
+        'session/set_config_option',
+        setConfigOptionParams(protocolGen, sessionId, effortOpt, retryTarget),
+        reqOpts,
+      );
+      if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+    } else if (retry !== null) {
+      throw e;
+    }
+  }
+}
+
+async function configureSession({
+  client,
+  protocolGen = 'v1',
+  sessionId,
+  getConfigOptions,
+  setConfigOptions,
+  initialModel = null,
+  activeModel = null,
+  hadExplicitModel = false,
+  model,
+  effort,
+  resolveModel,
+  fallbackEffort,
+  matchModelAlias = false,
+  afterResume = false,
+  knownModelConfigId = null,
+  knownEffortConfigId = null,
+  timeoutMs = 0,
+}) {
+  const requestedModel = String(model || '').trim();
+  const hasExplicitModel = Boolean(requestedModel && requestedModel !== 'default');
+  let desiredEffort = String(effort || '').trim().toLowerCase() || null;
+  const resolved = typeof resolveModel === 'function'
+    ? resolveModel(model, effort)
+    : { model: hasExplicitModel ? requestedModel : null, effort: desiredEffort };
+
+  let nextActiveModel = activeModel;
+  let nextHadExplicit = hadExplicitModel;
+
+  if (hasExplicitModel) {
+    const mRes = await setSessionModel({
+      client,
+      protocolGen,
+      sessionId,
+      getConfigOptions,
+      setConfigOptions,
+      requestedModel,
+      resolved,
+      matchModelAlias,
+      afterResume,
+      fallbackConfigId: knownModelConfigId,
+      timeoutMs,
+    });
+    nextActiveModel = mRes.activeModel;
+    nextHadExplicit = true;
+    if (mRes.overrideEffort) desiredEffort = mRes.overrideEffort;
+    else if (mRes.clearEffort) desiredEffort = null;
+  } else if (hadExplicitModel && initialModel) {
+    const mRes = await setSessionModel({
+      client,
+      protocolGen,
+      sessionId,
+      getConfigOptions,
+      setConfigOptions,
+      requestedModel: initialModel,
+      resolved: { model: initialModel, effort: desiredEffort },
+      matchModelAlias,
+      afterResume,
+      fallbackConfigId: knownModelConfigId,
+      timeoutMs,
+    });
+    nextActiveModel = mRes.activeModel;
+    nextHadExplicit = false;
+  }
+
+  if (desiredEffort) {
+    await setSessionEffort({
+      client,
+      protocolGen,
+      sessionId,
+      getConfigOptions,
+      setConfigOptions,
+      desiredEffort,
+      fallbackEffort,
+      afterResume,
+      fallbackConfigId: knownEffortConfigId,
+      timeoutMs,
+    });
+  }
+
+  const latestOpt = findConfigOption(getConfigOptions(), 'model');
+  if (latestOpt?.currentValue) nextActiveModel = latestOpt.currentValue;
+  return { activeModel: nextActiveModel, hadExplicitModel: nextHadExplicit, appliedEffort: desiredEffort };
+}
+
+function isSessionCorruptionError(error) {
+  if (!error?.rpcError) return false;
+  const msg = String(error.message || '');
+  return /session.*(?:not found|unknown|invalid|expired|closed|corrupt)|corrupt(?:ed)?\s+session|unknown\s+session|invalid\s+session|no such session|cannot resume/i.test(msg);
+}
+
+function createTurnCancelledError() {
+  const e = err('turnCancelled');
+  e.code = 'ACP_CANCELLED';
+  return e;
+}
+
+function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
+  if (!u || typeof u !== 'object') return;
+  const sessionId = sid || turn?.sessionId || sess?.sessionId || null;
+
+  if (u.sessionUpdate === 'agent_thought_chunk') {
+    const text = extractChunkText(u.content);
+    if (text) onUpdate?.({ type: 'thought_delta', sessionId, text });
+    return;
+  }
+  if (u.sessionUpdate === 'agent_message_chunk') {
+    const text = extractChunkText(u.content);
+    if (text) {
+      turn?.chunks.push(text);
+      onUpdate?.({ type: 'text_delta', sessionId, text });
+    }
+    return;
+  }
+  if (u.sessionUpdate === 'config_option_update') {
+    if (Array.isArray(u.configOptions) && sess) {
+      sess.configOptions = u.configOptions;
+      const modelOpt = findConfigOption(u.configOptions, 'model');
+      if (modelOpt?.currentValue) sess.activeModel = modelOpt.currentValue;
+    }
+    return;
+  }
+  if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+    const tcId = u.toolCallId;
+    const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
+    const merged = { ...(prev || {}), ...u };
+    if (tcId && turn) turn.toolCalls.set(tcId, merged);
+    onUpdate?.({
+      type: 'tool_activity',
+      sessionId,
+      toolCallId: tcId || null,
+      status: merged.status || null,
+      kind: merged.kind || null,
+      name: merged.name || null,
+      title: merged.title || null,
+      rawInput: merged.rawInput ?? null,
+      locations: merged.locations ?? null,
+    });
+    return;
+  }
+  if (u.sessionUpdate === 'usage_update') {
+    const ctx = acpContextUsage(u);
+    if (ctx) {
+      if (turn) turn.contextUsage = ctx;
+      if (sess) sess.contextUsage = ctx;
+      onUpdate?.({ type: 'usage_update', sessionId, ...ctx });
+    }
+    const candidate = u.usage || u._meta?.usage || u;
+    const parsed = acpUsage(candidate, { inputMode: turn?.inputMode || 'auto' });
+    if (parsed && turn) turn.lastUsage = candidate;
+    return;
+  }
+  if (u.sessionUpdate === 'compaction_update') {
+    if (u.status === 'completed' && sess) sess.contextUsage = null;
+    onUpdate?.({
+      type: 'compaction_update',
+      sessionId,
+      status: u.status || null,
+      ...(u.summary !== undefined ? { summary: u.summary } : {}),
+    });
+    return;
+  }
+  if (u.sessionUpdate === 'state_update') {
+    if (u.usage) {
+      const parsed = acpUsage(u.usage, { inputMode: turn?.inputMode || 'auto' });
+      if (parsed && turn) turn.lastUsage = u.usage;
+    }
+    onUpdate?.({
+      type: 'status',
+      sessionId,
+      state: u.state || null,
+      ...(u.stopReason ? { stopReason: u.stopReason } : {}),
+    });
+    return;
+  }
+  if (u.sessionUpdate === 'available_commands_update') {
+    const commands = Array.isArray(u.availableCommands) ? u.availableCommands : [];
+    if (sess) sess.availableCommands = commands;
+    onUpdate?.({ type: 'status', sessionId, state: 'commands', commands });
+    return;
+  }
+  if (u.sessionUpdate === 'session_info_update' || u.sessionUpdate === 'plan') {
+    onUpdate?.({ type: 'status', sessionId, state: u.sessionUpdate, info: u });
+  }
+}
+
+// Runs a prompt on a one-shot ACP stdio subprocess (ephemeral, no sessionKey).
+async function runEphemeralPrompt(opts) {
+  const {
+    bin,
+    args = ['acp', '--stdio'],
+    cwd = os.tmpdir(),
+    env: childEnv = process.env,
+    shell,
+    clientInfo = { name: 'forever-ai-companion', version: 'unknown' },
+    initializeParams = null,
+    validateInit = null,
+    buildSessionParams = null,
+    validateResult = null,
+    prompt,
+    buildPrompt = null,
+    model,
+    effort,
+    webSearch = false,
+    allowTool = null,
+    allowedMcpTools = null,
+    mcpServers = [],
+    sessionMeta = null,
+    resolveModel = null,
+    fallbackEffort = null,
+    matchModelAlias = false,
+    inputMode = 'auto',
+    timeoutMs = 180000,
+    inactivityTimeoutMs = timeoutMs,
+    onUpdate = null,
+  } = opts;
+
+  let sessionId = null;
+  let configOptions = null;
+  let activeModel = null;
+  let collecting = false;
+  let turnStderr = '';
+  let inactivityTimer = null;
+  let inPermission = 0;
+  let rejectInactivity = null;
+
+  const turnState = {
+    sessionId: null,
+    chunks: [],
+    toolCalls: new Map(),
+    lastUsage: null,
+    contextUsage: null,
+    inputMode,
+  };
+
+  const clearInactivity = () => {
+    if (inactivityTimer) {
+      clearTimeout(inactivityTimer);
+      inactivityTimer = null;
+    }
+  };
+  const armInactivity = () => {
+    clearInactivity();
+    if (!collecting || inactivityTimeoutMs <= 0 || inPermission > 0) return;
+    inactivityTimer = setTimeout(() => {
+      if (!collecting) return;
+      if (sessionId) client?.notify('session/cancel', { sessionId });
+      const e = err('tooSlow', { bin });
+      e.code = 'ACP_TIMEOUT';
+      rejectInactivity?.(e);
+    }, inactivityTimeoutMs);
+    inactivityTimer.unref?.();
+  };
+
+  let client;
+  client = createAcpClient({
+    bin,
+    args,
+    cwd,
+    env: childEnv,
+    shell,
+    timeoutMs: 0,
+    onActivity() {
+      armInactivity();
+    },
+    onStderr(chunk) {
+      turnStderr = (turnStderr + chunk).slice(-8192);
+    },
+    onNotification(method, params) {
+      if (method !== 'session/update') return;
+      if (sessionId && params?.sessionId && params.sessionId !== sessionId) return;
+      if (!collecting && params?.update?.sessionUpdate === 'agent_message_chunk') return;
+      emitNormalizedUpdate(onUpdate, params?.sessionId || sessionId, params?.update, turnState, {
+        get configOptions() { return configOptions; },
+        set configOptions(v) { configOptions = v; },
+        get activeModel() { return activeModel; },
+        set activeModel(v) { activeModel = v; },
+      });
+    },
+    async onRequest(method, params) {
+      if (method === 'session/request_permission') {
+        inPermission++;
+        clearInactivity();
+        try {
+          const tcId = params?.toolCall?.toolCallId;
+          const prev = tcId ? turnState.toolCalls.get(tcId) : null;
+          const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
+          return acpPermissionResponse(
+            { ...params, toolCall: mergedToolCall },
+            { allowWeb: webSearch, allowTool, allowedMcpTools },
+          );
+        } finally {
+          inPermission = Math.max(0, inPermission - 1);
+          armInactivity();
+        }
+      }
+      const missing = new Error('Method not found');
+      missing.rpcCode = -32601;
+      throw missing;
+    },
+  });
+
+  try {
+    const reqOpts = timeoutMs > 0 ? { timeoutMs } : undefined;
+    const initPayload = typeof initializeParams === 'function'
+      ? initializeParams(clientInfo)
+      : (initializeParams || { protocolVersion: 1, clientCapabilities: {}, clientInfo });
+    const initResult = await client.request('initialize', initPayload, reqOpts);
+    const protocolGen = detectAcpVersion(initResult);
+    const capabilities = extractCapabilities(initResult, protocolGen);
+    await validateInit?.(initResult, protocolGen, capabilities);
+
+    const extraSession = typeof buildSessionParams === 'function'
+      ? buildSessionParams({ isNewSession: true, isResume: false, capabilities, initResult })
+      : {};
+    const sessionParams = {
+      cwd,
+      mcpServers,
+      ...(sessionMeta ? { _meta: sessionMeta } : {}),
+      ...extraSession,
+    };
+    const session = await client.request('session/new', sessionParams, reqOpts);
+    sessionId = session?.sessionId || null;
+    if (!sessionId) throw new Error('ACP session/new returned no sessionId');
+    turnState.sessionId = sessionId;
+
+    configOptions = Array.isArray(session.configOptions) ? session.configOptions : null;
+    activeModel = findConfigOption(configOptions, 'model')?.currentValue || session.models?.currentModelId || null;
+
+    const cfgRes = await configureSession({
+      client,
+      protocolGen,
+      sessionId,
+      getConfigOptions: () => configOptions,
+      setConfigOptions: (next) => { configOptions = next; },
+      initialModel: activeModel,
+      activeModel,
+      model,
+      effort,
+      resolveModel,
+      fallbackEffort,
+      matchModelAlias,
+      timeoutMs,
+    });
+    activeModel = cfgRes.activeModel;
+
+    const promptText = typeof buildPrompt === 'function'
+      ? buildPrompt({
+        isNewSession: true,
+        isResumedSession: false,
+        turnCount: 0,
+        sessionId,
+        state: { lastMemoryRev: null },
+        capabilities,
+        initResult,
+      })
+      : String(prompt ?? '');
+
+    collecting = true;
+    armInactivity();
+    const inactivityPromise = new Promise((_, reject) => { rejectInactivity = reject; });
+    const promptReq = client.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: String(promptText ?? '') }],
+    });
+    let promptRes;
+    try {
+      promptRes = await Promise.race([promptReq, inactivityPromise]);
+    } finally {
+      clearInactivity();
+      collecting = false;
+    }
+
+    const latestOpt = findConfigOption(configOptions, 'model');
+    if (latestOpt?.currentValue) activeModel = latestOpt.currentValue;
+    const rawUsage = promptRes?.usage || promptRes?._meta?.usage || turnState.lastUsage || null;
+
+    const out = {
+      text: turnState.chunks.join(''),
+      stopReason: promptRes?.stopReason || null,
+      model: activeModel,
+      usage: acpUsage(rawUsage, { inputMode }),
+      contextUsage: turnState.contextUsage,
+      diagnostics: [turnStderr.trim(), client.getDiagnostics()].filter(Boolean).join('\n'),
+      meta: promptRes?._meta || null,
+      configOptions,
+      initResult,
+      protocolGen,
+      sessionId,
+      reusedSession: false,
+      resumedSession: false,
+    };
+    validateResult?.(out);
+    return out;
+  } finally {
+    clearInactivity();
+    await client.close();
+  }
+}
+
+// Persistent ACP engine managing warm shared provider subprocesses, atomic
+// session persistence, session/resume recovery, and out-of-band cancellation.
+export function createAcpEngine({
+  idleTimeoutMs = 15 * 60 * 1000,
+  maxSessions = 60,
+  storeFile = undefined,
+  defaultCancelGraceMs = 1500,
+} = {}) {
+  const servers = new Map(); // serverKey -> ServerEntry
+  const locks = new Map();   // serverKey -> Promise chain
+  const closing = new Set(); // in-flight evictServer promises
+
+  const resolveStoreFile = () => (storeFile === undefined ? acpSessionsFile() : storeFile);
+  const makeServerKey = ({ provider = 'generic', bin, args, cwd }) => JSON.stringify([provider, bin, args, cwd]);
+
+  const clearIdle = (server) => {
+    if (server?.idleTimer) {
+      clearTimeout(server.idleTimer);
+      server.idleTimer = null;
+    }
+  };
+
+  const evictServer = (server, { kill = false } = {}) => {
+    if (!server) return Promise.resolve();
+    clearIdle(server);
+    server.closed = true;
+    if (servers.get(server.key) === server) servers.delete(server.key);
+    server.sessions.clear();
+    server.activeTurns.clear();
+    server.pendingTurns.clear();
+    const p = Promise.resolve()
+      .then(() => (kill ? server.client.kill() : server.client.close()))
+      .catch(() => {});
+    closing.add(p);
+    p.finally(() => closing.delete(p));
+    return p;
+  };
+
+  const scheduleIdle = (server) => {
+    clearIdle(server);
+    if (!server || server.closed || idleTimeoutMs <= 0 || server.activeTurns.size > 0) return;
+    server.idleTimer = setTimeout(() => {
+      evictServer(server).catch(() => {});
+    }, idleTimeoutMs);
+    server.idleTimer.unref?.();
+  };
+
+  const evictOldestSessions = (server) => {
+    while (maxSessions > 0 && server.sessions.size > maxSessions) {
+      let oldestKey = null;
+      let oldestAt = Infinity;
+      for (const [k, s] of server.sessions) {
+        if (s.lastUsedAt < oldestAt) {
+          oldestAt = s.lastUsedAt;
+          oldestKey = k;
+        }
+      }
+      if (oldestKey === null) break;
+      server.sessions.delete(oldestKey);
+    }
+  };
+
+  const findTurn = (server, sid) => {
+    if (sid && server.activeTurns.has(sid)) return server.activeTurns.get(sid);
+    if (!sid && server.activeTurns.size === 1) return server.activeTurns.values().next().value;
+    return null;
+  };
+
+  const findSessionById = (server, sid) => {
+    if (!sid) return null;
+    for (const entry of server.sessions.values()) {
+      if (entry.sessionId === sid) return entry;
+    }
+    return null;
+  };
+
+  const quarantineSession = (provider, chatId, sessionId, reason) => {
+    const file = resolveStoreFile();
+    if (!file || !chatId) return;
+    const store = loadAcpSessions(file);
+    const key = sessionStoreKey(provider, chatId);
+    const prev = store.sessions[key];
+    if (prev && prev.sessionId === sessionId) {
+      delete store.sessions[key];
+    }
+    store.quarantined.push({
+      provider,
+      chatId,
+      sessionId,
+      reason: String(reason || 'corrupted').slice(0, 200),
+      at: Date.now(),
+    });
+    saveAcpSessions(store, file);
+  };
+
+  const persistSessionRecord = (provider, chatId, entry) => {
+    const file = resolveStoreFile();
+    if (!file || !chatId || !entry?.sessionId) return;
+    const store = loadAcpSessions(file);
+    const key = sessionStoreKey(provider, chatId);
+    const modelOpt = findConfigOption(entry.configOptions, 'model');
+    const effortOpt = findConfigOption(entry.configOptions, 'thought_level');
+    store.sessions[key] = {
+      chatId,
+      provider,
+      sessionId: entry.sessionId,
+      anchoredPrefixHash: entry.anchoredPrefixHash ?? null,
+      lastTurnId: entry.lastTurnId ?? null,
+      model: entry.activeModel ?? null,
+      effort: entry.activeEffort ?? null,
+      modelConfigId: configOptionId(modelOpt) || entry.modelConfigId || null,
+      effortConfigId: configOptionId(effortOpt) || entry.effortConfigId || null,
+      turnCount: entry.turnCount,
+      createdAt: entry.createdAt,
+      lastUsedAt: entry.lastUsedAt,
+      contextUsage: entry.contextUsage ?? null,
+      contextState: entry.contextState || { lastMemoryRev: null },
+      quarantined: false,
+    };
+    enforceMaxStoredSessions(store, provider, maxSessions);
+    saveAcpSessions(store, file);
+  };
+
+  const getOrCreateServer = async ({
+    provider,
+    bin,
+    args,
+    cwd,
+    env: childEnv,
+    shell,
+    clientInfo,
+    initializeParams,
+    validateInit,
+    timeoutMs,
+  }) => {
+    const key = makeServerKey({ provider, bin, args, cwd });
+    const existing = servers.get(key);
+    if (existing && !existing.closed && !existing.client.isClosed()) {
+      clearIdle(existing);
+      return existing;
+    }
+    if (existing) await evictServer(existing);
+
+    const server = {
+      key,
+      provider,
+      bin,
+      client: null,
+      initResult: null,
+      protocolGen: 'v1',
+      capabilities: null,
+      sessions: new Map(),     // sessionKey -> SessionEntry
+      activeTurns: new Map(),  // sessionId -> TurnState
+      pendingTurns: new Map(), // sessionKey -> TurnState (before sessionId / during lock)
+      idleTimer: null,
+      closed: false,
+    };
+
+    const client = createAcpClient({
+      bin,
+      args,
+      cwd,
+      env: childEnv,
+      shell,
+      timeoutMs: 0,
+      onActivity() {
+        for (const turn of server.activeTurns.values()) {
+          turn.touchActivity?.();
+        }
+      },
+      onStderr(chunk) {
+        for (const turn of server.activeTurns.values()) {
+          turn.stderrBuf = (turn.stderrBuf + chunk).slice(-8192);
+        }
+      },
+      onNotification(method, params) {
+        if (method !== 'session/update') return;
+        const sid = params?.sessionId;
+        const turn = findTurn(server, sid);
+        const sess = findSessionById(server, sid);
+        emitNormalizedUpdate(turn?.onUpdate, sid, params?.update, turn, sess);
+      },
+      async onRequest(method, params) {
+        if (method === 'session/request_permission') {
+          const turn = findTurn(server, params?.sessionId);
+          turn?.pauseInactivity?.();
+          try {
+            const tcId = params?.toolCall?.toolCallId;
+            const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
+            const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
+            return acpPermissionResponse(
+              { ...params, toolCall: mergedToolCall },
+              {
+                allowWeb: Boolean(turn?.webSearch),
+                allowTool: turn?.allowTool || null,
+                allowedMcpTools: turn?.allowedMcpTools || null,
+              },
+            );
+          } finally {
+            turn?.resumeInactivity?.();
+          }
+        }
+        const missing = new Error('Method not found');
+        missing.rpcCode = -32601;
+        throw missing;
+      },
+      onClose() {
+        clearIdle(server);
+        server.closed = true;
+        if (servers.get(key) === server) servers.delete(key);
+        server.sessions.clear();
+        server.activeTurns.clear();
+        server.pendingTurns.clear();
+      },
+    });
+    server.client = client;
+
+    try {
+      const initPayload = typeof initializeParams === 'function'
+        ? initializeParams(clientInfo)
+        : (initializeParams || { protocolVersion: 1, clientCapabilities: {}, clientInfo });
+      server.initResult = await client.request('initialize', initPayload, timeoutMs > 0 ? { timeoutMs } : undefined);
+      server.protocolGen = detectAcpVersion(server.initResult);
+      server.capabilities = extractCapabilities(server.initResult, server.protocolGen);
+      await validateInit?.(server.initResult, server.protocolGen, server.capabilities);
+    } catch (e) {
+      await evictServer(server, { kill: e?.code === 'ACP_TIMEOUT' });
+      throw e;
+    }
+
+    servers.set(key, server);
+    return server;
+  };
+
+  const withServerLock = (key, fn) => {
+    const prev = locks.get(key) || Promise.resolve();
+    const next = prev.then(fn, fn);
+    const tail = next.catch(() => {});
+    locks.set(key, tail);
+    tail.finally(() => {
+      if (locks.get(key) === tail) locks.delete(key);
+    });
+    return next;
+  };
+
+  return {
+    async prompt(opts = {}) {
+      const {
+        provider = 'generic',
+        sessionKey = null,
+        anchoredPrefix = undefined,
+        contextKey = undefined,
+        lastTurnId = undefined,
+        turnId = undefined,
+        bin,
+        args = ['acp', '--stdio'],
+        cwd = os.tmpdir(),
+        env: childEnv = process.env,
+        shell,
+        clientInfo = { name: 'forever-ai-companion', version: 'unknown' },
+        initializeParams = null,
+        validateInit = null,
+        buildSessionParams = null,
+        validateResult = null,
+        prompt,
+        buildPrompt = null,
+        model,
+        effort,
+        webSearch = false,
+        allowTool = null,
+        allowedMcpTools = null,
+        mcpServers = [],
+        sessionMeta = null,
+        resolveModel = null,
+        fallbackEffort = null,
+        matchModelAlias = false,
+        inputMode = 'auto',
+        supportsResume = true,
+        recycleOnCancel = false,
+        cancelGraceMs = defaultCancelGraceMs,
+        timeoutMs = 180000,
+        inactivityTimeoutMs = timeoutMs,
+        shouldResetOnError = null,
+        onUpdate = null,
+      } = opts;
+
+      if (!sessionKey) {
+        return runEphemeralPrompt(opts);
+      }
+
+      const key = makeServerKey({ provider, bin, args, cwd });
+      const prefixHash = anchoredPrefix !== undefined
+        ? hashAnchoredPrefix(anchoredPrefix)
+        : (contextKey !== undefined ? hashAnchoredPrefix(contextKey) : null);
+
+      const pendingControl = {
+        provider,
+        sessionKey,
+        sessionId: null,
+        cancelled: false,
+        promptSent: false,
+        recycleOnCancel,
+        cancelGraceMs,
+        onUpdate,
+        resolveBarrier: null,
+        resolveDone: null,
+      };
+      pendingControl.sendBarrier = new Promise((resolve) => { pendingControl.resolveBarrier = resolve; });
+      pendingControl.promptDone = new Promise((resolve) => { pendingControl.resolveDone = resolve; });
+
+      return withServerLock(key, async () => {
+        const server = await getOrCreateServer({
+          provider,
+          bin,
+          args,
+          cwd,
+          env: childEnv,
+          shell,
+          clientInfo,
+          initializeParams,
+          validateInit,
+          timeoutMs,
+        });
+        server.pendingTurns.set(sessionKey, pendingControl);
+
+        const baseSessionParams = {
+          cwd,
+          mcpServers,
+          ...(sessionMeta ? { _meta: sessionMeta } : {}),
+        };
+
+        const shouldRollover = (rec) => {
+          if (!rec || rec.quarantined || rec.turnCount <= 0) return true;
+          if (prefixHash !== null && rec.anchoredPrefixHash !== prefixHash) return true;
+          if (lastTurnId !== undefined && rec.lastTurnId !== null && rec.lastTurnId !== undefined && rec.lastTurnId !== lastTurnId) {
+            return true;
+          }
+          return false;
+        };
+
+        const runTurn = async (mode) => {
+          if (pendingControl.cancelled) throw createTurnCancelledError();
+
+          let entry = mode === 'reuse' ? server.sessions.get(sessionKey) : null;
+          let isNewSession = false;
+          let isResumedSession = false;
+
+          if (mode === 'resume') {
+            const file = resolveStoreFile();
+            const store = file ? loadAcpSessions(file) : null;
+            const persisted = store?.sessions?.[sessionStoreKey(provider, sessionKey)];
+            if (persisted && !shouldRollover(persisted) && supportsResume && server.capabilities?.supportsResume) {
+              try {
+                const extraResume = typeof buildSessionParams === 'function'
+                  ? buildSessionParams({ isNewSession: false, isResume: true, capabilities: server.capabilities, initResult: server.initResult })
+                  : {};
+                const resumed = await server.client.request(
+                  'session/resume',
+                  { sessionId: persisted.sessionId, ...baseSessionParams, ...extraResume },
+                  timeoutMs > 0 ? { timeoutMs } : undefined,
+                );
+                const resumedId = resumed?.sessionId || persisted.sessionId;
+                const configOptions = Array.isArray(resumed?.configOptions) ? resumed.configOptions : null;
+                const initialModel = findConfigOption(configOptions, 'model')?.currentValue
+                  || resumed?.models?.currentModelId
+                  || null;
+                entry = {
+                  sessionId: resumedId,
+                  configOptions,
+                  initialModel,
+                  activeModel: initialModel,
+                  activeEffort: null,
+                  hadExplicitModel: Boolean(persisted.model && persisted.model !== 'default'),
+                  modelConfigId: persisted.modelConfigId || null,
+                  effortConfigId: persisted.effortConfigId || null,
+                  anchoredPrefixHash: persisted.anchoredPrefixHash,
+                  lastTurnId: persisted.lastTurnId ?? null,
+                  turnCount: persisted.turnCount,
+                  createdAt: persisted.createdAt || Date.now(),
+                  lastUsedAt: Date.now(),
+                  contextUsage: persisted.contextUsage ?? null,
+                  contextState: persisted.contextState ? structuredClone(persisted.contextState) : { lastMemoryRev: null },
+                  availableCommands: [],
+                };
+                server.sessions.set(sessionKey, entry);
+                evictOldestSessions(server);
+                isResumedSession = true;
+              } catch (resumeErr) {
+                if (
+                  resumeErr?.code === 'ACP_TIMEOUT'
+                  || resumeErr?.code === 'ACP_CLOSED'
+                  || resumeErr?.code === 'ACP_SPAWN_ERROR'
+                  || server.closed
+                  || server.client.isClosed()
+                  || (typeof shouldResetOnError === 'function' && shouldResetOnError(resumeErr))
+                ) {
+                  throw resumeErr;
+                }
+                quarantineSession(provider, sessionKey, persisted.sessionId, resumeErr.message);
+                entry = null;
+              }
+            }
+          }
+
+          if (!entry) {
+            if (pendingControl.cancelled) throw createTurnCancelledError();
+            const extraNew = typeof buildSessionParams === 'function'
+              ? buildSessionParams({ isNewSession: true, isResume: false, capabilities: server.capabilities, initResult: server.initResult })
+              : {};
+            const created = await server.client.request(
+              'session/new',
+              { ...baseSessionParams, ...extraNew },
+              timeoutMs > 0 ? { timeoutMs } : undefined,
+            );
+            const sessionId = created?.sessionId || null;
+            if (!sessionId) throw new Error('ACP session/new returned no sessionId');
+            const configOptions = Array.isArray(created.configOptions) ? created.configOptions : null;
+            const initialModel = findConfigOption(configOptions, 'model')?.currentValue
+              || created.models?.currentModelId
+              || null;
+            entry = {
+              sessionId,
+              configOptions,
+              initialModel,
+              activeModel: initialModel,
+              activeEffort: null,
+              hadExplicitModel: false,
+              modelConfigId: configOptionId(findConfigOption(configOptions, 'model')),
+              effortConfigId: configOptionId(findConfigOption(configOptions, 'thought_level')),
+              anchoredPrefixHash: prefixHash,
+              lastTurnId: null,
+              turnCount: 0,
+              createdAt: Date.now(),
+              lastUsedAt: Date.now(),
+              contextUsage: null,
+              contextState: { lastMemoryRev: null },
+              availableCommands: [],
+            };
+            server.sessions.set(sessionKey, entry);
+            evictOldestSessions(server);
+            isNewSession = true;
+          }
+
+          pendingControl.sessionId = entry.sessionId;
+          if (pendingControl.cancelled) throw createTurnCancelledError();
+
+          const cfgRes = await configureSession({
+            client: server.client,
+            protocolGen: server.protocolGen,
+            sessionId: entry.sessionId,
+            getConfigOptions: () => entry.configOptions,
+            setConfigOptions: (next) => { entry.configOptions = next; },
+            initialModel: entry.initialModel,
+            activeModel: entry.activeModel,
+            hadExplicitModel: entry.hadExplicitModel,
+            model,
+            effort,
+            resolveModel,
+            fallbackEffort,
+            matchModelAlias,
+            afterResume: isResumedSession,
+            knownModelConfigId: entry.modelConfigId || 'model',
+            knownEffortConfigId: entry.effortConfigId || 'thought_level',
+            timeoutMs,
+          });
+          entry.activeModel = cfgRes.activeModel;
+          entry.hadExplicitModel = cfgRes.hadExplicitModel;
+          entry.activeEffort = cfgRes.appliedEffort ?? entry.activeEffort;
+          const mOpt = findConfigOption(entry.configOptions, 'model');
+          const eOpt = findConfigOption(entry.configOptions, 'thought_level');
+          if (mOpt) entry.modelConfigId = configOptionId(mOpt) || entry.modelConfigId;
+          if (eOpt) entry.effortConfigId = configOptionId(eOpt) || entry.effortConfigId;
+
+          if (pendingControl.cancelled) throw createTurnCancelledError();
+
+          // Snapshot volatile context state; commit only after turn completes cleanly.
+          const workingState = structuredClone(entry.contextState || { lastMemoryRev: null });
+          const promptText = typeof buildPrompt === 'function'
+            ? buildPrompt({
+              isNewSession,
+              isResumedSession,
+              turnCount: entry.turnCount,
+              sessionId: entry.sessionId,
+              state: workingState,
+              capabilities: server.capabilities,
+              initResult: server.initResult,
+            })
+            : String(prompt ?? '');
+
+          let inactivityTimer = null;
+          let inPermission = 0;
+          let rejectInactivity = null;
+          const inactivityPromise = new Promise((_, reject) => { rejectInactivity = reject; });
+
+          const turnState = {
+            sessionId: entry.sessionId,
+            chunks: [],
+            toolCalls: new Map(),
+            lastUsage: null,
+            contextUsage: null,
+            stderrBuf: '',
+            webSearch,
+            allowTool,
+            allowedMcpTools,
+            inputMode,
+            onUpdate,
+            clearInactivity() {
+              if (inactivityTimer) {
+                clearTimeout(inactivityTimer);
+                inactivityTimer = null;
+              }
+            },
+            armInactivity() {
+              turnState.clearInactivity();
+              if (inactivityTimeoutMs <= 0 || inPermission > 0 || turnState.settled) return;
+              inactivityTimer = setTimeout(() => {
+                if (turnState.settled) return;
+                turnState.settled = true;
+                server.client.notify('session/cancel', { sessionId: entry.sessionId });
+                const e = err('tooSlow', { bin });
+                e.code = 'ACP_TIMEOUT';
+                rejectInactivity?.(e);
+              }, inactivityTimeoutMs);
+              inactivityTimer.unref?.();
+            },
+            touchActivity() {
+              turnState.armInactivity();
+            },
+            pauseInactivity() {
+              inPermission++;
+              turnState.clearInactivity();
+            },
+            resumeInactivity() {
+              inPermission = Math.max(0, inPermission - 1);
+              turnState.armInactivity();
+            },
+            settled: false,
+          };
+
+          if (pendingControl.cancelled) throw createTurnCancelledError();
+
+          server.activeTurns.set(entry.sessionId, turnState);
+          turnState.armInactivity();
+          let promptRes;
+          try {
+            const promptReq = server.client.request('session/prompt', {
+              sessionId: entry.sessionId,
+              prompt: [{ type: 'text', text: String(promptText ?? '') }],
+            });
+            pendingControl.promptSent = true;
+            pendingControl.resolveBarrier();
+            promptRes = await Promise.race([promptReq, inactivityPromise]);
+          } finally {
+            turnState.settled = true;
+            turnState.clearInactivity();
+            server.activeTurns.delete(entry.sessionId);
+          }
+
+          if (pendingControl.cancelled || promptRes?.stopReason === 'cancelled') {
+            throw createTurnCancelledError();
+          }
+
+          const latestOpt = findConfigOption(entry.configOptions, 'model');
+          if (latestOpt?.currentValue) entry.activeModel = latestOpt.currentValue;
+          const rawUsage = promptRes?.usage || promptRes?._meta?.usage || turnState.lastUsage || null;
+
+          const out = {
+            text: turnState.chunks.join(''),
+            stopReason: promptRes?.stopReason || null,
+            model: entry.activeModel,
+            usage: acpUsage(rawUsage, { inputMode }),
+            contextUsage: turnState.contextUsage ?? entry.contextUsage,
+            diagnostics: [turnState.stderrBuf.trim(), server.client.getDiagnostics()].filter(Boolean).join('\n'),
+            meta: promptRes?._meta || null,
+            configOptions: entry.configOptions,
+            initResult: server.initResult,
+            protocolGen: server.protocolGen,
+            sessionId: entry.sessionId,
+            reusedSession: !isNewSession,
+            resumedSession: isResumedSession,
+          };
+
+          // Let adapter validate/reject before committing session state (e.g. QUOTA_EXHAUSTED -> refusal).
+          validateResult?.(out);
+          if (out.stopReason === 'refusal' && !out.text.trim()) {
+            throw err('refused');
+          }
+
+          // Commit volatile deltas and persist atomically.
+          entry.contextState = workingState;
+          entry.turnCount += 1;
+          entry.lastTurnId = turnId ?? entry.lastTurnId;
+          entry.lastUsedAt = Date.now();
+          entry.contextUsage = out.contextUsage ?? entry.contextUsage;
+          entry.anchoredPrefixHash = prefixHash ?? entry.anchoredPrefixHash;
+          persistSessionRecord(provider, sessionKey, entry);
+
+          return out;
+        };
+
+        const warmEntry = server.sessions.get(sessionKey);
+        const canReuseWarm = Boolean(warmEntry && !shouldRollover(warmEntry));
+
+        try {
+          if (canReuseWarm) {
+            try {
+              return await runTurn('reuse');
+            } catch (e) {
+              if (isSessionCorruptionError(e) && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
+                quarantineSession(provider, sessionKey, warmEntry.sessionId, e.message);
+                server.sessions.delete(sessionKey);
+                return await runTurn('new');
+              }
+              throw e;
+            }
+          }
+          if (warmEntry && shouldRollover(warmEntry)) {
+            server.sessions.delete(sessionKey);
+          }
+
+          try {
+            return await runTurn('resume');
+          } catch (e) {
+            const current = server.sessions.get(sessionKey);
+            if (isSessionCorruptionError(e) && current && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
+              quarantineSession(provider, sessionKey, current.sessionId, e.message);
+              server.sessions.delete(sessionKey);
+              return await runTurn('new');
+            }
+            throw e;
+          }
+        } catch (e) {
+          const current = server.sessions.get(sessionKey);
+          if (current && (current.turnCount === 0 || isSessionCorruptionError(e))) {
+            if (isSessionCorruptionError(e)) {
+              quarantineSession(provider, sessionKey, current.sessionId, e.message);
+            }
+            server.sessions.delete(sessionKey);
+          }
+          const resetServer = e?.code === 'ACP_TIMEOUT'
+            || e?.code === 'ACP_CLOSED'
+            || e?.code === 'ACP_SPAWN_ERROR'
+            || server.closed
+            || server.client.isClosed()
+            || (typeof shouldResetOnError === 'function' && Boolean(shouldResetOnError(e)));
+          if (resetServer) {
+            await evictServer(server, { kill: e?.code === 'ACP_TIMEOUT' });
+          }
+          throw e;
+        } finally {
+          pendingControl.resolveBarrier();
+          pendingControl.resolveDone();
+          server.pendingTurns.delete(sessionKey);
+          if (!server.closed) scheduleIdle(server);
+        }
+      });
+    },
+
+    async cancelActiveTurn({ provider = null, sessionKey = null, sessionId = null } = {}) {
+      let targetServer = null;
+      let targetControl = null;
+
+      for (const server of servers.values()) {
+        if (provider && server.provider !== provider) continue;
+        for (const ctrl of server.pendingTurns.values()) {
+          if (sessionId && ctrl.sessionId !== sessionId) continue;
+          if (sessionKey && ctrl.sessionKey !== sessionKey) continue;
+          targetServer = server;
+          targetControl = ctrl;
+          break;
+        }
+        if (targetControl) break;
+      }
+
+      if (!targetControl || !targetServer) {
+        return { cancelled: false, recycled: false };
+      }
+
+      targetControl.cancelled = true;
+      targetControl.onUpdate?.({ type: 'status', sessionId: targetControl.sessionId, state: 'cancelling' });
+      await targetControl.sendBarrier;
+
+      let recycled = false;
+      if (targetControl.promptSent && targetControl.sessionId && !targetServer.closed) {
+        targetServer.client.notify('session/cancel', { sessionId: targetControl.sessionId });
+        const graceMs = Math.max(0, Number(targetControl.cancelGraceMs ?? defaultCancelGraceMs));
+        let timer = null;
+        const settled = await Promise.race([
+          targetControl.promptDone.then(() => true),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve(false), graceMs);
+            timer.unref?.();
+          }),
+        ]);
+        if (timer) clearTimeout(timer);
+
+        if (targetControl.recycleOnCancel || !settled) {
+          recycled = true;
+          await evictServer(targetServer, { kill: !settled });
+        }
+      }
+
+      return { cancelled: true, recycled };
+    },
+
+    resetSession(sessionKey, provider = null) {
+      for (const server of servers.values()) {
+        if (!provider || server.provider === provider) {
+          server.sessions.delete(sessionKey);
+        }
+      }
+      const file = resolveStoreFile();
+      if (file) {
+        const store = loadAcpSessions(file);
+        let changed = false;
+        for (const [k, rec] of Object.entries(store.sessions)) {
+          if (rec?.chatId === sessionKey && (!provider || rec.provider === provider)) {
+            delete store.sessions[k];
+            changed = true;
+          }
+        }
+        if (changed) saveAcpSessions(store, file);
+      }
+    },
+
+    async close() {
+      const list = [...servers.values()];
+      await Promise.all([...list.map((s) => evictServer(s)), ...closing]);
+    },
+
+    stats() {
+      let sessions = 0;
+      for (const server of servers.values()) sessions += server.sessions.size;
+      return { servers: servers.size, sessions };
+    },
+  };
+}
+
+// Backwards-compatible wrapper used by existing generic pool callers/tests.
+export function createAcpSessionPool(opts = {}) {
+  return createAcpEngine({ storeFile: null, ...opts });
+}
+
+export async function runAcpPrompt(opts = {}) {
+  return runEphemeralPrompt(opts);
+}
