@@ -39,7 +39,7 @@ export function readRequest(file) {
 
 export async function handleRequest(req, {
   cfg, downlink, system, log = () => {}, onEvent = () => {},
-  contextCache = {}, saveCache = () => {}, probeMonitor = null,
+  contextCache = {}, saveCache = () => {}, probeMonitor = null, almanac = null,
 }) {
   if (downlink.isProcessed(req.id)) return null;
   downlink.markProcessed(req.id);
@@ -83,16 +83,19 @@ export async function handleRequest(req, {
   onEvent({ type: 'question', id: req.id, who, question: req.question });
   const started = Date.now();
   let answer;
+  let afterDelivery = null;
   try {
     // Channel probe: answered by the app itself, not by the AI. The addon
     // first asks the app to start watching the game's files (probeStart).
-    const { text, model, usage } = req.probeStart && probeMonitor
+    const res = req.probeStart && probeMonitor
       ? (probeMonitor.activate(), {
         text: runInLang(lang, () => t('probeRecording')), model: 'prueba de canales',
       })
       : req.probe && probeMonitor
       ? { ...(await probeReport(req.probe, probeMonitor)), model: 'prueba de canales' }
-      : await runInLang(lang, () => ask(cfg, typeof system === 'function' ? system(req) : system, buildMessages(req), req));
+      : await runInLang(lang, () => ask(cfg, typeof system === 'function' ? system(req) : system, buildMessages(req), req, { contextCache, almanac }));
+    const { text, model, usage } = res;
+    afterDelivery = typeof res?.afterDelivery === 'function' ? res.afterDelivery : null;
     const replyText = cleanAnswer(text) || runInLang(lang, () => t('emptyAnswer'));
     answer = { id: req.id, ok: true, text: replyText, answer: replyText, model };
     // Tokens the answer used, shown in the game under the answer.
@@ -113,6 +116,11 @@ export async function handleRequest(req, {
     ...(answer.model ? { model: answer.model } : {}),
     ...(answer.tokens ? { tokens: answer.tokens } : {}),
   }, { lang });
+  if (afterDelivery) {
+    Promise.resolve()
+      .then(() => afterDelivery())
+      .catch((e) => log(`Auto-compaction background error: ${e.message}`));
+  }
   return answer;
 }
 
@@ -156,7 +164,7 @@ export function startWatcher({ cfg, wowDir, downlink: injectedDownlink = null, l
     }
     queue = queue
       .then(() => handleRequest(req, {
-        cfg, downlink, system, log, onEvent, contextCache, saveCache: saveContextCache, probeMonitor,
+        cfg, downlink, system, log, onEvent, contextCache, saveCache: saveContextCache, probeMonitor, almanac: guides?.almanac || null,
       }))
       .catch((e) => log(`Error: ${e.message}`))
       .finally(() => queuedIds.delete(req.id));

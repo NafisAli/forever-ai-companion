@@ -1,11 +1,11 @@
 ---
-date: 2026-11-15
+date: 2026-12-16
 gameVersion: 1.60.1
-build: 70938
+build: 71346
 ---
 ## World of Warcraft: Forever base guide
 
-Facts from Blizzard and public guides, gathered 9 days after launch. Anything marked "per guides" may change or be incomplete: if the answer depends on it and you can search the internet, verify it. Dates are absolute: compare them with today's date. Names in the Spanish client are given as "es: ...".
+Facts from Blizzard and public guides, updated for live Forever raids and hotfixes. Anything marked "per guides" may change or be incomplete: if the answer depends on it and you can search the internet, verify it. Dates are absolute: compare them with today's date. Names in the Spanish client are given as "es: ...".
 
 ### What it is
 - A permanent version of WoW released by Blizzard on November 4, 2026, alongside modern WoW and WoW Classic (it is not a mode or a Classic season). Included in the WoW subscription.
@@ -33,8 +33,8 @@ Facts from Blizzard and public guides, gathered 9 days after launch. Anything ma
 - The original dungeons (Deadmines, Gnomeregan, Scarlet Monastery...) still exist. There is no automatic dungeon finder and meeting stones don't summon; at most 5 dungeon instances per hour.
 
 ### Raids
-- Open on December 9, 2026: The Barrow Deeps (10 players), Hyjal Summit (20 players) and, per guides, Onyxia's Lair (40, with the Drakefire Amulet attunement).
-- From November 4 to December 8, 2026 there are no WoW Forever raids available. From December 9 on there are: if today is that date or later, they are open (search their current state if it matters).
+- Live since December 9, 2026 (all level 60, weekly reset): The Barrow Deeps (10 players, 8 bosses under Mount Hyjal), Hyjal Summit (20 players, 13 bosses near Nordrassil) and Onyxia's Lair (40 players, Dustwallow Marsh, requires the Drakefire Amulet attunement in bags).
+- Onyxia's Lair is the only classic raid available in Forever's launch phase; Molten Core and Blackwing Lair are planned for later updates.
 
 ### New race: Skyborne (es: "Cielonata")
 - Elves from Zephras Isle, of Highborne origin. Players choose a faction at character creation: the Alliance branch "High Order" (es: "de la Suma Orden", arcane) or the Horde branch (per guides "Windshapers", elemental).
@@ -59,9 +59,11 @@ Facts from Blizzard and public guides, gathered 9 days after launch. Anything ma
 - PvP: no rank is needed for the blue honor gear; epic pieces need an Emboldened Seal with a rank requirement.
 
 ### Calendar
-- Launch: November 4, 2026. Raids: December 9, 2026.
-- Announced plan (as of November 13, 2026, no exact dates): spring 2027, two raids, two dungeons, a zone and a legendary questline; summer 2027, a revamped classic raid, another raid and two dungeons. If today is already that season or later, search what was actually released.
+- Launch: November 4, 2026. Launch raids (The Barrow Deeps, Hyjal Summit, Onyxia's Lair) unlocked and went live on December 9, 2026.
+- Announced plan (no exact dates): Hardcore mode later ("Winter 2026" per guides); spring 2027, two raids, two dungeons, a zone and a legendary questline; summer 2027, a revamped classic raid, another raid and two dungeons. If today is already that season or later, search what was actually released.
 
 ### Where to look for WoW Forever information
-- Wowhead (WoW Forever section), icy-veins.com/wow-forever, maxroll.gg/wow-forever, warcrafttavern.com/forever, wowforever.wiki.fextralife.com, metaforge.app/wow-forever.
+- **foreverdb.net**: fast, readable server-rendered WoW Forever entity pages (items, quests, NPCs, spells). Always check its provenance tag: prefer entries marked "Seen in WoW Forever" over unconfirmed Classic-only data.
+- **Guide sites**: wowhead.com/forever/guide/..., warcrafttavern.com/forever, method.gg/wow-forever, icy-veins.com/wow-forever, maxroll.gg/wow-forever, wowforever.wiki.fextralife.com.
+- **Blocked/restricted pages (do NOT fetch directly)**: Wowhead entity HTML pages (wowhead.com/forever/item=..., npc=..., quest=..., spell=...) return HTTP 403 CloudFront — use search snippets, foreverdb.net, or wowhead.com/forever/guide/... instead. Also do NOT fetch warcraft.wiki.gg or metaforge.app/wow-forever (both are Cloudflare-walled).
 - For original 2004 content (quests with an ID below 90000, classic zones and dungeons) WoW Classic guides work, but confirm whether Forever changed it.
