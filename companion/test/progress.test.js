@@ -522,7 +522,7 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
 
 const LUA_FILES = [
   'Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua',
-  'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Core.lua',
+  'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
 ];
 
 const LUA_HARNESS = `
@@ -667,7 +667,11 @@ test('Lua (id, pseq) ordering, delta/replace/FIN, cue hiding, unknown cue/errCod
     ns.UI:Refresh()
     local errBubble = ns.UI.bubbles[6].text.textValue or ""
     local quotaBubble = ns.UI.bubbles[8].text.textValue or ""
-    local doneConsulted = ns.UI.bubbles[2].text.textValue or ""
+    local b2 = ns.UI.bubbles[2]
+    local drawerBefore = tostring(b2.drawer.shown) .. ":" .. tostring(b2.drawerText.shown) .. ":" .. tostring(b2.drawer.label.textValue)
+    b2.drawer.scripts.OnClick(b2.drawer)
+    local b2Open = ns.UI.bubbles[2]
+    local doneConsulted = drawerBefore .. ":" .. tostring(b2Open.drawerText.shown) .. ":" .. tostring(b2Open.drawerText.textValue or "")
 
     RESULT = table.concat({ afterAck, unknownCueText, activeCueText, ignoredStale, ignoredOlder, afterDelta, afterReplace, afterFin, lateProgress, utf8Kept, errBubble, quotaBubble, doneConsulted }, "#")
   `, {}, LUA_FILES, LUA_HARNESS);
@@ -685,7 +689,7 @@ test('Lua (id, pseq) ordering, delta/replace/FIN, cue hiding, unknown cue/errCod
   assert.equal(utf8Kept, 'true:true');
   assert.match(errBubble, /Kaboom! Something sparked inside the communicator\./);
   assert.match(quotaBubble, /workshop meter just clicked empty[\s\S]*AI plan or credit limit is exhausted/i);
-  assert.match(doneConsulted, /Consulted: Bank, Web: Drowned City/);
+  assert.match(doneConsulted, /^true:false:Consulted \(2\):true:- Bank\n- Web: Drowned City$/);
 });
 
 test('Lua SavedVariables /reload recovery: pending state + NewReassembler ExportPending/ImportPending across /reload', () => {
@@ -789,7 +793,8 @@ test('Lua out-of-band cancel (~80-120 B Voice & Visual Uplink), partial footer, 
     local stopLabel = pendingBubble.action.label.textValue or ""
     pendingBubble.action.scripts.OnClick(pendingBubble.action)
     ADVANCE(8.1)
-    local uiAfterCancel = eUi.status .. ":" .. tostring(ns.UI.bubbles[#chat.messages * 2].text.textValue or "")
+    local cancelCard = ns.UI.bubbles[#chat.messages * 2]
+    local uiAfterCancel = eUi.status .. ":" .. tostring(cancelCard.text.textValue or "") .. " " .. tostring(cancelCard.cancelNote and cancelCard.cancelNote.textValue or "")
 
     RESULT = table.concat({ cancellingState, afterCtrl, at75, at81, SPOKEN[1], stopLabel, uiAfterCancel }, "#")
   `, {}, LUA_FILES, LUA_HARNESS);

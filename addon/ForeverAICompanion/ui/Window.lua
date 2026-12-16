@@ -1,0 +1,2526 @@
+-- Lore-native Companion Window + Compact HUD (ADR-0010, ADR-0012).
+-- Single frame tree that switches between the expanded Companion Window and
+-- the collapsed Compact HUD through ns.Theme, replacing monolithic UI.lua.
+-- Aliased to ns.UI for existing Core/Live/Button callers and tests.
+local ADDON, ns = ...
+local L = ns.L
+
+local floor, max, min = math.floor, math.max, math.min
+
+local Window = {}
+ns.Window = Window
+ns.UI = Window
+
+local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
+local DEFAULTS = { width = 720, height = 500, fontSize = 13, sidebar = true }
+local MIN_W, MIN_H = 580, 420
+local SIDEBAR_W = 186
+local W_HUD, H_HUD = 400, 118
+local IDLE_SECONDS, IDLE_ALPHA = 8, 0.4
+local MAX_CHIPS = 3
+local ROW_H = 42
+local AVATAR = 24
+
+local function persona()
+  return ns.Personas and ns.Personas:Current() or {
+    id = "fizzi", name = "Fizzi", fullName = "Fizzi Sparkwrench",
+    device = "Pocket Gnomish Communicator", role = "Gnomeregan inventor",
+    nameColor = "|cff5fd8f5", placeholder = "Ask Fizzi something...",
+    thinking = { "Calculating" }, colors = { accent = { 0.25, 0.8, 0.95, 1 }, user = { 0.09, 0.27, 0.34, 0.95 } },
+  }
+end
+
+local function settings()
+  ns.db = ns.db or {}
+  ns.db.ui = ns.db.ui or {}
+  local s = ns.db.ui
+  for k, v in pairs(DEFAULTS) do
+    if s[k] == nil then s[k] = v end
+  end
+  return s
+end
+
+-- Text & RichText formatting ---------------------------------------------------
+
+local function escape(s)
+  return (tostring(s or ""):gsub("|", "||"))
+end
+
+local function withLinks(s)
+  s = tostring(s or "")
+  local out, pos = {}, 1
+  while true do
+    local a, b, data, shown = s:find("|H(.-)|h(.-)|h", pos)
+    if not a then break end
+    local before = s:sub(pos, a - 1)
+    local color = before:match("|c%x%x%x%x%x%x%x%x$") or before:match("|cn[%w_]*:$") or ""
+    before = before:sub(1, #before - #color)
+    local after = b + 1
+    if s:sub(after, after + 1) == "|r" then after = after + 2 end
+    out[#out + 1] = escape(before)
+    out[#out + 1] = color .. "|H" .. data .. "|h" .. shown:gsub("|", "") .. "|h" .. (color ~= "" and "|r" or "")
+    pos = after
+  end
+  out[#out + 1] = escape(s:sub(pos))
+  return table.concat(out)
+end
+Window.WithLinks = withLinks
+
+local ITEM_TOKEN = "{{item:(%d+)|(.-)}}"
+
+local function sameName(a, b)
+  local function norm(v)
+    return (tostring(v or ""):lower():gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+  end
+  return norm(a) == norm(b)
+end
+
+local function answerItemLink(id, name)
+  local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if not getItemInfo then return false end
+  local ok, realName, link = pcall(getItemInfo, tonumber(id))
+  if not ok then return false end
+  if not realName then
+    if C_Item and C_Item.RequestLoadItemDataByID then
+      pcall(C_Item.RequestLoadItemDataByID, tonumber(id))
+    end
+    Window.waitingItems = true
+    return nil
+  end
+  return sameName(realName, name) and link or false
+end
+
+local function renderItemsFallback(s)
+  s = tostring(s or "")
+  local out, pos = {}, 1
+  while true do
+    local a, b, id, name = s:find(ITEM_TOKEN, pos)
+    if not a then break end
+    out[#out + 1] = escape(s:sub(pos, a - 1))
+    out[#out + 1] = answerItemLink(id, name) or escape(name)
+    pos = b + 1
+  end
+  out[#out + 1] = escape(s:sub(pos))
+  return table.concat(out)
+end
+
+-- Clean Track 7 RichText render hook while preserving {{item:...}} links out of the box.
+function Window.RenderAnswer(s)
+  if ns.RichText and type(ns.RichText.Format) == "function" then
+    local ok, formatted = pcall(ns.RichText.Format, s)
+    if ok and type(formatted) == "string" then return formatted end
+    local okMethod, formattedMethod = pcall(ns.RichText.Format, ns.RichText, s)
+    if okMethod and type(formattedMethod) == "string" then return formattedMethod end
+  end
+  return renderItemsFallback(s)
+end
+
+function Window.PlainAnswer(s)
+  if ns.RichText and type(ns.RichText.Plain) == "function" then
+    local ok, plain = pcall(ns.RichText.Plain, s)
+    if ok and type(plain) == "string" then return plain end
+    local okMethod, plainMethod = pcall(ns.RichText.Plain, ns.RichText, s)
+    if okMethod and type(plainMethod) == "string" then return plainMethod end
+  end
+  return (tostring(s or ""):gsub(ITEM_TOKEN, "[%2]"))
+end
+
+function Window.FormatPendingText(entry, tick)
+  local p = persona()
+  if type(entry) == "table" and type(entry.partial) == "string" and entry.partial ~= "" then
+    local out = Window.RenderAnswer(entry.partial)
+    if entry.cancelling then
+      out = out .. "\n\n|cff999999" .. escape(p.cancelling or L.CANCELLING) .. "|r"
+    end
+    return out
+  end
+  local line
+  if type(entry) == "table" and entry.cancelling then
+    line = escape(p.cancelling or L.CANCELLING)
+  elseif type(entry) == "table" and ns.Personas and ns.Personas.CueText then
+    line = escape(ns.Personas:CueText(entry.cue, entry.cueArg, tick))
+  else
+    line = escape(ns.Personas:ThinkingText(tick))
+  end
+  if type(entry) == "table" and not entry.cancelling and type(entry.thought) == "string" and entry.thought ~= "" then
+    local showThoughts = not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
+    if showThoughts then
+      line = line .. "\n|cff999999" .. escape(entry.thought) .. "|r"
+    end
+  end
+  return line
+end
+
+local function stamp(t)
+  if not t then return "" end
+  return date("%H:%M", floor(t))
+end
+
+local function dayGroup(t)
+  t = t or 0
+  local today = date("%Y-%m-%d")
+  if date("%Y-%m-%d", t) == today then return L.TODAY end
+  if date("%Y-%m-%d", t + 86400) == today then return L.YESTERDAY end
+  if time() - t < 7 * 86400 then return L.THIS_WEEK end
+  return L.OLDER
+end
+
+local function setPlayerPortrait(texture)
+  if SetPortraitTexture then
+    pcall(SetPortraitTexture, texture, "player")
+  else
+    texture:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+  end
+end
+
+local function textHeight(fs, width, fallbackLines)
+  if fs.SetWidth then fs:SetWidth(width) end
+  local h = fs.GetStringHeight and fs:GetStringHeight() or 0
+  if h and h > 10 then return h end
+  return (fallbackLines or 1) * 14
+end
+
+-- App status mapping (zero transport names or raw diagnostics in normal UI) -----
+
+local APP_LINE = {
+  closed          = { "bad",  "APP_CLOSED",       "APP_CLOSED_TIP" },
+  stuck           = { "bad",  "APP_STUCK",        "APP_STUCK_TIP" },
+  ["need-ai"]     = { "bad",  "APP_NEED_AI",      "APP_NEED_AI_TIP" },
+  ["need-login"]  = { "bad",  "APP_NEED_LOGIN",   "APP_NEED_LOGIN_TIP" },
+  problem         = { "bad",  "APP_PROBLEM",      "APP_PROBLEM_TIP" },
+  ["reload-pool"] = { "warn", "APP_RELOAD_POOL",  "APP_RELOAD_POOL_TIP" },
+  restart         = { "warn", "APP_RESTART_GAME", "APP_RESTART_GAME_TIP" },
+  checking        = { "off",  "APP_CHECKING",     nil },
+}
+
+function Window:AppStatusHelp()
+  local state = ns.Live and ns.Live:AppState() or "checking"
+  local detail = ns.Live and ns.Live.AppDetail and ns.Live:AppDetail() or nil
+  local line = APP_LINE[state]
+  if line then
+    local baseTip = line[3] and L[line[3]] or nil
+    if detail and detail ~= "" then
+      if state == "restart" or state == "reload-pool" or not baseTip then
+        return L[line[2]], detail
+      end
+      return L[line[2]], detail .. "\n\n" .. baseTip
+    end
+    return L[line[2]], baseTip
+  end
+  if state == "ready" then
+    if detail and detail ~= "" then
+      return L.APP_READY, detail .. "\n\n" .. L.APP_READY_TIP
+    end
+    return L.APP_READY, L.APP_READY_TIP
+  end
+  return L.APP_CHECKING, detail
+end
+
+function Window:RefreshStatusBar()
+  if not self.frame then return end
+  local T = ns.Theme
+  local t = T.tokens
+  local state = ns.Live and ns.Live:AppState() or "checking"
+  local line = APP_LINE[state]
+  local waitingNoAck = false
+  if ns.Chats and ns.Chats.EachEntry then
+    ns.Chats:EachEntry(function(e)
+      if e.status == "pending" and not e.acked and time() - (e.t or time()) > 10 then
+        waitingNoAck = true
+      end
+    end)
+  end
+
+  local dotColor = t.ok
+  local bannerText = ""
+  local showBanner = false
+  local showReload = false
+
+  if line then
+    dotColor = t[line[1]] or t.warn
+    bannerText = L[line[2]]
+    showBanner = true
+    showReload = (state == "reload-pool")
+  elseif waitingNoAck then
+    dotColor = t.warn
+    bannerText = L.NO_SIGNAL
+    showBanner = true
+  elseif T:NeedsReload() then
+    dotColor = t.warn
+    bannerText = L.THEME_RELOAD_BANNER
+    showBanner = true
+    showReload = true
+  elseif type(self.statusMessage) == "string" and self.statusMessage ~= "" then
+    dotColor = t.ok
+    bannerText = self.statusMessage
+    showBanner = true
+  end
+
+  if type(self.subDot) == "table" then T.PaintColor(self.subDot, dotColor) end
+
+  local sb = self.statusBanner
+  if sb then
+    if type(sb.dot) == "table" then T.PaintColor(sb.dot, dotColor) end
+    sb.text:SetText(bannerText)
+    T.Ink(sb.text, (line and line[1] == "bad") and t.bad or (showReload or waitingNoAck) and t.warn or t.text)
+    if type(sb.reloadBtn) == "table" then sb.reloadBtn:SetShown(showReload) end
+    sb:SetShown(showBanner and not self.collapsed)
+    if self.scroll and self.main then
+      self.scroll:ClearAllPoints()
+      local topOffset = showBanner and -80 or -50
+      local rightPad = T:IsDaylight() and -8 or ((T.used.scroll == "bare") and -8 or -28)
+      self.scroll:SetPoint("TOPLEFT", 6, topOffset)
+      self.scroll:SetPoint("BOTTOMRIGHT", self.pillsRow, "TOPRIGHT", rightPad, 8)
+    end
+  elseif self.channel then
+    self.channel:SetText(bannerText)
+  end
+end
+
+-- Quick-Ask Chips (<= 3) & Display-only Context Pills --------------------------
+
+local WINDOW_ICONS = {
+  merchant = "Interface\\Icons\\INV_Misc_Coin_02",
+  auction = "Interface\\Icons\\INV_Misc_Coin_01",
+  trainer = "Interface\\Icons\\INV_Misc_Book_09",
+  beastTraining = "Interface\\Icons\\Ability_Hunter_BeastCall",
+  questOffer = "Interface\\Icons\\INV_Misc_Note_02",
+  questReward = "Interface\\Icons\\INV_Misc_Gift_01",
+  taxi = "Interface\\Icons\\Ability_Mount_Gryphon_01",
+  loot = "Interface\\Icons\\INV_Misc_Bag_08",
+}
+
+local CAT_ICONS = {
+  character = "Interface\\Icons\\INV_Misc_Head_Human_01",
+  gear = "Interface\\Icons\\INV_Chest_Chain_04",
+  quests = "Interface\\Icons\\INV_Misc_Note_01",
+  bags = "Interface\\Icons\\INV_Misc_Bag_08",
+  bank = "Interface\\Icons\\INV_Box_02",
+  position = "Interface\\Icons\\INV_Misc_Map_01",
+  target = "Interface\\Icons\\Ability_DualWield",
+  professions = "Interface\\Icons\\Trade_Tailoring",
+  abilities = "Interface\\Icons\\Spell_Nature_Lightning",
+  pet = "Interface\\Icons\\Ability_Hunter_BeastTaming",
+  group = "Interface\\Icons\\INV_Banner_02",
+  world = "Interface\\Icons\\INV_Misc_Map_01",
+}
+
+function Window.Suggestions()
+  local ok, openWin = pcall(function() return ns.Collect and ns.Collect:OpenWindow() end)
+  local out, seen = {}, {}
+  local function add(q)
+    if type(q) == "string" and q ~= "" and not seen[q] and #out < MAX_CHIPS then
+      seen[q] = true
+      out[#out + 1] = q
+    end
+  end
+
+  local title = nil
+  local list = ok and openWin and L.CONTEXT_SUGGESTIONS and L.CONTEXT_SUGGESTIONS[openWin]
+  if list then
+    title = list.title
+    for _, q in ipairs(list) do add(q) end
+  end
+  if #out < MAX_CHIPS and UnitExists and UnitExists("target") then
+    local canAttack = UnitCanAttack and UnitCanAttack("player", "target")
+    local targetName = UnitName and UnitName("target")
+    if canAttack and type(targetName) == "string" and targetName ~= "" then
+      add(string.format(L.QUICK_ASK_TARGET, targetName))
+    end
+  end
+  for _, q in ipairs(L.SUGGESTIONS or {}) do
+    add(q)
+  end
+  return out, title
+end
+
+function Window:CollectPills()
+  local pills, seen = {}, {}
+  local function add(key, label, icon)
+    if not label or label == "" or seen[key] or #pills >= 5 then return end
+    seen[key] = true
+    pills[#pills + 1] = { key = key, label = label, icon = icon }
+  end
+
+  local okWin, openWin = pcall(function() return ns.Collect and ns.Collect:OpenWindow() end)
+  if okWin and openWin then
+    local winLabel = (L.CONTEXT_WINDOW_LABELS and L.CONTEXT_WINDOW_LABELS[openWin]) or openWin
+    add("screen:" .. openWin, winLabel, WINDOW_ICONS[openWin] or CAT_ICONS.bags)
+  end
+  if UnitExists and UnitExists("target") and UnitName then
+    local tName = UnitName("target")
+    if type(tName) == "string" and tName ~= "" then
+      add("target", tName, CAT_ICONS.target)
+    end
+  end
+
+  local current = ns.Chats and ns.Chats:Get(ns.db and ns.db.currentChat)
+  local latest = current and current.messages and current.messages[#current.messages]
+  local catLabels = L.CONTEXT_PILL_LABELS or {}
+  if latest and type(latest.ctx) == "table" and #latest.ctx > 0 then
+    for _, cat in ipairs(latest.ctx) do
+      if catLabels[cat] then
+        add("cat:" .. cat, catLabels[cat], CAT_ICONS[cat] or CAT_ICONS.quests)
+      end
+    end
+  else
+    for _, cat in ipairs({ "gear", "quests", "bags" }) do
+      if catLabels[cat] then
+        add("cat:" .. cat, catLabels[cat], CAT_ICONS[cat])
+      end
+    end
+  end
+  return pills
+end
+
+function Window:RefreshContextArea()
+  local f = self.frame
+  if not f or self.collapsed then return end
+  local T = ns.Theme
+
+  -- Display-only Context Pills
+  local pillsRow = self.pillsRow
+  if pillsRow then
+    if type(pillsRow.label) ~= "table" then
+      pillsRow.label = T:CreateText(pillsRow, "tiny", T.tokens.label)
+      pillsRow.label:SetPoint("LEFT", 0, 0)
+      pillsRow.label:SetText(L.CONTEXT_TRAVELS)
+    end
+    local items = self:CollectPills()
+    local labelW = pillsRow.label.GetStringWidth and pillsRow.label:GetStringWidth() or 46
+    if labelW <= 0 then labelW = 46 end
+    local x = labelW + 8
+    local maxW = (pillsRow.GetWidth and pillsRow:GetWidth() or 480)
+    if maxW <= 0 then maxW = 480 end
+    self.pills = self.pills or {}
+    for i, item in ipairs(items) do
+      local pill = self.pills[i]
+      if not pill then
+        pill = T:CreatePill(pillsRow, item.label, item.icon)
+        self.pills[i] = pill
+      end
+      if type(pill.text) == "table" and pill.text.SetText then pill.text:SetText(item.label) end
+      if type(pill.icon) == "table" and item.icon then pill.icon:SetTexture(item.icon) end
+      if pill.EnableMouse then pill:EnableMouse(false) end
+      local pw
+      if T:IsDaylight() and type(rawget(pill, "FitWidth")) == "function" then
+        pill.FitWidth()
+        pw = pill:GetWidth()
+      else
+        local tw = pill.text and pill.text.GetStringWidth and pill.text:GetStringWidth() or 40
+        if tw <= 0 then tw = #item.label * 6 end
+        pw = tw + 26
+        pill:SetWidth(pw)
+      end
+      pill:SetHeight(18)
+      pill:ClearAllPoints()
+      pill:SetPoint("LEFT", pillsRow, "LEFT", x, 0)
+      if x + pw <= maxW then
+        pill:Show()
+        x = x + pw + 5
+      else
+        pill:Hide()
+      end
+    end
+    for i = #items + 1, #self.pills do
+      self.pills[i]:Hide()
+    end
+  end
+
+  -- <= 3 Quick-Ask Chips
+  local chipsRow = self.chipsRow
+  if chipsRow then
+    local questions = Window.Suggestions()
+    local count = min(MAX_CHIPS, #questions)
+    self.chips = self.chips or {}
+    local x = 0
+    local maxW = (chipsRow.GetWidth and chipsRow:GetWidth() or 480)
+    if maxW <= 0 then maxW = 480 end
+    for i = 1, count do
+      local q = questions[i]
+      local chip = self.chips[i]
+      if not chip then
+        chip = T:CreateChip(chipsRow, q)
+        self.chips[i] = chip
+      end
+      chip.question = q
+      if type(chip.text) == "table" and chip.text.SetText then chip.text:SetText(q) end
+      if type(chip.label) == "table" and chip.label.SetText then chip.label:SetText(q) end
+      local cw
+      if T:IsDaylight() and type(rawget(chip, "FitWidth")) == "function" then
+        chip.FitWidth()
+        cw = chip:GetWidth()
+      else
+        local fs = (type(chip.text) == "table" and chip.text) or (type(chip.label) == "table" and chip.label) or nil
+        local tw = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+        if tw <= 0 then tw = #q * 6 end
+        cw = min(210, tw + 28)
+        chip:SetWidth(cw)
+      end
+      chip:SetHeight(22)
+      chip:ClearAllPoints()
+      chip:SetPoint("LEFT", chipsRow, "LEFT", x, 0)
+      chip:SetScript("OnClick", function(s)
+        if s.question and ns.Core then ns.Core:Ask(s.question) end
+      end)
+      if x + cw <= maxW or i == 1 then
+        chip:Show()
+        x = x + cw + 6
+      else
+        chip:Hide()
+      end
+    end
+    for i = count + 1, #self.chips do
+      self.chips[i]:Hide()
+    end
+  end
+end
+
+-- Build window + Compact HUD (single frame tree) -----------------------------
+
+function Window:Build()
+  if self.frame then return self.frame end
+  local s = settings()
+  local T = ns.Theme
+  T:Init()
+  T:EnsureFonts(s.fontSize)
+  T:RefreshTokens()
+  T:OnRefresh(function() Window:RepaintTheme() end)
+
+  local f = T:CreateWindowShell("ForeverAICompanionFrame", s.width, s.height, function() Window:Hide() end)
+  self.frame = f
+  f:SetSize(s.width, s.height)
+  if s.point then
+    f:SetPoint(s.point, UIParent, s.relPoint or s.point, s.x or 0, s.y or 0)
+  else
+    f:SetPoint("CENTER", 0, 20)
+  end
+  f:SetFrameStrata("DIALOG")
+  f:SetToplevel(true)
+  f:SetClampedToScreen(true)
+  f:SetMovable(true)
+  f:SetResizable(true)
+  if f.SetResizeBounds then f:SetResizeBounds(MIN_W, MIN_H) elseif f.SetMinResize then f:SetMinResize(MIN_W, MIN_H) end
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  f:Hide()
+
+  local function saveFullPosition()
+    if Window.collapsed then return end
+    local point, _, relPoint, x, y = f:GetPoint(1)
+    s.point, s.relPoint, s.x, s.y = point, relPoint, x, y
+    s.width, s.height = floor(f:GetWidth() or s.width), floor(f:GetHeight() or s.height)
+  end
+  f:SetScript("OnDragStart", function(self)
+    if not Window.collapsed then self:StartMoving() end
+  end)
+  f:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    saveFullPosition()
+  end)
+
+  if type(f.grip) == "table" then
+    f.grip:SetScript("OnMouseDown", function()
+      if not Window.collapsed then f:StartSizing("BOTTOMRIGHT") end
+    end)
+    f.grip:SetScript("OnMouseUp", function()
+      f:StopMovingOrSizing()
+      saveFullPosition()
+      Window:Refresh()
+    end)
+  end
+
+  -- Status indicator dot beside subtitle (healthy banner stays hidden).
+  local subDot = f:CreateTexture(nil, "OVERLAY")
+  subDot:SetSize(7, 7)
+  if type(f.sub) == "table" then
+    f.sub:ClearAllPoints()
+    if T:IsDaylight() and type(f.titleFS) == "table" then
+      f.sub:SetPoint("TOPLEFT", f.titleFS, "BOTTOMLEFT", 12, -4)
+    else
+      f.sub:SetPoint("TOPLEFT", 76, -32)
+    end
+    subDot:SetPoint("RIGHT", f.sub, "LEFT", -5, 0)
+  else
+    subDot:SetPoint("TOPLEFT", 64, -34)
+  end
+  T.MaskCircle(f, subDot)
+  self.subDot = subDot
+
+  local subHover = CreateFrame("Frame", nil, f)
+  if type(f.sub) == "table" then
+    subHover:SetPoint("TOPLEFT", subDot, "TOPLEFT", -2, 2)
+    subHover:SetPoint("BOTTOMRIGHT", f.sub, "BOTTOMRIGHT", 6, -2)
+  else
+    subHover:SetPoint("TOPLEFT", 62, -30)
+    subHover:SetSize(220, 16)
+  end
+  subHover:EnableMouse(true)
+  subHover:SetScript("OnEnter", function(owner)
+    local title, tip = Window:AppStatusHelp()
+    if not GameTooltip or not title then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine(title)
+    if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
+    GameTooltip:Show()
+  end)
+  subHover:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+  -- Header action buttons (Tinker..., HUD collapse, Chats toggle)
+  f.collapseBtn = T:CreateToolButton(f, "collapse", L.HUD_COLLAPSE_TIP, function() Window:Collapse() end)
+  f.tinkerBtn = T:CreateToolButton(f, "gear", L.TINKER_TIP, function(btn) Window:OpenTinker(btn) end)
+  f.chatsBtn = T:CreateToolButton(f, "chats", L.CHATS_TIP, function() Window:SetSidebar(not s.sidebar) end)
+  if T:IsDaylight() then
+    f.collapseBtn:SetPoint("TOPRIGHT", -40, -17)
+    f.tinkerBtn:SetPoint("RIGHT", f.collapseBtn, "LEFT", -6, 0)
+    f.chatsBtn:SetPoint("RIGHT", f.tinkerBtn, "LEFT", -6, 0)
+  else
+    f.collapseBtn:SetPoint("TOPRIGHT", -32, -29)
+    f.tinkerBtn:SetPoint("RIGHT", f.collapseBtn, "LEFT", -4, 0)
+    f.chatsBtn:SetPoint("RIGHT", f.tinkerBtn, "LEFT", -4, 0)
+  end
+
+  -- Body container (hidden in Compact HUD)
+  local body = CreateFrame("Frame", nil, f)
+  body:SetPoint("TOPLEFT", f.padL or 10, -(f.headerH or 58))
+  body:SetPoint("BOTTOMRIGHT", f.padR or -10, f.padB or 10)
+  body:SetFrameLevel((f:GetFrameLevel() or 1) + 3)
+  self.body = body
+
+  -- Sidebar
+  local side = CreateFrame("Frame", nil, body, BACKDROP)
+  side:SetPoint("TOPLEFT")
+  side:SetPoint("BOTTOMLEFT")
+  side:SetWidth(SIDEBAR_W)
+  T:CreateWell(side, "side")
+  self.side = side
+
+  local newChatBtn = T:CreateButton(side, L.NEW_CHAT_BUTTON, SIDEBAR_W - 18, 24, false)
+  newChatBtn:SetPoint("TOP", 0, -8)
+  newChatBtn:SetScript("OnClick", function()
+    ns.Chats:New()
+    Window.choosing = false
+    Window:Refresh()
+    if Window.input and Window.input.SetFocus then Window.input:SetFocus() end
+  end)
+
+  local listScroll = T:CreateScroll(side, "ForeverAICompanionChatList")
+  local sideRight = T:IsDaylight() and -8 or ((T.used.scroll == "bare") and -6 or -26)
+  listScroll:SetPoint("TOPLEFT", 6, -38)
+  listScroll:SetPoint("BOTTOMRIGHT", sideRight, 8)
+  self.listScroll = listScroll
+  self.list = listScroll.child
+
+  -- Main chat stage
+  local main = CreateFrame("Frame", nil, body, BACKDROP)
+  main:SetPoint("TOPLEFT", side, "TOPRIGHT", T:IsDaylight() and 6 or 8, 0)
+  main:SetPoint("BOTTOMRIGHT")
+  self.main = main
+
+  local titleBtn = CreateFrame("Button", nil, main)
+  titleBtn:SetPoint("TOPLEFT", 10, -8)
+  titleBtn:SetPoint("TOPRIGHT", -96, -8)
+  titleBtn:SetHeight(24)
+  local chatTitle = T:CreateText(titleBtn, "head", T.tokens.title)
+  chatTitle:SetPoint("LEFT")
+  chatTitle:SetPoint("RIGHT")
+  if chatTitle.SetWordWrap then chatTitle:SetWordWrap(false) end
+  local titleHl = titleBtn:CreateTexture(nil, "HIGHLIGHT")
+  titleHl:SetAllPoints()
+  titleHl:SetColorTexture(1, 0.82, 0, 0.07)
+  self.title, self.titleBtn = chatTitle, titleBtn
+
+  local renameBox = CreateFrame("EditBox", nil, main, BACKDROP)
+  renameBox:SetAllPoints(titleBtn)
+  if renameBox.SetFontObject and T.fonts.Title then renameBox:SetFontObject(T.fonts.Title) end
+  renameBox:SetAutoFocus(false)
+  renameBox:SetMaxLetters(60)
+  if renameBox.SetTextInsets then renameBox:SetTextInsets(6, 6, 0, 0) end
+  if renameBox.SetBackdrop then
+    renameBox:SetBackdrop({
+      bgFile = T.WHITE, edgeFile = T.TOOLTIP_EDGE,
+      edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    renameBox:SetBackdropColor(0, 0, 0, 0.8)
+    renameBox:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+  end
+  renameBox:Hide()
+  local function finishRename(save)
+    if save then ns.Chats:Rename(ns.db.currentChat, renameBox:GetText()) end
+    renameBox:Hide()
+    titleBtn:Show()
+    Window:Refresh()
+  end
+  renameBox:SetScript("OnEnterPressed", function() finishRename(true) end)
+  renameBox:SetScript("OnEscapePressed", function() finishRename(false) end)
+  renameBox:SetScript("OnEditFocusLost", function() if renameBox:IsShown() then finishRename(true) end end)
+  titleBtn:SetScript("OnClick", function()
+    local cur = ns.Chats:Get(ns.db.currentChat)
+    if not cur or cur.fieldNotes then return end
+    titleBtn:Hide()
+    renameBox:SetText(cur.title or "")
+    renameBox:Show()
+    renameBox:SetFocus()
+    if renameBox.HighlightText then renameBox:HighlightText() end
+  end)
+  self.renameBox = renameBox
+
+  local deleteChat = T:CreateButton(main, L.DELETE_CHAT, 84, 22, false)
+  deleteChat:SetPoint("TOPRIGHT", -8, -8)
+  deleteChat:SetScript("OnClick", function(btn) Window:ConfirmDelete(btn, ns.db.currentChat) end)
+  self.deleteButton = deleteChat
+
+  local headerRule = main:CreateTexture(nil, "BORDER")
+  headerRule:SetPoint("TOPLEFT", 6, -38)
+  headerRule:SetPoint("TOPRIGHT", -6, -38)
+  headerRule:SetHeight(1)
+  T.PaintColor(headerRule, T.tokens.line)
+  self.headerRule = headerRule
+
+  -- Degraded / warning status banner (strictly hidden when healthy)
+  local statusBanner = CreateFrame("Frame", nil, main, BACKDROP)
+  statusBanner:SetPoint("TOPLEFT", 6, -44)
+  statusBanner:SetPoint("TOPRIGHT", -6, -44)
+  statusBanner:SetHeight(28)
+  if statusBanner.SetBackdrop then
+    statusBanner:SetBackdrop({
+      bgFile = T.WHITE, edgeFile = T.TOOLTIP_EDGE,
+      edgeSize = 10, insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    statusBanner:SetBackdropColor(0.18, 0.08, 0.06, 0.9)
+    statusBanner:SetBackdropBorderColor(0.8, 0.35, 0.25, 0.85)
+  end
+  local bDot = statusBanner:CreateTexture(nil, "ARTWORK")
+  bDot:SetSize(8, 8)
+  bDot:SetPoint("LEFT", 8, 0)
+  T.MaskCircle(statusBanner, bDot)
+  statusBanner.dot = bDot
+  local bReload = T:CreateButton(statusBanner, L.THEME_RELOAD_BTN, 86, 20, true)
+  bReload:SetPoint("RIGHT", -6, 0)
+  bReload:SetScript("OnClick", function()
+    if ReloadUI then ReloadUI() end
+  end)
+  bReload:Hide()
+  statusBanner.reloadBtn = bReload
+  local bText = T:CreateText(statusBanner, "small", T.tokens.text)
+  bText:SetPoint("LEFT", bDot, "RIGHT", 6, 0)
+  bText:SetPoint("RIGHT", bReload, "LEFT", -6, 0)
+  if bText.SetWordWrap then bText:SetWordWrap(false) end
+  statusBanner.text = bText
+  statusBanner:EnableMouse(true)
+  statusBanner:SetScript("OnEnter", function(owner)
+    local title, tip = Window:AppStatusHelp()
+    if not GameTooltip or not title then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine(title)
+    if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
+    GameTooltip:Show()
+  end)
+  statusBanner:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  statusBanner:Hide()
+  self.statusBanner = statusBanner
+  self.channel = bText
+  self.status = bText
+
+  -- Footer bottom-up: composer space (34 px), chipsRow (24 px), pillsRow (20 px)
+  local chipsRow = CreateFrame("Frame", nil, main)
+  chipsRow:SetPoint("BOTTOMLEFT", 8, 40)
+  chipsRow:SetPoint("BOTTOMRIGHT", -8, 40)
+  chipsRow:SetHeight(24)
+  self.chipsRow = chipsRow
+
+  local pillsRow = CreateFrame("Frame", nil, main)
+  pillsRow:SetPoint("BOTTOMLEFT", chipsRow, "TOPLEFT", 0, 4)
+  pillsRow:SetPoint("BOTTOMRIGHT", chipsRow, "TOPRIGHT", 0, 4)
+  pillsRow:SetHeight(20)
+  self.pillsRow = pillsRow
+
+  local well = CreateFrame("Frame", nil, main, BACKDROP)
+  well:SetPoint("TOPLEFT", 4, -44)
+  well:SetPoint("BOTTOMRIGHT", pillsRow, "TOPRIGHT", 4, 6)
+  if not T:IsDaylight() then T:CreateWell(well, "main") end
+  self.well = well
+
+  local scroll = T:CreateScroll(main, "ForeverAICompanionScroll")
+  local scrollRight = T:IsDaylight() and -8 or ((T.used.scroll == "bare") and -8 or -28)
+  scroll:SetPoint("TOPLEFT", 6, -50)
+  scroll:SetPoint("BOTTOMRIGHT", pillsRow, "TOPRIGHT", scrollRight, 8)
+  scroll:HookScript("OnSizeChanged", function() Window:RefreshConversation(true) end)
+  self.scroll = scroll
+  self.content = scroll.child
+
+  -- Shared composer + Send button parented to main frame `f` so HUD reuses them
+  local p = persona()
+  local composer = T:CreateInput(f, p.placeholder, "ForeverAICompanionInput")
+  composer:SetHeight(24)
+  local sendBtn = T:CreateButton(f, L.SEND, 68, 24, true)
+  sendBtn:SetScript("OnClick", function() Window:Submit() end)
+  composer:SetScript("OnEnterPressed", function() Window:Submit() end)
+  composer:SetScript("OnEscapePressed", function(edit) edit:ClearFocus() end)
+
+  -- Shift-click item link insertion into composer
+  local function insertLink(link)
+    if type(link) == "string" and composer.HasFocus and composer:HasFocus() then
+      composer:Insert(link)
+    end
+  end
+  if hooksecurefunc then
+    if ChatEdit_InsertLink then pcall(hooksecurefunc, "ChatEdit_InsertLink", insertLink) end
+    if ChatFrameUtil and ChatFrameUtil.InsertLink then pcall(hooksecurefunc, ChatFrameUtil, "InsertLink", insertLink) end
+  end
+
+  f.composer = composer
+  f.sendBtn = sendBtn
+  self.input = composer
+  self.placeholder = composer.placeholder
+
+  -- Compact HUD elements on the SAME frame `f`
+  local hudAnchor = CreateFrame("Frame", "ForeverAICompanionHUDAnchor", UIParent)
+  hudAnchor:SetSize(W_HUD, H_HUD)
+  hudAnchor:SetMovable(true)
+  hudAnchor:SetClampedToScreen(true)
+  local pt = s.hudPoint
+  if type(pt) == "table" and pt[1] then
+    hudAnchor:SetPoint(pt[1], UIParent, pt[2] or pt[1], pt[3] or 0, pt[4] or 190)
+  else
+    hudAnchor:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
+  end
+  self.hudAnchor = hudAnchor
+  T:RegisterMover(hudAnchor, "hud", L.HUD_MOVER_LABEL, { "BOTTOM", UIParent, "BOTTOM", 0, 190 })
+
+  local hudSpin = T:CreateSpinner(f, 12)
+  local hudCue = T:CreateText(f, "small", T.tokens.label)
+  if hudCue.SetWordWrap then hudCue:SetWordWrap(false) end
+  local hudLine = T:CreateText(f, "body", T.tokens.text)
+  if hudLine.SetMaxLines then hudLine:SetMaxLines(2) end
+  if hudLine.SetWordWrap then hudLine:SetWordWrap(true) end
+  local hudStop = T:CreateButton(f, L.STOP, 54, 20, false)
+  hudStop:SetScript("OnClick", function()
+    if ns.Core then ns.Core:CancelPending() end
+  end)
+  local expandBtn = T:CreateToolButton(f, "expand", L.HUD_EXPAND_TIP, function() Window:Expand() end)
+  local health = T:CreateStatusBar(f)
+  health:SetHeight(8)
+  health:Hide()
+
+  f.hudSpin, f.hudCue, f.hudLine, f.hudStop, f.expandBtn, f.health = hudSpin, hudCue, hudLine, hudStop, expandBtn, health
+  f.hudOnly = { hudSpin, hudCue, hudLine, hudStop, expandBtn }
+  f.fullOnly = {}
+  for _, w in ipairs({ body, f.tinkerBtn, f.collapseBtn, f.chatsBtn, f.sub, subDot, subHover, rawget(f, "rule"), f.grip }) do
+    if type(w) == "table" then f.fullOnly[#f.fullOnly + 1] = w end
+  end
+  if T:IsDaylight() and type(f.titleFS) == "table" then
+    f.fullOnly[#f.fullOnly + 1] = f.titleFS
+  end
+
+  for _, r in ipairs(f.hudOnly) do r:Hide() end
+
+  -- Portrait interactions: chooser / move when expanded; expand / move HUD when collapsed
+  local pb = f.portraitBtn
+  if pb then
+    if pb.RegisterForDrag then pb:RegisterForDrag("LeftButton") end
+    pb:SetScript("OnDragStart", function()
+      if Window.collapsed then
+        hudAnchor:StartMoving()
+      else
+        f:StartMoving()
+      end
+    end)
+    pb:SetScript("OnDragStop", function()
+      if Window.collapsed then
+        hudAnchor:StopMovingOrSizing()
+        if not T:SaveMover("hud") then
+          local p1, _, p2, x, y = hudAnchor:GetPoint(1)
+          s.hudPoint = { p1, p2, x, y }
+        end
+      else
+        f:StopMovingOrSizing()
+        saveFullPosition()
+      end
+    end)
+    pb:SetScript("OnClick", function()
+      if Window.collapsed then
+        Window:Expand()
+      else
+        Window:ShowChooser()
+      end
+    end)
+    pb:SetScript("OnEnter", function(owner)
+      if Window.collapsed then Window:Wake() end
+      if not GameTooltip then return end
+      local cur = persona()
+      GameTooltip:SetOwner(owner, Window.collapsed and "ANCHOR_TOP" or "ANCHOR_BOTTOM")
+      GameTooltip:AddLine(cur.fullName or cur.name)
+      GameTooltip:AddLine(Window.collapsed and L.HUD_PORTRAIT_TIP_COLLAPSED or L.HUD_PORTRAIT_TIP_EXPANDED, 1, 1, 1, true)
+      GameTooltip:Show()
+    end)
+    pb:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  end
+
+  -- Escape stand-in frame (1x1 non-mouse, checks UIParent:IsShown for Alt+Z safety)
+  local esc = CreateFrame("Frame", "ForeverAICompanionEscStandIn", UIParent)
+  esc:SetSize(1, 1)
+  esc:SetPoint("CENTER")
+  if esc.EnableMouse then esc:EnableMouse(false) end
+  esc:SetScript("OnHide", function()
+    if Window.quietEsc then return end
+    if UIParent and UIParent.IsShown and not UIParent:IsShown() then return end
+    if Window.frame and Window.frame:IsShown() and not Window.collapsed then
+      Window:Hide()
+    end
+  end)
+  self.esc = esc
+  self.quietEsc = true
+  esc:Hide()
+  self.quietEsc = nil
+  if type(UISpecialFrames) == "table" then
+    table.insert(UISpecialFrames, "ForeverAICompanionEscStandIn")
+  end
+
+  -- Frame lifecycle hooks
+  f:SetScript("OnShow", function()
+    local cur = ns.Chats and ns.Chats:Get(ns.db and ns.db.currentChat)
+    if cur then cur.unread = nil end
+    if SOUNDKIT and PlaySound and not T:IsDaylight() and not Window.collapsed then
+      PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN or 839)
+    end
+    if ns.Live and ns.Live.OnWindowShow then pcall(ns.Live.OnWindowShow, ns.Live) end
+    Window:Refresh()
+    if ns.Button and ns.Button.Update then ns.Button:Update() end
+  end)
+  f:SetScript("OnHide", function()
+    if SOUNDKIT and PlaySound and not T:IsDaylight() and not Window.collapsed then
+      PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE or 840)
+    end
+    if ns.Live and ns.Live.OnWindowHide then pcall(ns.Live.OnWindowHide, ns.Live) end
+  end)
+
+  -- Safe pcall-wrapped OnUpdate driver (self-disables on first error)
+  local elapsedAcc = 0
+  self.animTick = 0
+  f:SetScript("OnUpdate", function(selfFrame, elapsed)
+    local ok, err = pcall(function()
+      elapsed = elapsed or 0
+      T:TickSpinners(elapsed)
+      T:TickFades()
+      elapsedAcc = elapsedAcc + elapsed
+      if elapsedAcc >= 0.45 then
+        elapsedAcc = 0
+        Window.animTick = (Window.animTick or 0) + 1
+        for _, b in ipairs(Window.bubbles or {}) do
+          if b:IsShown() and b.pending and b.entry then
+            Window:UpdatePendingCard(b, b.entry)
+          end
+        end
+        if Window.collapsed and Window.frame and Window.frame:IsShown() then
+          Window:RefreshHUD()
+        end
+        Window:RefreshStatusBar()
+      end
+      if Window.collapsed and selfFrame:IsShown() then
+        local now = GetTime and GetTime() or 0
+        local overPortrait = f.portraitBtn and f.portraitBtn.IsMouseOver and f.portraitBtn:IsMouseOver()
+        if overPortrait then
+          Window:Wake()
+        elseif not Window.asleep then
+          local overFrame = selfFrame.IsMouseOver and selfFrame:IsMouseOver()
+          local hasFocus = f.composer and f.composer.HasFocus and f.composer:HasFocus()
+          if overFrame or hasFocus or Window:HasPendingInCurrent() then
+            Window.idleAt = now + IDLE_SECONDS
+          elseif Window.idleAt and now > Window.idleAt then
+            Window:Sleep()
+          end
+        end
+      end
+    end)
+    if not ok then
+      selfFrame:SetScript("OnUpdate", nil)
+      Window.lastDriverError = tostring(err)
+    end
+  end)
+
+  self.rows, self.headings, self.bubbles = {}, {}, {}
+  self.pills, self.chips = {}, {}
+  self.hudMouseSaved = {}
+  self:SetSidebar(s.sidebar, true)
+  self:LayoutFull()
+  self:ApplyPersona(true)
+  return f
+end
+
+function Window:HasPendingInCurrent()
+  local cur = ns.Chats and ns.Chats:Get(ns.db and ns.db.currentChat)
+  for _, m in ipairs(cur and cur.messages or {}) do
+    if m.status == "pending" then return true end
+  end
+  return false
+end
+
+function Window:LayoutFull()
+  local f = self.frame
+  if not f then return end
+  local daylight = ns.Theme:IsDaylight()
+  f.sendBtn:ClearAllPoints()
+  f.sendBtn:SetPoint("BOTTOMRIGHT", self.main, "BOTTOMRIGHT", -8, 8)
+  f.composer:ClearAllPoints()
+  f.composer:SetPoint("BOTTOMLEFT", self.main, "BOTTOMLEFT", daylight and 8 or 10, 8)
+  f.composer:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  if daylight and f.portraitBtn then
+    f.portraitBtn:ClearAllPoints()
+    f.portraitBtn:SetPoint("TOPLEFT", 16, -8)
+    f.portraitBtn:SetSize(40, 40)
+  end
+end
+
+function Window:LayoutHUD()
+  local f = self.frame
+  if not f then return end
+  local daylight = ns.Theme:IsDaylight()
+  local top = daylight and -10 or -26
+  local left = daylight and 66 or 64
+
+  f.hudLeft, f.hudTop = left, top
+  f.hudSpin:ClearAllPoints()
+  f.hudSpin:SetPoint("TOPLEFT", f, "TOPLEFT", left, top)
+
+  -- TOP*-only anchors on Compact HUD text (prevents vertical center pinning in 1.60.1).
+  f.hudCue:ClearAllPoints()
+  f.hudCue:SetPoint("TOPLEFT", f, "TOPLEFT", left + 16, top)
+  f.hudCue:SetPoint("TOPRIGHT", f, "TOPRIGHT", daylight and -60 or -92, top)
+
+  f.hudLine:ClearAllPoints()
+  f.hudLine:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 18)
+  f.hudLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 18)
+
+  f.expandBtn:ClearAllPoints()
+  if daylight then
+    f.expandBtn:SetPoint("TOPRIGHT", -34, -12)
+  else
+    f.expandBtn:SetPoint("TOPRIGHT", -26, -26)
+  end
+
+  f.hudStop:ClearAllPoints()
+  f.hudStop:SetPoint("TOPRIGHT", f.expandBtn, "TOPLEFT", -6, 0)
+
+  f.sendBtn:ClearAllPoints()
+  f.sendBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
+  f.composer:ClearAllPoints()
+  f.composer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 10)
+  f.composer:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+
+  f.health:ClearAllPoints()
+  f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 14)
+  f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)
+
+  if daylight and f.portraitBtn then
+    f.portraitBtn:ClearAllPoints()
+    f.portraitBtn:SetPoint("TOPLEFT", 12, -12)
+    f.portraitBtn:SetSize(44, 44)
+  end
+end
+
+function Window:RefreshHUD()
+  local f = self.frame
+  if not f or not self.collapsed then return end
+  local T = ns.Theme.tokens
+  local p = persona()
+  local cur = ns.Chats and ns.Chats:Get(ns.db and ns.db.currentChat)
+  local msgs = cur and cur.messages or {}
+  local last = msgs[#msgs]
+
+  local pending = last and last.status == "pending"
+  local hasPartial = pending and type(last.partial) == "string" and last.partial ~= ""
+
+  local showCue, showSpin, cueText = false, false, ""
+  if pending and not hasPartial then
+    showCue = true
+    showSpin = true
+    if last.cancelling then
+      cueText = p.cancelling or L.CANCELLING
+    elseif ns.Personas and ns.Personas.CueText then
+      cueText = ns.Personas:CueText(last.cue, last.cueArg, self.animTick or 0)
+    else
+      cueText = ns.Personas:ThinkingText(self.animTick or 0)
+    end
+  elseif pending and hasPartial and last.cancelling then
+    showCue = true
+    showSpin = true
+    cueText = p.cancelling or L.CANCELLING
+  elseif self.inCombat then
+    showCue = true
+    cueText = p.id == "rizzik" and L.RIZZIK_COMBAT_HOLD or L.FIZZI_COMBAT_HOLD
+  end
+
+  local hudLeft = type(f.hudLeft) == "number" and f.hudLeft or 64
+  local hudTop = type(f.hudTop) == "number" and f.hudTop or -10
+  f.hudSpin:SetShown(showSpin)
+  f.hudCue:SetShown(showCue)
+  f.hudCue:ClearAllPoints()
+  f.hudCue:SetPoint("TOPLEFT", f, "TOPLEFT", hudLeft + (showSpin and 16 or 0), hudTop)
+  f.hudCue:SetPoint("TOPRIGHT", f, "TOPRIGHT", ns.Theme:IsDaylight() and -60 or -92, hudTop)
+  if showCue then
+    f.hudCue:SetText(cueText)
+    ns.Theme.Ink(f.hudCue, T.label)
+  end
+
+  local showStop = pending and not last.proactive and not last.cancelling and not self.inCombat
+  f.hudStop:SetShown(showStop and true or false)
+
+  local lineText, lineInk = "", T.text
+  if pending then
+    if hasPartial then
+      lineText = Window.RenderAnswer(last.partial)
+    else
+      lineText = L.YOU .. ": " .. (last.question or "")
+      lineInk = T.label
+    end
+  else
+    for i = #msgs, 1, -1 do
+      local m = msgs[i]
+      if m.status == "done" and type(m.answer) == "string" and m.answer ~= "" then
+        lineText = Window.RenderAnswer(m.answer)
+        break
+      elseif m.status == "cancelled" and type(m.answer) == "string" and m.answer ~= "" then
+        lineText = Window.RenderAnswer(m.answer)
+        lineInk = T.label
+        break
+      elseif m.status == "error" then
+        if type(m.errCode) == "string" and ns.Personas and ns.Personas.ErrorCopy then
+          local h = ns.Personas:ErrorCopy(m.errCode, m.errDetail)
+          lineText = h
+        else
+          lineText = m.answer or L.SOMETHING_WRONG
+        end
+        lineInk = T.bad
+        break
+      end
+    end
+    if lineText == "" then
+      local name = UnitName and UnitName("player") or nil
+      lineText = name and string.format(p.hello, name) or p.helloNoName
+      lineInk = T.label
+    end
+  end
+  f.hudLine:SetText(lineText)
+  ns.Theme.Ink(f.hudLine, lineInk)
+end
+
+-- Secret-safe combat health StatusBar (ZERO arithmetic or comparisons on secret values)
+function Window:UpdateHealth()
+  local f = self.frame
+  if not (f and f.health and f.health:IsShown()) then return end
+  if not (UnitHealthMax and UnitHealth) then return end
+  pcall(function()
+    f.health:SetMinMaxValues(0, UnitHealthMax("player"))
+    f.health:SetValue(UnitHealth("player"))
+  end)
+end
+
+function Window:ApplyCombatHUD()
+  local f = self.frame
+  if not f or not self.collapsed then return end
+  local fight = self.inCombat and true or false
+  f.composer:SetShown(not fight)
+  f.sendBtn:SetShown(not fight)
+  f.health:SetShown(fight)
+  if fight and f.composer.ClearFocus then f.composer:ClearFocus() end
+  self:UpdateHealth()
+  self:RefreshHUD()
+end
+
+function Window:SetClickThrough(on)
+  local f = self.frame
+  if not f then return end
+  local saved = self.hudMouseSaved
+  if on then
+    if self.clickThrough then return end
+    self.clickThrough = true
+    local keep = f.portraitBtn
+    local function walk(fr)
+      if fr ~= keep then
+        if fr.IsMouseEnabled and fr.EnableMouse then
+          saved[fr] = fr:IsMouseEnabled()
+          fr:EnableMouse(false)
+        end
+        if fr.GetChildren then
+          for _, child in ipairs({ fr:GetChildren() }) do
+            walk(child)
+          end
+        end
+      end
+    end
+    walk(f)
+    if f.composer and f.composer.ClearFocus then f.composer:ClearFocus() end
+  else
+    if not self.clickThrough then return end
+    self.clickThrough = false
+    for fr, was in pairs(saved) do
+      if fr.EnableMouse then fr:EnableMouse(was) end
+    end
+    for k in pairs(saved) do saved[k] = nil end
+  end
+end
+
+function Window:Wake(force)
+  if not self.collapsed or not self.frame then return end
+  self.idleAt = (GetTime and GetTime() or 0) + IDLE_SECONDS
+  if self.asleep or force then
+    self.asleep = false
+    self:SetClickThrough(false)
+    ns.Theme:Fade(self.frame, 1, "FAST")
+  end
+end
+
+function Window:Sleep()
+  if not self.collapsed or not self.frame then return end
+  self.asleep = true
+  self:SetClickThrough(true)
+  ns.Theme:Fade(self.frame, IDLE_ALPHA, "SLOW")
+end
+
+function Window:Collapse()
+  local f = self.frame or self:Build()
+  if self.collapsed then return end
+  if not f:IsShown() then f:Show() end
+  local p1, _, p2, x, y = f:GetPoint(1)
+  if p1 then self.fullPoint = { p1, p2, x, y } end
+  self.collapsed = true
+  for _, r in ipairs(f.fullOnly or {}) do
+    if type(r) == "table" and r.Hide then r:Hide() end
+  end
+  for _, r in ipairs(f.hudOnly or {}) do
+    if type(r) == "table" and r.Show then r:Show() end
+  end
+  if self.esc then
+    self.quietEsc = true
+    self.esc:Hide()
+    self.quietEsc = nil
+  end
+  f:SetFrameStrata("MEDIUM")
+  f:ClearAllPoints()
+  f:SetPoint("CENTER", self.hudAnchor, "CENTER")
+  f:SetSize(W_HUD, H_HUD)
+  self:LayoutHUD()
+  self:ApplyCombatHUD()
+  self:Wake(true)
+end
+
+function Window:Expand(silent)
+  local f = self.frame or self:Build()
+  local was = self.collapsed
+  local s = settings()
+  self.collapsed = false
+  self:SetClickThrough(false)
+  self.asleep = false
+  if f.SetAlpha then f:SetAlpha(1) end
+  for _, r in ipairs(f.hudOnly or {}) do
+    if type(r) == "table" and r.Hide then r:Hide() end
+  end
+  for _, r in ipairs(f.fullOnly or {}) do
+    if type(r) == "table" and r.Show then r:Show() end
+  end
+  f.health:Hide()
+  f.composer:Show()
+  f.sendBtn:Show()
+  f:SetFrameStrata("DIALOG")
+  f:SetSize(s.width, s.height)
+  if was and self.fullPoint and self.fullPoint[1] then
+    f:ClearAllPoints()
+    f:SetPoint(self.fullPoint[1], UIParent, self.fullPoint[2] or self.fullPoint[1], self.fullPoint[3] or 0, self.fullPoint[4] or 0)
+  end
+  self:LayoutFull()
+  if not silent then
+    if not f:IsShown() then f:Show() end
+    if self.esc then self.esc:Show() end
+    self:Refresh()
+  end
+end
+
+function Window:SetCombat(on)
+  self.inCombat = on and true or false
+  if self.inCombat then
+    if self.frame and self.frame:IsShown() and not self.collapsed then
+      self.combatCollapsed = true
+      self:Collapse()
+    elseif self.frame and self.collapsed then
+      self:ApplyCombatHUD()
+      self:Wake(true)
+    end
+  else
+    if self.frame and self.collapsed then
+      self:ApplyCombatHUD()
+    end
+    if self.combatCollapsed then
+      self.combatCollapsed = false
+      self:Expand()
+    end
+    if ns.Bubble and ns.Bubble.Pump then
+      ns.Bubble:Pump()
+    end
+  end
+end
+
+function Window:IsCollapsed()
+  return self.collapsed == true
+end
+
+function Window:InCombat()
+  return self.inCombat == true
+end
+
+-- Repaint / Persona / Sidebar / FontSize ---------------------------------------
+
+function Window:RepaintTheme()
+  if not self.frame then return end
+  local T = ns.Theme
+  local t = T.tokens
+  if T:IsDaylight() then
+    if type(self.frame.topAccentLine) == "table" then T:CallAPI("PaintAccent", self.frame.topAccentLine, 0.7) end
+    if type(self.frame.portraitBtn) == "table" and type(self.frame.portraitBtn.rim) == "table" then
+      T.PaintColor(self.frame.portraitBtn.rim, t.persona, 0.75)
+    end
+    if type(self.side) == "table" and type(self.side.wellBg) == "table" then T.PaintColor(self.side.wellBg, t.side) end
+    if type(self.headerRule) == "table" then T.PaintColor(self.headerRule, t.line) end
+  end
+  if self.frame.titleFS then T.Ink(self.frame.titleFS, t.title) end
+  if self.frame.sub then T.Ink(self.frame.sub, t.label) end
+  for tex in pairs(T.spinners) do
+    if tex.SetVertexColor and t.persona then
+      tex:SetVertexColor(t.persona[1], t.persona[2], t.persona[3], 1)
+    end
+  end
+  self:Refresh()
+end
+
+function Window:ApplyPersona(silent)
+  if not self.frame then return end
+  local p = persona()
+  local T = ns.Theme
+  T:RefreshTokens()
+  if self.frame.portraitTex and ns.Personas and ns.Personas.SetPortrait then
+    ns.Personas.SetPortrait(self.frame.portraitTex, p)
+  end
+  if type(self.frame.portraitBtn) == "table" and type(self.frame.portraitBtn.rim) == "table" then
+    T.PaintColor(self.frame.portraitBtn.rim, T.tokens.persona, 0.75)
+  end
+  if type(self.frame.titleFS) == "table" and self.frame.titleFS.SetText then
+    self.frame.titleFS:SetText(p.fullName or p.name)
+  elseif self.frame.SetTitle then
+    pcall(self.frame.SetTitle, self.frame, p.fullName or p.name)
+  end
+  if type(self.frame.sub) == "table" then
+    self.frame.sub:SetText(p.device or p.role or "")
+  end
+  if type(self.placeholder) == "table" then
+    self.placeholder:SetText(p.placeholder or "")
+  end
+  if type(self.welcome) == "table" then
+    if type(self.welcome.portrait) == "table" and type(self.welcome.portrait.icon) == "table" then
+      ns.Personas.SetPortrait(self.welcome.portrait.icon, p)
+      if type(self.welcome.portrait.rim) == "table" then T.PaintColor(self.welcome.portrait.rim, T.tokens.persona, 0.75) end
+    end
+    self.welcome.sub:SetText(p.sub or "")
+  end
+  if not silent then self:RepaintTheme() end
+end
+
+function Window:SetSidebar(shown, silent)
+  local s = settings()
+  s.sidebar = shown and true or false
+  if self.side then self.side:SetShown(s.sidebar) end
+  if self.main and self.body then
+    self.main:ClearAllPoints()
+    self.main:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", 0, 0)
+    self.main:SetPoint("BOTTOMRIGHT", self.body, "BOTTOMRIGHT", 0, 0)
+    if s.sidebar then
+      self.main:SetPoint("TOPLEFT", self.side, "TOPRIGHT", ns.Theme:IsDaylight() and 6 or 8, 0)
+    else
+      self.main:SetPoint("TOPLEFT", self.body, "TOPLEFT", 0, 0)
+    end
+  end
+  if not silent then self:Refresh() end
+end
+
+function Window:SetFontSize(size)
+  local clamped = ns.Theme:SetFontSize(size)
+  self:Refresh()
+  return clamped
+end
+
+function Window:ConfirmDelete(btn, chatId)
+  local cur = ns.Chats:Get(chatId)
+  if cur and cur.fieldNotes then return end
+  if btn.confirmFor == chatId then
+    btn.confirmFor = nil
+    btn:SetText(L.DELETE_CHAT)
+    ns.Chats:Delete(chatId)
+    self:Refresh()
+    return
+  end
+  btn.confirmFor = chatId
+  btn:SetText(L.CONFIRM_DELETE)
+  C_Timer.After(3, function()
+    if btn.confirmFor == chatId then
+      btn.confirmFor = nil
+      btn:SetText(L.DELETE_CHAT)
+    end
+  end)
+end
+
+-- Flat Tinker... gear menu -----------------------------------------------------
+
+local REPLY_CYCLE = { "short", "balanced", "detailed" }
+local RETENTION_CYCLE = { "sources", "minimal", "all" }
+local THEME_CYCLE = { "auto", "blizzard", "daylight" }
+local SIZE_CYCLE = { 13, 15, 11 }
+
+local function replyLengthLabel(v)
+  if v == "short" then return L.REPLY_SHORT end
+  if v == "detailed" then return L.REPLY_DETAILED end
+  return L.REPLY_BALANCED
+end
+
+local function retentionLabel(v)
+  if v == "minimal" then return L.RETENTION_MINIMAL end
+  if v == "all" then return L.RETENTION_ALL end
+  return L.RETENTION_SOURCES
+end
+
+local function textSizeLabel(sz)
+  if sz >= 15 then return L.TEXT_LARGE end
+  if sz <= 11 then return L.TEXT_SMALL end
+  return L.TEXT_NORMAL
+end
+
+local function nextInCycle(list, cur)
+  for i, v in ipairs(list) do
+    if v == cur then return list[(i % #list) + 1] end
+  end
+  return list[1]
+end
+
+function Window:TinkerItems()
+  local s = settings()
+  local T = ns.Theme
+  local p = persona()
+  local len = ns.Core and ns.Core.ReplyLength and ns.Core:ReplyLength() or "balanced"
+  local thoughts = (not ns.Core or not ns.Core.ThoughtsEnabled or ns.Core:ThoughtsEnabled())
+  local ret = ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() or "sources"
+  local wantTheme = T:WantMode()
+  local soundOn = (s.sound ~= false)
+
+  local items = {
+    { key = "companion", label = L.TINKER_COMPANION .. ": " .. p.name },
+    { key = "replyLength", label = L.TINKER_REPLY_LENGTH .. ": " .. replyLengthLabel(len) },
+    { key = "thoughts", label = L.TINKER_THOUGHTS .. ": " .. (thoughts and L.ON or L.OFF) },
+    { key = "retention", label = L.TINKER_RETENTION .. ": " .. retentionLabel(ret) },
+    { key = "theme", label = L.TINKER_THEME .. ": " .. T:ModeLabel(wantTheme) },
+    { key = "textSize", label = L.TINKER_TEXT_SIZE .. ": " .. textSizeLabel(T:FontSize()) },
+    { key = "sound", label = L.TINKER_SOUND .. ": " .. (soundOn and L.ON or L.OFF) },
+    { key = "sidebar", label = s.sidebar and L.TINKER_SIDEBAR_HIDE or L.TINKER_SIDEBAR_SHOW },
+    { key = "hud", label = L.TINKER_HUD },
+  }
+  if ns.Options and ns.Options.Open then
+    items[#items + 1] = { key = "options", label = L.TINKER_OPTIONS }
+  end
+  return items
+end
+
+function Window:HandleTinker(key)
+  local s = settings()
+  local T = ns.Theme
+  if key == "companion" then
+    local nextId = persona().id == "fizzi" and "rizzik" or "fizzi"
+    ns.Personas:Set(nextId)
+  elseif key == "replyLength" then
+    local cur = ns.Core and ns.Core:ReplyLength() or "balanced"
+    if ns.Core and ns.Core.SetReplyLength then
+      ns.Core:SetReplyLength(nextInCycle(REPLY_CYCLE, cur))
+    end
+  elseif key == "thoughts" then
+    if ns.Core and ns.Core.SetThoughtsEnabled then
+      ns.Core:SetThoughtsEnabled(not ns.Core:ThoughtsEnabled())
+      self:RefreshConversation(true)
+    end
+  elseif key == "retention" then
+    local cur = ns.Core and ns.Core:RetentionMode() or "sources"
+    if ns.Core and ns.Core.SetRetentionMode then
+      ns.Core:SetRetentionMode(nextInCycle(RETENTION_CYCLE, cur))
+    end
+  elseif key == "theme" then
+    local nextTheme = nextInCycle(THEME_CYCLE, T:WantMode())
+    local _, needsReload = T:SetWantMode(nextTheme)
+    self:RefreshStatusBar()
+    if needsReload then
+      T:PromptReload(nextTheme)
+    end
+  elseif key == "textSize" then
+    self:SetFontSize(nextInCycle(SIZE_CYCLE, T:FontSize()))
+  elseif key == "sound" then
+    if ns.Bubble and ns.Bubble.ToggleSound then
+      ns.Bubble:ToggleSound()
+    else
+      s.sound = (s.sound == false)
+    end
+  elseif key == "sidebar" then
+    self:SetSidebar(not s.sidebar)
+  elseif key == "hud" then
+    self:Collapse()
+  elseif key == "options" then
+    if ns.Options and ns.Options.Open then ns.Options:Open() end
+  end
+end
+
+function Window:OpenTinker(owner)
+  local items = self:TinkerItems()
+  return ns.Theme:OpenMenu(owner, L.TINKER_TITLE, items, function(k)
+    Window:HandleTinker(k)
+  end)
+end
+
+-- Sidebar chat list ------------------------------------------------------------
+
+function Window:Heading(i)
+  local h = self.headings[i]
+  if h then return h end
+  h = ns.Theme:CreateText(self.list, "tiny", ns.Theme.tokens.off)
+  self.headings[i] = h
+  return h
+end
+
+function Window:Row(i)
+  local row = self.rows[i]
+  if row then return row end
+  local T = ns.Theme
+  local t = T.tokens
+  row = CreateFrame("Button", nil, self.list)
+  row:SetHeight(ROW_H - 2)
+
+  local selected = row:CreateTexture(nil, "BACKGROUND")
+  selected:SetAllPoints()
+  row.selected = selected
+
+  local bar = row:CreateTexture(nil, "ARTWORK")
+  bar:SetPoint("TOPLEFT", 0, -2)
+  bar:SetPoint("BOTTOMLEFT", 0, 2)
+  bar:SetWidth(2)
+  row.accentBar = bar
+
+  local hl = row:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints()
+  if T:IsDaylight() then
+    hl:SetColorTexture(1, 1, 1, 0.06)
+  else
+    hl:SetTexture(T.ROW_HIGHLIGHT)
+    if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+    hl:SetVertexColor(1, 0.82, 0.3, 0.25)
+  end
+
+  local face = row:CreateTexture(nil, "ARTWORK")
+  face:SetSize(AVATAR, AVATAR)
+  face:SetPoint("LEFT", 6, 0)
+  T.MaskCircle(row, face)
+  row.face = face
+
+  local name = T:CreateText(row, "small", t.text)
+  name:SetPoint("TOPLEFT", face, "TOPRIGHT", 7, -1)
+  name:SetPoint("RIGHT", -20, 0)
+  if name.SetWordWrap then name:SetWordWrap(false) end
+  row.name = name
+
+  local info = T:CreateText(row, "tiny", t.label)
+  info:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+  info:SetPoint("RIGHT", -20, 0)
+  if info.SetWordWrap then info:SetWordWrap(false) end
+  if info.SetMaxLines then info:SetMaxLines(1) end
+  row.info = info
+
+  local dot = row:CreateTexture(nil, "OVERLAY")
+  dot:SetSize(8, 8)
+  dot:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", 2, -1)
+  T.PaintColor(dot, t.ok)
+  T.MaskCircle(row, dot)
+  row.dot = dot
+
+  local rule = row:CreateTexture(nil, "ARTWORK")
+  rule:SetPoint("BOTTOMLEFT", 6, 0)
+  rule:SetPoint("BOTTOMRIGHT", -6, 0)
+  rule:SetHeight(1)
+  T.PaintColor(rule, t.line)
+  rule:Hide()
+  row.pinRule = rule
+
+  local x = CreateFrame("Button", nil, row)
+  x:SetSize(14, 14)
+  x:SetPoint("RIGHT", -4, 0)
+  x:SetNormalTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+  x:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+  x.confirm = false
+  x:Hide()
+  x:SetScript("OnClick", function(selfBtn)
+    if row.isPinned then return end
+    if selfBtn.confirm == true then
+      ns.Chats:Delete(row.chatId)
+      Window:Refresh()
+      return
+    end
+    selfBtn.confirm = true
+    row.info:SetText("|cffff6060" .. L.CLICK_AGAIN_DELETE .. "|r")
+    C_Timer.After(3, function() selfBtn.confirm = false; Window:RefreshList() end)
+  end)
+  row.deleteBtn = x
+  local function hover(on)
+    if row.isPinned then x:Hide() else x:SetShown(on or x.confirm == true) end
+  end
+  row:SetScript("OnEnter", function() hover(true) end)
+  row:SetScript("OnLeave", function() if not x:IsMouseOver() then hover(false) end end)
+  x:HookScript("OnLeave", function() if not row:IsMouseOver() then hover(false) end end)
+
+  row:SetScript("OnClick", function(selfRow)
+    ns.Chats:Select(selfRow.chatId)
+    Window.choosing = false
+    if Window.renameBox then Window.renameBox:Hide() end
+    if Window.titleBtn then Window.titleBtn:Show() end
+    Window:Refresh()
+  end)
+  self.rows[i] = row
+  return row
+end
+
+function Window:RefreshList()
+  if not self.list then return end
+  local width = self.list:GetWidth()
+  if not width or width < 40 then width = SIDEBAR_W - 20 end
+  local T = ns.Theme
+  local t = T.tokens
+  local p = persona()
+  local y, rowIndex, headIndex, lastGroup = 0, 0, 0, nil
+
+  for _, c in ipairs(ns.Chats:All()) do
+    if not c.fieldNotes then
+      local group = dayGroup(c.updated)
+      if group ~= lastGroup then
+        lastGroup = group
+        headIndex = headIndex + 1
+        local h = self:Heading(headIndex)
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", 6, -(y + 6))
+        h:SetText(group)
+        T.Ink(h, t.off)
+        h:Show()
+        y = y + 22
+      end
+    end
+    rowIndex = rowIndex + 1
+    local row = self:Row(rowIndex)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", 0, -y)
+    row:SetWidth(width)
+    row.chatId = c.id
+    row.isPinned = (c.fieldNotes == true)
+
+    if c.fieldNotes then
+      row.face:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+      if row.face.SetTexCoord then row.face:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+      row.deleteBtn:Hide()
+      row.pinRule:Show()
+    else
+      ns.Personas.SetPortrait(row.face, p)
+      row.pinRule:Hide()
+    end
+
+    row.name:SetText(escape(c.title))
+    local pending = false
+    for _, m in ipairs(c.messages) do
+      if m.status == "pending" then pending = true break end
+    end
+
+    if row.deleteBtn.confirm ~= true then
+      if pending then
+        row.info:SetText(string.format(L.IS_TYPING, p.name))
+        T.Ink(row.info, t.warn)
+      elseif c.fieldNotes then
+        local n = #c.messages
+        local sub = n == 0 and L.FIELD_NOTES_EMPTY
+          or string.format(n == 1 and L.FIELD_NOTES_COUNT_ONE or L.FIELD_NOTES_COUNT_MANY, n)
+        row.info:SetText(sub)
+        T.Ink(row.info, t.label)
+      else
+        row.info:SetText(string.format("%s · %d %s", stamp(c.updated), #c.messages,
+          #c.messages == 1 and L.MESSAGE_ONE or L.MESSAGE_MANY))
+        T.Ink(row.info, t.label)
+      end
+    end
+
+    local isCurrent = (c.id == (ns.db and ns.db.currentChat))
+    row.selected:SetShown(isCurrent)
+    row.accentBar:SetShown(isCurrent)
+    if T:IsDaylight() then
+      row.selected:SetColorTexture(1, 1, 1, 0.06)
+      T:CallAPI("PaintAccent", row.accentBar, 1, "VERTICAL")
+    else
+      row.selected:SetColorTexture(1, 0.82, 0.3, 0.14)
+      T.PaintColor(row.accentBar, t.accent)
+    end
+    T.Ink(row.name, (isCurrent or c.fieldNotes) and t.title or t.text)
+    row.dot:SetShown(c.unread and true or false)
+    row:Show()
+    y = y + ROW_H + (c.fieldNotes and 4 or 0)
+  end
+
+  for i = rowIndex + 1, #self.rows do self.rows[i]:Hide() end
+  for i = headIndex + 1, #self.headings do self.headings[i]:Hide() end
+  self.list:SetHeight(max(10, y))
+  if self.listScroll and type(self.listScroll.bar) == "table" and type(self.listScroll.bar.Update) == "function" then
+    pcall(self.listScroll.bar.Update)
+  end
+end
+
+-- Conversation message cards & Consulted Drawer --------------------------------
+
+function Window:Bubble(i)
+  local b = self.bubbles[i]
+  if b then return b end
+  local T = ns.Theme
+  local t = T.tokens
+
+  b = CreateFrame("Frame", nil, self.content)
+  local face = b:CreateTexture(nil, "ARTWORK")
+  face:SetSize(AVATAR, AVATAR)
+  face:SetPoint("TOPLEFT", 2, -2)
+  T.MaskCircle(b, face)
+  b.face = face
+
+  local who = T:CreateText(b, "small", t.title)
+  b.who = who
+
+  local meta = T:CreateText(b, "tiny", t.off)
+  b.meta = meta
+
+  local box = CreateFrame("Frame", nil, b, BACKDROP)
+  b.box = box
+  if box.SetHyperlinksEnabled then
+    pcall(box.SetHyperlinksEnabled, box, true)
+    box:SetScript("OnHyperlinkClick", function(selfBox, link, linkText, button)
+      if SetItemRef then pcall(SetItemRef, link, linkText, button, selfBox) end
+    end)
+    box:SetScript("OnHyperlinkEnter", function(selfBox, link)
+      if not GameTooltip then return end
+      GameTooltip:SetOwner(selfBox, "ANCHOR_CURSOR")
+      if pcall(GameTooltip.SetHyperlink, GameTooltip, link) then GameTooltip:Show() else GameTooltip:Hide() end
+    end)
+    box:SetScript("OnHyperlinkLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  end
+
+  local spin = T:CreateSpinner(box, 12)
+  spin:Hide()
+  b.spin = spin
+
+  -- Activity Cue uses neutral ink (NEVER persona color).
+  local cue = T:CreateText(box, "small", t.text)
+  if cue.SetWordWrap then cue:SetWordWrap(true) end
+  cue:Hide()
+  b.cue = cue
+
+  -- Thought Whisper: muted italic unquoted fragment.
+  local whisper = T:CreateText(box, "small", t.label)
+  if T.fonts.Whisper and whisper.SetFontObject then
+    whisper:SetFontObject(T.fonts.Whisper)
+  end
+  if whisper.SetWordWrap then whisper:SetWordWrap(true) end
+  whisper.unquoted = true
+  whisper:Hide()
+  b.whisper = whisper
+
+  local text = T:CreateText(box, "body", t.text)
+  if T.fonts.Body and text.SetFontObject then text:SetFontObject(T.fonts.Body) end
+  text:SetJustifyH("LEFT")
+  text:SetJustifyV("TOP")
+  if text.SetSpacing then text:SetSpacing(3) end
+  if text.SetWordWrap then text:SetWordWrap(true) end
+  b.text = text
+
+  local cancelNote = T:CreateText(box, "small", t.label)
+  if cancelNote.SetWordWrap then cancelNote:SetWordWrap(true) end
+  cancelNote:Hide()
+  b.cancelNote = cancelNote
+
+  -- Collapsible Consulted Drawer
+  local drawer = CreateFrame("Button", nil, box)
+  drawer:SetHeight(16)
+  local dIcon = drawer:CreateTexture(nil, "ARTWORK")
+  dIcon:SetSize(12, 12)
+  dIcon:SetPoint("LEFT", 0, 0)
+  drawer.icon = dIcon
+  local dLabel = T:CreateText(drawer, "tiny", t.label)
+  dLabel:SetPoint("LEFT", dIcon, "RIGHT", 4, 0)
+  drawer.label = dLabel
+  drawer:SetScript("OnEnter", function() T.Ink(dLabel, T.tokens.accent) end)
+  drawer:SetScript("OnLeave", function() T.Ink(dLabel, T.tokens.label) end)
+  drawer:Hide()
+  b.drawer = drawer
+
+  local drawerText = T:CreateText(box, "tiny", t.label)
+  if drawerText.SetWordWrap then drawerText:SetWordWrap(true) end
+  if drawerText.SetSpacing then drawerText:SetSpacing(2) end
+  drawerText:Hide()
+  b.drawerText = drawerText
+
+  local action = CreateFrame("Button", nil, b)
+  action:SetSize(64, 16)
+  local aLabel = T:CreateText(action, "tiny", t.accent)
+  aLabel:SetPoint("CENTER")
+  action.label = aLabel
+  action:SetScript("OnEnter", function() T.Ink(aLabel, T.tokens.title) end)
+  action:SetScript("OnLeave", function() T.Ink(aLabel, T.tokens.accent) end)
+  b.action = action
+
+  self.bubbles[i] = b
+  return b
+end
+
+function Window:UpdatePendingCard(b, entry)
+  local p = persona()
+  local T = ns.Theme.tokens
+  local hasPartial = type(entry.partial) == "string" and entry.partial ~= ""
+  local tick = self.animTick or 0
+  if hasPartial then
+    b.spin:Hide()
+    b.cue:Hide()
+    b.whisper:Hide()
+    b.text:Show()
+    b.text:SetText(Window.RenderAnswer(entry.partial))
+    ns.Theme.Ink(b.text, T.text)
+    if entry.cancelling then
+      b.cancelNote:Show()
+      b.cancelNote:SetText(p.cancelling or L.CANCELLING)
+    else
+      b.cancelNote:Hide()
+    end
+    return
+  end
+
+  b.text:Hide()
+  b.cancelNote:Hide()
+  b.spin:Show()
+  b.cue:Show()
+  local cueLine
+  if entry.cancelling then
+    cueLine = p.cancelling or L.CANCELLING
+  elseif ns.Personas and ns.Personas.CueText then
+    cueLine = ns.Personas:CueText(entry.cue, entry.cueArg, tick)
+  else
+    cueLine = ns.Personas:ThinkingText(tick)
+  end
+  b.cue:SetText(cueLine)
+  ns.Theme.Ink(b.cue, T.text) -- never persona color on Activity Cue
+
+  local showThoughts = not entry.cancelling
+    and type(entry.thought) == "string" and entry.thought ~= ""
+    and (not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled())
+  if showThoughts then
+    b.whisper:Show()
+    b.whisper:SetText(escape(entry.thought)) -- unquoted muted Thought Whisper
+    ns.Theme.Ink(b.whisper, T.label)
+  else
+    b.whisper:Hide()
+  end
+end
+
+function Window:PlaceCard(i, y, opts)
+  local b = self:Bubble(i)
+  local T = ns.Theme
+  local tok = T.tokens
+  local p = persona()
+  local width = self.content:GetWidth()
+  if not width or width < 100 then width = 420 end
+
+  local kind = opts.kind
+  local mine = (kind == "user")
+  local isPendingTurn = (kind == "pending" or kind == "streaming")
+  local maxW = floor(width * (mine and 0.70 or 0.84))
+  local pad = 10
+  local innerW = max(80, maxW - pad * 2)
+
+  b.entry = opts.entry
+  b.pending = (kind == "pending")
+
+  -- Apply font size & ink (body/cue NEVER use persona color)
+  if b.text.SetFontObject and T.fonts.Body then b.text:SetFontObject(T.fonts.Body) end
+  if b.whisper.SetFontObject and T.fonts.Whisper then b.whisper:SetFontObject(T.fonts.Whisper) end
+  T:StyleCard(b.box, opts.cardStyle or kind)
+
+  -- Reset inner sections
+  b.spin:Hide()
+  b.cue:Hide()
+  b.whisper:Hide()
+  b.text:Hide()
+  b.cancelNote:Hide()
+  b.drawer:Hide()
+  b.drawerText:Hide()
+
+  local innerH = pad
+  local widest = 60
+
+  if isPendingTurn and opts.entry then
+    local entry = opts.entry
+    local hasPartial = type(entry.partial) == "string" and entry.partial ~= ""
+    self:UpdatePendingCard(b, entry)
+
+    if not hasPartial then
+      b.spin:ClearAllPoints()
+      b.spin:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH - 1)
+      b.cue:ClearAllPoints()
+      b.cue:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 16, -innerH)
+      b.cue:SetWidth(innerW - 16)
+      local cueH = textHeight(b.cue, innerW - 16, 1)
+      innerH = innerH + cueH + 4
+      widest = max(widest, min(innerW, (b.cue.GetStringWidth and b.cue:GetStringWidth() or innerW) + 18))
+
+      if b.whisper:IsShown() then
+        b.whisper:ClearAllPoints()
+        b.whisper:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 16, -innerH)
+        b.whisper:SetWidth(innerW - 16)
+        local wH = textHeight(b.whisper, innerW - 16, 1)
+        innerH = innerH + wH + 4
+        widest = innerW
+      end
+    else
+      b.text:ClearAllPoints()
+      b.text:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+      b.text:SetWidth(innerW)
+      local tH = textHeight(b.text, innerW, 2)
+      innerH = innerH + tH + 4
+      widest = innerW
+      if b.cancelNote:IsShown() then
+        b.cancelNote:ClearAllPoints()
+        b.cancelNote:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+        b.cancelNote:SetWidth(innerW)
+        innerH = innerH + textHeight(b.cancelNote, innerW, 1) + 4
+      end
+    end
+  else
+    -- Optional retained Thought Whisper on completed reply when retention == "all"
+    if type(opts.whisper) == "string" and opts.whisper ~= "" then
+      b.whisper:Show()
+      b.whisper:ClearAllPoints()
+      b.whisper:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+      b.whisper:SetWidth(innerW)
+      b.whisper:SetText(escape(opts.whisper))
+      T.Ink(b.whisper, tok.label)
+      innerH = innerH + textHeight(b.whisper, innerW, 1) + 6
+      widest = innerW
+    end
+
+    if type(opts.text) == "string" and opts.text ~= "" then
+      b.text:Show()
+      b.text:ClearAllPoints()
+      b.text:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+      b.text:SetWidth(innerW)
+      b.text:SetText(opts.text)
+      T.Ink(b.text, kind == "cancelled" and tok.label or tok.text)
+      local natW = (b.text.GetUnboundedStringWidth and b.text:GetUnboundedStringWidth()) or (b.text.GetStringWidth and b.text:GetStringWidth()) or innerW
+      if natW <= 0 then natW = innerW end
+      local tw = min(innerW, max(40, floor(natW + 2)))
+      b.text:SetWidth(tw)
+      widest = max(widest, tw)
+      innerH = innerH + textHeight(b.text, tw, 1) + 4
+    end
+
+    if type(opts.cancelNote) == "string" and opts.cancelNote ~= "" then
+      b.cancelNote:Show()
+      b.cancelNote:ClearAllPoints()
+      b.cancelNote:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+      b.cancelNote:SetWidth(innerW)
+      b.cancelNote:SetText(opts.cancelNote)
+      T.Ink(b.cancelNote, tok.label)
+      innerH = innerH + textHeight(b.cancelNote, innerW, 1) + 4
+      widest = innerW
+    end
+
+    local sources = opts.sources
+    if type(sources) == "table" and #sources > 0 then
+      local entry = opts.entry
+      local isOpen = entry and entry.drawerOpen == true
+      innerH = innerH + 2
+      b.drawer:Show()
+      b.drawer:ClearAllPoints()
+      b.drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+      b.drawer:SetWidth(innerW)
+      b.drawer.label:SetText(string.format(L.CONSULTED_HEADER, #sources))
+      T.Ink(b.drawer.label, tok.label)
+      if T:IsDaylight() and T.api then
+        local ch = T:CallAPI("Media", "ui-chevron.png")
+        if ch then b.drawer.icon:SetTexture(ch) else b.drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
+        if b.drawer.icon.SetRotation then b.drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
+      else
+        b.drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+      end
+      b.drawer:SetScript("OnClick", function()
+        if entry then
+          entry.drawerOpen = not entry.drawerOpen
+          Window:RefreshConversation(true)
+        end
+      end)
+      local lw = (b.drawer.label.GetStringWidth and b.drawer.label:GetStringWidth() or 70) + 18
+      widest = max(widest, lw)
+      innerH = innerH + 18
+
+      if isOpen then
+        b.drawerText:Show()
+        b.drawerText:ClearAllPoints()
+        b.drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
+        b.drawerText:SetWidth(innerW - 14)
+        b.drawerText:SetText("- " .. table.concat(sources, "\n- "))
+        T.Ink(b.drawerText, tok.label)
+        innerH = innerH + textHeight(b.drawerText, innerW - 14, #sources) + 4
+        widest = innerW
+      end
+    end
+  end
+
+  local boxH = max(30, innerH + pad - 2)
+  local boxW = min(maxW, widest + pad * 2)
+
+  b.face:ClearAllPoints()
+  b.who:ClearAllPoints()
+  b.meta:ClearAllPoints()
+  b.box:ClearAllPoints()
+  b.action:ClearAllPoints()
+
+  if mine then
+    setPlayerPortrait(b.face)
+    b.face:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -2)
+    b.who:SetPoint("TOPRIGHT", b.face, "TOPLEFT", -8, 0)
+    b.who:SetText(L.YOU)
+    T.Ink(b.who, tok.title)
+    b.meta:SetPoint("RIGHT", b.who, "LEFT", -6, 0)
+    b.box:SetPoint("TOPRIGHT", b.face, "TOPLEFT", -6, -16)
+    b.action:SetPoint("RIGHT", b.meta, "LEFT", -6, 0)
+  else
+    if opts.proactive then
+      b.face:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+      if b.face.SetTexCoord then b.face:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    else
+      ns.Personas.SetPortrait(b.face, p)
+    end
+    b.face:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+    b.who:SetPoint("TOPLEFT", b.face, "TOPRIGHT", 8, 0)
+    b.who:SetText(opts.header or (p.nameColor .. p.name .. "|r"))
+    if opts.proactive then T.Ink(b.who, tok.title) end
+    b.meta:SetPoint("LEFT", b.who, "RIGHT", 6, 0)
+    b.box:SetPoint("TOPLEFT", b.face, "TOPRIGHT", 6, -16)
+    b.action:SetPoint("LEFT", b.meta, "RIGHT", 6, 0)
+  end
+
+  b.box:SetSize(boxW, boxH)
+  b.meta:SetText(opts.meta or "")
+  T.Ink(b.meta, tok.off)
+
+  b.action:SetShown(opts.onAction ~= nil)
+  if opts.onAction then
+    b.action.label:SetText(opts.actionLabel or "")
+    T.Ink(b.action.label, tok.accent)
+    b.action:SetScript("OnClick", opts.onAction)
+  end
+
+  local totalH = 16 + boxH + 6
+  b:SetSize(width - 4, totalH)
+  b:ClearAllPoints()
+  b:SetPoint("TOPLEFT", self.content, "TOPLEFT", 2, -y)
+  b:Show()
+  return totalH
+end
+
+-- Welcome & Assistant Chooser --------------------------------------------------
+
+function Window:ShowWelcome(isFieldNotes)
+  local T = ns.Theme
+  local tok = T.tokens
+  if not self.welcome then
+    local w = CreateFrame("Frame", nil, self.content)
+    local portrait = T:CreatePortrait(w, 64)
+    portrait:SetPoint("TOP", 0, -10)
+    portrait:SetScript("OnClick", function() Window:ShowChooser() end)
+    w.portrait = portrait
+
+    local hello = T:CreateText(w, "title", tok.title)
+    hello:SetPoint("TOP", portrait, "BOTTOM", 0, -10)
+    hello:SetJustifyH("CENTER")
+    w.hello = hello
+
+    local sub = T:CreateText(w, "body", tok.label)
+    sub:SetPoint("TOP", hello, "BOTTOM", 0, -8)
+    sub:SetJustifyH("CENTER")
+    if sub.SetWordWrap then sub:SetWordWrap(true) end
+    w.sub = sub
+
+    local hint = T:CreateText(w, "small", tok.off)
+    hint:SetPoint("TOP", sub, "BOTTOM", 0, -12)
+    hint:SetJustifyH("CENTER")
+    w.hint = hint
+    self.welcome = w
+  end
+
+  local w = self.welcome
+  local p = persona()
+  local width = self.content:GetWidth()
+  if not width or width < 200 then width = 420 end
+
+  if isFieldNotes then
+    w.hello:SetText(L.FIELD_NOTES)
+    w.sub:SetText(L.FIELD_NOTES_EMPTY)
+    w.hint:SetText("")
+  else
+    local name = UnitName and UnitName("player") or nil
+    w.hello:SetText(name and string.format(p.hello, name) or p.helloNoName)
+    w.sub:SetText(p.sub or "")
+    w.hint:SetText(L.WELCOME_HINT)
+  end
+  w.sub:SetWidth(min(440, width - 32))
+  T.Ink(w.hello, tok.title)
+  T.Ink(w.sub, tok.label)
+  T.Ink(w.hint, tok.off)
+
+  w:ClearAllPoints()
+  w:SetPoint("TOPLEFT")
+  w:SetSize(width, 200)
+  w:Show()
+  return 200
+end
+
+function Window:ShowChooser()
+  self.choosing = true
+  self:Show()
+  self:Refresh()
+end
+
+local CARD_H = 248
+
+local function buildChooserCard(parent, p)
+  local T = ns.Theme
+  local tok = T.tokens
+  local card = CreateFrame("Frame", nil, parent, BACKDROP)
+  T:StyleCard(card, "chooser", p)
+
+  local portrait = T:CreatePortrait(card, 68, { persona = p })
+  portrait:SetPoint("TOP", 0, -12)
+  portrait:SetScript("OnClick", function() Window:PickPersona(p.id) end)
+
+  local name = T:CreateText(card, "head", tok.title)
+  name:SetPoint("TOP", 0, -88)
+  name:SetText(p.nameColor .. p.fullName .. "|r")
+
+  local role = T:CreateText(card, "small", tok.label)
+  role:SetPoint("TOP", name, "BOTTOM", 0, -3)
+  card.role = role
+
+  local pitch = T:CreateText(card, "small", tok.text)
+  pitch:SetPoint("TOP", role, "BOTTOM", 0, -8)
+  pitch:SetJustifyH("CENTER")
+  if pitch.SetWordWrap then pitch:SetWordWrap(true) end
+  pitch:SetText(p.pitch)
+  card.pitch = pitch
+
+  local sample = T:CreateText(card, "tiny", tok.label)
+  sample:SetPoint("TOP", pitch, "BOTTOM", 0, -8)
+  sample:SetJustifyH("CENTER")
+  if sample.SetWordWrap then sample:SetWordWrap(true) end
+  sample:SetText(p.sample)
+  card.sample = sample
+
+  local pick = T:CreateButton(card, string.format(L.PICK_PERSONA, p.name), 140, 24, true)
+  pick:SetPoint("BOTTOM", 0, 12)
+  pick:SetScript("OnClick", function() Window:PickPersona(p.id) end)
+  card.pick = pick
+  return card
+end
+
+function Window:PickPersona(id)
+  self.choosing = false
+  ns.Personas:Set(id)
+  local p = persona()
+  if PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.IG_QUEST_LIST_SELECT or 875) end
+  self:SetStatus(string.format(L.NOW_YOUR_ASSISTANT, p.name))
+  self:Refresh()
+  if self.input and self.input.SetFocus then self.input:SetFocus() end
+end
+
+function Window:LayoutChooser()
+  local T = ns.Theme
+  if not self.chooser then
+    local ch = CreateFrame("Frame", nil, self.content)
+    local title = T:CreateText(ch, "title", T.tokens.title)
+    title:SetPoint("TOP", 0, -12)
+    title:SetText(L.CHOOSER_TITLE)
+    local sub = T:CreateText(ch, "small", T.tokens.label)
+    sub:SetPoint("TOP", title, "BOTTOM", 0, -6)
+    sub:SetJustifyH("CENTER")
+    sub:SetText(L.CHOOSER_SUB)
+    ch.cards = {}
+    for i, id in ipairs(ns.Personas.ORDER) do
+      ch.cards[i] = buildChooserCard(ch, ns.Personas.list[id])
+      ch.cards[i].persona = ns.Personas.list[id]
+    end
+    local back = T:CreateButton(ch, L.BACK_TO_CHAT, 120, 22, false)
+    back:SetScript("OnClick", function() Window.choosing = false; Window:Refresh() end)
+    ch.back = back
+    self.chooser = ch
+  end
+  local ch = self.chooser
+  local width = self.content:GetWidth()
+  if not width or width < 200 then width = 440 end
+  local cols = width >= 440 and 2 or 1
+  local cardW = floor((min(width, 600) - (cols - 1) * 12) / cols)
+  local left = floor((width - (cardW * cols + (cols - 1) * 12)) / 2)
+  local suggested = ns.Personas:Suggested().id
+  for i, card in ipairs(ch.cards) do
+    local col, rowN = (i - 1) % cols, floor((i - 1) / cols)
+    card:SetSize(cardW, CARD_H)
+    card:ClearAllPoints()
+    card:SetPoint("TOPLEFT", ch, "TOPLEFT", left + col * (cardW + 12), -(72 + rowN * (CARD_H + 12)))
+    card.pitch:SetWidth(cardW - 24)
+    card.sample:SetWidth(cardW - 24)
+    local p = card.persona
+    card.role:SetText(p.role .. " · " .. p.factionLabel
+      .. (p.id == suggested and ("  |cff66dd66" .. L.YOUR_FACTION .. "|r") or ""))
+  end
+  local rows = math.ceil(#ch.cards / cols)
+  local h = 72 + rows * (CARD_H + 12)
+  ch.back:ClearAllPoints()
+  ch.back:SetPoint("TOP", ch, "TOP", 0, -h)
+  ch.back:SetShown(ns.Personas:Chosen())
+  ch:ClearAllPoints()
+  ch:SetPoint("TOPLEFT")
+  ch:SetSize(width, h + 34)
+  ch:Show()
+  return h + 34
+end
+
+-- Refresh & Conversation rendering -------------------------------------------
+
+function Window:RefreshConversation(keepScroll)
+  if not self.frame or not self.frame:IsShown() then return end
+  if self.collapsed then
+    self:RefreshHUD()
+    return
+  end
+  local width = max(200, (self.scroll:GetWidth() or 420) - 4)
+  self.content:SetWidth(width)
+  local current = ns.Chats and ns.Chats:Get(ns.db and ns.db.currentChat)
+
+  if self.choosing or (ns.Personas and not ns.Personas:Chosen()) then
+    if self.title then self.title:SetText(L.YOUR_ASSISTANT) end
+    if self.deleteButton then self.deleteButton:Hide() end
+    if self.welcome then self.welcome:Hide() end
+    for i = 1, #self.bubbles do self.bubbles[i]:Hide() end
+    self.content:SetHeight(max(10, self:LayoutChooser()))
+    self.scroll:SetVerticalScroll(0)
+    self:RefreshContextArea()
+    return
+  end
+  if self.chooser then self.chooser:Hide() end
+
+  if self.title then self.title:SetText(escape(current and current.title or ns.Chats.DEFAULT_TITLE)) end
+  if self.deleteButton then
+    self.deleteButton:SetShown(current ~= nil and not current.fieldNotes and #current.messages > 0)
+  end
+
+  local messages = current and current.messages or {}
+  local p = persona()
+  local y, n = 8, 0
+  if #messages == 0 then
+    y = y + self:ShowWelcome(current and current.fieldNotes)
+  elseif self.welcome then
+    self.welcome:Hide()
+  end
+
+  for _, e in ipairs(messages) do
+    local isProactive = e.proactive ~= nil or (current and current.fieldNotes == true)
+    if not isProactive then
+      -- Hide synthetic PROACTIVE_Q_* prompts in Field Notes; show user question only on regular chats.
+      n = n + 1
+      y = y + self:PlaceCard(n, y, {
+        kind = "user",
+        cardStyle = "user",
+        text = e.shown and withLinks(e.shown) or escape(e.question),
+        meta = stamp(e.t),
+      }) + 6
+    end
+
+    n = n + 1
+    local cardHeader = isProactive and ns.Chats.MilestoneHeader(e) or (p.nameColor .. p.name .. "|r")
+    if e.status == "pending" then
+      local hasPartial = type(e.partial) == "string" and e.partial ~= ""
+      local stopFn = (not e.proactive and not e.cancelling) and function() ns.Core:CancelPending(e.id) end or nil
+      y = y + self:PlaceCard(n, y, {
+        kind = hasPartial and "streaming" or "pending",
+        cardStyle = "ai",
+        proactive = isProactive,
+        header = cardHeader,
+        meta = stamp(e.t),
+        entry = e,
+        actionLabel = e.cancelling and L.CANCELLING or L.STOP,
+        onAction = stopFn,
+      }) + 10
+    elseif e.status == "done" then
+      local answer = e.answer or ""
+      local showRetainedThought = (ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() == "all")
+        and type(e.thought) == "string" and e.thought ~= ""
+      y = y + self:PlaceCard(n, y, {
+        kind = "ai",
+        cardStyle = "ai",
+        proactive = isProactive,
+        header = cardHeader,
+        text = Window.RenderAnswer(answer),
+        whisper = showRetainedThought and e.thought or nil,
+        sources = e.sources,
+        meta = stamp(e.t),
+        entry = e,
+        actionLabel = L.COPY,
+        onAction = function() Window:ShowCopy(Window.PlainAnswer(answer)) end,
+      }) + 10
+    elseif e.status == "cancelled" then
+      local hasPartialFooter = type(e.cancelFooter) == "string" and e.cancelFooter ~= ""
+      if hasPartialFooter then
+        local answer = e.answer or ""
+        y = y + self:PlaceCard(n, y, {
+          kind = "cancelled",
+          cardStyle = "cancelled",
+          proactive = isProactive,
+          header = cardHeader,
+          text = Window.RenderAnswer(answer),
+          cancelNote = e.cancelFooter,
+          sources = e.sources,
+          meta = stamp(e.t),
+          entry = e,
+          actionLabel = L.COPY,
+          onAction = function() Window:ShowCopy(Window.PlainAnswer(answer)) end,
+        }) + 10
+      else
+        local copy = e.answer or (ns.Personas and ns.Personas.CancelledCopy and ns.Personas:CancelledCopy(false)) or L.CANCELLED
+        y = y + self:PlaceCard(n, y, {
+          kind = "cancelled",
+          cardStyle = "cancelled",
+          proactive = isProactive,
+          header = cardHeader,
+          text = escape(copy),
+          meta = stamp(e.t),
+          entry = e,
+          actionLabel = (not isProactive) and L.RETRY or nil,
+          onAction = (not isProactive) and function() Window:Retry(e, current) end or nil,
+        }) + 10
+      end
+    else
+      local errBody
+      if type(e.errCode) == "string" and e.errCode ~= "" and ns.Personas and ns.Personas.ErrorCopy then
+        local headline, recovery = ns.Personas:ErrorCopy(e.errCode, e.errDetail)
+        errBody = escape(headline) .. "\n|cffffb8b0" .. escape(recovery) .. "|r"
+      else
+        errBody = escape(p.errorIntro or L.SOMETHING_WRONG) .. "\n|cffffb8b0" .. escape(e.answer or L.TRY_AGAIN) .. "|r"
+      end
+      y = y + self:PlaceCard(n, y, {
+        kind = "error",
+        cardStyle = "error",
+        proactive = isProactive,
+        header = cardHeader,
+        text = errBody,
+        meta = stamp(e.t),
+        entry = e,
+        actionLabel = (not isProactive) and L.RETRY or nil,
+        onAction = (not isProactive) and function() Window:Retry(e, current) end or nil,
+      }) + 10
+    end
+  end
+
+  for i = n + 1, #self.bubbles do self.bubbles[i]:Hide() end
+  self.content:SetHeight(max(10, y))
+  if type(self.scroll.bar) == "table" and type(self.scroll.bar.Update) == "function" then pcall(self.scroll.bar.Update) end
+  if not keepScroll then
+    C_Timer.After(0, function()
+      if Window.scroll and Window.scroll.SetVerticalScroll then
+        Window.scroll:SetVerticalScroll(Window.scroll:GetVerticalScrollRange() or 0)
+        if type(Window.scroll.bar) == "table" and type(Window.scroll.bar.Update) == "function" then pcall(Window.scroll.bar.Update) end
+      end
+    end)
+  end
+  self:RefreshContextArea()
+end
+
+function Window:Retry(entry, chatData)
+  if ns.Core.working or ns.Uplink.busy then
+    self:SetStatus(L.WAIT_OTHER)
+    return
+  end
+  for i, m in ipairs(chatData.messages) do
+    if m == entry then table.remove(chatData.messages, i) break end
+  end
+  ns.Core:Ask(entry.shown or entry.question, nil, chatData.id)
+end
+
+function Window:Refresh()
+  if not self.frame or not self.frame:IsShown() then return end
+  if self.collapsed then
+    self:RefreshHUD()
+    self:RefreshStatusBar()
+    return
+  end
+  if self.side and self.side:IsShown() then self:RefreshList() end
+  self:RefreshConversation()
+  self:RefreshStatusBar()
+end
+
+function Window:Submit()
+  local q = self.input and self.input:GetText() or ""
+  if q and q:match("%S") then
+    self.input:SetText("")
+    if self.input.ClearFocus then self.input:ClearFocus() end
+    ns.Core:Ask(q)
+  end
+end
+
+function Window:SetStatus(msg)
+  self:Build()
+  self.statusMessage = msg or ""
+  self:RefreshStatusBar()
+end
+
+function Window:Show()
+  self:Build()
+  if self.collapsed then
+    self.frame:Show()
+    self:Wake(true)
+    return
+  end
+  self.frame:Show()
+  if self.esc then self.esc:Show() end
+  self:Refresh()
+end
+
+function Window:Hide()
+  if not self.frame then return end
+  self.frame:Hide()
+  if self.esc then
+    self.quietEsc = true
+    self.esc:Hide()
+    self.quietEsc = nil
+  end
+  if ns.Bubble and ns.Bubble.Pump then
+    ns.Bubble:Pump()
+  end
+end
+
+function Window:Toggle()
+  self:Build()
+  if self.frame:IsShown() then
+    self:Hide()
+  else
+    self:Show()
+  end
+end
+
+function Window:IsShown()
+  return self.frame and self.frame:IsShown() or false
+end
+
+-- Copy dialog & /ai data -------------------------------------------------------
+
+function Window:ShowCopy(text, heading)
+  local T = ns.Theme
+  if not self.copyFrame then
+    local f = T:CreateDialogShell("ForeverAICompanionCopyFrame", 580, 420, function() f:Hide() end)
+    f:SetPoint("CENTER", 40, -30)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "ForeverAICompanionCopyFrame") end
+
+    local hint = T:CreateText(f, "tiny", T.tokens.label)
+    hint:SetPoint("TOPLEFT", 18, -32)
+    hint:SetText(L.COPY_HINT)
+
+    local inset = CreateFrame("Frame", nil, f, BACKDROP)
+    inset:SetPoint("TOPLEFT", 12, -50)
+    inset:SetPoint("BOTTOMRIGHT", -12, 12)
+    T:CreateWell(inset, "main")
+
+    local scroll = T:CreateScroll(inset, "ForeverAICompanionCopyScroll")
+    local rightPad = T:IsDaylight() and -10 or ((T.used.scroll == "bare") and -10 or -28)
+    scroll:SetPoint("TOPLEFT", 8, -8)
+    scroll:SetPoint("BOTTOMRIGHT", rightPad, 8)
+    local edit = CreateFrame("EditBox", nil, scroll)
+    if edit.SetMultiLine then edit:SetMultiLine(true) end
+    if edit.SetFontObject and (T.fonts.Body or ChatFontNormal) then edit:SetFontObject(T.fonts.Body or ChatFontNormal) end
+    edit:SetWidth(500)
+    if edit.SetAutoFocus then edit:SetAutoFocus(false) end
+    edit:SetScript("OnEscapePressed", function() f:Hide() end)
+    scroll:SetScrollChild(edit)
+    f.edit = edit
+    self.copyFrame = f
+  end
+  local f = self.copyFrame
+  f.title:SetText(heading or L.COPY_ANSWER)
+  f.edit:SetText(text or "")
+  f:Show()
+  if f.edit.SetFocus then f.edit:SetFocus() end
+  if f.edit.HighlightText then f.edit:HighlightText() end
+end
+
+-- Diagnostic snapshot strictly for `/ai data` (never linked in normal window chrome).
+function Window:ShowContext()
+  local ok, snap = pcall(ns.Collect.Snapshot, ns.Collect)
+  local json = ok and ns.Json.Encode(snap) or (L.ERROR .. ": " .. tostring(snap))
+  self:ShowCopy(json, string.format(L.CONTEXT_TITLE, persona().name))
+end
+
+-- Events (combat auto-collapse, health bar, items loaded, open game windows) --
+
+function Window:OnGameWindow()
+  if not (self.frame and self.frame:IsShown() and ns.db) then return end
+  self:RefreshContextArea()
+end
+
+local events = CreateFrame and CreateFrame("Frame")
+if events then
+  for _, e in ipairs({
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED",
+    "GET_ITEM_INFO_RECEIVED",
+    "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+    "TRAINER_SHOW", "TRAINER_CLOSED", "QUEST_DETAIL", "QUEST_COMPLETE", "QUEST_FINISHED",
+    "TAXIMAP_OPENED", "TAXIMAP_CLOSED", "LOOT_OPENED", "LOOT_CLOSED",
+  }) do
+    pcall(events.RegisterEvent, events, e)
+  end
+  if events.RegisterUnitEvent then
+    pcall(events.RegisterUnitEvent, events, "UNIT_HEALTH", "player")
+    pcall(events.RegisterUnitEvent, events, "UNIT_MAXHEALTH", "player")
+  else
+    pcall(events.RegisterEvent, events, "UNIT_HEALTH")
+    pcall(events.RegisterEvent, events, "UNIT_MAXHEALTH")
+  end
+  events:SetScript("OnEvent", function(_, event, arg1)
+    if event == "PLAYER_REGEN_DISABLED" then
+      Window:SetCombat(true)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+      Window:SetCombat(false)
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+      if arg1 == nil or arg1 == "player" then Window:UpdateHealth() end
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+      if not Window.waitingItems or Window.itemRefreshQueued then return end
+      Window.itemRefreshQueued = true
+      C_Timer.After(0.3, function()
+        Window.itemRefreshQueued = nil
+        Window.waitingItems = nil
+        if Window:IsShown() then Window:RefreshConversation(true) end
+      end)
+    elseif event == "PLAYER_TARGET_CHANGED" then
+      Window:OnGameWindow()
+    else
+      C_Timer.After(0, function() pcall(Window.OnGameWindow, Window) end)
+    end
+  end)
+end

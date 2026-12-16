@@ -1,0 +1,640 @@
+// Comprehensive fengari Lua tests for Track 6 (#41):
+//   - ui/Theme.lua (dual-theme seam, semver major==1, blizzard override + OwnFonts + ButtonFrameTemplate,
+//     API.For(addonName), zero RegisterPlugin, hardware-event ReloadUI prompt)
+//   - Chats.lua (legacy proactive chat consolidation into per-character Field Notes, milestone headers,
+//     hiding raw PROACTIVE_Q_* prompts in Field Notes UI)
+//   - ui/Bubble.lua (queue +N badge, combat hold & resume pump, DaylightUI-presence IsVisible() anchoring)
+//   - ui/Button.lua (b.icon/border/background, 24x24 drawer badge bounds, DataText registration)
+//   - ui/Window.lua (single frame tree Window <-> Compact HUD, TOP* HUD anchors, Sleep click-through,
+//     combat auto-collapse + secret-safe health StatusBar, flat Tinker menu / MenuUtil / API.Menu,
+//     escapeStandIn Alt+Z guard, RichText hook, Context Pills, <=3 Chips, Consulted Drawer, neutral ink)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ADDON_NAME } from '../src/config.js';
+import { runLua } from './helpers.js';
+
+const UI_FILES = [
+  'Locale.lua',
+  'Json.lua',
+  'Collect.lua',
+  'Uplink.lua',
+  'Voice.lua',
+  'transport/DownlinkCodec.lua',
+  'transport/Live.lua',
+  'Chats.lua',
+  'Personas.lua',
+  'ui/Theme.lua',
+  'ui/Window.lua',
+  'ui/Bubble.lua',
+  'ui/Button.lua',
+  'Probe.lua',
+  'Core.lua',
+  'ui/Options.lua',
+];
+
+const LUA_PRELUDE = `
+  local function newMockRegion(kind, name, parent, tpl)
+    local r = {
+      kind = kind,
+      name = name,
+      parent = parent,
+      tpl = tpl,
+      shown = true,
+      visibleOverride = nil,
+      mouseEnabled = true,
+      points = {},
+      w = 0,
+      h = 0,
+      alpha = 1,
+      scripts = {},
+      events = {},
+      textValue = nil,
+      textColor = nil,
+      vertexColor = nil,
+      color = nil,
+      rotation = 0,
+      masks = {},
+      children = {},
+      level = (parent and parent.level or 0) + 1,
+      strata = "MEDIUM",
+    }
+    if parent and parent.children then
+      parent.children[#parent.children + 1] = r
+    end
+    local methods = {
+      SetPoint = function(self, p, rel, rp, x, y)
+        self.points[#self.points + 1] = { p = p, rel = rel, rp = rp, x = x, y = y }
+        self.anchored = true
+      end,
+      GetPoint = function(self, idx)
+        local pt = self.points[idx or 1]
+        if pt then return pt.p, pt.rel, pt.rp, pt.x or 0, pt.y or 0 end
+        return "CENTER", UIParent, "CENTER", 0, 0
+      end,
+      ClearAllPoints = function(self) self.points = {} end,
+      SetAllPoints = function(self) self.anchored = true end,
+      SetSize = function(self, w, h) self.w, self.h = w, h end,
+      SetWidth = function(self, w) self.w = w end,
+      SetHeight = function(self, h) self.h = h end,
+      GetWidth = function(self) return self.w > 0 and self.w or 460 end,
+      GetHeight = function(self) return self.h > 0 and self.h or 400 end,
+      GetLeft = function(self) return rawget(self, "leftVal") end,
+      GetRight = function(self) return rawget(self, "rightVal") end,
+      GetTop = function(self) return rawget(self, "topVal") end,
+      GetBottom = function(self) return rawget(self, "bottomVal") end,
+      GetCenter = function(self) return rawget(self, "cx"), rawget(self, "cy") end,
+      GetEffectiveScale = function(self) return rawget(self, "effScale") or 1 end,
+      Show = function(self)
+        self.shown = true
+        if self.scripts.OnShow then self.scripts.OnShow(self) end
+      end,
+      Hide = function(self)
+        self.shown = false
+        if self.scripts.OnHide then self.scripts.OnHide(self) end
+      end,
+      IsShown = function(self) return self.shown == true end,
+      IsVisible = function(self)
+        local ov = rawget(self, "visibleOverride")
+        if ov ~= nil then return ov end
+        return self.shown == true
+      end,
+      SetShown = function(self, v)
+        if v then self:Show() else self:Hide() end
+      end,
+      EnableMouse = function(self, v) self.mouseEnabled = (v ~= false) end,
+      IsMouseEnabled = function(self) return self.mouseEnabled ~= false end,
+      SetParent = function(self, p) self.parent = p end,
+      GetParent = function(self) return self.parent end,
+      GetChildren = function(self)
+        local t = self.children or {}
+        return (table.unpack or unpack)(t)
+      end,
+      GetName = function(self) return self.name end,
+      SetFrameStrata = function(self, s) self.strata = s end,
+      SetFrameLevel = function(self, lv) self.level = lv end,
+      GetFrameLevel = function(self) return self.level or 1 end,
+      SetText = function(self, txt) self.textValue = txt end,
+      GetText = function(self) return self.textValue or "" end,
+      SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
+      SetColorTexture = function(self, r, g, b, a) self.color = { r, g, b, a } end,
+      SetVertexColor = function(self, r, g, b, a) self.vertexColor = { r, g, b, a } end,
+      SetTexture = function(self, tex) self.texture = tex end,
+      SetRotation = function(self, ang) self.rotation = ang end,
+      SetAlpha = function(self, a) self.alpha = a end,
+      GetAlpha = function(self) return self.alpha end,
+      GetStringWidth = function(self) return #(self.textValue or "") * 6 end,
+      GetUnboundedStringWidth = function(self) return #(self.textValue or "") * 6 end,
+      GetStringHeight = function(self) return 18 end,
+      GetVerticalScrollRange = function() return 0 end,
+      GetVerticalScroll = function(self) return self.vscroll or 0 end,
+      SetVerticalScroll = function(self, v) self.vscroll = v end,
+      SetScrollChild = function(self, c) self.scrollChild = c end,
+      SetScript = function(self, ev, fn) self.scripts[ev] = fn end,
+      GetScript = function(self, ev) return self.scripts[ev] end,
+      HookScript = function(self, ev, fn)
+        local prev = self.scripts[ev]
+        self.scripts[ev] = function(...) if prev then prev(...) end fn(...) end
+      end,
+      CreateTexture = function(self)
+        local t = newMockRegion("Texture", nil, self)
+        TEXTURES[#TEXTURES + 1] = t
+        return t
+      end,
+      CreateFontString = function(self)
+        return newMockRegion("FontString", nil, self)
+      end,
+      CreateMaskTexture = function(self)
+        local m = newMockRegion("Mask", nil, self)
+        return m
+      end,
+      AddMaskTexture = function(self, m)
+        self.masks[#self.masks + 1] = m
+      end,
+      SetFontObject = function(self, fo) self.fontObject = fo end,
+      SetFont = function(self, f, sz, fl) self.fontArgs = { f, sz, fl } end,
+      GetFont = function(self) return "Fonts\\\\FRIZQT__.TTF", 12, "" end,
+      SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end,
+      SetValue = function(self, v) self.val = v end,
+      Click = function(self, btn)
+        if self.scripts.OnClick then self.scripts.OnClick(self, btn or "LeftButton") end
+      end,
+      RegisterEvent = function(self, ev)
+        self.events[ev] = true
+      end,
+      UnregisterEvent = function(self, ev)
+        self.events[ev] = nil
+      end,
+      RegisterUnitEvent = function(self, ev)
+        self.events[ev] = true
+      end,
+    }
+    local noop = function() end
+    return setmetatable(r, {
+      __index = function(t, k)
+        if methods[k] then return methods[k] end
+        return noop
+      end,
+    })
+  end
+
+  TEXTURES = {}
+  FRAMES = {}
+  CreateFrame = function(kind, name, parent, tpl)
+    local f = newMockRegion(kind, name, parent, tpl)
+    if tpl == "ButtonFrameTemplate" and MOCK_BUTTON_FRAME_TPL then
+      f.CloseButton = newMockRegion("Button", nil, f)
+      f.Inset = newMockRegion("Frame", nil, f)
+      local pt = newMockRegion("Texture", nil, f)
+      f.GetPortrait = function() return pt end
+      f.TitleText = newMockRegion("FontString", nil, f)
+    end
+    FRAMES[#FRAMES + 1] = f
+    if name then _G[name] = f end
+    return f
+  end
+  CreateFont = function(name)
+    local fo = newMockRegion("Font", name)
+    _G[name] = fo
+    return fo
+  end
+  GameFontNormal = newMockRegion("Font")
+  GameFontNormalLarge = newMockRegion("Font")
+  GameFontHighlight = newMockRegion("Font")
+  GameFontHighlightSmall = newMockRegion("Font")
+  GameFontDisableSmall = newMockRegion("Font")
+  ChatFontNormal = newMockRegion("Font")
+  UIParent = newMockRegion("Frame", "UIParent"); UIParent.w = 1280; UIParent.h = 720
+  Minimap = newMockRegion("Frame", "Minimap", UIParent); Minimap.w = 140; Minimap.h = 140; Minimap.cx = 1200; Minimap.cy = 640
+  BackdropTemplateMixin = {}
+  NOW = 100
+  GetTime = function() return NOW end
+  time = function() return 1700000000 end
+  date = os.date
+  GetLocale = function() return LOCALE or "enUS" end
+  INCOMBAT = false
+  InCombatLockdown = function() return INCOMBAT end
+  UnitAffectingCombat = function() return INCOMBAT end
+  UnitName = function(u) return u == "target" and "Hogger" or "Sharp" end
+  UnitExists = function(u) return u == "player" or u == "target" end
+  UnitCanAttack = function() return true end
+  UnitLevel = function() return 33 end
+  UnitClass = function() return "Hunter", "HUNTER" end
+  UnitRace = function() return "Dwarf" end
+  UnitFactionGroup = function() return "Alliance" end
+  GetRealmName = function() return "Forever" end
+  strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+  print = function() end
+  SlashCmdList = {}
+  UISpecialFrames = {}
+  RELOADS = 0
+  ReloadUI = function() RELOADS = RELOADS + 1 end
+  C_Timer = {
+    timers = {},
+    After = function(sec, fn)
+      C_Timer.timers[#C_Timer.timers + 1] = { sec = sec, fn = fn }
+    end,
+    NewTicker = function() end,
+  }
+  C_Item = {
+    GetItemInfo = function(id)
+      if id == 19019 then return "Thunderfury, Blessed Blade of the Windseeker", "|cffff8000|Hitem:19019::::::::60:::::|h[Thunderfury, Blessed Blade of the Windseeker]|h|r" end
+      return nil
+    end,
+    RequestLoadItemDataByID = function() end,
+  }
+  EasyMenu = function() error("EasyMenu removed in 1.60.1 and must NEVER be called") end
+  SetPortraitToTexture = function() error("SetPortraitToTexture removed in 1.60.1 and must NEVER be called") end
+
+  function FIRE(ev, ...)
+    for _, f in ipairs(FRAMES) do
+      if f.scripts.OnEvent and (not f.events or f.events[ev] or ev == "ADDON_LOADED" or ev == "PLAYER_LOGIN") then
+        f.scripts.OnEvent(f, ev, ...)
+      end
+    end
+  end
+`;
+
+test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard override + OwnFonts, major==2 fallback, ReloadUI prompt', () => {
+  // 1. No DaylightUI loaded -> all want modes resolve to blizzard, HasDaylight == false.
+  const noDui = runLua(`
+    ns.db = { ui = { theme = "daylight" } }
+    local mode = ns.Theme:Init(true)
+    RESULT = table.concat({
+      mode,
+      tostring(ns.Theme:HasDaylight()),
+      tostring(ns.Theme:IsDaylight()),
+      tostring(ns.Theme:ProtectFonts()),
+    }, "|")
+  `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  assert.equal(noDui, 'blizzard|false|false|false');
+
+  // 2. Unsupported DaylightUI major == 2 -> falls back cleanly to blizzard without calling API.For.
+  const v2 = runLua(`
+    local forCalls = 0
+    DaylightUI = { API = { major = 2, minor = 0, For = function() forCalls = forCalls + 1; return {} end } }
+    ns.db = { ui = { theme = "auto" } }
+    local mode = ns.Theme:Init(true)
+    RESULT = table.concat({ mode, tostring(ns.Theme:HasDaylight()), tostring(forCalls) }, "|")
+  `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  assert.equal(v2, 'blizzard|false|0');
+
+  // 3. DaylightUI major == 1 in auto mode: API.For(ADDON_NAME), zero RegisterPlugin, Skins shell, API.Menu.
+  const duiAuto = runLua(`
+    FOR_ARGS = {}
+    REGISTER_PLUGIN_CALLS = 0
+    MENU_CALLS = 0
+    local ownFontCalls = 0
+    local me = {
+      OwnFonts = function() ownFontCalls = ownFontCalls + 1 end,
+      RegisterPlugin = function() REGISTER_PLUGIN_CALLS = REGISTER_PLUGIN_CALLS + 1 end,
+      RegisterMover = function() return true end,
+      AddDataText = function() return true end,
+      On = function() end,
+    }
+    DaylightUI = {
+      RegisterPlugin = function() REGISTER_PLUGIN_CALLS = REGISTER_PLUGIN_CALLS + 1 end,
+      API = {
+        major = 1, minor = 2, LINE = 2,
+        For = function(name) FOR_ARGS[#FOR_ARGS + 1] = name; return me end,
+        Colors = function() return { TEXT = { 0.9, 0.9, 0.9 }, LABEL = { 0.7, 0.7, 0.7 }, VALUE = { 1, 1, 1 } } end,
+        Accent = function() return 0.9, 0.7, 0.2 end,
+        CardColors = function() return { card = { 0.1, 0.1, 0.1, 1 }, cardEdge = { 0.2, 0.2, 0.2, 1 } } end,
+        MotionOn = function() return true end,
+        Skin = function(f) f.skinned = true end,
+        PaintAccent = function() end,
+        Text = function(p) return p:CreateFontString() end,
+        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b:SetText(lbl); return b end,
+        Close = function(p, fn) local b = CreateFrame("Button", nil, p); if fn then b:SetScript("OnClick", fn) end return b end,
+        Menu = function() MENU_CALLS = MENU_CALLS + 1 end,
+        Rule = function(p) return p:CreateTexture() end,
+        Font = function() return "Fonts\\\\Custom.ttf" end,
+        Grip = function(p) return CreateFrame("Button", nil, p) end,
+        Chip = function(p, lbl) local c = CreateFrame("Button", nil, p); c.text = p:CreateFontString(); c.text:SetText(lbl); return c end,
+        ProgressBar = function(p) return CreateFrame("StatusBar", nil, p) end,
+        BarAccent = function() end,
+      }
+    }
+    ns.db = { ui = { theme = "auto" } }
+    local mode = ns.Theme:Init(true)
+    local shell = ns.Theme:CreateWindowShell("TestWin", 600, 400, function() end)
+    local usedMenu = ns.Theme:OpenMenu(shell, "Tinker", { { key = "a", label = "A" } }, function() end)
+    local _, needsReloadSame = ns.Theme:SetWantMode("daylight")
+    local _, needsReloadDiff = ns.Theme:SetWantMode("blizzard")
+    local prompt = ns.Theme:PromptReload("blizzard")
+    local reloadsBeforeClick = RELOADS
+    prompt.reloadBtn:Click()
+    RESULT = table.concat({
+      mode,
+      FOR_ARGS[1] or "",
+      tostring(REGISTER_PLUGIN_CALLS),
+      tostring(ownFontCalls),
+      tostring(shell.shellType),
+      tostring(usedMenu),
+      tostring(MENU_CALLS),
+      tostring(needsReloadSame),
+      tostring(needsReloadDiff),
+      tostring(ns.Theme:NeedsReload()),
+      tostring(prompt:IsShown()),
+      tostring(reloadsBeforeClick),
+      tostring(RELOADS),
+    }, "|")
+  `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  assert.equal(duiAuto, `daylight|${ADDON_NAME}|0|0|DaylightUI.API.Skin|DaylightUI.API.Menu|1|false|true|true|false|0|1`);
+
+  // 4. DaylightUI present + WantMode == "blizzard": Blizzard chrome + HasDaylight() == true + OwnFonts called.
+  const blizzOver = runLua(`
+    MOCK_BUTTON_FRAME_TPL = true
+    local ownFontArgs = {}
+    local me = {
+      OwnFonts = function(...) ownFontArgs = { ... } end,
+      RegisterPlugin = function() error("never call RegisterPlugin") end,
+    }
+    DaylightUI = {
+      API = {
+        major = 1, minor = 2,
+        For = function() return me end,
+        Colors = function() return {} end,
+        Accent = function() return 1, 0.8, 0 end,
+        CardColors = function() return {} end,
+      }
+    }
+    ns.db = { ui = { theme = "blizzard" } }
+    local mode = ns.Theme:Init(true)
+    local shell = ns.Theme:CreateWindowShell("BlizzWin", 600, 400, function() end)
+    RESULT = table.concat({
+      mode,
+      tostring(ns.Theme:HasDaylight()),
+      tostring(ns.Theme:IsDaylight()),
+      tostring(shell.shellType),
+      tostring(#ownFontArgs >= 4),
+    }, "|")
+  `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  assert.equal(blizzOver, 'blizzard|true|false|ButtonFrameTemplate|true');
+});
+
+test('Chats.lua consolidates legacy proactive chats into per-character Field Notes and hides PROACTIVE_Q_*', () => {
+  const out = runLua(`
+    ns.db = {
+      currentChat = "old1",
+      chats = {
+        { id = "regular", title = "Dungeon Plan", created = 100, updated = 200, messages = { { id = "q1", question = "Deadmines?", status = "done", answer = "Bring potions", t = 200 } } },
+        { id = "old1", title = "Level 10", proactive = true, created = 150, updated = 150, messages = { { id = "p1", question = "We've hit level 10! Any training?", status = "done", answer = "Visit your trainer.", proactive = { kind = "level", key = "level:10" }, t = 150 } } },
+        { id = "old2", title = "Elwynn", proactive = true, created = 160, updated = 160, messages = { { id = "p2", question = "We've entered Elwynn Forest at level 10.", status = "done", answer = "Watch out for Hogger.", t = 160 } } },
+      }
+    }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    local all = ns.Chats:All()
+    local fn = ns.Chats:FieldNotes(nil, false)
+    ns.Chats:Select(fn.id)
+    ns.Window:Show()
+    local bubbleCount = 0
+    for i, b in ipairs(ns.Window.bubbles) do
+      if b:IsShown() then bubbleCount = bubbleCount + 1 end
+    end
+    local h1 = ns.Window.bubbles[1].who.textValue or ""
+    local h2 = ns.Window.bubbles[2].who.textValue or ""
+    RESULT = table.concat({
+      tostring(#all),
+      tostring(all[1].id == fn.id),
+      tostring(fn.pinned),
+      tostring(fn.charKey),
+      tostring(#fn.messages),
+      tostring(bubbleCount),
+      h1,
+      h2,
+    }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, '2|true|true|Sharp-Forever|2|2|Reached Level 10|Entered Elwynn Forest');
+});
+
+test('Bubble.lua queues with +N badge, holds during combat, and anchors by DaylightUI presence + IsVisible()', () => {
+  const out = runLua(`
+    DaylightUI = {
+      API = {
+        major = 1, minor = 2,
+        For = function() return { OwnFonts = function() end, On = function() end, RegisterMover = function() return true end, AddDataText = function() return true end } end,
+        Colors = function() return {} end,
+        Accent = function() return 1, 0.8, 0 end,
+        CardColors = function() return {} end,
+        GetFrame = function(name)
+          if name == "infopanel" then return INFO_PANEL end
+          if name == "buffs" then return BUFFS_ROW end
+          return nil
+        end,
+      }
+    }
+    INFO_PANEL = CreateFrame("Frame"); INFO_PANEL.leftVal = 980; INFO_PANEL.topVal = 700; INFO_PANEL.shown = true
+    BUFFS_ROW = CreateFrame("Frame"); BUFFS_ROW.leftVal = 700; BUFFS_ROW.rightVal = 970; BUFFS_ROW.bottomVal = 660; BUFFS_ROW.shown = true
+
+    -- Blizzard theme override with DaylightUI still installed!
+    ns.db = { ui = { theme = "blizzard", sound = false } }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Button:Init()
+    local btn = ns.Button.frame
+
+    -- Case A: Minimap launcher visible -> anchors to launcher
+    btn:SetParent(Minimap); btn.visibleOverride = true
+    local aLauncher = ns.Bubble:Place(ns.Bubble:BuildCard())
+
+    -- Case B: Drawer hides Minimap button (visibleOverride=false, parent!=Minimap), DataText slot visible
+    local fakeDrawer = CreateFrame("Frame", nil, UIParent)
+    btn:SetParent(fakeDrawer); btn.visibleOverride = false
+    ns.Button.dataSlot = CreateFrame("Frame", nil, UIParent); ns.Button.dataSlot.visibleOverride = true
+    local aDataText = ns.Bubble:Place(ns.Bubble:BuildCard())
+
+    -- Case C: No DataText slot visible -> falls below buffs row beside infopanel even in Blizzard Theme Mode
+    ns.Button.dataSlot.visibleOverride = false
+    local aInfopanel = ns.Bubble:Place(ns.Bubble:BuildCard())
+
+    -- Case D: Infopanel hidden -> top-center fallback
+    INFO_PANEL.shown = false
+    local aFallback = ns.Bubble:Place(ns.Bubble:BuildCard())
+
+    -- Queue +N badge & Dismiss advance
+    ns.Bubble:Show({ status = "done", answer = "First answer" }, { id = "c1" })
+    ns.Bubble:Show({ status = "done", answer = "Second answer" }, { id = "c1" })
+    local shown1 = ns.Bubble.frame:IsShown()
+    local badge1 = ns.Bubble.frame.badge:GetText()
+    ns.Bubble:Dismiss()
+    for _, t in ipairs(C_Timer.timers) do t.fn() end
+    C_Timer.timers = {}
+    local body2 = ns.Bubble.frame.body:GetText()
+    local badge2 = ns.Bubble.frame.badge:GetText()
+
+    -- Combat hold & resume pump
+    INCOMBAT = true
+    FIRE("PLAYER_REGEN_DISABLED")
+    local hiddenInCombat = not ns.Bubble.frame:IsShown()
+    ns.Bubble:Show({ status = "done", answer = "Combat queued" }, { id = "c1" })
+    local stillHeld = not ns.Bubble.frame:IsShown()
+    INCOMBAT = false
+    FIRE("PLAYER_REGEN_ENABLED")
+    local resumedBody = ns.Bubble.frame:IsShown() and ns.Bubble.frame.body:GetText() or ""
+
+    RESULT = table.concat({
+      aLauncher, aDataText, aInfopanel, aFallback,
+      tostring(shown1), badge1, body2, badge2,
+      tostring(hiddenInCombat), tostring(stillHeld), resumedBody,
+    }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'launcher|datatext|infopanel:buffs|top-center|true|+1|Second answer||true|true|Second answer');
+});
+
+test('Button.lua exposes b.icon/border/background, clips badge inside 24x24 drawer, and registers DataText', () => {
+  const out = runLua(`
+    DATA_TEXT_KEY = nil
+    DaylightUI = {
+      API = {
+        major = 1, minor = 2,
+        For = function() return {
+          OwnFonts = function() end, On = function() end, RegisterMover = function() return true end,
+          AddDataText = function(k, def) DATA_TEXT_KEY = k; DATA_TEXT_DEF = def; return true end,
+        } end,
+        Colors = function() return {} end,
+        Accent = function() return 1, 0.8, 0 end,
+        CardColors = function() return {} end,
+      }
+    }
+    ns.db = { chats = { { id = "c1", unread = true, messages = {} } } }
+    ns.Personas:Set("rizzik")
+    ns.Button:Init()
+    local b = ns.Button.frame
+    local exposed = tostring(type(b.icon) == "table" and type(b.border) == "table" and type(b.background) == "table")
+    local badgeOut = tostring(ns.Button.badge:GetWidth()) .. "x" .. tostring(ns.Button.badge:GetHeight())
+    local drawer = CreateFrame("Frame", nil, UIParent)
+    ns.Button.hopUntil = 999
+    b:SetParent(drawer)
+    ns.Button:SyncDrawerLayout()
+    local badgeIn = tostring(ns.Button.badge:GetWidth()) .. "x" .. tostring(ns.Button.badge:GetHeight())
+    local pt, _, _, px, py = ns.Button.badge:GetPoint(1)
+    local drawerState = tostring(ns.Button:IsInDrawer()) .. ":" .. tostring(ns.Button.gadgetFrame:IsShown()) .. ":" .. tostring(ns.Button.hopUntil == nil) .. ":" .. tostring(px) .. "," .. tostring(py)
+    RESULT = table.concat({ exposed, badgeOut, badgeIn, drawerState, tostring(DATA_TEXT_KEY), tostring(ns.Button.dataTextRegistered) }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'true|15x15|12x12|true:false:true:0,0|companion|true');
+});
+
+test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, Tinker menu, RichText hook, and live turn UX', () => {
+  const out = runLua(`
+    MENU_OWNER = nil
+    MenuUtil = {
+      CreateContextMenu = function(owner, builder)
+        MENU_OWNER = owner
+        local root = { titles = {}, buttons = {} }
+        root.CreateTitle = function(_, t) root.titles[#root.titles + 1] = t end
+        root.CreateButton = function(_, lbl, fn) root.buttons[#root.buttons + 1] = { lbl = lbl, fn = fn } end
+        builder(owner, root)
+        BUILT_MENU = root
+      end
+    }
+    ns.db = { prefs = { thoughts = true } }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local f = ns.Window.frame
+
+    -- 1. Escape stand-in respects UIParent:IsShown() (Alt+Z safe)
+    UIParent.shown = false
+    ns.Window.esc:Hide()
+    local stayedOpenOnAltZ = ns.Window:IsShown()
+    UIParent.shown = true
+    ns.Window.esc:Hide()
+    local closedOnEsc = not ns.Window:IsShown()
+
+    -- 2. Open again and test live turn UX (Cue, Thought Whisper, Consulted Drawer, RichText hook, neutral ink)
+    ns.Window:Show()
+    local chat = ns.Chats:Current()
+    local entry1 = {
+      id = "req1", question = "Where is my ring?", t = 1700000000, status = "pending",
+      cue = "web_search", cueArg = "WoW Forever", thought = "Checking vendor stock...",
+    }
+    ns.Chats:AddMessage(chat, entry1)
+    ns.Window:RefreshConversation()
+    local b2 = ns.Window.bubbles[2]
+    local cueColor = b2.cue.textColor
+    local pAcc = ns.Personas:Current().colors.accent
+    local cueIsNeutralInk = not (math.abs(cueColor[1] - pAcc[1]) < 0.01 and math.abs(cueColor[2] - pAcc[2]) < 0.01)
+    local thoughtShown = b2.whisper:IsShown() and b2.whisper.textValue == "Checking vendor stock..."
+
+    -- Finish entry1 with sources & test RichText hook
+    ns.RichText = {
+      Format = function(s) return "RICH:" .. tostring(s) end,
+      Plain = function(s) return "PLAIN:" .. tostring(s) end,
+    }
+    entry1.status = "done"
+    entry1.answer = "Buy {{item:19019|Thunderfury}}"
+    entry1.sources = { "Web: foreverdb.net", "Forever Almanac", "Noted: Need Fire Resist" }
+    ns.Window:RefreshConversation()
+    local richRendered = ns.Window.bubbles[2].text:GetText()
+    local plainFallback = ns.Window.PlainAnswer("Test")
+    ns.Window.bubbles[2].drawer:Click()
+    local drawerExpanded = ns.Window.bubbles[2].drawerText:IsShown() and ns.Window.bubbles[2].drawerText:GetText()
+
+    -- Pills display-only and <= 3 Chips
+    local pillMouseOff = ns.Window.pills[1] and not ns.Window.pills[1]:IsMouseEnabled()
+    local visibleChips = 0
+    for _, ch in ipairs(ns.Window.chips or {}) do
+      if ch:IsShown() then visibleChips = visibleChips + 1 end
+    end
+
+    -- 3. Collapse -> Compact HUD, verify TOP* anchors & Sleep click-through except portrait
+    ns.Window:Collapse()
+    local hudSize = tostring(f:GetWidth()) .. "x" .. tostring(f:GetHeight())
+    local ptCue = f.hudCue:GetPoint(1)
+    local ptLine = f.hudLine:GetPoint(1)
+    ns.Window:Sleep()
+    local sleepMouse = tostring(f:IsMouseEnabled()) .. ":" .. tostring(f.portraitBtn:IsMouseEnabled())
+    ns.Window:Wake(true)
+    local wakeMouse = tostring(f:IsMouseEnabled())
+    ns.Window:Expand()
+
+    -- 4. Combat auto-collapse + secret-safe health StatusBar + restore
+    local function secret(n)
+      return setmetatable({ raw = n }, {
+        __add = function() error("secret math") end,
+        __sub = function() error("secret math") end,
+        __lt  = function() error("secret cmp") end,
+      })
+    end
+    issecretvalue = function(v) return type(v) == "table" and rawget(v, "raw") ~= nil end
+    UnitHealth = function() return secret(420) end
+    UnitHealthMax = function() return secret(1000) end
+    INCOMBAT = true
+    FIRE("PLAYER_REGEN_DISABLED")
+    FIRE("UNIT_HEALTH", "player")
+    local combatState = tostring(ns.Window:IsCollapsed()) .. ":" .. tostring(f.health:IsShown()) .. ":" .. tostring(f.composer:IsShown()) .. ":" .. tostring(f.health.val.raw) .. "/" .. tostring(f.health.maxV.raw)
+    INCOMBAT = false
+    FIRE("PLAYER_REGEN_ENABLED")
+    local postCombatCollapsed = ns.Window:IsCollapsed()
+
+    -- 5. Flat Tinker... gear menu uses MenuUtil (zero EasyMenu)
+    local menuKind = ns.Window:OpenTinker(f.tinkerBtn)
+    local hasTinkerEntries = BUILT_MENU and #BUILT_MENU.buttons >= 8
+
+    RESULT = table.concat({
+      tostring(stayedOpenOnAltZ),
+      tostring(closedOnEsc),
+      tostring(cueIsNeutralInk),
+      tostring(thoughtShown),
+      richRendered,
+      plainFallback,
+      tostring(drawerExpanded ~= false),
+      tostring(pillMouseOff),
+      tostring(visibleChips <= 3 and visibleChips > 0),
+      hudSize,
+      tostring(ptCue),
+      tostring(ptLine),
+      sleepMouse,
+      wakeMouse,
+      combatState,
+      tostring(postCombatCollapsed),
+      menuKind,
+      tostring(hasTinkerEntries),
+    }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(
+    out,
+    'true|true|true|true|RICH:Buy {{item:19019|Thunderfury}}|PLAIN:Test|true|true|true|400x118|TOPLEFT|TOPLEFT|false:true|true|true:true:false:420/1000|false|MenuUtil|true',
+  );
+});

@@ -27,6 +27,137 @@ local function titleFrom(text)
 end
 Chats.TitleFrom = titleFrom
 
+function Chats.CharKey()
+  return (UnitName and UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+end
+
+function Chats.MilestoneHeader(entry)
+  if type(entry) ~= "table" then return L.MILESTONE_NOTE end
+  if type(entry.milestone) == "string" and entry.milestone ~= "" then
+    return entry.milestone
+  end
+  local key = type(entry.proactive) == "table" and entry.proactive.key or nil
+  if type(key) == "string" then
+    local lvl = key:match("^level:(%d+)$")
+    if lvl then return string.format(L.MILESTONE_LEVEL, tonumber(lvl)) end
+    local z = key:match("^zone:(.+)$")
+    if z then return string.format(L.MILESTONE_ZONE, z) end
+    local d = key:match("^dungeon:(.+)$")
+    if d then return string.format(L.MILESTONE_DUNGEON, d) end
+    local pNew = key:match("^profession:(.+):new$")
+    if pNew then return string.format(L.MILESTONE_PROFESSION_NEW, pNew) end
+    local pName, pRank = key:match("^profession:(.+):(%d+)$")
+    if pName and pRank then return string.format(L.MILESTONE_PROFESSION, pName, tonumber(pRank)) end
+    local tLvl = key:match("^talents:(%d+)$")
+    if tLvl then return string.format(L.MILESTONE_TALENTS_LEVEL, tonumber(tLvl)) end
+  end
+  local q = tostring(entry.question or "")
+  local qLvl = q:match("^We've hit level (%d+)") or q:match("^Llegamos al nivel (%d+)") or q:match("^Wir haben Stufe (%d+)")
+  if qLvl then return string.format(L.MILESTONE_LEVEL, tonumber(qLvl)) end
+  local qPlace = q:match("^We've entered (.-) at level %d+")
+    or q:match("^Entramos en (.-) con nivel %d+")
+    or q:match("^Wir haben (.-) auf Stufe %d+")
+  if qPlace and qPlace ~= "" then
+    if q:find("boss") or q:find("jefes") or q:find("Bosse") then
+      return string.format(L.MILESTONE_DUNGEON, qPlace)
+    end
+    return string.format(L.MILESTONE_ZONE, qPlace)
+  end
+  local qProf, qRank = q:match("^My (.-) skill just reached (%d+)")
+  if not qProf then qProf, qRank = q:match("^Mi habilidad de (.-) acaba de llegar a (%d+)") end
+  if not qProf then qProf, qRank = q:match("^Meine Fertigkeit (.-) hat gerade (%d+)") end
+  if qProf and qRank then return string.format(L.MILESTONE_PROFESSION, qProf, tonumber(qRank)) end
+  local qLearned = q:match("^I just learned ([^%.]+)")
+    or q:match("^Acabo de aprender ([^%.]+)")
+    or q:match("^Ich habe gerade ([^%.]+) gelernt")
+  if qLearned and qLearned ~= "" then return string.format(L.MILESTONE_PROFESSION_NEW, qLearned) end
+  local qPts = q:match("^I have (%d+) unspent talent")
+    or q:match("^Tengo (%d+) punto")
+    or q:match("^Ich habe (%d+) nicht verteilte")
+  if qPts then
+    local n = tonumber(qPts) or 1
+    return n == 1 and L.MILESTONE_TALENTS_ONE or string.format(L.MILESTONE_TALENTS_MANY, n)
+  end
+  return L.MILESTONE_NOTE
+end
+
+-- Single pinned per-character Field Notes chat for proactive tips.
+function Chats:FieldNotes(charKey, create)
+  local key = charKey or self.CharKey()
+  local chats = ns.db and ns.db.chats or {}
+  for _, chat in ipairs(chats) do
+    if chat.fieldNotes and chat.charKey == key then
+      chat.title = L.FIELD_NOTES
+      chat.pinned = true
+      chat.proactive = true
+      chat.renamed = true
+      return chat
+    end
+  end
+  if create == false then return nil end
+  local chat = {
+    id = "fn:" .. key,
+    title = L.FIELD_NOTES,
+    fieldNotes = true,
+    pinned = true,
+    proactive = true,
+    charKey = key,
+    renamed = true,
+    created = time(),
+    updated = time(),
+    messages = {},
+  }
+  table.insert(ns.db.chats, chat)
+  while #ns.db.chats > self.MAX_CHATS do
+    if not self:DropOldest(chat.id) then break end
+  end
+  return chat
+end
+
+-- Consolidates legacy one-chat-per-tip proactive chats into Field Notes.
+function Chats:MigrateProactiveChats()
+  local chats = ns.db and ns.db.chats
+  if type(chats) ~= "table" then return 0 end
+  local legacy = {}
+  for _, chat in ipairs(chats) do
+    if chat.proactive and not chat.fieldNotes then
+      legacy[#legacy + 1] = chat
+    end
+  end
+  if #legacy == 0 then return 0 end
+
+  local touched, count = {}, 0
+  local defaultKey = self.CharKey()
+  for _, old in ipairs(legacy) do
+    local msgs = type(old.messages) == "table" and old.messages or {}
+    if #msgs > 0 or ns.db.currentChat == old.id then
+      local fn = self:FieldNotes(old.charKey or defaultKey, true)
+      touched[fn] = true
+      for _, m in ipairs(msgs) do
+        m.proactive = m.proactive or { kind = "legacy" }
+        m.milestone = m.milestone or self.MilestoneHeader(m)
+        fn.messages[#fn.messages + 1] = m
+        fn.updated = math.max(fn.updated or 0, m.t or old.updated or time())
+        count = count + 1
+      end
+      if old.unread then fn.unread = true end
+      if ns.db.currentChat == old.id then
+        ns.db.currentChat = fn.id
+      end
+    end
+    for i = #chats, 1, -1 do
+      if chats[i] == old then table.remove(chats, i) break end
+    end
+  end
+  for fn in pairs(touched) do
+    table.sort(fn.messages, function(a, b) return (a.t or 0) < (b.t or 0) end)
+    while #fn.messages > self.MAX_MESSAGES do
+      table.remove(fn.messages, 1)
+    end
+  end
+  return count
+end
+
 function Chats:Init()
   local db = ns.db
   db.chats = db.chats or {}
@@ -41,7 +172,10 @@ function Chats:Init()
     })
   end
   db.history = nil
-  if not self:Get(db.currentChat) then
+  self:MigrateProactiveChats()
+  local cur = self:Get(db.currentChat)
+  local curKey = self.CharKey()
+  if not cur or (cur.fieldNotes and cur.charKey and cur.charKey ~= curKey) then
     local all = self:All()
     db.currentChat = all[1] and all[1].id or nil
   end
@@ -54,11 +188,22 @@ function Chats:Get(id)
   end
 end
 
--- Most recently used first.
+-- Most recently used first, with the current character's Field Notes pinned at top.
 function Chats:All()
+  local curKey = self.CharKey()
+  local pinned
   local list = {}
-  for _, chat in ipairs(ns.db.chats) do list[#list + 1] = chat end
+  for _, chat in ipairs(ns.db.chats) do
+    if chat.fieldNotes then
+      if not chat.charKey or chat.charKey == curKey then
+        pinned = chat
+      end
+    else
+      list[#list + 1] = chat
+    end
+  end
   table.sort(list, function(a, b) return (a.updated or 0) > (b.updated or 0) end)
+  if pinned then table.insert(list, 1, pinned) end
   return list
 end
 
@@ -74,19 +219,22 @@ local function hasPending(chat)
   return false
 end
 
--- Drops the oldest chat that is safe to lose: a past proactive tip first, then
--- any other chat that is not waiting for an answer. `keepId` and the open chat
--- are never dropped (a tip's chat is not the open one, see NewProactive).
+-- Drops the oldest non-pinned chat that is safe to lose: a legacy proactive
+-- chat first, then any other non-pinned chat that is not waiting for an answer.
 function Chats:DropOldest(keepId)
   local victim
   for _, chat in ipairs(ns.db.chats) do
-    if chat.id ~= keepId and chat.id ~= ns.db.currentChat and chat.proactive and not hasPending(chat) then
+    if chat.id ~= keepId and chat.id ~= ns.db.currentChat and not chat.fieldNotes and not chat.pinned and chat.proactive and not hasPending(chat) then
       victim = chat
       break
     end
   end
   if not victim then
-    local all = self:All()
+    local all = {}
+    for _, chat in ipairs(ns.db.chats) do
+      if not chat.fieldNotes and not chat.pinned then all[#all + 1] = chat end
+    end
+    table.sort(all, function(a, b) return (a.updated or 0) > (b.updated or 0) end)
     for i = #all, 1, -1 do
       local chat = all[i]
       if chat.id ~= keepId and chat.id ~= ns.db.currentChat and not hasPending(chat) then victim = chat break end
@@ -100,7 +248,7 @@ end
 -- Opens a new empty chat (reuses the current one if it is still empty).
 function Chats:New()
   local current = self:Get(ns.db.currentChat)
-  if current and #current.messages == 0 and not current.proactive then return current end
+  if current and #current.messages == 0 and not current.proactive and not current.fieldNotes then return current end
   local chat = { id = newId(), title = self.DEFAULT_TITLE, created = time(), updated = time(), messages = {} }
   table.insert(ns.db.chats, chat)
   ns.db.currentChat = chat.id
@@ -110,20 +258,9 @@ function Chats:New()
   return chat
 end
 
--- A fresh chat for one proactive tip. It does not become the open chat, so the
--- player's conversation stays put, and a later reply only carries this tip.
-function Chats:NewProactive(question)
-  local title = titleFrom(question or "")
-  if title == "" then title = L.PROACTIVE_CHAT end
-  local chat = {
-    id = newId(), title = title, created = time(), updated = time(),
-    messages = {}, proactive = true, renamed = true,
-  }
-  table.insert(ns.db.chats, chat)
-  while #ns.db.chats > self.MAX_CHATS do
-    if not self:DropOldest(chat.id) then break end
-  end
-  return chat
+-- Compatibility alias: routes proactive tips into the per-character Field Notes chat.
+function Chats:NewProactive(_)
+  return self:FieldNotes(nil, true)
 end
 
 -- Removes a message by request id (a tip that failed or was dropped).
@@ -132,8 +269,8 @@ function Chats:RemoveEntry(id)
     for i, m in ipairs(chat.messages) do
       if m.id == id then
         table.remove(chat.messages, i)
-        -- A tip that never got an answer should not leave an empty chat behind.
-        if chat.proactive and #chat.messages == 0 and chat.id ~= ns.db.currentChat then
+        -- A non-pinned tip chat that never got an answer should not leave an empty chat behind.
+        if chat.proactive and not chat.fieldNotes and #chat.messages == 0 and chat.id ~= ns.db.currentChat then
           self:Delete(chat.id)
         end
         return true

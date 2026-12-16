@@ -140,7 +140,7 @@ const PRELUDE_DRIVE = `
   end
 `;
 
-const FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Core.lua'];
+const FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Core.lua'];
 
 // Renders a DUMP() like the screen would show it (UIParent: 768 units = 1440 px)
 // and decodes it with the companion's decoder.
@@ -184,6 +184,8 @@ test('asking shows a thin strip (no screenshot, UI untouched) that decodes', () 
   assert.equal(req.question, 'test');
   assert.equal(req.context.quests.length, 30);
   assert.equal(req.prefs.thoughts, true, 'outgoing Uplink request defaults prefs.thoughts = true');
+  assert.equal(req.prefs.replyLength, 'balanced', 'outgoing Uplink request defaults prefs.replyLength = balanced');
+  assert.equal(req.prefs.retention, 'sources', 'outgoing Uplink request defaults prefs.retention = sources');
   assert.ok(stripPx <= 60, `strip is ${stripPx}px tall`);
 });
 
@@ -262,7 +264,7 @@ test('/ia probar-canales runs every probe, undoes it and reports through the str
     RUN_TIMERS(25)
     UNTIL_STRIP()
     RESULT = start .. "#" .. before .. "#" .. DUMP() .. "#" .. table.concat(CALLS, ",") .. "#" .. tostring(LoggingChat())
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE + probeApis);
   const [startDump, callsBeforeAnswer, dump, calls, loggingAfter] = out.split('#');
   const start = decodeDump(startDump).req;
@@ -294,7 +296,7 @@ test('/ia probe gives up when the app never starts recording', () => {
     ns.Probe:Run()
     for _, t in ipairs(TIMERS) do if t.d == 60 then t.fn() end end
     RESULT = tostring(ns.Probe.running) .. "#" .. STATUS
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [running, status] = out.split('#');
   assert.equal(running, 'false');
@@ -345,7 +347,7 @@ test('chats: each chat keeps its own history, answers land in the right chat', (
     RESULT = migrated.title .. "|" .. #migrated.messages .. "#" .. dumpA1 .. "#" .. dumpB1 .. "#" .. dumpA2
       .. "#" .. a.title .. "|" .. tostring(a.messages[1].answer) .. "|" .. tostring(b.messages[1].answer) .. "|" .. bUnread
       .. "#" .. table.concat(titles, ",")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [migrated, dA1, dB1, dA2, summary, titles] = out.split('#');
   assert.equal(migrated, 'Previous conversation|1');
@@ -406,7 +408,7 @@ test('floating button: opens the chats, new chat, unread badge, drag, hide', () 
     local hidden = tostring(b.shown) .. "," .. tostring(ns.db.button.shown)
 
     RESULT = table.concat({ shownAtStart, openedByClick, closedBySecondClick, newChat, badge, thinking, saved, hidden }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [shownAtStart, opened, closed, newChat, badge, thinking, saved, hidden] = out.split('#');
   assert.equal(shownAtStart, 'true');
@@ -419,18 +421,19 @@ test('floating button: opens the chats, new chat, unread badge, drag, hide', () 
   assert.equal(hidden, 'false,false');
 });
 
-test('window: welcome suggestions, bubbles, copy, retry, font size and sidebar', () => {
+test('window: quick-ask chips (<=3), bubbles, copy, retry, font size and sidebar', () => {
   const out = runLua(`
     START()
     ns.Personas:Set("fizzi")
     ns.UI:Show()
     local ui = ns.UI
-    ui:Refresh() -- the real game fires OnShow
+    ui:Refresh()
     local welcomeShown = tostring(ui.welcome and ui.welcome.shown)
-    local chips = #ui.welcome.chips
+    local visibleChips = 0
+    for _, c in ipairs(ui.chips) do if c.shown then visibleChips = visibleChips + 1 end end
 
-    -- A suggestion asks right away.
-    ui.welcome.chips[1].scripts.OnClick(ui.welcome.chips[1])
+    -- A Quick-Ask Chip asks right away.
+    ui.chips[1].scripts.OnClick(ui.chips[1])
     RUN_FRAMES(200)
     local current = ns.Chats:Current()
     local asked = current.messages[1].question
@@ -456,12 +459,12 @@ test('window: welcome suggestions, bubbles, copy, retry, font size and sidebar',
     ui:SetSidebar(false)
     local sidebar = tostring(ui.side.shown) .. "," .. tostring(ns.db.ui.sidebar)
 
-    RESULT = table.concat({ welcomeShown, chips, asked, shownBubbles, copyOpen, retried, size, sidebar }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+    RESULT = table.concat({ welcomeShown, visibleChips, asked, shownBubbles, copyOpen, retried, size, sidebar }, "#")
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [welcome, chips, asked, bubbles, copyOpen, retried, size, sidebar] = out.split('#');
   assert.equal(welcome, 'true', 'empty chat shows the welcome screen');
-  assert.equal(chips, '6');
+  assert.equal(chips, '3', 'shows at most 3 Quick-Ask Chips');
   assert.equal(asked, 'Which dungeon should I run now?');
   assert.equal(bubbles, '2', 'one bubble for the question, one for the answer');
   assert.equal(copyOpen, 'true');
@@ -470,7 +473,7 @@ test('window: welcome suggestions, bubbles, copy, retry, font size and sidebar',
   assert.equal(sidebar, 'false,false');
 });
 
-test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes everything', () => {
+test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes identity touches', () => {
   const out = runLua(`
     UnitFactionGroup = function() return "Horde" end
     START()
@@ -483,12 +486,12 @@ test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes ev
     local back = tostring(ui.chooser.back.shown)           -- nothing chosen yet: no way back
     local suggested = ns.Personas:Suggested().id
 
-    -- Pick Rizzik: window goes gold, welcome uses his texts, button shows him.
+    -- Pick Rizzik: identity token updates, welcome uses his texts, button shows him.
     local rizzikCard = ui.chooser.cards[2]
     rizzikCard.pick.scripts.OnClick(rizzikCard.pick)
     local chosen = ns.Personas:Current().id .. "," .. tostring(ns.Personas:Chosen())
     local afterPick = tostring(ui.chooser.shown) .. "," .. tostring(ui.welcome.shown)
-    local accent = string.format("%.2f", ui.COLORS.accent[1])
+    local accent = string.format("%.2f", ns.Theme.tokens.persona[1])
     local hello = ui.welcome.hello.textValue or ""
 
     -- The question carries the assistant so the app uses its personality.
@@ -496,18 +499,18 @@ test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes ev
     local pending = ""
     for i = 1, 200 do
       RUN_FRAMES(1)
-      for _, b in ipairs(ui.bubbles) do if b.shown and b.pending then pending = b.text.textValue or "" end end
+      for _, b in ipairs(ui.bubbles) do if b.shown and b.pending then pending = b.cue.textValue or "" end end
     end
 
-    -- Header click opens the chooser again; switching back to Fizzi recolors.
+    -- Header click opens the chooser again; switching back to Fizzi updates identity token.
     ui:ShowChooser()
     local reopened = tostring(ui.chooser.shown) .. "," .. tostring(ui.chooser.back.shown)
     ui.chooser.cards[1].pick.scripts.OnClick(ui.chooser.cards[1].pick)
-    local accent2 = string.format("%.2f", ui.COLORS.accent[1])
+    local accent2 = string.format("%.2f", ns.Theme.tokens.persona[1])
 
     RESULT = table.concat({ chooserShown, welcomeHidden, cards, back, suggested, chosen, afterPick,
       accent, hello, pending, reopened, accent2, ns.Personas:Current().id }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI.replace('GetStringHeight" then return function() return 10 end end',
     'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end') + PRELUDE_DRIVE);
   const [chooser, welcomeHidden, cards, back, suggested, chosen, afterPick, accent, hello, pending, reopened, accent2, final] = out.split('#');
@@ -518,11 +521,11 @@ test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes ev
   assert.equal(suggested, 'rizzik', 'Horde characters get the goblin suggested');
   assert.equal(chosen, 'rizzik,true');
   assert.equal(afterPick, 'false,true', 'after choosing, the welcome screen appears');
-  assert.equal(accent, '0.80', 'Horde red accent for Rizzik');
+  assert.equal(accent, '0.80', 'Horde red identity touch for Rizzik');
   assert.match(hello, /deal/);
   assert.match(pending, /fine print|profits|contacts|transmitter|deal/, 'thinking phrases are Rizzik\'s');
   assert.equal(reopened, 'true,true', 'the chooser can be reopened, now with a way back');
-  assert.equal(accent2, '0.25', 'switching to Fizzi recolors the window');
+  assert.equal(accent2, '0.25', 'switching to Fizzi updates identity touch');
   assert.equal(final, 'fizzi');
 });
 
@@ -558,7 +561,7 @@ test('every texture of the window is anchored (no invisible backgrounds)', () =>
       if t.parent ~= ns.Uplink.grid and not rawget(t, "anchored") then missing[#missing + 1] = i end
     end
     RESULT = #missing .. "/" .. #TEXTURES
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [missing, total] = out.split('/').map(Number);
   assert.ok(total > 20, `expected many textures, got ${total}`);
@@ -574,7 +577,7 @@ test('notification card: preview, click opens the chat, fades away', () => {
     ns.Chats:New()                            -- and another chat is open
     local id = chatA.messages[1].id
     ns.Core:ApplyReply({ id = id, ok = true, text = "Ve a Gnomeregan con tu grupo, es la mejor opción para tu nivel." })
-    local card = ns.Notify.cards[1]
+    local card = ns.Notify.frame
     local shown = tostring(card.shown)
     local body = card.body.textValue or ""
     local hop = tostring(ns.Button.hopUntil ~= nil)
@@ -589,14 +592,14 @@ test('notification card: preview, click opens the chat, fades away', () => {
     local chatB = ns.Chats:Current()
     ns.Chats:New()
     ns.Core:ApplyReply({ id = chatB.messages[#chatB.messages].id, ok = false, text = "Error: sin conexión" })
-    local card2 = ns.Notify.cards[1].shown and ns.Notify.cards[1] or ns.Notify.cards[2]
+    local card2 = ns.Notify.frame
     local before = tostring(card2.shown)
-    NOW = NOW + 11
+    NOW = NOW + 17
     RUN_FRAMES(2)
     local after = tostring(card2.shown)
 
     RESULT = table.concat({ shown, hop, badge, opened, before, after }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [shown, hop, badge, opened, before, after] = out.split('#');
   assert.equal(shown, 'true', 'a card appears when the answer lands in a chat you are not viewing');
@@ -623,7 +626,7 @@ test('portraits: race icon atlas when the game has it, icon files or the gadget 
     GetFileIDFromPath = function() return nil end
     local c = P.PortraitName(fresh("rizzik"))
     RESULT = a .. "#" .. b .. "#" .. c
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'],
+  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [a, b, c] = out.split('#');
   assert.equal(a, 'atlas raceicon128-goblin-male|atlas raceicon128-gnome-female');
@@ -633,7 +636,7 @@ test('portraits: race icon atlas when the game has it, icon files or the gadget 
 
 // --- Languages ---------------------------------------------------------------
 // GetLocale() picks the texts: esES / esMX -> Spanish, anything else -> English.
-const ALL_FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Probe.lua', 'Core.lua'];
+const ALL_FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Probe.lua', 'Core.lua'];
 const RECORD_TEXT = FAKE_UI.replace('GetStringHeight" then return function() return 10 end end',
   'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end');
 const inLocale = (locale) => `LOCALE = ${JSON.stringify(locale)}\n` + RECORD_TEXT + PRELUDE_DRIVE;
@@ -662,7 +665,7 @@ for (const { locale, code, title, hello, hint, chip, chooserTitle, pick, role, f
       -- Then the welcome screen of an empty chat.
       local w = ui.welcome
       RESULT = table.concat({ ns.L.code, chooser, picks, role, full, ui.title.textValue, w.hello.textValue,
-        w.hint.textValue, ns.L.SUGGESTIONS[1], ui.placeholder.textValue, ns.L.WINDOW_TITLE }, "#")
+        w.hint.textValue, ui.chips[1].text.textValue, ui.placeholder.textValue, ui.frame.titleFS.textValue }, "#")
     `, {}, ALL_FILES, inLocale(locale));
     const [gotCode, chooser, picks, gotRole, full, gotTitle, gotHello, gotHint, gotChip, placeholder, windowTitle] = out.split('#');
     assert.equal(gotCode, code);
@@ -676,7 +679,7 @@ for (const { locale, code, title, hello, hint, chip, chooserTitle, pick, role, f
     assert.equal(gotHint, hint);
     assert.equal(gotChip, chip);
     assert.match(placeholder, code === 'en' ? /^Ask Fizzi/ : /^Pregúntale algo a Fizzi/);
-    assert.equal(windowTitle, 'Forever AI Companion Next');
+    assert.equal(windowTitle, code === 'en' ? 'Fizzi Sparkwrench' : 'Fizzi Chispatuerca');
   });
 }
 
@@ -797,11 +800,11 @@ test('chat header shows whether the app is open, ready, why not, and tooltip det
     NOW = NOW + 16; epoch = epoch + 16
     ns.UI:RefreshStatusBar()
     states[#states + 1] = ns.Live:AppState()               -- closed after grace
-    local closedText = ns.UI.channel.textValue
+    local closedText = ns.UI.channel.textValue .. ":" .. tostring(ns.UI.statusBanner.shown)
     pushStatus("ready")
-    local readyText = ns.UI.channel.textValue
+    local readyText = tostring(ns.UI.channel.textValue) .. ":" .. tostring(ns.UI.statusBanner.shown)
     pushStatus("need-login")
-    local loginText = ns.UI.channel.textValue
+    local loginText = ns.UI.channel.textValue .. ":" .. tostring(ns.UI.statusBanner.shown)
     pushStatus("problem", "API key expired")
     local tipTitle, tipText = ns.UI:AppStatusHelp()
     pushStatus("ready")
@@ -817,9 +820,9 @@ test('chat header shows whether the app is open, ready, why not, and tooltip det
   `, {}, ALL_FILES, RECORD_TEXT + PRELUDE_DRIVE);
   const [states, closedText, readyText, loginText, problemTip, restartTip] = out.split('#');
   assert.equal(states, 'checking,closed,ready,need-login,problem,ready,stuck,closed,restart');
-  assert.match(closedText, /\|cffff6060Forever AI Companion Next is closed/);
-  assert.match(readyText, /Fizzi .* invisible link|Fizzi .* on-screen strip/);
-  assert.match(loginText, /sign in/);
+  assert.match(closedText, /Forever AI Companion Next is closed.*:true$/);
+  assert.equal(readyText, ':false', 'healthy status banner is hidden behind the subtle green online dot');
+  assert.match(loginText, /sign in.*:true$/);
   assert.match(problemTip, /API key expired/);
   assert.match(restartTip, /All 2,000 slots used\. Restart WoW\./);
 });
@@ -905,14 +908,14 @@ test('a proactive tip lost through the voice is removed and does not give the vo
     ns.Core:Ask("We've hit level 12.", { proactive = { kind = "level", key = "level:12" } }, nil, nil, { silent = true })
     UNTIL_IDLE()
     local tip
-    for _, c in ipairs(ns.db.chats) do if c.proactive then tip = c.messages[1] end end
+    for _, c in ipairs(ns.db.chats) do if c.fieldNotes then tip = c.messages[1] end end
     local via = tostring(tip.viaVoice)
     -- No strip resend for a tip, and no answer ever comes back.
     tip.t = time() - 9; ns.Core:HasPending(); UNTIL_IDLE()
     local resent = tostring(tip.resent)
     tip.t = time() - 151; ns.Core:HasPending()
     local left = 0
-    for _, c in ipairs(ns.db.chats) do if c.proactive then left = left + #c.messages end end
+    for _, c in ipairs(ns.db.chats) do if c.fieldNotes then left = left + #c.messages end end
     RESULT = table.concat({ via, resent, left, tostring(ns.Voice.broken) }, "#")
   `, {}, ALL_FILES, VOICE_ON);
   assert.equal(out, 'true#nil#0#nil', 'sent by voice, not resent, removed, and the voice is still trusted');
@@ -933,7 +936,7 @@ const IN_COMBAT = RECORD_TEXT + PRELUDE_DRIVE + `
   end
 `;
 
-test('in combat you can ask, and the window warns you to watch the game (and flashes when you get hit)', () => {
+test('in combat the window auto-collapses to Compact HUD with combat-hold cue and health StatusBar', () => {
   const out = runLua(`
     START()
     ns.Personas:Set("fizzi")
@@ -943,58 +946,68 @@ test('in combat you can ask, and the window warns you to watch the game (and fla
     local id = ns.Core:Ask("¿Qué hago con este mob?")
     local chat = ns.Chats:Current()
     local asked = id and chat.messages[#chat.messages].status or "blocked"
-    local C = ns.Combat
-    local bar = tostring(C.bar.shown) .. ":" .. tostring(C.text.textValue)
-    FIRE("UNIT_COMBAT", "target", "WOUND", "", 50)       -- someone else hit: nothing
-    local other = tostring(C.hitAt)
-    FIRE("UNIT_COMBAT", "player", "WOUND", "", 200)      -- the player is hit
-    C:Fade(0.1)
-    local hit = string.format("%.2f", C.glow.alpha) .. ":" .. tostring(C.text.textValue) .. ":" .. tostring(C.hpText.textValue)
-    NOW = NOW + 5; C:Fade(0.1)                            -- a few seconds later
-    local calm = tostring(C.text.textValue)
+    local f = ns.UI.frame
+    f.health.SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end
+    f.health.SetValue = function(self, v) self.val = v end
+    FIRE("UNIT_HEALTH", "player")
+    local inCombatState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composer.shown) .. ":" .. tostring(f.health.val) .. ":" .. tostring(f.health.maxV)
     INCOMBAT = false
     FIRE("PLAYER_REGEN_ENABLED")
-    RESULT = table.concat({ asked, bar, other, hit, calm, tostring(C.bar.shown) }, "#")
+    local afterState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composer.shown)
+    RESULT = table.concat({ asked, inCombatState, afterState }, "#")
   `, {}, ALL_FILES, IN_COMBAT);
-  const [asked, bar, other, hit, calm, after] = out.split('#');
+  const [asked, inCombatState, afterState] = out.split('#');
   assert.equal(asked, 'pending', 'the question is sent in combat');
-  assert.equal(bar, 'true:In combat: keep an eye on the game');
-  assert.equal(other, 'nil', 'only hits on the player count');
-  assert.match(hit, /^0\.34:.*You're being hit! Watch the game.*:80%$/, 'the edges glow (discreetly); the health shows');
-  assert.equal(calm, 'In combat: keep an eye on the game');
-  assert.equal(after, 'false', 'the bar goes away after combat');
+  assert.equal(inCombatState, 'true:true:false:800:1000', 'auto-collapses to Compact HUD and swaps composer for health StatusBar');
+  assert.equal(afterState, 'false:false:true', 'auto-expands back after combat');
 });
 
-test('in combat, with the game hiding health from addons: the warning still works, without errors', () => {
+test('in combat with secret health values: StatusBar receives raw secret numbers with zero arithmetic errors', () => {
   const out = runLua(`
-    issecretvalue = function(v) return type(v) == "number" end   -- like the game in combat
+    local function secret(n)
+      return setmetatable({ raw = n }, {
+        __add = function() error("secret arithmetic!") end,
+        __sub = function() error("secret arithmetic!") end,
+        __mul = function() error("secret arithmetic!") end,
+        __div = function() error("secret arithmetic!") end,
+        __lt  = function() error("secret comparison!") end,
+        __le  = function() error("secret comparison!") end,
+      })
+    end
+    issecretvalue = function(v) return type(v) == "table" and rawget(v, "raw") ~= nil end
+    UnitHealth = function() return secret(650) end
+    UnitHealthMax = function() return secret(1000) end
     START()
     ns.UI:Show()
+    local f = ns.UI.frame
+    f.health.SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end
+    f.health.SetValue = function(self, v) self.val = v end
     INCOMBAT = true
     FIRE("PLAYER_REGEN_DISABLED")
     FIRE("UNIT_HEALTH", "player")
-    FIRE("UNIT_COMBAT", "player", "WOUND", "", 120)   -- what WoW Forever sends: the amount hidden
-    ns.Combat:Fade(0.1)
-    RESULT = tostring(ns.Combat.bar.shown) .. "#" .. tostring(ns.Combat.text.textValue) .. "#" .. string.format("%.2f", ns.Combat.glow.alpha)
-  `, {}, ALL_FILES, 'LOCALE = "esES"\n' + IN_COMBAT);
-  const [shown, text, flash] = out.split('#');
+    local cue = f.hudCue.textValue or ""
+    RESULT = tostring(ns.UI:IsCollapsed()) .. "#" .. tostring(f.health.shown) .. "#" .. tostring(f.health.val.raw) .. "#" .. tostring(f.health.maxV.raw) .. "#" .. cue
+  `, {}, ALL_FILES, 'LOCALE = "enUS"\n' + IN_COMBAT);
+  const [collapsed, shown, val, maxV, cue] = out.split('#');
+  assert.equal(collapsed, 'true');
   assert.equal(shown, 'true');
-  assert.match(text, /¡Te están golpeando! Mira el juego\|r$/);
-  assert.equal(flash, '0.34', 'the hit is seen even with its amount hidden');
+  assert.equal(val, '650');
+  assert.equal(maxV, '1000');
+  assert.match(cue, /hold my tips/i);
 });
 
-test('the "thinking" bubble is big enough for every phrase it cycles through', () => {
+test('the "thinking" card is big enough for every Activity Cue phrase it cycles through', () => {
   const out = runLua(`
     START()
     ns.Personas:Set("rizzik")
     ns.Core:Ask("What now?")
     local b = ns.UI.bubbles[2]
-    local textW = b.box.w - 20
+    local textW = b.box.w - 36
     local worst = 0
     for _, phrase in ipairs(ns.Personas:Current().thinking) do
-      b.text.w = textW
-      b.text.textValue = phrase .. "..."
-      worst = math.max(worst, b.text:GetStringHeight() + 16 - b.box.h)
+      b.cue.w = textW
+      b.cue.textValue = phrase .. "..."
+      worst = math.max(worst, b.cue:GetStringHeight() + 18 - b.box.h)
     end
     RESULT = tostring(b.pending) .. "#" .. worst .. "#" .. textW
   `, {}, ALL_FILES, RECORD_TEXT.replace(
@@ -1063,40 +1076,22 @@ test('links in the question bubble keep their color and open the item like in th
   assert.equal(refs, 'item:9999::::/LeftButton', 'clicking opens it like a chat link');
 });
 
-test('each answer shows the tokens it used, and the chat total sits under the text box', () => {
-  const tip = `
-    TIP = {}
-    GameTooltip = { SetOwner = function() TIP = {} end, AddLine = function(_, s) TIP[#TIP + 1] = s end, Show = function() end, Hide = function() end }
-  `;
-  for (const [locale, meta, total, read] of [
-    ['enUS', '  ·  18.2k tokens', 'This chat: 18.2k tokens', 'Read: 18,000 (from the cache: 12,000)'],
-    ['esMX', '  ·  18,2k tokens', 'Este chat: 18,2k tokens', 'Leídos: 18.000 (de la caché: 12.000)'],
-  ]) {
-    const out = runLua(`
-      START()
-      ns.Personas:Set("fizzi")
-      ns.UI:Show()
-      ns.Core:Ask("primera")
-      RUN_FRAMES(200)
-      local chat = ns.Chats:Current()
-      ns.Core:ApplyReply({ id = chat.messages[1].id, ok = true, text = "uno", tokens = { i = 18000, c = 12000, o = 234 } })
-      ns.Core:Ask("segunda")
-      RUN_FRAMES(200)
-      ns.Core:ApplyReply({ id = chat.messages[2].id, ok = true, text = "dos" })
-      ns.UI:Refresh()
-      local b = ns.UI.bubbles[2]
-      b.metaHover.scripts.OnEnter(b.metaHover)
-      local tip1 = table.concat(TIP, "|")
-      -- (the fake UI answers unknown fields with a function: "no table" means unset)
-      local older = type(rawget(ns.UI.bubbles[4].metaHover, "tokens")) ~= "table" and not ns.UI.bubbles[4].meta.textValue:find("tokens")
-      RESULT = table.concat({ b.meta.textValue:gsub("^%d+:%d+", ""), ns.UI.usage.textValue, tip1, tostring(older) }, "#")
-    `, { locale }, ALL_FILES, `LOCALE = ${JSON.stringify(locale)}\n` + tip + RECORD_TEXT + PRELUDE_DRIVE);
-    const [m, t, tipText, older] = out.split('#');
-    assert.equal(m, meta, `${locale}: time · tokens under the answer`);
-    assert.equal(t, total, `${locale}: the whole chat under the text box`);
-    assert.match(tipText, new RegExp(read.replace(/[().]/g, '\\$&')));
-    assert.equal(older, 'true', 'answers from apps that send no tokens show no count');
-  }
+test('dev chrome token counts are removed from the Companion Window UI', () => {
+  const out = runLua(`
+    START()
+    ns.Personas:Set("fizzi")
+    ns.UI:Show()
+    ns.Core:Ask("primera")
+    RUN_FRAMES(200)
+    local chat = ns.Chats:Current()
+    ns.Core:ApplyReply({ id = chat.messages[1].id, ok = true, text = "uno", tokens = { i = 18000, c = 12000, o = 234 } })
+    ns.UI:Refresh()
+    local b = ns.UI.bubbles[2]
+    RESULT = tostring(ns.UI.usage) .. "#" .. tostring(b.meta.textValue or "")
+  `, {}, ALL_FILES, RECORD_TEXT + PRELUDE_DRIVE);
+  const [usage, meta] = out.split('#');
+  assert.equal(usage, 'nil', 'chat token footer removed');
+  assert.doesNotMatch(meta, /tokens/i, 'message token counts removed from UI');
 });
 
 test('items in the AI answer become links only when the id really is that item', () => {
@@ -1123,35 +1118,31 @@ test('items in the AI answer become links only when the id really is that item',
   assert.equal(plain, 'Usa [anillo del alba], no [Hacha], y [Capa]. 5|5');
 });
 
-test('a new chat suggests questions about the game window that is open (vendor, auction house...)', () => {
+test('Quick-Ask Chips prioritize open game window suggestions (<=3)', () => {
   const out = runLua(`
     START()
     ns.Personas:Set("fizzi")
     ns.UI:Show()
     ns.UI:Refresh()
-    local w = ns.UI.welcome
-    local before = w.chips[1].label.textValue
+    local before = ns.UI.chips[1].text.textValue
     -- The player talks to a vendor.
     ns.Collect.open.merchant = true
     ns.UI:OnGameWindow()
-    local title, first, last = w.context.textValue, w.chips[1].label.textValue, w.chips[5].label.textValue
-    w.chips[1].scripts.OnClick(w.chips[1])
+    local count = 0
+    for _, c in ipairs(ns.UI.chips) do if c.shown then count = count + 1 end end
+    local first = ns.UI.chips[1].text.textValue
+    ns.UI.chips[1].scripts.OnClick(ns.UI.chips[1])
     local asked = ns.Chats:Get(ns.db.currentChat).messages[1].question
-    -- With a conversation going, opening the auction house changes nothing.
-    ns.Collect.open.merchant = nil
-    ns.Collect.open.auction = true
-    ns.UI:OnGameWindow()
-    RESULT = table.concat({ before, title, first, last, asked, tostring(w:IsShown()) }, "#")
+    RESULT = table.concat({ before, count, first, asked, tostring(ns.UI.welcome:IsShown()) }, "#")
   `, {}, ALL_FILES, inLocale('esMX'));
-  const [before, title, first, last, asked, welcomeShown] = out.split('#');
+  const [before, count, first, asked, welcomeShown] = out.split('#');
   assert.equal(before, '¿Qué mazmorra me conviene hacer ahora?');
-  assert.match(title, /vendedor abierto/);
+  assert.equal(count, '3', 'caps Quick-Ask Chips at 3');
   assert.equal(first, '¿Qué me conviene comprarle a este vendedor?');
-  assert.equal(last, '¿Qué mazmorra me conviene hacer ahora?', 'then the usual ones');
   assert.equal(asked, first, 'clicking asks it');
   assert.equal(welcomeShown, 'false');
 });
-test('a proactive tip goes out silently by the voice to its own chat, and a tip the app drops leaves no trace', () => {
+test('a proactive tip goes out silently by the voice to Field Notes, and a tip the app drops leaves no trace', () => {
   const files = [...ALL_FILES.slice(0, -1), 'ZoneLevels.lua', 'Proactive.lua', 'Core.lua'];
   const out = runLua(`
     START()
@@ -1177,23 +1168,23 @@ test('a proactive tip goes out silently by the voice to its own chat, and a tip 
     for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
     UNTIL_IDLE()
     local tips
-    local proactiveCount = 0
+    local fieldNotesCount = 0
     for _, c in ipairs(ns.db.chats) do
-      if c.proactive then
-        proactiveCount = proactiveCount + 1
-        if c.messages[1] then tips = c end
+      if c.fieldNotes then
+        fieldNotesCount = fieldNotesCount + 1
+        tips = c
       end
     end
     ns.Chats:NewProactive("We entered Westfall")
     local afterSecond = 0
-    for _, c in ipairs(ns.db.chats) do if c.proactive then afterSecond = afterSecond + 1 end end
+    for _, c in ipairs(ns.db.chats) do if c.fieldNotes then afterSecond = afterSecond + 1 end end
     local tip = tips.messages[1]
     RESULT = table.concat({
       settings, tostring(ns.UI:IsShown()), ns.db.currentChat == mine.id and "mine" or "other", #tips.messages, tips.title,
-      tostring(tip.proactive.kind), #mine.messages, table.concat(SPOKEN, "\\1"), tip.id, proactiveCount, afterSecond,
-      waited, tostring(ns.Uplink.grid and ns.Uplink.grid.shown),
+      tostring(tip.proactive.kind), #mine.messages, table.concat(SPOKEN, "\\1"), tip.id, fieldNotesCount, afterSecond,
+      waited, tostring(ns.Uplink.grid and ns.Uplink.grid.shown), tostring(tips.pinned),
     }, "#")
-    -- The app turned it down: the tip disappears without an error or a card.
+    -- The app turned it down: the tip disappears without an error or a card, while Field Notes stays pinned.
     ns.Core.working, ns.Uplink.busy = false, false
     ns.Core:ApplyReply({ id = tip.id, ok = false, text = "", skipped = true })
     TIPS_AFTER = #tips.messages
@@ -1202,16 +1193,17 @@ test('a proactive tip goes out silently by the voice to its own chat, and a tip 
     HAS_VOICE = true
     C_VoiceChat.GetTtsVoices = function() return HAS_VOICE and { { voiceID = 7, name = "${ADDON_NAME}" } } or {} end
   `);
-  const [settings, shown, current, tipCount, title, kind, myCount, spoken, , proactiveCount, afterSecond, waited, strip, after, unread] = out.split('#');
+  const [settings, shown, current, tipCount, title, kind, myCount, spoken, , fieldNotesCount, afterSecond, waited, strip, pinned, after, unread] = out.split('#');
   assert.match(waited, /^0\/1\/(nil|false)$/, 'no voice: the tip waits in the queue and the strip stays hidden');
   assert.notEqual(strip, 'true', 'the strip never shows for a tip');
   assert.equal(settings, 'truefalse');
   assert.notEqual(shown, 'true', 'the window stays closed');
   assert.equal(current, 'mine', 'the open chat is not changed');
   assert.equal(tipCount, '1');
-  assert.match(title, /^We've hit level 12/);
-  assert.equal(proactiveCount, '1');
-  assert.equal(afterSecond, '2', 'the next tip starts another chat');
+  assert.equal(title, 'Field Notes');
+  assert.equal(pinned, 'true');
+  assert.equal(fieldNotesCount, '1');
+  assert.equal(afterSecond, '1', 'all proactive tips consolidate into the single pinned Field Notes chat');
   assert.equal(kind, 'level');
   assert.equal(myCount, '1', 'nothing lands in the player\'s chat');
   const asm = createAssembler();

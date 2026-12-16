@@ -473,7 +473,7 @@ test('watcher.js emits CONTROL(ack) immediately inside enqueue() before earlier 
 
 const LIVE_FILES = [
   'Locale.lua', 'Json.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua',
-  'Chats.lua', 'Personas.lua', 'UI.lua', 'Core.lua',
+  'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
 ];
 
 const LIVE_PRELUDE = `
@@ -978,8 +978,10 @@ test('Live.lua 10x1000 nested paths, overflowGen /reload rollover, WoW-restart f
   assert.equal(afterRestartFallback, 'ready:3:0:2');
 });
 
-test('ForeverAICompanion.toc loads transport/DownlinkCodec.lua and transport/Live.lua cleanly in exact .toc order', () => {
+test('ForeverAICompanion.toc loads ui/*, transport/DownlinkCodec.lua and transport/Live.lua cleanly in exact .toc order', () => {
   const tocText = fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8');
+  assert.match(tocText, /^## OptionalDeps:\s*DaylightUI$/m);
+  assert.match(tocText, /^## Version:\s*1\.13\.1$/m);
   const tocFiles = tocText
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -988,12 +990,23 @@ test('ForeverAICompanion.toc loads transport/DownlinkCodec.lua and transport/Liv
 
   assert.ok(tocFiles.includes('transport/DownlinkCodec.lua'));
   assert.ok(tocFiles.includes('transport/Live.lua'));
-  assert.ok(!tocFiles.includes('DownlinkCodec.lua'));
-  assert.ok(!tocFiles.includes('Live.lua'));
+  assert.ok(tocFiles.includes('ui/Theme.lua'));
+  assert.ok(tocFiles.includes('ui/Window.lua'));
+  assert.ok(tocFiles.includes('ui/Bubble.lua'));
+  assert.ok(tocFiles.includes('ui/Button.lua'));
+  assert.ok(tocFiles.includes('ui/Options.lua'));
+  assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Window.lua'));
+  assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Bubble.lua'));
+  assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Button.lua'));
+  assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Options.lua'));
+  for (const stale of ['DownlinkCodec.lua', 'Live.lua', 'UI.lua', 'Button.lua', 'Notify.lua', 'Options.lua']) {
+    assert.ok(!tocFiles.includes(stale), `stale root .toc entry removed: ${stale}`);
+  }
 
   const out = runLua(`
     assert(ns.DownlinkCodec and ns.DownlinkCodec.FONT_SIZE == 120)
     assert(ns.Live and ns.Live.POOL_SIZE == 10000 and ns.Live.BUCKET_SIZE == 1000)
+    assert(ns.Theme and ns.Window == ns.UI and ns.Bubble == ns.Notify and ns.Button and ns.Options)
     RESULT = "ok"
   `, {}, tocFiles, LIVE_PRELUDE);
   assert.equal(out, 'ok');

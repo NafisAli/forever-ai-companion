@@ -14,6 +14,7 @@ Core.PENDING_TIMEOUT = PENDING_TIMEOUT
 Core.ACP_INACTIVITY_TIMEOUT = ACP_INACTIVITY_TIMEOUT
 Core.CANCEL_FALLBACK_TIMEOUT = CANCEL_FALLBACK_TIMEOUT
 Core.RETENTION_MODES = { sources = true, minimal = true, all = true }
+Core.REPLY_LENGTHS = { short = true, balanced = true, detailed = true }
 
 local function chat(msg)
   print("|cff2ee59dForever AI Next:|r " .. msg)
@@ -51,6 +52,23 @@ function Core:SetRetentionMode(mode)
   end
   ns.db.retention = mode
   return mode
+end
+
+function Core:ReplyLength()
+  local len = ns.db and type(ns.db.prefs) == "table" and ns.db.prefs.replyLength
+  if type(len) == "string" and self.REPLY_LENGTHS[len] then
+    return len
+  end
+  return "balanced"
+end
+
+function Core:SetReplyLength(len)
+  if not ns.db or not self.REPLY_LENGTHS[len] then
+    return self:ReplyLength()
+  end
+  ns.db.prefs = ns.db.prefs or {}
+  ns.db.prefs.replyLength = len
+  return len
 end
 
 function Core:ApplyRetention(entry)
@@ -512,7 +530,7 @@ function Core:Ask(question, extra, chatId, again, opts)
   -- The question belongs to the open chat (or to the given one, for resends).
   -- A tip only goes by the invisible voice, never the strip on screen.
   if silent and not ns.Voice:Available() then return end
-  local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:NewProactive(question)) or ns.Chats:Current()
+  local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:FieldNotes(nil, true)) or ns.Chats:Current()
   local id = again and again.id or string.format("%d%04d", time(), math.random(0, 9999))
   local req = {
     v = 2,
@@ -523,7 +541,11 @@ function Core:Ask(question, extra, chatId, again, opts)
     assistant = ns.Personas:Current().id,
     lang = L.code,                  -- the app writes its error messages in this language
     history = silent and {} or self:RecentTurns(chatData, HISTORY_TURNS_SENT),
-    prefs = { thoughts = self:ThoughtsEnabled() },
+    prefs = {
+      thoughts = self:ThoughtsEnabled(),
+      replyLength = self:ReplyLength(),
+      retention = self:RetentionMode(),
+    },
   }
   for k, v in pairs(extra or {}) do req[k] = v end
 
@@ -536,6 +558,7 @@ function Core:Ask(question, extra, chatId, again, opts)
     pseq = 0,
     t = time(),
     proactive = silent and req.proactive or nil,
+    milestone = silent and ((opts and opts.milestone) or (ns.Chats and ns.Chats.MilestoneHeader and ns.Chats.MilestoneHeader({ question = question, proactive = req.proactive }))) or nil,
   }
   if again then
     entry.phase = "sending"
@@ -930,11 +953,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
   if event == "ADDON_LOADED" and arg1 == ADDON then
     ForeverAICompanionNext_DB = ForeverAICompanionNext_DB or {}
     ns.db = ForeverAICompanionNext_DB
+    if ns.Theme then pcall(ns.Theme.Init, ns.Theme) end
     ns.Chats:Init()
     if ns.Proactive then ns.Proactive:EnsureSettings() end
   elseif event == "PLAYER_LOGIN" then
+    if ns.Theme then pcall(ns.Theme.Init, ns.Theme) end
     ns.Uplink:Init()
     ns.Live:Init()
+    if ns.Bubble then pcall(ns.Bubble.Init, ns.Bubble) end
     if ns.Button then pcall(ns.Button.Init, ns.Button) end
     if ns.Proactive then pcall(ns.Proactive.Init, ns.Proactive) end
     -- Build the strip's textures in the background once the login rush is over.
@@ -972,6 +998,8 @@ local COMMANDS = {
   sound = "sound", sonido = "sound",
   assistant = "assistant", asistente = "assistant",
   proactive = "proactive", proactivo = "proactive",
+  theme = "theme", tema = "theme",
+  hud = "hud",
   help = "help", ayuda = "help",
 }
 Core.COMMANDS = COMMANDS
@@ -995,7 +1023,28 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
   elseif cmd == "inbox" and rest == "" then
     ns.Live:PollNow()
   elseif cmd == "status" and rest == "" then
-    chat(ns.Live:Status())
+    local statusLine = ns.Live:Status()
+    if ns.Theme and ns.Theme.StatusSummary then
+      statusLine = statusLine .. " · " .. ns.Theme:StatusSummary()
+    end
+    chat(statusLine)
+  elseif cmd == "hud" and rest == "" then
+    if ns.Window then
+      if ns.Window:IsCollapsed() then ns.Window:Expand() else ns.Window:Collapse() end
+    end
+  elseif cmd == "theme" then
+    if rest == "" then
+      if ns.Theme then
+        chat(string.format(L.THEME_STATUS, ns.Theme:WantMode(), ns.Theme.mode or "blizzard") .. " · " .. L.THEME_USAGE)
+      end
+    elseif ns.Theme and ns.Theme.MODES[rest] then
+      local _, needsReload = ns.Theme:SetWantMode(rest)
+      if ns.Window and ns.Window.RefreshStatusBar then ns.Window:RefreshStatusBar() end
+      chat(string.format(L.THEME_STATUS, rest, ns.Theme.mode or "blizzard"))
+      if needsReload then ns.Theme:PromptReload(rest) end
+    else
+      chat(L.THEME_USAGE)
+    end
   elseif cmd == "probe" and rest == "" then
     ns.Probe:Run()
   elseif cmd == "voice" and rest == "" then

@@ -142,10 +142,10 @@ function Proactive:Queued(key)
   return false
 end
 
-function Proactive:Enqueue(kind, key, question)
+function Proactive:Enqueue(kind, key, question, milestone)
   if not self:Enabled(kind) or self:Store().seen[key] or self:Queued(key) then return false end
   local queue = self.queue
-  queue[#queue + 1] = { kind = kind, key = key, question = question, at = GetTime() }
+  queue[#queue + 1] = { kind = kind, key = key, question = question, milestone = milestone, at = GetTime() }
   -- Too many: the oldest tip that is not a level-up goes first.
   while #queue > MAX_QUEUE do
     local victim = 1
@@ -176,7 +176,8 @@ function Proactive:OnLevelUp(level)
   level = tonumber(level) or playerLevel()
   local s = ns.db.proactive
   if not self:Enabled("level") or not self.LevelDue(level, s.levelEvery, maxLevel()) then return end
-  self:Enqueue("level", "level:" .. level, string.format(L.PROACTIVE_Q_LEVEL, level))
+  self:Enqueue("level", "level:" .. level, string.format(L.PROACTIVE_Q_LEVEL, level),
+    string.format(L.MILESTONE_LEVEL, level))
 end
 
 -- A new zone that suits the character's level, once they stay in it.
@@ -191,7 +192,8 @@ function Proactive:CheckZone()
   C_Timer.After(ZONE_STAY, function()
     Proactive.verifying[key] = nil
     if zoneName() == name and not (UnitOnTaxi and UnitOnTaxi("player")) then
-      Proactive:Enqueue("zone", key, string.format(L.PROACTIVE_Q_ZONE, name, playerLevel()))
+      Proactive:Enqueue("zone", key, string.format(L.PROACTIVE_Q_ZONE, name, playerLevel()),
+        string.format(L.MILESTONE_ZONE, name))
     end
   end)
 end
@@ -202,7 +204,8 @@ function Proactive:CheckInstance()
   if not inInstance or (kind ~= "party" and kind ~= "raid") or not self:Enabled("dungeon") then return end
   local name = (GetInstanceInfo and (GetInstanceInfo())) or zoneName()
   if not name or name == "" then return end
-  self:Enqueue("dungeon", "dungeon:" .. name, string.format(L.PROACTIVE_Q_DUNGEON, name, playerLevel()))
+  self:Enqueue("dungeon", "dungeon:" .. name, string.format(L.PROACTIVE_Q_DUNGEON, name, playerLevel()),
+    string.format(L.MILESTONE_DUNGEON, name))
 end
 
 local function unspentPoints()
@@ -226,7 +229,8 @@ function Proactive:OnPointsChanged(change)
     local points, level = unspentPoints(), playerLevel()
     local store = Proactive:Store()
     if points > 0 and (not store.talentsAsked or points >= PILE_UP) then
-      if Proactive:Enqueue("talents", "talents:" .. level, string.format(L.PROACTIVE_Q_TALENTS, points, level)) then
+      local milestone = points == 1 and L.MILESTONE_TALENTS_ONE or string.format(L.MILESTONE_TALENTS_MANY, points)
+      if Proactive:Enqueue("talents", "talents:" .. level, string.format(L.PROACTIVE_Q_TALENTS, points, level), milestone) then
         store.talentsAsked = true
       end
     end
@@ -275,14 +279,14 @@ function Proactive:ScanSkills()
         if top and m <= top and not store.seen[key] then
           -- Skills are read again on every skill-up, so a milestone is noted
           -- as soon as it is queued: a tip that expires is not asked later.
-          if first or m < top or self:Enqueue("profession", key, string.format(L.PROACTIVE_Q_PROFESSION, name, rank)) then
+          if first or m < top or self:Enqueue("profession", key, string.format(L.PROACTIVE_Q_PROFESSION, name, rank), string.format(L.MILESTONE_PROFESSION, name, rank)) then
             store.seen[key] = true
           end
         end
       end
     else
       local key = "profession:" .. name .. ":new"
-      if self:Enqueue("profession", key, string.format(L.PROACTIVE_Q_PROFESSION_NEW, name)) then store.seen[key] = true end
+      if self:Enqueue("profession", key, string.format(L.PROACTIVE_Q_PROFESSION_NEW, name), string.format(L.MILESTONE_PROFESSION_NEW, name)) then store.seen[key] = true end
     end
     store.known[name] = true
   end
@@ -361,7 +365,7 @@ function Proactive:Tick()
     return
   end
   if not ready then return end
-  local id = ns.Core:Ask(best.question, { proactive = { kind = best.kind, key = best.key } }, nil, nil, { silent = true })
+  local id = ns.Core:Ask(best.question, { proactive = { kind = best.kind, key = best.key } }, nil, nil, { silent = true, milestone = best.milestone })
   if not id then return end
   for i, item in ipairs(queue) do
     if item == best then table.remove(queue, i) break end
