@@ -35,9 +35,26 @@ function buildFromLua(maxCols = 320) {
   return { json, W, H, cells };
 }
 
+function collectLuaFiles(dir, relPrefix = '') {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name.toLowerCase() === 'slots') continue;
+      const next = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      out.push(...collectLuaFiles(path.join(dir, entry.name), next));
+    } else if (entry.isFile() && entry.name.endsWith('.lua')) {
+      out.push(relPrefix ? `${relPrefix}/${entry.name}` : entry.name);
+    }
+  }
+  return out;
+}
+
 test('every addon Lua file compiles', () => {
-  for (const f of fs.readdirSync(ADDON_SRC).filter((n) => n.endsWith('.lua'))) {
-    assert.equal(luaSyntaxError(fs.readFileSync(path.join(ADDON_SRC, f), 'utf8'), f), null, f);
+  const luaFiles = collectLuaFiles(ADDON_SRC);
+  assert.ok(luaFiles.includes('transport/DownlinkCodec.lua'));
+  assert.ok(luaFiles.includes('transport/Live.lua'));
+  for (const rel of luaFiles) {
+    assert.equal(luaSyntaxError(fs.readFileSync(path.join(ADDON_SRC, rel), 'utf8'), rel), null, rel);
   }
 });
 

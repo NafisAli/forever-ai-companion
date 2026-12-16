@@ -8,14 +8,14 @@ import {
   DISPLAY_NAME, EDITION, EDITION_BADGE, LEGACY_MIGRATION_ENABLED, UPSTREAM_UPDATER_ENABLED,
   displayVersion, readDevBuildInfo,
 } from '../identity.js';
-import { startBeacon } from '../beacon.js';
+import { startBeacon } from '../downlink/beacon.js';
 import { findWowDirs, isWowRunning, isWowRunningAsync, normalizeWowDir } from '../detect.js';
-import { createDownlink } from '../downlink.js';
+import { createDownlink } from '../downlink/pool.js';
 import {
   bundledAddonVersion, ensureAddon, finishLegacyMigration, hasLegacyAddon, install, installedAddonVersion, isAddonInstalled,
   uninstall as uninstallAddon,
 } from '../install.js';
-import { normalizeStateKey } from '../state.js';
+import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
 import { ask, canSearch, closeProviderSessions, sandboxDir } from '../providers.js';

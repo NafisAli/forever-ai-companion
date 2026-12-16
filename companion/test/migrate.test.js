@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ADDON_NAME, LEGACY_NAME, envVar, loadConfig, wowPaths } from '../src/config.js';
 import { ADDON_COMPARTMENT_FUNC, ADDON_SAVED_VARS, DISPLAY_NAME, FRAME_MAGIC } from '../src/identity.js';
-import { createDownlink, decodeSlotFont } from '../src/downlink.js';
+import { createDownlink, decodeSlotFont } from '../src/downlink/pool.js';
 import {
   bundledAddonVersion, ensureAddon, finishLegacyMigration, hasLegacyAddon, install, installedAddonVersion,
   isAddonInstalled, uninstall, writeAddonFiles,

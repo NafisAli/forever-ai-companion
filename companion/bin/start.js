@@ -1,7 +1,7 @@
 // Developer mode: run the companion in the terminal (no window).
 import { loadConfig, resolveWowDir } from '../src/config.js';
-import { startBeacon } from '../src/beacon.js';
-import { createDownlink } from '../src/downlink.js';
+import { startBeacon } from '../src/downlink/beacon.js';
+import { createDownlink } from '../src/downlink/pool.js';
 import { ensureAddon, isAddonInstalled } from '../src/install.js';
 import { startWatcher } from '../src/watcher.js';
 import { loadKnowledge } from '../src/prompt.js';

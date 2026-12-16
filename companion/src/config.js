@@ -235,21 +235,35 @@ export function resolveWowDir(cfg) {
   return found;
 }
 
+const SLOT_BUCKET_SIZE = 1000;
+
 // `name`: the addon's folder name. legacy() gives the same paths for the addon
 // under the project's previous name (see install.js).
 export function wowPaths(wowDir, name = ADDON_NAME) {
   const addons = path.join(wowDir, 'Interface', 'AddOns');
   const addonDir = path.join(addons, name);
+  const slotsDir = path.join(addonDir, 'slots');
   const pad = (n, w) => String(n).padStart(w, '0');
+  const slotGenDir = (overflowGen = 0) => (overflowGen >= 2 ? path.join(slotsDir, `g${overflowGen}`) : slotsDir);
+  const slotBucketDir = (bucket, overflowGen = 0) => path.join(slotGenDir(overflowGen), String(bucket));
+  const sentinelFontFor = (overflowGen = 0) => path.join(slotGenDir(overflowGen), 'sentinel.ttf');
   return {
     wowDir,
     name,
     addons,
     addonDir,
     screenshots: path.join(wowDir, 'Screenshots'),
-    slotsDir: path.join(addonDir, 'slots'),
-    sentinelFont: path.join(addonDir, 'slots', 'sentinel.ttf'),
-    downlinkSlot: (i) => path.join(addonDir, 'slots', `${pad(i, 4)}.ttf`),
+    slotsDir,
+    slotGenDir,
+    slotBucketDir,
+    sentinelFontFor,
+    sentinelFont: sentinelFontFor(0),
+    downlinkSlot: (i, overflowGen = 0) => {
+      const idx = i - 1;
+      const bucket = Math.floor(idx / SLOT_BUCKET_SIZE);
+      const inBucket = (idx % SLOT_BUCKET_SIZE) + 1;
+      return path.join(slotGenDir(overflowGen), String(bucket), `${pad(inBucket, 4)}.ttf`);
+    },
     // Legacy paths retained only for post-exit cleanup / uninstall migration.
     sigDir: path.join(addonDir, 'sig'),
     slotName: (i) => `${name}_S${pad(i, 2)}`,

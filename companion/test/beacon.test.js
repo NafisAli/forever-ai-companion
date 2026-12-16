@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KEEPALIVE_MS, startBeacon } from '../src/beacon.js';
+import { KEEPALIVE_MS, startBeacon } from '../src/downlink/beacon.js';
 import { wowPaths } from '../src/config.js';
-import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink.js';
-import { FRAME_TYPE } from '../src/downlink-frame.js';
+import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool.js';
+import { FRAME_TYPE } from '../src/downlink/frame.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'faic-beacon-'));
 

@@ -22,7 +22,7 @@
 //   U+E010..U+F7FF : data bytes (8-bit/glyph, aw = 256 + byte * 64; max 6,128 bytes)
 
 import { adler32, lzwCompress } from './codec.js';
-import { FRAME_MAGIC } from './identity.js';
+import { FRAME_MAGIC } from '../identity.js';
 
 export const MAGIC = FRAME_MAGIC;
 export const PROTOCOL_VERSION = 1;

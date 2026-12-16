@@ -9,6 +9,7 @@ import { ADDON_COMPARTMENT_FUNC, ADDON_SAVED_VARS, ADDON_SRC_DIR_NAME, DISPLAY_N
 
 const SOURCE_TOC_NAME = `${ADDON_SRC_DIR_NAME}.toc`;
 const TARGET_TOC_NAME = `${ADDON_NAME}.toc`;
+const TEXT_EXTS = new Set(['.lua', '.toc', '.xml', '.txt', '.md']);
 
 export function transformAddonToc(tocText) {
   return String(tocText)
@@ -18,19 +19,38 @@ export function transformAddonToc(tocText) {
     .replace(/^## AddonCompartmentFunc:.*$/m, `## AddonCompartmentFunc: ${ADDON_COMPARTMENT_FUNC}`);
 }
 
-// { "ForeverAICompanionNext.toc": "...", "Core.lua": "...", ... }
-export function addonFiles() {
+// { "ForeverAICompanionNext.toc": "...", "Core.lua": "...", "transport/Live.lua": "...", ... }
+export function addonFiles(srcDir = ADDON_SRC) {
   const out = {};
-  for (const name of fs.readdirSync(ADDON_SRC)) {
-    const file = path.join(ADDON_SRC, name);
-    if (!fs.statSync(file).isFile()) continue;
-    const raw = fs.readFileSync(file, 'utf8');
-    if (name === SOURCE_TOC_NAME) {
-      out[TARGET_TOC_NAME] = transformAddonToc(raw);
-    } else {
-      out[name] = raw;
+  function walk(dir, relPrefix) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.name === '.DS_Store') continue;
+      if (entry.isDirectory()) {
+        if (entry.name.toLowerCase() === 'slots') continue;
+        const nextPrefix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+        walk(path.join(dir, entry.name), nextPrefix);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      const ext = path.extname(entry.name).toLowerCase();
+      if (TEXT_EXTS.has(ext)) {
+        const raw = fs.readFileSync(full, 'utf8');
+        if (rel === SOURCE_TOC_NAME) {
+          out[TARGET_TOC_NAME] = transformAddonToc(raw);
+        } else {
+          out[rel] = raw;
+        }
+      } else {
+        out[rel] = fs.readFileSync(full);
+      }
     }
   }
+  walk(srcDir, '');
   return out;
 }
 

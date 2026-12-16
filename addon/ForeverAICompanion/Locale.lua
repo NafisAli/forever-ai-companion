@@ -105,6 +105,8 @@ local EN = {
   APP_PROBLEM_TIP = "The app is open but can't receive questions. Its window says what's wrong.",
   APP_RESTART_GAME = "Restart WoW to finish setting up Forever AI Companion Next",
   APP_RESTART_GAME_TIP = "The addon was just installed or updated. WoW only sees new addon files after it is fully restarted (a /reload is not enough).",
+  APP_RELOAD_POOL = "Type /reload to refresh Forever AI Companion Next message slots",
+  APP_RELOAD_POOL_TIP = "This session filled all 10,000 message slots. Type /reload in chat so WoW loads the fresh overflow slot pool (no full game restart needed).",
   APP_CHECKING = "Checking Forever AI Companion Next...",
   COPY_HINT = "Ctrl+C to copy",
   COPY_ANSWER = "Copy answer",
@@ -203,6 +205,7 @@ local EN = {
 
   -- Downlink slots and /ai status
   SLOTS_EXHAUSTED = "Out of message slots for this session. Restart WoW completely to continue (a /reload is not enough).",
+  SLOTS_RELOAD_REQUIRED = "This session filled its 10,000 message slots. Type /reload to switch to a fresh overflow slot pool.",
   STATUS_BASE = "version %s · app=%s, slot=%d/%d, gen=%s, fonts=%d",
   STATUS_ASSISTANT = " · assistant: %s (portrait: %s)",
   STATUS_CHANNEL = " · channel: %s (invisible link %s)",

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULTS, wowPaths } from '../src/config.js';
-import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink.js';
+import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool.js';
 import { buildMessages, buildSystem } from '../src/prompt.js';
 import { handleRequest } from '../src/watcher.js';
 import { runLua } from './helpers.js';

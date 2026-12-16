@@ -1,21 +1,28 @@
 // Unit and fengari integration tests for:
-//   - companion/src/state.js (atomic per-wowDir state, legacy flat migration)
-//   - companion/src/downlink.js (Slot Pool ensurePool/resetPool, cursor sync,
-//     serialized allocation, reserve-slot 2000 fail-closed exhaustion)
+//   - companion/src/downlink/state.js (atomic per-wowDir state, legacy flat migration)
+//   - companion/src/downlink/pool.js (10x1000 Slot Pool, O(used) resetPool, rollover,
+//     budget tier, cursor sync, serialized allocation)
 //   - companion/src/watcher.js (pre-queue CONTROL(ack), CONTROL(resync), CONTROL(failed))
-//   - addon/ForeverAICompanion/Live.lua (5-state poller, 8 s fallback, 10 s NO_SIGNAL
-//     suppressed by ack, Slot-1 poolGen sync, Sentinel Font restart, 15 s grace /
-//     11 min STALE, poisoned-slot advance, exhaustion stop, /ai status)
+//   - addon/ForeverAICompanion/transport/Live.lua (5-state poller, nested paths, rollover)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULTS, wowPaths } from '../src/config.js';
-import { POOL_SIZE, createDownlink, decodeSlotFont, ensurePool, isPoolReady, resetPool } from '../src/downlink.js';
-import { FRAME_TYPE } from '../src/downlink-frame.js';
-import { loadState, normalizeStateKey, saveState, writeAtomic } from '../src/state.js';
+import { ADDON_NAME, ADDON_SRC, DEFAULTS, wowPaths } from '../src/config.js';
+import {
+  BUCKET_SIZE,
+  POOL_SIZE,
+  computeBudgetTier,
+  createDownlink,
+  decodeSlotFont,
+  ensurePool,
+  isPoolReady,
+  resetPool,
+} from '../src/downlink/pool.js';
+import { FRAME_TYPE } from '../src/downlink/frame.js';
+import { loadState, normalizeStateKey, saveState, writeAtomic } from '../src/downlink/state.js';
 import { startWatcher } from '../src/watcher.js';
 import { runLua } from './helpers.js';
 
@@ -37,16 +44,51 @@ test('state.js persists per normalized wowDir atomically and ignores legacy flat
 
   const wowA = path.join(root, 'WoW_A', '_forever_');
   const wowB = path.join(root, 'WoW_B', '_forever_');
-  assert.deepEqual(loadState(wowA, file), { poolGen: 1, nextSlot: 1, processed: [] });
+  assert.deepEqual(loadState(wowA, file), {
+    poolGen: 1,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  });
 
   saveState(wowA, { poolGen: 3, nextSlot: 17, processed: ['a1', 'a2'] }, file);
-  saveState(wowB, { poolGen: 5, nextSlot: 9, processed: ['b1'] }, file);
+  saveState(wowB, { poolGen: 5, overflowGen: 2, nextSlot: 9, writtenSlots: [2, 2, 7], processed: ['b1'] }, file);
 
   // Case / trailing separator normalization on Windows.
   const wowAAlias = process.platform === 'win32' ? wowA.toUpperCase() + '\\' : wowA + '/';
   assert.equal(normalizeStateKey(wowAAlias), normalizeStateKey(wowA));
-  assert.deepEqual(loadState(wowAAlias, file), { poolGen: 3, nextSlot: 17, processed: ['a1', 'a2'] });
-  assert.deepEqual(loadState(wowB, file), { poolGen: 5, nextSlot: 9, processed: ['b1'] });
+  assert.deepEqual(loadState(wowAAlias, file), {
+    poolGen: 3,
+    overflowGen: 0,
+    nextSlot: 17,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: ['a1', 'a2'],
+  });
+  assert.deepEqual(loadState(wowB, file), {
+    poolGen: 5,
+    overflowGen: 2,
+    nextSlot: 9,
+    maxWrittenSlot: 7,
+    writtenSlots: [2, 7],
+    processed: ['b1'],
+  });
+
+  // Backward-compatible load of pre-upgrade v2 state.json missing overflowGen / writtenSlots / maxWrittenSlot.
+  const preUpgradeWow = path.join(root, 'WoW_LegacyV2', '_forever_');
+  const rawExisting = JSON.parse(fs.readFileSync(file, 'utf8'));
+  rawExisting.wowDirs[normalizeStateKey(preUpgradeWow)] = { poolGen: 4, nextSlot: 11, processed: ['old-v2'] };
+  fs.writeFileSync(file, JSON.stringify(rawExisting));
+  assert.deepEqual(loadState(preUpgradeWow, file), {
+    poolGen: 4,
+    overflowGen: 0,
+    nextSlot: 11,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: ['old-v2'],
+  });
 
   // No legacy flat keys or answers array persisted, and no stray .tmp files left behind.
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -111,24 +153,164 @@ test('downlink.js ensurePool is non-destructive and resetPool truncates only non
   assert.equal(reset.truncatedCount, 1);
   assert.equal(reset.createdCount, 0);
   assert.equal(reset.poolGen, 2);
+  assert.equal(reset.overflowGen, 0);
   assert.equal(reset.nextSlot, 1);
+  assert.equal(reset.removedOverflowDirs, 0);
   assert.equal(fs.statSync(p.downlinkSlot(1)).size, 0);
   assert.equal(fs.statSync(p.downlinkSlot(2)).mtimeMs, mtimeBefore, 'already-zero slot was not touched');
-  assert.deepEqual(dl.getState(), { poolGen: 2, nextSlot: 1, processed: ['req-1'] });
+  assert.deepEqual(dl.getState(), {
+    poolGen: 2,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: ['req-1'],
+  });
 });
 
-test('downlink.js stamps gen, syncs cursor, and fails closed at reserve slot (single and multi-chunk collision)', (t) => {
+test('10x1000 nested path math handles primary, overflow, bucket boundaries, and custom smaller poolSize', (t) => {
+  assert.equal(POOL_SIZE, 10000);
+  assert.equal(BUCKET_SIZE, 1000);
+  const root = tmp('faic-nested-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wowDir = path.join(root, '_forever_');
+  const p = wowPaths(wowDir);
+
+  const rel = (abs) => path.relative(p.slotsDir, abs).replace(/\\/g, '/');
+  assert.equal(rel(p.sentinelFont), 'sentinel.ttf');
+  assert.equal(rel(p.sentinelFontFor(0)), 'sentinel.ttf');
+  assert.equal(rel(p.sentinelFontFor(2)), 'g2/sentinel.ttf');
+  assert.equal(rel(p.downlinkSlot(1)), '0/0001.ttf');
+  assert.equal(rel(p.downlinkSlot(1000)), '0/1000.ttf');
+  assert.equal(rel(p.downlinkSlot(1001)), '1/0001.ttf');
+  assert.equal(rel(p.downlinkSlot(2000)), '1/1000.ttf');
+  assert.equal(rel(p.downlinkSlot(9001)), '9/0001.ttf');
+  assert.equal(rel(p.downlinkSlot(10000)), '9/1000.ttf');
+  assert.equal(rel(p.downlinkSlot(1, 2)), 'g2/0/0001.ttf');
+  assert.equal(rel(p.downlinkSlot(10000, 3)), 'g3/9/1000.ttf');
+
+  // Custom smaller poolSize spanning 2 buckets (1005 -> buckets 0 and 1 only).
+  const ensured = ensurePool(wowDir, { poolSize: 1005 });
+  assert.equal(ensured.createdSlots, 1005);
+  assert.equal(isPoolReady(wowDir, { poolSize: 1005 }), true);
+  assert.equal(fs.existsSync(p.slotBucketDir(0)), true);
+  assert.equal(fs.existsSync(p.slotBucketDir(1)), true);
+  assert.equal(fs.existsSync(p.slotBucketDir(2)), false);
+  assert.equal(fs.existsSync(p.downlinkSlot(1005)), true);
+  assert.equal(fs.existsSync(p.downlinkSlot(1006)), false);
+});
+
+test('resetPool is O(used), preserves untouched slot mtimes, and removes overflow folders', (t) => {
+  const root = tmp('faic-oused-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wowDir = path.join(root, '_forever_');
+  const stateFile = path.join(root, 'state.json');
+  const p = wowPaths(wowDir);
+
+  ensurePool(wowDir, { poolSize: 2000 });
+  const dl = createDownlink({ wowDir, stateFile, poolSize: 2000 });
+
+  // Write 3 slots across buckets 0 and 1.
+  dl.sendControl({ kind: 'status', state: 'ready' });
+  dl.sendControl({ kind: 'ack', id: 'q1' });
+  dl.syncCursor({ gen: 1, overflowGen: 0, nextSlot: 1500 });
+  dl.sendControl({ kind: 'ack', id: 'q2' });
+  assert.deepEqual(dl.getState().writtenSlots, [1, 2, 1500]);
+  assert.equal(dl.getState().maxWrittenSlot, 1500);
+
+  // Create fake overflow folders g2 and g3 that must be deleted on WoW exit.
+  ensurePool(wowDir, { poolSize: 5, overflowGen: 2 });
+  ensurePool(wowDir, { poolSize: 5, overflowGen: 3 });
+  assert.equal(fs.existsSync(p.slotGenDir(2)), true);
+  assert.equal(fs.existsSync(p.slotGenDir(3)), true);
+
+  // Stamp old mtime on untouched slots across both buckets.
+  const oldDate = new Date(Date.now() - 180_000);
+  fs.utimesSync(p.downlinkSlot(3), oldDate, oldDate);
+  fs.utimesSync(p.downlinkSlot(2000), oldDate, oldDate);
+  const mtime3 = fs.statSync(p.downlinkSlot(3)).mtimeMs;
+  const mtime2000 = fs.statSync(p.downlinkSlot(2000)).mtimeMs;
+
+  // Spy on fs.statSync during resetPool to verify O(used), NOT O(N).
+  const origStatSync = fs.statSync;
+  let statCalls = 0;
+  fs.statSync = (...args) => {
+    statCalls++;
+    return origStatSync(...args);
+  };
+  let reset;
+  try {
+    reset = dl.resetPool();
+  } finally {
+    fs.statSync = origStatSync;
+  }
+
+  assert.ok(statCalls <= 10, `expected O(used) statSync calls <= 10, got ${statCalls}`);
+  assert.equal(reset.truncatedCount, 3);
+  assert.equal(reset.removedOverflowDirs, 2);
+  assert.equal(fs.statSync(p.downlinkSlot(1)).size, 0);
+  assert.equal(fs.statSync(p.downlinkSlot(2)).size, 0);
+  assert.equal(fs.statSync(p.downlinkSlot(1500)).size, 0);
+  assert.equal(fs.statSync(p.downlinkSlot(3)).mtimeMs, mtime3, 'untouched bucket-0 slot not touched');
+  assert.equal(fs.statSync(p.downlinkSlot(2000)).mtimeMs, mtime2000, 'untouched bucket-1 slot not touched');
+  assert.equal(fs.existsSync(p.slotGenDir(2)), false);
+  assert.equal(fs.existsSync(p.slotGenDir(3)), false);
+  assert.equal(dl.getState().overflowGen, 0);
+  assert.equal(dl.getState().maxWrittenSlot, 0);
+  assert.deepEqual(dl.getState().writtenSlots, []);
+});
+
+test('getBudgetTier() computes >30%, 10-30%, <=10% thresholds and stamps CONTROL(status/ack)', (t) => {
+  assert.equal(computeBudgetTier(1, 101), 'full');
+  assert.equal(computeBudgetTier(70, 101), 'full');       // 31 / 100 = 31%
+  assert.equal(computeBudgetTier(71, 101), 'phase-only'); // 30 / 100 = 30%
+  assert.equal(computeBudgetTier(90, 101), 'phase-only'); // 11 / 100 = 11%
+  assert.equal(computeBudgetTier(91, 101), 'final-only'); // 10 / 100 = 10%
+  assert.equal(computeBudgetTier(101, 101), 'final-only');
+  assert.equal(computeBudgetTier(102, 101), 'final-only');
+
+  assert.equal(computeBudgetTier(1, 10000), 'full');
+  assert.equal(computeBudgetTier(7000, 10000), 'full');
+  assert.equal(computeBudgetTier(7001, 10000), 'phase-only');
+  assert.equal(computeBudgetTier(9000, 10000), 'phase-only');
+  assert.equal(computeBudgetTier(9001, 10000), 'final-only');
+
+  const root = tmp('faic-tier-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wowDir = path.join(root, '_forever_');
+  const stateFile = path.join(root, 'state.json');
+  const p = wowPaths(wowDir);
+  ensurePool(wowDir, { poolSize: 101 });
+  const dl = createDownlink({ wowDir, stateFile, poolSize: 101, now: () => 1700000000 });
+
+  assert.equal(dl.getBudgetTier(), 'full');
+  dl.sendControl({ kind: 'status', state: 'ready' });
+  assert.equal(decodeSlotFont(fs.readFileSync(p.downlinkSlot(1))).payload.tier, 'full');
+
+  dl.syncCursor({ gen: 1, nextSlot: 71 });
+  assert.equal(dl.getBudgetTier(), 'phase-only');
+  dl.sendControl({ kind: 'ack', id: 'q-phase' });
+  assert.equal(decodeSlotFont(fs.readFileSync(p.downlinkSlot(71))).payload.tier, 'phase-only');
+
+  dl.syncCursor({ gen: 1, nextSlot: 91 });
+  assert.equal(dl.getBudgetTier(), 'final-only');
+  dl.sendControl({ kind: 'ack', id: 'q-final' });
+  assert.equal(decodeSlotFont(fs.readFileSync(p.downlinkSlot(91))).payload.tier, 'final-only');
+});
+
+test('pool.js stamps gen, syncs (gen, overflowGen) cursor, rolls over to g2/g3 on /reload, and fails closed if overflow creation fails', (t) => {
   const root = tmp('faic-exhaust-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const wowDir = path.join(root, '_forever_');
   const stateFile = path.join(root, 'state.json');
   const p = wowPaths(wowDir);
 
-  // Case 1: exact reserve slot exhaustion (poolSize = 5).
+  // Case 1: reserve slot exhaustion triggers /reload rollover to slots/g2/.
   ensurePool(wowDir, { poolSize: 5 });
   const dl = createDownlink({ wowDir, stateFile, poolSize: 5, now: () => 1700000000 });
-  assert.equal(dl.syncCursor({ gen: 99, nextSlot: 4 }).nextSlot, 1, 'mismatched gen ignored');
-  assert.equal(dl.syncCursor({ gen: 1, nextSlot: 4 }).nextSlot, 4, 'same gen fast-forwards');
+  assert.equal(dl.syncCursor({ gen: 99, overflowGen: 0, nextSlot: 4 }).nextSlot, 1, 'mismatched gen ignored');
+  assert.equal(dl.syncCursor({ gen: 1, overflowGen: 2, nextSlot: 4 }).nextSlot, 1, 'mismatched overflowGen ignored');
+  assert.equal(dl.syncCursor({ gen: 1, overflowGen: 0, nextSlot: 4 }).nextSlot, 4, 'matching cursor fast-forwards');
 
   const r4 = dl.sendControl({ kind: 'ack', id: 'q1' });
   assert.equal(r4.ok, true);
@@ -138,46 +320,92 @@ test('downlink.js stamps gen, syncs cursor, and fails closed at reserve slot (si
   assert.equal(f4.payload.kind, 'ack');
   assert.equal(f4.payload.gen, 1);
   assert.equal(f4.payload.id, 'q1');
+  assert.equal(f4.payload.tier, 'phase-only');
 
-  // Slot 5 is the reserve slot (equivalent to 2000): fail closed with terminal restart CONTROL.
-  const r5 = dl.sendReply({ id: 'q1', ok: true, text: 'hello' }, { lang: 'es' });
+  // Slot 5 is the reserve slot: pre-creates slots/g2/, emits reload-pool in primary slot 5, transitions state.
+  const r5 = dl.sendReply({ id: 'q1', ok: true, text: 'hello' }, { lang: 'en' });
   assert.equal(r5.ok, false);
   assert.equal(r5.exhausted, true);
+  assert.equal(r5.rolledOver, true);
+  assert.equal(r5.overflowGen, 2);
   assert.deepEqual(r5.slots, [5]);
-  assert.equal(dl.getState().nextSlot, 6);
-  assert.equal(dl.isExhausted(), true);
+  assert.equal(isPoolReady(wowDir, { poolSize: 5, overflowGen: 2 }), true);
+  assert.equal(dl.isExhausted(), false);
+  assert.deepEqual(dl.getState(), {
+    poolGen: 2,
+    overflowGen: 2,
+    nextSlot: 1,
+    maxWrittenSlot: 5,
+    writtenSlots: [4, 5],
+    processed: [],
+  });
 
   const f5 = decodeSlotFont(fs.readFileSync(p.downlinkSlot(5)));
   assert.equal(f5.type, FRAME_TYPE.CONTROL);
   assert.equal(f5.payload.kind, 'status');
-  assert.equal(f5.payload.state, 'restart');
-  assert.match(f5.payload.detail, /Reinicia WoW/);
+  assert.equal(f5.payload.state, 'reload-pool');
+  assert.equal(f5.payload.overflowGen, 2);
+  assert.equal(f5.payload.gen, 1);
+  assert.match(f5.payload.detail, /\/reload/);
 
-  // Further writes are no-ops until resetPool().
-  const r6 = dl.sendControl({ kind: 'status', state: 'ready' });
-  assert.equal(r6.exhausted, true);
-  assert.equal(r6.written, 0);
+  // Writes in overflow generation g2 target slots/g2/0/... and ignore stale overflowGen=0 cursor.
+  assert.equal(dl.syncCursor({ gen: 2, overflowGen: 0, nextSlot: 4 }).nextSlot, 1);
+  const g2Write = dl.sendControl({ kind: 'status', state: 'ready' });
+  assert.equal(g2Write.ok, true);
+  assert.equal(decodeSlotFont(fs.readFileSync(p.downlinkSlot(1, 2))).payload.gen, 2);
 
-  // Case 2: multi-chunk REPLY colliding with reserve slot writes ZERO partial reply chunks.
-  dl.resetPool(); // poolGen = 2, nextSlot = 1
-  dl.syncCursor({ gen: 2, nextSlot: 3 }); // only slots 3 and 4 free before reserve slot 5
-  // High-entropy payload needing >= 3 chunks (each capped at 6,000 wire bytes).
+  // Case 2: multi-chunk REPLY colliding with reserve slot in g2 writes ZERO partial reply chunks and rolls over to g3.
+  dl.syncCursor({ gen: 2, overflowGen: 2, nextSlot: 3 }); // only slots 3 and 4 free before reserve slot 5
   const huge = crypto.randomBytes(15000).toString('base64');
   const multi = dl.sendReply({ id: 'q-big', ok: true, text: huge }, { lang: 'en' });
   assert.equal(multi.ok, false);
   assert.equal(multi.exhausted, true);
+  assert.equal(multi.rolledOver, true);
+  assert.equal(multi.overflowGen, 3);
   assert.equal(multi.written, 1);
-  assert.equal(dl.getState().nextSlot, 6);
+  assert.deepEqual(multi.slots, [3]);
+  assert.equal(dl.getState().overflowGen, 3);
+  assert.equal(dl.getState().poolGen, 3);
+  assert.equal(dl.getState().nextSlot, 1);
+  assert.equal(isPoolReady(wowDir, { poolSize: 5, overflowGen: 3 }), true);
 
-  // Slot 3 carries the single terminal CONTROL(status, state: "restart") (not a partial REPLY chunk),
-  // and slots 4 & 5 remain 0 bytes.
-  const terminal = decodeSlotFont(fs.readFileSync(p.downlinkSlot(3)));
-  assert.equal(terminal.type, FRAME_TYPE.CONTROL);
-  assert.equal(terminal.payload.kind, 'status');
-  assert.equal(terminal.payload.state, 'restart');
-  assert.match(terminal.payload.detail, /Restart WoW/);
-  assert.equal(fs.statSync(p.downlinkSlot(4)).size, 0, 'zero partial chunks written');
-  assert.equal(fs.statSync(p.downlinkSlot(5)).size, 0, 'zero partial chunks written');
+  const terminalG2 = decodeSlotFont(fs.readFileSync(p.downlinkSlot(3, 2)));
+  assert.equal(terminalG2.type, FRAME_TYPE.CONTROL);
+  assert.equal(terminalG2.payload.kind, 'status');
+  assert.equal(terminalG2.payload.state, 'reload-pool');
+  assert.equal(terminalG2.payload.overflowGen, 3);
+  assert.equal(fs.statSync(p.downlinkSlot(4, 2)).size, 0, 'zero partial chunks written');
+  assert.equal(fs.statSync(p.downlinkSlot(5, 2)).size, 0, 'zero partial chunks written');
+
+  // Exiting WoW cleans primary slots 4 & 5 and removes g2/ & g3/.
+  const resetAfterOverflow = dl.resetPool();
+  assert.equal(resetAfterOverflow.truncatedCount, 2);
+  assert.equal(resetAfterOverflow.removedOverflowDirs, 2);
+  assert.equal(fs.statSync(p.downlinkSlot(4)).size, 0);
+  assert.equal(fs.statSync(p.downlinkSlot(5)).size, 0);
+  assert.equal(fs.existsSync(p.slotGenDir(2)), false);
+  assert.equal(fs.existsSync(p.slotGenDir(3)), false);
+
+  // Case 3: if creating overflow directory fails, fail closed with state: "restart" and nextSlot = poolSize + 1.
+  fs.writeFileSync(p.slotGenDir(2), 'blocked');
+  dl.syncCursor({ gen: 4, overflowGen: 0, nextSlot: 5 });
+  const failClosed = dl.sendReply({ id: 'q-fail', ok: true, text: 'blocked' }, { lang: 'en' });
+  assert.equal(failClosed.ok, false);
+  assert.equal(failClosed.exhausted, true);
+  assert.equal(failClosed.rolledOver, false);
+  assert.deepEqual(failClosed.slots, [5]);
+  assert.equal(dl.getState().nextSlot, 6);
+  assert.equal(dl.isExhausted(), true);
+
+  const fRestart = decodeSlotFont(fs.readFileSync(p.downlinkSlot(5)));
+  assert.equal(fRestart.type, FRAME_TYPE.CONTROL);
+  assert.equal(fRestart.payload.kind, 'status');
+  assert.equal(fRestart.payload.state, 'restart');
+  assert.match(fRestart.payload.detail, /Restart WoW/);
+
+  const noOp = dl.sendControl({ kind: 'status', state: 'ready' });
+  assert.equal(noOp.exhausted, true);
+  assert.equal(noOp.written, 0);
 });
 
 test('watcher.js emits CONTROL(ack) immediately inside enqueue() before earlier queued turns finish', async (t) => {
@@ -219,7 +447,7 @@ test('watcher.js emits CONTROL(ack) immediately inside enqueue() before earlier 
 // --- Live.lua (fengari with injectable slotReader / sentinelProbe / clock) ---
 
 const LIVE_FILES = [
-  'Locale.lua', 'Json.lua', 'DownlinkCodec.lua', 'Live.lua',
+  'Locale.lua', 'Json.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua',
   'Chats.lua', 'Personas.lua', 'UI.lua', 'Core.lua',
 ];
 
@@ -316,16 +544,30 @@ const LIVE_HARNESS = `
   ns.Personas:Set("fizzi")
 
   SLOTS = {}
+  SLOTS_BY_GEN = {}
   POLL_LOG = {}
   SENTINEL_OK = true
+  SENTINEL_BY_GEN = nil
 
   ns.Live:SetHooks({
-    sentinelProbe = function() return SENTINEL_OK end,
+    sentinelProbe = function(fontPath)
+      if SENTINEL_BY_GEN then
+        local og = tonumber(fontPath:match("\\\\slots\\\\g(%d+)\\\\sentinel%.ttf$")) or 0
+        return SENTINEL_BY_GEN[og] and true or false
+      end
+      return SENTINEL_OK
+    end,
     slotReader = function(fontPath, cb)
-      local n = tonumber(fontPath:match("(%d+)%.ttf$"))
-      POLL_LOG[#POLL_LOG + 1] = { slot = n, at = NOW, state = ns.Live.pollState }
+      local ogStr, bucketStr, inBucketStr = fontPath:match("\\\\slots\\\\g(%d+)\\\\(%d+)\\\\(%d+)%.ttf$")
+      local og = tonumber(ogStr) or 0
+      if not bucketStr then
+        bucketStr, inBucketStr = fontPath:match("\\\\slots\\\\(%d+)\\\\(%d+)%.ttf$")
+      end
+      local n = (tonumber(bucketStr) or 0) * ns.Live.BUCKET_SIZE + (tonumber(inBucketStr) or 0)
+      POLL_LOG[#POLL_LOG + 1] = { slot = n, overflowGen = og, path = fontPath, at = NOW, state = ns.Live.pollState }
       ns.DownlinkCodec.fontStringCount = (ns.DownlinkCodec.fontStringCount or 0) + 1
-      local entry = SLOTS[n]
+      local bucketTable = (og >= 2 and SLOTS_BY_GEN[og]) or (og == 0 and SLOTS) or nil
+      local entry = bucketTable and bucketTable[n] or nil
       if not entry then
         cb({ status = "empty" })
       elseif type(entry) == "function" then
@@ -525,9 +767,9 @@ test('Live.lua Sentinel failure, 15 s grace / 11 min STALE, unknown control kind
     -- /ai status prints nextSlot, poolGen, AppState, and session FontString count.
     local statusText = ns.Live:Status()
 
-    -- 5. Reserve slot exhaustion / nextSlot > 2000 stops polling and surfaces restart WoW detail.
-    ns.db.nextSlot = 2000
-    SLOTS[2000] = { status = "ok", frame = { type = 2, seq = 0, fin = true, messageId = 99,
+    -- 5. Reserve slot exhaustion / nextSlot > 10000 stops polling and surfaces restart WoW detail.
+    ns.db.nextSlot = 10000
+    SLOTS[10000] = { status = "ok", frame = { type = 2, seq = 0, fin = true, messageId = 99,
       payload = { kind = "status", gen = 1, ts = EPOCH, state = "restart", detail = "Restart WoW now" } } }
     ns.Live:PollNow()
     ADVANCE(1)
@@ -558,7 +800,7 @@ test('Live.lua Sentinel failure, 15 s grace / 11 min STALE, unknown control kind
   assert.equal(cleanClosed, 'closed');
   assert.equal(stillClosed, 'closed', 'clean closed never turns into stuck');
   assert.equal(afterPoison, 'ready:7:bad_checksum', 'poisoned slot skipped without retrying in place');
-  assert.match(statusText, /app=ready, slot=7\/2000, gen=1, fonts=\d+/);
+  assert.match(statusText, /app=ready, slot=7\/10000, gen=1, fonts=\d+/);
   assert.equal(exhausted, 'restart:0:Restart WoW to finish setting up Forever AI Companion Next:Restart WoW now');
 });
 
@@ -598,4 +840,136 @@ test('Live.lua + UI.lua: NO_SIGNAL appears after 10 s without ack and is suppres
   assert.doesNotMatch(at5, /No signal/);
   assert.match(at11, /No signal/);
   assert.doesNotMatch(afterAck, /No signal/);
+});
+
+test('Live.lua 10x1000 nested paths, overflowGen /reload rollover, WoW-restart fallback, and BudgetTier()', () => {
+  const out = runLua(LIVE_HARNESS + `
+    -- 1) Nested SlotPath / SentinelPath resolution across buckets and overflow generations.
+    assert(ns.Live.POOL_SIZE == 10000 and ns.Live.BUCKET_SIZE == 1000)
+    local p1 = ns.Live:SlotPath(1)
+    local p1000 = ns.Live:SlotPath(1000)
+    local p1001 = ns.Live:SlotPath(1001)
+    local p10000 = ns.Live:SlotPath(10000)
+    local pg2_1 = ns.Live:SlotPath(1, 2)
+    local s0 = ns.Live:SentinelPath(0)
+    local s2 = ns.Live:SentinelPath(2)
+
+    -- 2) BudgetTier() derives from nextSlot locally and honors CONTROL(status/ack) tier overrides.
+    ns.db.nextSlot = 1
+    ns.Live:Init()
+    local tierLocalFull = ns.Live:BudgetTier()
+    ns.db.nextSlot = 7001
+    local tierLocalPhase = ns.Live:BudgetTier()
+    ns.db.nextSlot = 9001
+    local tierLocalFinal = ns.Live:BudgetTier()
+
+    ns.Live:DispatchFrame({ type = 2, seq = 0, fin = true, messageId = 1,
+      payload = { kind = "status", gen = 1, ts = EPOCH, state = "ready", tier = "phase-only" } })
+    local tierFromStatus = ns.Live:BudgetTier()
+    ns.Live:DispatchFrame({ type = 2, seq = 0, fin = true, messageId = 2,
+      payload = { kind = "ack", gen = 1, ts = EPOCH, id = "q1", tier = "final-only" } })
+    local tierFromAck = ns.Live:BudgetTier()
+
+    -- 3) Slot 10,000 receives CONTROL(status, state = "reload-pool", overflowGen = 2) -> stops poller and records db.overflowGen = 2.
+    ns.db.nextSlot = 10000
+    SLOTS[10000] = { status = "ok", frame = { type = 2, seq = 0, fin = true, messageId = 3,
+      payload = { kind = "status", gen = 1, ts = EPOCH, state = "reload-pool", overflowGen = 2, detail = "Type /reload in WoW" } } }
+    ns.Live:PollNow()
+    ADVANCE(1)
+    local reloadState = ns.Live:AppState() .. ":" .. tostring(ns.db.overflowGen) .. ":" .. tostring(ns.db.nextSlot) .. ":" .. tostring(ns.db.poolGen) .. ":" .. tostring(ns.Live:IsStopped())
+    local tipTitle, tipText = ns.UI:AppStatusHelp()
+    local pollsAtStop = #POLL_LOG
+    ns.Live:PollNow()
+    ADVANCE(10)
+    local pollsWhileReloadPending = #POLL_LOG - pollsAtStop
+
+    -- 4) /reload with g2 present: probes slots\\g2\\sentinel.ttf, drains slots\\g2\\0\\0001.ttf, and stamps RequestFields().overflowGen = 2.
+    SENTINEL_BY_GEN = { [0] = true, [2] = true }
+    SLOTS_BY_GEN = {
+      [2] = {
+        [1] = { status = "ok", frame = { type = 2, seq = 0, fin = true, messageId = 4,
+          payload = { kind = "status", gen = 2, ts = EPOCH, state = "ready", tier = "full" } } },
+      },
+    }
+    local g2PollStart = #POLL_LOG
+    ns.Live:Init()
+    ADVANCE(1)
+    local reqFieldsG2 = ns.Live:RequestFields()
+    local afterReload = ns.Live:AppState() .. ":" .. tostring(reqFieldsG2.gen) .. ":" .. tostring(reqFieldsG2.overflowGen) .. ":" .. tostring(reqFieldsG2.nextSlot) .. ":" .. tostring(ns.Live:BudgetTier())
+    local statusG2 = ns.Live:Status()
+    local lastG2Path = POLL_LOG[g2PollStart + 1].path
+
+    -- 5) WoW restarted after resetPool() deleted slots/g2/: g2 sentinel fails -> falls back to overflowGen = 0, nextSlot = 1, probes primary sentinel.ttf!
+    SENTINEL_BY_GEN = { [0] = true, [2] = false }
+    SLOTS = {
+      [1] = { status = "ok", frame = { type = 2, seq = 0, fin = true, messageId = 5,
+        payload = { kind = "status", gen = 3, ts = EPOCH, state = "ready", tier = "full" } } },
+    }
+    ns.db.overflowGen = 2
+    ns.db.nextSlot = 45
+    ns.db.poolGen = 2
+    ns.Live:Init()
+    ADVANCE(1)
+    local reqFieldsReset = ns.Live:RequestFields()
+    local afterRestartFallback = ns.Live:AppState() .. ":" .. tostring(reqFieldsReset.gen) .. ":" .. tostring(reqFieldsReset.overflowGen) .. ":" .. tostring(reqFieldsReset.nextSlot)
+
+    RESULT = table.concat({
+      p1, p1000, p1001, p10000, pg2_1, s0, s2,
+      tierLocalFull, tierLocalPhase, tierLocalFinal, tierFromStatus, tierFromAck,
+      reloadState, tostring(tipTitle), tostring(tipText), tostring(pollsWhileReloadPending),
+      afterReload, statusG2, lastG2Path, afterRestartFallback,
+    }, "#")
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+
+  const [
+    p1, p1000, p1001, p10000, pg2_1, s0, s2,
+    tierLocalFull, tierLocalPhase, tierLocalFinal, tierFromStatus, tierFromAck,
+    reloadState, tipTitle, tipText, pollsWhileReloadPending,
+    afterReload, statusG2, lastG2Path, afterRestartFallback,
+  ] = out.split('#');
+
+  assert.match(p1, /\\slots\\0\\0001\.ttf$/);
+  assert.match(p1000, /\\slots\\0\\1000\.ttf$/);
+  assert.match(p1001, /\\slots\\1\\0001\.ttf$/);
+  assert.match(p10000, /\\slots\\9\\1000\.ttf$/);
+  assert.match(pg2_1, /\\slots\\g2\\0\\0001\.ttf$/);
+  assert.match(s0, /\\slots\\sentinel\.ttf$/);
+  assert.match(s2, /\\slots\\g2\\sentinel\.ttf$/);
+
+  assert.equal(tierLocalFull, 'full');
+  assert.equal(tierLocalPhase, 'phase-only');
+  assert.equal(tierLocalFinal, 'final-only');
+  assert.equal(tierFromStatus, 'phase-only');
+  assert.equal(tierFromAck, 'final-only');
+
+  assert.equal(reloadState, 'reload-pool:2:1:nil:true');
+  assert.match(tipTitle, /\/reload/);
+  assert.equal(tipText, 'Type /reload in WoW');
+  assert.equal(pollsWhileReloadPending, '0');
+
+  assert.equal(afterReload, 'ready:2:2:2:full');
+  assert.match(statusG2, /gen=2\/g2/);
+  assert.match(lastG2Path, /\\slots\\g2\\0\\0001\.ttf$/);
+  assert.equal(afterRestartFallback, 'ready:3:0:2');
+});
+
+test('ForeverAICompanion.toc loads transport/DownlinkCodec.lua and transport/Live.lua cleanly in exact .toc order', () => {
+  const tocText = fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8');
+  const tocFiles = tocText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.replace(/\\/g, '/'));
+
+  assert.ok(tocFiles.includes('transport/DownlinkCodec.lua'));
+  assert.ok(tocFiles.includes('transport/Live.lua'));
+  assert.ok(!tocFiles.includes('DownlinkCodec.lua'));
+  assert.ok(!tocFiles.includes('Live.lua'));
+
+  const out = runLua(`
+    assert(ns.DownlinkCodec and ns.DownlinkCodec.FONT_SIZE == 120)
+    assert(ns.Live and ns.Live.POOL_SIZE == 10000 and ns.Live.BUCKET_SIZE == 1000)
+    RESULT = "ok"
+  `, {}, tocFiles, LIVE_PRELUDE);
+  assert.equal(out, 'ok');
 });
