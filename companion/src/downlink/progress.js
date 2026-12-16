@@ -254,6 +254,7 @@ const STORAGE_SOURCES = {
   bank: 'Bank',
   inventory: 'Bags',
   bags: 'Bags',
+  gear: 'Equipped gear',
   auctionprices: 'Auction prices',
 };
 
@@ -270,6 +271,8 @@ const WORLD_SOURCES = {
   knownflightpaths: 'Flight paths',
   lockouts: 'Dungeon lockouts',
   currencies: 'Currencies',
+  quests: 'Quest log',
+  completedquests: 'Completed quests',
 };
 
 const WEB_SEARCH_NAMES = new Set(['search_web', 'web_search', 'websearch']);
@@ -293,7 +296,7 @@ export function mapToolActivityToCue(event) {
 
   if (name === 'get_storage') {
     const arg = cleanArg(input.query || input.item || input.name);
-    const secKey = String(input.section || '').trim().toLowerCase();
+    const secKey = String(input.section || input.scope || '').trim().toLowerCase();
     const source = STORAGE_SOURCES[secKey] || (arg ? `Bank & bags: ${arg}` : 'Bank & bags');
     return { cue: 'storage', ...(arg ? { arg } : {}), source };
   }
@@ -308,21 +311,21 @@ export function mapToolActivityToCue(event) {
   }
 
   if (name === 'get_abilities') {
-    const arg = cleanArg(input.query || input.spell || input.section);
-    const secKey = String(input.section || '').trim().toLowerCase();
+    const arg = cleanArg(input.query || input.spell || input.tab || input.section || (input.scope && input.scope !== 'all' ? input.scope : undefined));
+    const secKey = String(input.section || input.scope || '').trim().toLowerCase();
     const source = ABILITY_SOURCES[secKey] || 'Spellbook & action bars';
     return { cue: 'abilities', ...(arg ? { arg } : {}), source };
   }
 
   if (name === 'get_world_state') {
-    const arg = cleanArg(input.query || input.faction || input.section);
-    const secKey = String(input.section || '').trim().toLowerCase();
+    const arg = cleanArg(input.query || input.faction || input.section || (input.scope && input.scope !== 'all' ? input.scope : undefined));
+    const secKey = String(input.section || input.scope || '').trim().toLowerCase();
     const source = WORLD_SOURCES[secKey] || 'World & reputations';
     return { cue: 'world', ...(arg ? { arg } : {}), source };
   }
 
   if (name === 'get_open_window') {
-    const arg = cleanArg(input.window || input.kind || input.query);
+    const arg = cleanArg((input.window && input.window !== 'all' ? input.window : undefined) || input.kind || input.query);
     return {
       cue: 'window',
       ...(arg ? { arg } : {}),

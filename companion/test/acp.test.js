@@ -879,6 +879,19 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
   });
 
   const base = { bin: process.execPath, args: [script], cwd: dir, timeoutMs: 10000 };
+  const waitForPromptCount = async (expected) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (fs.existsSync(logFile)) {
+        try {
+          const calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+          if (calls.filter((c) => c.method === 'session/prompt').length >= expected) return;
+        } catch { /* mid-write retry */ }
+      }
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    throw new Error(`Timed out waiting for ${expected} session/prompt calls`);
+  };
 
   // 1. Fast cancel (Claude ACP: recycleOnCancel: false) keeps warm subprocess alive.
   setCtrl({ promptMode: 'wait-cancel' });
@@ -886,7 +899,7 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
     engine.prompt({ ...base, provider: 'claude', sessionKey: 'c-fast', recycleOnCancel: false, prompt: 'Slow' }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await new Promise((r) => setTimeout(r, 120));
+  await waitForPromptCount(1);
   const fastCancel = await engine.cancelActiveTurn({ provider: 'claude', sessionKey: 'c-fast' });
   assert.equal(fastCancel.cancelled, true);
   assert.equal(fastCancel.recycled, false);
@@ -898,7 +911,7 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
     engine.prompt({ ...base, provider: 'agy', sessionKey: 'c-agy', recycleOnCancel: true, prompt: 'Slow agy' }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await new Promise((r) => setTimeout(r, 120));
+  await waitForPromptCount(2);
   const agyCancel = await engine.cancelActiveTurn({ provider: 'agy', sessionKey: 'c-agy' });
   assert.equal(agyCancel.cancelled, true);
   assert.equal(agyCancel.recycled, true);

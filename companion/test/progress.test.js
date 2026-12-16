@@ -163,6 +163,26 @@ test('mapToolActivityToCue maps WoW MCP, memory, and web tools cleanly with <= 4
     { cue: 'storage', source: 'Bank' },
   );
   assert.deepEqual(
+    mapToolActivityToCue({ name: 'mcp__forever_ai_companion_wow__get_storage', rawInput: { scope: 'bank' } }),
+    { cue: 'storage', source: 'Bank' },
+  );
+  assert.deepEqual(
+    mapToolActivityToCue({ name: 'mcp__forever_ai_companion_wow__get_storage', rawInput: { scope: 'gear' } }),
+    { cue: 'storage', source: 'Equipped gear' },
+  );
+  assert.deepEqual(
+    mapToolActivityToCue({ name: 'mcp__forever_ai_companion_wow__get_abilities', rawInput: { scope: 'actionBars' } }),
+    { cue: 'abilities', arg: 'actionBars', source: 'Action bars' },
+  );
+  assert.deepEqual(
+    mapToolActivityToCue({ name: 'mcp__forever_ai_companion_wow__get_world_state', rawInput: { scope: 'quests' } }),
+    { cue: 'world', arg: 'quests', source: 'Quest log' },
+  );
+  assert.deepEqual(
+    mapToolActivityToCue({ name: 'mcp__forever_ai_companion_wow__get_open_window', rawInput: { window: 'all' } }),
+    { cue: 'window', source: 'Open game window' },
+  );
+  assert.deepEqual(
     mapToolActivityToCue({ title: 'WebFetch: https://wowhead.com/forever/drowned-city' }),
     { cue: 'web_read', arg: 'wowhead.com', source: 'Web: wowhead.com' },
   );
