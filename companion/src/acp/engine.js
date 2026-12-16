@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
-import { writeAtomic } from '../state.js';
+import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
 import {
   acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, createAcpClient,
