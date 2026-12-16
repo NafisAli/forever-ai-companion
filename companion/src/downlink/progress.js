@@ -343,7 +343,7 @@ export function mapToolActivityToCue(event) {
   }
 
   if (name === 'get_memories' || name === 'read_memory' || name === 'list_memories') {
-    const arg = cleanArg(input.query || input.category || input.scope);
+    const arg = cleanArg(input.query || input.charKey || input.category || (input.scope && input.scope !== 'all' ? input.scope : undefined));
     return {
       cue: 'memory_read',
       ...(arg ? { arg } : {}),
@@ -352,20 +352,21 @@ export function mapToolActivityToCue(event) {
   }
 
   if (name === 'save_memory' || name === 'upsert_memory' || name === 'add_memory' || name === 'update_memory') {
-    const arg = cleanArg(input.category || input.note || input.text || input.summary);
+    const arg = cleanArg(input.category || input.text || input.note || input.summary);
+    const label = cleanArg(input.text || input.note || input.summary || input.category);
     return {
       cue: 'memory_save',
       ...(arg ? { arg } : {}),
-      source: arg ? `Saved note: ${arg}` : 'Saved companion note',
+      source: label ? `Noted: ${label}` : 'Noted: companion note',
     };
   }
 
   if (name === 'forget_memory' || name === 'delete_memory' || name === 'remove_memory') {
-    const arg = cleanArg(input.reason || input.note || input.query);
+    const arg = cleanArg(input.reason || input.note || input.text || input.query);
     return {
       cue: 'memory_forget',
       ...(arg ? { arg } : {}),
-      source: 'Removed companion note',
+      source: arg ? `Forgot: ${arg}` : 'Forgot: companion note',
     };
   }
 
@@ -759,11 +760,12 @@ export function createTurnProgressEmitter({
     } else if (event.type === 'tool_activity') {
       const mapped = mapToolActivityToCue(event);
       if (!mapped) return;
-      addSource(mapped.source);
       const st = String(event.status || '').toLowerCase();
+      if (st !== 'failed') addSource(mapped.source);
       if ((st === 'completed' || st === 'failed') && (lastEmittedCue !== null || currentText.length > 0)) {
         return;
       }
+      if (st === 'failed') return;
       pendingCues.push({ cue: mapped.cue, ...(mapped.arg ? { arg: mapped.arg } : {}) });
     } else if (event.type === 'thought_delta') {
       const text = typeof event.text === 'string' ? event.text : '';

@@ -57,6 +57,10 @@ export function createServer(controller, {
     'update-check': () => controller.checkUpdate(),
     'update-install': () => controller.installUpdate(),
     knowledge: () => controller.openKnowledge(),
+    'memory-list': (body) => controller.listMemory(body || {}),
+    'memory-upsert': (body) => controller.upsertMemory(body || {}),
+    'memory-remove': (body) => controller.removeMemory(body || {}),
+    'memory-clear': (body) => controller.clearMemory(body || {}),
     'close-action': (body) => controller.setCloseAction(body),
     'web-search': (body) => controller.setWebSearch(body),
     'window-closed': (body) => {
@@ -98,6 +102,12 @@ export function createServer(controller, {
       if (req.method === 'GET' && url.pathname === '/api/status') {
         pages.set(url.searchParams.get('page') || 'unknown', Date.now());
         return send(200, await controller.status());
+      }
+      if (req.method === 'GET' && url.pathname === '/api/memory') {
+        return send(200, await controller.listMemory({
+          scope: url.searchParams.get('scope') || 'all',
+          charKey: url.searchParams.get('charKey') || null,
+        }));
       }
 
       const m = url.pathname.match(/^\/api\/([a-z-]+)$/);

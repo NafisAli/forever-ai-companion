@@ -88,7 +88,7 @@ Every question comes with a JSON of the character's state, read from the game at
 - client, localTime, serverTime: game version, client language and times.
 If a section is missing, the game did not provide it or the player has none: say so instead of guessing.`;
 
-const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false } = {}) => {
+const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false, proactive = false } = {}) => {
   const lines = [
     '## Character state and lookups',
     'The first turn sends compact 3-tier character state text; follow-up turns send only changed sections or +/-/~ diffs:',
@@ -104,7 +104,18 @@ const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false } = {}) 
       '  - get_world_state: reputations, knownFlightPaths, lockouts, currencies, recentlyCompletedQuests, full quest goals/rewards.',
       '  - get_open_window: untrimmed merchant, trainer, auction, questOffer/Progress/Reward/Greeting, gossip, loot, flightMap.',
       '  - search_forever_guide: Forever Almanac topics and any overflow Server knowledge notes, returning [reviewedDate, build, stale].',
-      '- Freshness honesty: every lookup returns seenAt and source ("live", "cached", or "not yet scanned"). Never guess missing data or unseen windows (for example, tell the player to open their bank, profession, trainer, or auction window if not yet scanned).',
+    );
+    if (proactive) {
+      lines.push(
+        '  - get_memories: read-only cross-Chat Companion Memory notes (memory writes are disabled on proactive Field Notes tips).',
+      );
+    } else {
+      lines.push(
+        '  - get_memories / save_memory / forget_memory: read, save/update (replaceId), or retire durable cross-Chat Memory Notes (<= 160 chars; account preference/roster or active-character goal/farming/plan; never store live character state or turn history).',
+      );
+    }
+    lines.push(
+      '- Freshness & precedence: every lookup returns seenAt and source ("live", "cached", or "not yet scanned"). Never guess missing data or unseen windows (for example, tell the player to open their bank, profession, trainer, or auction window if not yet scanned). Live character state always overrides Companion Memory if a note conflicts.',
     );
   } else {
     lines.push('- Cold sections not present inline were not captured yet; do not guess unseen bank, recipes, or off-screen details.');
@@ -226,7 +237,7 @@ export function buildAcpSystem(knowledge, persona, {
     personaIntro(persona, l),
     GAME,
     LANGUAGE[l],
-    buildAcpDataSection({ hasMcp, knowledgeOverflow }),
+    buildAcpDataSection({ hasMcp, knowledgeOverflow, proactive: Boolean(proactive) }),
     METHOD,
     canSearch && !proactive ? SEARCH_ON : SEARCH_OFF,
     FORMAT,

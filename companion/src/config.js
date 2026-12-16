@@ -113,6 +113,7 @@ function merge(base, over) {
 }
 
 export const configFile = () => path.join(env.dataDir, 'config.json');
+export const memoryFile = () => path.join(env.dataDir, 'memory.json');
 
 export function readUserConfig(file = configFile()) {
   if (!fs.existsSync(file)) return {};

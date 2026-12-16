@@ -18,7 +18,8 @@ import {
 import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
-import { ask, canSearch, closeProviderSessions, sandboxDir } from '../providers/index.js';
+import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
+import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../watcher.js';
 import { authStatus, findClaudeCode, openInstall, openLogin } from '../claude-code.js';
 import { claudeAcpStatus, installClaudeAcp } from '../acp/claude.js';
@@ -57,7 +58,13 @@ const LEGACY_ADDON_CHECK_MS = 10000;
 const LOGIN_CHECK_MS = 5 * 60 * 1000;
 
 // onUpdateAvailable(version): a newer release was found (tray notice).
-export function createController({ log = () => {}, onUpdateAvailable = () => {}, onQuit = () => process.exit(0), openUrl = sys.openUrl } = {}) {
+export function createController({
+  log = () => {},
+  onUpdateAvailable = () => {},
+  onQuit = () => process.exit(0),
+  openUrl = sys.openUrl,
+  memory = getCompanionMemory(),
+} = {}) {
   let cfg = loadConfig();
   setAppLang(cfg.language && cfg.language !== 'auto' ? cfg.language : null);
   let watcher = null;
@@ -310,9 +317,20 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
 
   const mask =(k) => (k ? `••••${String(k).slice(-4)}` : null);
 
+  function memorySnapshot(filter = {}) {
+    const listed = memory.list(filter);
+    const cacheKeys = Object.keys(loadContextCache());
+    const knownCharacters = [...new Set([...(listed.characterKeys || []), ...cacheKeys])].sort();
+    return {
+      ...listed,
+      knownCharacters,
+    };
+  }
+
   return {
     async status() {
       const preset = cfg.preset || (cfg.provider === 'echo' ? 'echo' : null);
+      const mem = memory.list();
       return {
         version: VERSION,
         displayVersion: displayVersion(VERSION),
@@ -352,7 +370,48 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
         closeAction: cfg.closeAction || 'ask',
         tray: trayReady,
         guide: almanac.getStatus(),
+        memory: {
+          rev: mem.memoryRev,
+          total: mem.counts.total,
+          account: mem.counts.account,
+          characters: mem.characterKeys.length,
+        },
         update: updater ? updater.state() : null,
+      };
+    },
+
+    listMemory({ scope = 'all', charKey = null, category = null, query = null } = {}) {
+      return memorySnapshot({ scope, charKey, category, query });
+    },
+
+    upsertMemory({ scope, charKey = null, category, text, replaceId = null, id = null } = {}) {
+      const res = memory.upsert({
+        scope,
+        charKey,
+        category,
+        text,
+        source: 'player',
+        replaceId: replaceId || id || null,
+      });
+      return {
+        ...res,
+        memory: memorySnapshot(),
+      };
+    },
+
+    removeMemory({ id } = {}) {
+      const res = memory.remove({ id });
+      return {
+        ...res,
+        memory: memorySnapshot(),
+      };
+    },
+
+    clearMemory({ scope = 'all', charKey = null } = {}) {
+      const res = memory.clear({ scope, charKey });
+      return {
+        ...res,
+        memory: memorySnapshot(),
       };
     },
 

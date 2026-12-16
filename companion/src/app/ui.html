@@ -252,6 +252,25 @@
   .section-head .count.muted { color: var(--faint); }
   .feed .a.wait .spin { border-color: rgba(20,184,138,.3); border-top-color: var(--accent); }
   .empty { text-align: center; padding: 26px 16px; color: var(--muted); }
+  .mem-panel { padding: 14px 18px 16px; border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); }
+  .mem-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .mem-bar .select { flex: 1 1 200px; min-width: 0; }
+  .mem-custom { display: flex; gap: 8px; margin-bottom: 10px; }
+  .mem-custom input { flex: 1 1 auto; }
+  .mem-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+  .mem-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+  .mem-item-body { flex: 1; min-width: 0; }
+  .mem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .mem-pill { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--surface-3); color: var(--muted); }
+  .mem-pill.cat { color: var(--accent); background: var(--accent-soft); }
+  .mem-pill.stale { color: var(--warn); background: var(--warn-soft); }
+  .mem-text { font-size: 13.5px; color: var(--text); word-break: break-word; }
+  .mem-acts { display: flex; gap: 6px; flex: none; }
+  .mem-empty { color: var(--muted); font-size: 13.5px; padding: 8px 2px 12px; }
+  .mem-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); }
+  .mem-form .select { flex: 0 0 auto; }
+  .mem-form input[type=text] { flex: 1 1 220px; width: auto; padding: 7px 10px; font-size: 13.5px; }
+  .mem-count { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 
   /* Toasts and dialogs --------------------------------------------------------- */
   #toasts { position: fixed; right: 20px; bottom: 84px; display: flex; flex-direction: column; gap: 8px; z-index: 50; max-width: min(380px, calc(100vw - 40px)); }
@@ -705,6 +724,38 @@ const I18N = {
     'ai.claudeAcpNoNode': 'Node.js was not found on this PC, so questions will use the standard claude -p mode.',
     'ai.claudeAcpOptional': 'Optional (v{v}): speeds up multi-turn chats with persistent prompt-cached sessions. Uses claude -p fallback until installed.',
     'ai.claudeAcpInstallBtn': 'Install Claude ACP',
+    'mem.title': 'Companion Memory',
+    'mem.sub': '{total} notes saved ({account} account · {chars} characters) · subordinate to live game state',
+    'mem.subEmpty': 'Cross-chat goals, farming plans, and preferences (ACP only)',
+    'mem.manage': 'Manage',
+    'mem.hide': 'Hide',
+    'mem.account': 'Account ({n}/15)',
+    'mem.charOpt': '{char} ({n}/15)',
+    'mem.newChar': '+ Add character…',
+    'mem.charPlaceholder': 'Character-Realm (e.g. Sharp-Forever)',
+    'mem.clear': 'Clear',
+    'mem.empty': 'No notes saved in this scope yet.',
+    'mem.placeholder': 'Add a note (max 160 chars)…',
+    'mem.add': 'Add note',
+    'mem.save': 'Save',
+    'mem.cancelEdit': 'Cancel',
+    'mem.edit': 'Edit',
+    'mem.del': 'Delete',
+    'mem.stale': '>60d',
+    'mem.clearTitle': 'Clear Companion Memory?',
+    'mem.clearText': 'Delete all {n} notes in {scope}? This cannot be undone.',
+    'mem.cat.preference': 'Preference',
+    'mem.cat.roster': 'Roster',
+    'mem.cat.goal': 'Goal',
+    'mem.cat.farming': 'Farming',
+    'mem.cat.plan': 'Plan',
+    'mem.src.explicit': 'Chat',
+    'mem.src.player': 'App',
+    'mem.src.inferred': 'Inferred',
+    'mem.src.compaction': 'Summary',
+    'mem.toastSaved': 'Memory note saved.',
+    'mem.toastDeleted': 'Memory note removed.',
+    'mem.toastCleared': 'Memory scope cleared.',
   },
   es: {
     'nav.steps': 'Pasos de la configuración',
@@ -1674,6 +1725,7 @@ const ICON = {
   hide: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><path d="M4 4l16 16"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
   notes: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg>',
+  memory: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 00-3 3v1a2 2 0 00-2 2v2a2 2 0 002 2v1a3 3 0 003 3h1V4H9z"/><path d="M15 4a3 3 0 013 3v1a2 2 0 012 2v2a2 2 0 01-2 2v1a3 3 0 01-3 3h-1V4h1z"/></svg>',
   book: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 016.5 18H20v3H6.5A2.5 2.5 0 014 20.5z"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v8M6.3 6.3a8 8 0 1011.4 0"/></svg>',
 };
@@ -1698,15 +1750,24 @@ let aiTest = null;         // { state: 'running'|'ok'|'bad', html }
 let voiceChoice = null;    // 'on' | 'off'
 let voiceMsg = null;
 let busyAction = null;
+let memoryOpen = false;
+let memoryData = null;
+let memoryScope = 'account';
+let memoryCustomChar = '';
+let memoryEditId = null;
+let memoryCategory = 'preference';
+let memoryDraftText = '';
+let memoryLoading = false;
 
 // Identifies this window to the app (to tell a closed window from a reload).
 const PAGE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 async function api(path, body) {
-  const opts = body === undefined && path === 'status'
+  const opts = body === undefined && (path === 'status' || path === 'memory')
     ? {}
     : { method: 'POST', headers: { 'content-type': 'application/json', 'x-forever-ai-companion': '1' }, body: JSON.stringify(body || {}) };
-  const res = await fetch(path === 'status' ? `/api/status?page=${PAGE_ID}` : `/api/${path}`, opts);
+  const url = path === 'status' ? `/api/status?page=${PAGE_ID}` : `/api/${path}`;
+  const res = await fetch(url, opts);
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
   return json;
@@ -2220,6 +2281,75 @@ function feedItems(events) {
   });
 }
 
+function memoryScopeState() {
+  const data = memoryData || { account: [], characters: {}, characterKeys: [], knownCharacters: [], counts: { account: 0, characters: 0, total: 0 } };
+  const charList = [...new Set([...(data.knownCharacters || []), ...(data.characterKeys || [])])];
+  if (memoryScope.startsWith('char:')) {
+    const ck = memoryScope.slice(5);
+    if (ck && !charList.includes(ck)) charList.push(ck);
+  }
+  charList.sort();
+  const isAccount = memoryScope === 'account';
+  const isCustom = memoryScope === 'custom';
+  const activeCharKey = isAccount ? null : (isCustom ? memoryCustomChar.trim() : memoryScope.slice(5));
+  const notes = isAccount ? (data.account || []) : (activeCharKey ? (data.characters?.[activeCharKey] || []) : []);
+  const cats = isAccount ? ['preference', 'roster'] : ['goal', 'farming', 'plan'];
+  if (!cats.includes(memoryCategory)) memoryCategory = cats[0];
+  const scopeLabel = isAccount
+    ? t('mem.account', { n: notes.length })
+    : (activeCharKey || 'character');
+  return { data, charList, isAccount, isCustom, activeCharKey, notes, cats, scopeLabel };
+}
+
+function renderMemoryPanel() {
+  if (!memoryOpen) return '';
+  const { data, charList, isAccount, isCustom, activeCharKey, notes, cats, scopeLabel } = memoryScopeState();
+  const acctCount = (data.account || []).length;
+  const charOptions = charList.map((ck) => {
+    const n = (data.characters?.[ck] || []).length;
+    return `<option value="char:${esc(ck)}" ${memoryScope === `char:${ck}` ? 'selected' : ''}>${esc(t('mem.charOpt', { char: ck, n }))}</option>`;
+  }).join('');
+  const listHtml = notes.length
+    ? `<ul class="mem-list">${notes.map((n) => `
+        <li class="mem-item">
+          <div class="mem-item-body">
+            <div class="mem-meta">
+              <span class="mem-pill cat">${esc(t(`mem.cat.${n.category}`))}</span>
+              <span class="mem-pill">${esc(t(`mem.src.${n.source}`))}</span>
+              ${n.ageHint ? `<span class="mem-pill stale">${esc(t('mem.stale'))}</span>` : ''}
+            </div>
+            <div class="mem-text">${esc(n.text)}</div>
+          </div>
+          <div class="mem-acts">
+            <button class="btn small ghost" data-mem-edit="${esc(n.id)}">${t('mem.edit')}</button>
+            <button class="btn small ghost danger" data-mem-del="${esc(n.id)}">${t('mem.del')}</button>
+          </div>
+        </li>`).join('')}</ul>`
+    : `<div class="mem-empty">${memoryLoading && !memoryData ? '<span class="spin"></span>' : t('mem.empty')}</div>`;
+  const draftLen = memoryDraftText.replace(/\s+/g, ' ').trim().length;
+  return `<div class="mem-panel" id="mem-panel">
+    <div class="mem-bar">
+      <select class="select" id="mem-scope" aria-label="${esc(t('mem.title'))}">
+        <option value="account" ${isAccount ? 'selected' : ''}>${esc(t('mem.account', { n: acctCount }))}</option>
+        ${charOptions}
+        <option value="custom" ${isCustom ? 'selected' : ''}>${esc(t('mem.newChar'))}</option>
+      </select>
+      <button class="btn small danger" id="mem-clear" ${notes.length ? '' : 'disabled'}>${t('mem.clear')}</button>
+    </div>
+    ${isCustom ? `<div class="mem-custom"><input type="text" id="mem-char-custom" maxlength="80" spellcheck="false" placeholder="${esc(t('mem.charPlaceholder'))}" value="${esc(memoryCustomChar)}"></div>` : ''}
+    ${listHtml}
+    <div class="mem-form">
+      <select class="select" id="mem-cat">
+        ${cats.map((c) => `<option value="${c}" ${memoryCategory === c ? 'selected' : ''}>${esc(t(`mem.cat.${c}`))}</option>`).join('')}
+      </select>
+      <input type="text" id="mem-text" maxlength="160" placeholder="${esc(t('mem.placeholder'))}" value="${esc(memoryDraftText)}">
+      <span class="mem-count" id="mem-count">${draftLen}/160</span>
+      <button class="btn small primary" id="mem-save">${memoryEditId ? t('mem.save') : t('mem.add')}</button>
+      ${memoryEditId ? `<button class="btn small ghost" id="mem-cancel">${t('mem.cancelEdit')}</button>` : ''}
+    </div>
+  </div>`;
+}
+
 function renderDash() {
   const s = status;
   const ok = setupComplete() && s.running;
@@ -2271,6 +2401,8 @@ function renderDash() {
       ${s.guide ? row(ICON.book, t('dash.guide'), guideText(s.guide),
         s.guide.autoUpdate ? `<button class="btn small" data-act="guide">${spinner('guide', t('dash.guideCheck'), t('dash.guideChecking'))}</button>` : '') : ''}
       ${row(ICON.notes, t('dash.notesTitle'), t('dash.notesText'), `<button class="btn small" data-act="knowledge">${t('dash.notesOpen')}</button>`)}
+      ${row(ICON.memory, t('mem.title'), s.memory?.total ? t('mem.sub', { total: s.memory.total, account: s.memory.account, chars: s.memory.characters }) : t('mem.subEmpty'), `<button class="btn small" data-act="toggleMemory">${memoryOpen ? t('mem.hide') : t('mem.manage')}</button>`)}
+      ${renderMemoryPanel()}
     </div>
     <div class="section-title">${t('sec.app')}</div>
     <div class="rows">
@@ -2297,12 +2429,24 @@ function renderDash() {
     </div>
     <p class="small faint" style="margin-top:18px">${s.tray ? t('dash.footTray') : t('dash.foot')}</p>`;
   if ($('dash-inner')._html === html) return;
+  const focusEl = document.activeElement;
+  const focusId = focusEl && $('dash-inner').contains(focusEl) ? focusEl.id : null;
+  const focusSel = focusId && typeof focusEl.selectionStart === 'number'
+    ? [focusEl.selectionStart, focusEl.selectionEnd]
+    : null;
   $('dash-inner')._html = html;
   $('dash-inner').innerHTML = html;
   document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => openWizard(b.dataset.open, true); });
   document.querySelectorAll('#dash [data-act]').forEach((b) => { b.onclick = () => ACTIONS[b.dataset.act](); });
   bindAutostart();
   bindWebSearch();
+  bindMemoryPanel();
+  if (focusId && $(focusId)) {
+    $(focusId).focus();
+    if (focusSel && typeof $(focusId).setSelectionRange === 'function') {
+      try { $(focusId).setSelectionRange(focusSel[0], focusSel[1]); } catch { /* select/non-text */ }
+    }
+  }
   document.querySelectorAll('[data-feed]').forEach((b) => {
     b.onclick = () => {
       if (feedOpen.has(b.dataset.feed)) feedOpen.delete(b.dataset.feed); else feedOpen.add(b.dataset.feed);
@@ -2329,6 +2473,131 @@ function bindWebSearch() {
     } catch (e) { toast('bad', esc(e.message)); }
     await refresh(true);
   };
+}
+
+async function loadMemory(redraw = true) {
+  memoryLoading = true;
+  try {
+    memoryData = await api('memory');
+  } catch (e) {
+    toast('bad', esc(e.message));
+  } finally {
+    memoryLoading = false;
+    if (redraw && mode === 'dash') renderDash();
+  }
+}
+
+async function saveMemoryNote() {
+  const { isAccount, activeCharKey } = memoryScopeState();
+  const payload = {
+    scope: isAccount ? 'account' : 'character',
+    ...(isAccount ? {} : { charKey: activeCharKey }),
+    category: $('mem-cat')?.value || memoryCategory,
+    text: $('mem-text')?.value ?? memoryDraftText,
+    ...(memoryEditId ? { replaceId: memoryEditId } : {}),
+  };
+  try {
+    const res = await api('memory-upsert', payload);
+    memoryData = res.memory;
+    memoryEditId = null;
+    memoryDraftText = '';
+    if (!isAccount && res.note?.charKey) {
+      memoryScope = `char:${res.note.charKey}`;
+      memoryCustomChar = '';
+    }
+    toast('ok', t('mem.toastSaved'));
+    renderDash();
+    await refresh(true);
+  } catch (e) {
+    toast('bad', esc(e.message));
+  }
+}
+
+function bindMemoryPanel() {
+  if (!memoryOpen) return;
+  const scopeEl = $('mem-scope');
+  if (scopeEl) {
+    scopeEl.onchange = () => {
+      memoryScope = scopeEl.value;
+      memoryEditId = null;
+      memoryDraftText = '';
+      memoryCategory = memoryScope === 'account' ? 'preference' : 'goal';
+      renderDash();
+    };
+  }
+  const customEl = $('mem-char-custom');
+  if (customEl) customEl.oninput = () => { memoryCustomChar = customEl.value; };
+  const catEl = $('mem-cat');
+  if (catEl) catEl.onchange = () => { memoryCategory = catEl.value; };
+  const textEl = $('mem-text');
+  if (textEl) {
+    textEl.oninput = () => {
+      memoryDraftText = textEl.value;
+      const cnt = $('mem-count');
+      if (cnt) cnt.textContent = `${memoryDraftText.replace(/\s+/g, ' ').trim().length}/160`;
+    };
+    textEl.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveMemoryNote();
+      }
+    };
+  }
+  const saveEl = $('mem-save');
+  if (saveEl) saveEl.onclick = saveMemoryNote;
+  const cancelEl = $('mem-cancel');
+  if (cancelEl) {
+    cancelEl.onclick = () => {
+      memoryEditId = null;
+      memoryDraftText = '';
+      renderDash();
+    };
+  }
+  const clearEl = $('mem-clear');
+  if (clearEl) {
+    clearEl.onclick = async () => {
+      const { isAccount, activeCharKey, notes, scopeLabel } = memoryScopeState();
+      if (!notes.length) return;
+      if (!(await confirmBox(t('mem.clearTitle'), t('mem.clearText', { n: notes.length, scope: esc(scopeLabel) }), t('mem.clear'), true))) return;
+      try {
+        const res = await api('memory-clear', { scope: isAccount ? 'account' : 'character', ...(isAccount ? {} : { charKey: activeCharKey }) });
+        memoryData = res.memory;
+        memoryEditId = null;
+        memoryDraftText = '';
+        toast('ok', t('mem.toastCleared'));
+        renderDash();
+        await refresh(true);
+      } catch (e) { toast('bad', esc(e.message)); }
+    };
+  }
+  document.querySelectorAll('[data-mem-edit]').forEach((b) => {
+    b.onclick = () => {
+      const { notes } = memoryScopeState();
+      const note = notes.find((n) => n.id === b.dataset.memEdit);
+      if (!note) return;
+      memoryEditId = note.id;
+      memoryCategory = note.category;
+      memoryDraftText = note.text;
+      renderDash();
+      $('mem-text')?.focus();
+    };
+  });
+  document.querySelectorAll('[data-mem-del]').forEach((b) => {
+    b.onclick = async () => {
+      const id = b.dataset.memDel;
+      try {
+        const res = await api('memory-remove', { id });
+        memoryData = res.memory;
+        if (memoryEditId === id) {
+          memoryEditId = null;
+          memoryDraftText = '';
+        }
+        toast('ok', t('mem.toastDeleted'));
+        renderDash();
+        await refresh(true);
+      } catch (e) { toast('bad', esc(e.message)); }
+    };
+  });
 }
 
 function bindAutostart() {
@@ -2473,6 +2742,11 @@ const ACTIONS = {
     setCliState('antigravity', { login: r.login });
   }),
   knowledge: () => api('knowledge').catch((e) => toast('bad', esc(e.message))),
+  toggleMemory: () => {
+    memoryOpen = !memoryOpen;
+    renderDash();
+    if (memoryOpen) loadMemory(true);
+  },
   updateCheck: () => run('updateCheck', async () => {
     const r = await api('update-check');
     toast('ok', ['available', 'ready'].includes(r.status) ? t('toast.updAvailable', { v: esc(r.latest) }) : r.status === 'latest' ? t('toast.updLatest') : esc(r.error || t('upd.error')));
@@ -2598,6 +2872,9 @@ async function refresh(force = false) {
     }
   }
   if (mode === 'wizard' && !force && wizardKey() === lastWizardKey) return;
+  if (memoryOpen && status?.memory && (!memoryData || status.memory.rev !== memoryData.memoryRev) && !memoryLoading) {
+    loadMemory(true);
+  }
   render();
 }
 

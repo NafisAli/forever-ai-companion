@@ -144,11 +144,11 @@ test('mapToolActivityToCue maps WoW MCP, memory, and web tools cleanly with <= 4
   );
   assert.deepEqual(
     mapToolActivityToCue({ name: 'save_memory', rawInput: { category: 'farming', note: 'Need Righteous Orb' } }),
-    { cue: 'memory_save', arg: 'farming', source: 'Saved note: farming' },
+    { cue: 'memory_save', arg: 'farming', source: 'Noted: Need Righteous Orb' },
   );
   assert.deepEqual(
     mapToolActivityToCue({ name: 'forget_memory', rawInput: { reason: 'Already completed' } }),
-    { cue: 'memory_forget', arg: 'Already completed', source: 'Removed companion note' },
+    { cue: 'memory_forget', arg: 'Already completed', source: 'Forgot: Already completed' },
   );
   assert.deepEqual(
     mapToolActivityToCue({ name: 'WebSearch', kind: 'search', rawInput: { query: 'The Drowned City drops' } }),

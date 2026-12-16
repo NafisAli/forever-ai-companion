@@ -3,6 +3,7 @@
 // and shared hybrid ACP turn orchestration.
 import { ACP_TOPICS_BUDGET, createForeverAlmanac } from './almanac.js';
 import { buildAcpSystem, flattenPrompt, guideSection } from './prompt.js';
+import { isAllowedMcpTool } from '../acp/rpc.js';
 import { WOW_MCP_ALLOWED_TOOLS } from './wow-mcp.js';
 
 export const SOFT_CONTEXT_RATIO = 0.6;
@@ -16,7 +17,49 @@ export const HANDOFF_SUMMARY_PROMPT = [
   'Our adventure log is getting long, so summarize this conversation as an in-world continuity digest so we can continue seamlessly.',
   'Include: (1) current player goals and plans, (2) key decisions, quests, gear/item comparisons, or routes already agreed on, (3) open threads or pending follow-ups, and (4) current location/character context if relevant.',
   'Keep it under 350 words in plain text. Never mention technical systems, prompts, tools, or summaries.',
+  'If durable cross-chat player goals, farming plans, or playstyle preferences emerged or became obsolete, optionally append a trailing <memory-deltas>{"add":[{"scope":"character","category":"goal|farming|plan","text":"..."}],"update":[{"id":"m_...","text":"..."}],"retire":["m_..."]}</memory-deltas> block (account categories: preference, roster; max 160 chars per note; never live stats/gear).',
 ].join(' ');
+
+const MEMORY_DELTAS_RE = /<memory-deltas>([\s\S]*?)<\/memory-deltas>/gi;
+const UNCLOSED_MEMORY_DELTAS_RE = /<memory-deltas>[\s\S]*$/gi;
+
+function cleanDeltaJson(rawBlock) {
+  let body = String(rawBlock || '').trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(body);
+  if (fenced) body = fenced[1].trim();
+  if (!body) return null;
+  try {
+    const parsed = JSON.parse(body);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const add = Array.isArray(parsed.add) ? parsed.add : [];
+    const update = Array.isArray(parsed.update) ? parsed.update : [];
+    const retire = Array.isArray(parsed.retire) ? parsed.retire : [];
+    if (add.length === 0 && update.length === 0 && retire.length === 0) return null;
+    return { add, update, retire };
+  } catch {
+    return null;
+  }
+}
+
+export function parseHandoffOutput(rawText) {
+  const input = String(rawText || '');
+  let memoryDeltas = null;
+  let summary = input.replace(MEMORY_DELTAS_RE, (_m, inner) => {
+    const parsed = cleanDeltaJson(inner);
+    if (parsed) {
+      if (!memoryDeltas) {
+        memoryDeltas = { add: [...parsed.add], update: [...parsed.update], retire: [...parsed.retire] };
+      } else {
+        memoryDeltas.add.push(...parsed.add);
+        memoryDeltas.update.push(...parsed.update);
+        memoryDeltas.retire.push(...parsed.retire);
+      }
+    }
+    return '';
+  });
+  summary = summary.replace(UNCLOSED_MEMORY_DELTAS_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  return { summary, memoryDeltas };
+}
 
 const TIER1_KEYS = [
   'character',
@@ -276,7 +319,7 @@ function formatInventoryIndex(inventory) {
   return map;
 }
 
-function formatManifest({ context, charKey, contextCache, hasMcp }) {
+function formatManifest({ context, charKey, contextCache, hasMcp, proactive = false }) {
   if (!hasMcp) return '';
   const bank = countCachedOrLive('bank', context, charKey, contextCache);
   const recipes = countCachedOrLive('knownRecipes', context, charKey, contextCache);
@@ -311,7 +354,8 @@ function formatManifest({ context, charKey, contextCache, hasMcp }) {
     'full quests',
   ].filter(Boolean).join(',');
 
-  return `MCP tools (forever_ai_companion_wow): get_storage(${storageParts}) | get_recipes(${recParts}) | get_abilities(${abilParts}) | get_world_state(${worldParts}) | get_open_window(${context?.screen ? 'open' : 'none'}) | search_forever_guide`;
+  const memTools = proactive ? 'get_memories' : 'get_memories | save_memory | forget_memory';
+  return `MCP tools (forever_ai_companion_wow): get_storage(${storageParts}) | get_recipes(${recParts}) | get_abilities(${abilParts}) | get_world_state(${worldParts}) | get_open_window(${context?.screen ? 'open' : 'none'}) | search_forever_guide | ${memTools}`;
 }
 
 // Renders Tier-1 + Tier-2 compact text and Tier-3 MCP manifest from raw context.
@@ -319,6 +363,7 @@ export function renderCompactContext(context = {}, {
   charKey = null,
   contextCache = null,
   hasMcp = true,
+  proactive = false,
 } = {}) {
   const ctx = context && typeof context === 'object' ? context : {};
   const resolvedCharKey = resolveCharKey(ctx, charKey);
@@ -461,7 +506,7 @@ export function renderCompactContext(context = {}, {
     sections.inventory = Object.entries(indexed.inventory).map(([k, v]) => `${k}: ${v}`).join('\n');
   }
 
-  const manifest = formatManifest({ context: ctx, charKey: resolvedCharKey, contextCache, hasMcp });
+  const manifest = formatManifest({ context: ctx, charKey: resolvedCharKey, contextCache, hasMcp, proactive });
   if (manifest) sections.manifest = manifest;
 
   const lines = [];
@@ -502,8 +547,9 @@ export function buildContextTurn({
   charKey = null,
   contextCache = null,
   hasMcp = true,
+  proactive = false,
 } = {}) {
-  const next = renderCompactContext(context, { charKey, contextCache, hasMcp });
+  const next = renderCompactContext(context, { charKey, contextCache, hasMcp, proactive });
 
   if (!prevSnapshot) {
     return {
@@ -619,6 +665,7 @@ export function buildHistoryFallbackSummary(history = [], maxChars = 1500) {
 
 export function createCompactionCoordinator({
   engine,
+  memory = null,
   onCompactionSummary = null,
   log = () => {},
   defaultBackgroundDelayMs = 250,
@@ -637,6 +684,29 @@ export function createCompactionCoordinator({
     }
   }
 
+  async function harvestAndNotify({ hook, perCallMemory = null, chatId, charKey, summary, memoryDeltas, provider }) {
+    const activeMem = perCallMemory || memory;
+    let memoryHarvest = null;
+    let memoryApplied = false;
+    if (memoryDeltas && activeMem && typeof activeMem.applyCompactionDeltas === 'function') {
+      try {
+        memoryHarvest = activeMem.applyCompactionDeltas(memoryDeltas, { charKey });
+        memoryApplied = true;
+      } catch (e) {
+        log(`Companion memory compaction harvest failed: ${e.message}`);
+      }
+    }
+    await invokeHook(hook, {
+      chatId,
+      charKey,
+      summary,
+      memoryDeltas: memoryDeltas || null,
+      ...(memoryHarvest ? { memoryHarvest } : {}),
+      memoryApplied,
+      provider,
+    });
+  }
+
   async function generateHandoffSummary({ provider, chatId, enginePromptOpts, history, allowEmergencyCompact }) {
     const safeOpts = {
       ...enginePromptOpts,
@@ -652,12 +722,20 @@ export function createCompactionCoordinator({
     try {
       const res = await engine.prompt({ ...safeOpts, prompt: HANDOFF_SUMMARY_PROMPT });
       if (String(res?.text || '').trim()) {
-        return { summary: res.text.trim(), source: 'handoff' };
+        const parsed = parseHandoffOutput(res.text);
+        if (parsed.summary) {
+          return { summary: parsed.summary, memoryDeltas: parsed.memoryDeltas, source: 'handoff' };
+        }
+        return {
+          summary: buildHistoryFallbackSummary(history),
+          memoryDeltas: parsed.memoryDeltas,
+          source: parsed.memoryDeltas ? 'handoff' : 'history_fallback',
+        };
       }
     } catch (e) {
       if (e?.code === 'ACP_CANCELLED') throw e;
       if (!allowEmergencyCompact) {
-        return { summary: buildHistoryFallbackSummary(history), source: 'history_fallback' };
+        return { summary: buildHistoryFallbackSummary(history), memoryDeltas: null, source: 'history_fallback' };
       }
     }
 
@@ -667,20 +745,25 @@ export function createCompactionCoordinator({
         try {
           const retry = await engine.prompt({ ...safeOpts, prompt: HANDOFF_SUMMARY_PROMPT });
           if (String(retry?.text || '').trim()) {
-            return { summary: retry.text.trim(), source: 'compact_rescue' };
+            const parsed = parseHandoffOutput(retry.text);
+            return {
+              summary: parsed.summary || buildHistoryFallbackSummary(history),
+              memoryDeltas: parsed.memoryDeltas,
+              source: 'compact_rescue',
+            };
           }
         } catch (retryErr) {
           if (retryErr?.code === 'ACP_CANCELLED') throw retryErr;
         }
         if (String(rescue?.text || '').trim()) {
-          return { summary: rescue.text.trim(), source: 'compact_rescue' };
+          return { summary: rescue.text.trim(), memoryDeltas: null, source: 'compact_rescue' };
         }
       } catch (compactErr) {
         if (compactErr?.code === 'ACP_CANCELLED') throw compactErr;
       }
     }
 
-    return { summary: buildHistoryFallbackSummary(history), source: 'history_fallback' };
+    return { summary: buildHistoryFallbackSummary(history), memoryDeltas: null, source: 'history_fallback' };
   }
 
   async function runInlineCompaction({
@@ -689,6 +772,7 @@ export function createCompactionCoordinator({
     charKey = null,
     enginePromptOpts,
     history = [],
+    memory: perCallMemory = null,
     onUpdate = null,
     onCompactionSummary: perCallHook = null,
   }) {
@@ -704,7 +788,7 @@ export function createCompactionCoordinator({
 
     const promise = (async () => {
       onUpdate?.({ type: 'compaction_update', sessionId, status: 'in_progress' });
-      const { summary, source } = await generateHandoffSummary({
+      const { summary, memoryDeltas, source } = await generateHandoffSummary({
         provider,
         chatId,
         enginePromptOpts,
@@ -718,8 +802,16 @@ export function createCompactionCoordinator({
         createdAt: Date.now(),
       });
       onUpdate?.({ type: 'compaction_update', sessionId, status: 'completed', summary });
-      await invokeHook(perCallHook, { chatId, charKey, summary, provider });
-      return { summary, source };
+      await harvestAndNotify({
+        hook: perCallHook,
+        perCallMemory,
+        chatId,
+        charKey,
+        summary,
+        memoryDeltas,
+        provider,
+      });
+      return { summary, memoryDeltas, source };
     })().finally(() => {
       const cur = inFlight.get(key);
       if (cur?.promise === promise) inFlight.delete(key);
@@ -735,6 +827,7 @@ export function createCompactionCoordinator({
     charKey = null,
     enginePromptOpts,
     history = [],
+    memory: perCallMemory = null,
     onCompactionSummary: perCallHook = null,
     delayMs = defaultBackgroundDelayMs,
   }) {
@@ -750,7 +843,7 @@ export function createCompactionCoordinator({
       const flight = { isBackground: true, preempted: false, provider, chatId, promise: null };
       flight.promise = (async () => {
         try {
-          const { summary, source } = await generateHandoffSummary({
+          const { summary, memoryDeltas, source } = await generateHandoffSummary({
             provider,
             chatId,
             enginePromptOpts,
@@ -764,7 +857,15 @@ export function createCompactionCoordinator({
             source,
             createdAt: Date.now(),
           });
-          await invokeHook(perCallHook, { chatId, charKey, summary, provider });
+          await harvestAndNotify({
+            hook: perCallHook,
+            perCallMemory,
+            chatId,
+            charKey,
+            summary,
+            memoryDeltas,
+            provider,
+          });
         } catch (e) {
           if (e?.code !== 'ACP_CANCELLED') {
             log(`Background auto-compaction skipped (${provider}/${chatId}): ${e.message}`);
@@ -872,6 +973,7 @@ export async function runHybridAcpTurn({
   compactor = null,
   wowMcp = null,
   almanac = null,
+  memory = null,
   provider,
   cfg,
   messages,
@@ -884,9 +986,11 @@ export async function runHybridAcpTurn({
   shouldRetryOverflow = true,
 }) {
   const alm = almanac || defaultAlmanac();
+  const mem = memory || opts.memory || null;
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
   const charKey = resolveCharKey(req.context, req.charKey);
-  const webSearch = !req?.proactive && cfg.webSearch !== false;
+  const isProactive = req?.proactive !== undefined;
+  const webSearch = !isProactive && cfg.webSearch !== false;
   const nowVal = opts.now instanceof Date ? opts.now : new Date();
   const lastQuestion = String(
     req?.question
@@ -929,6 +1033,7 @@ export async function runHybridAcpTurn({
           charKey,
           enginePromptOpts: baseEngineOpts,
           history: req?.history || [],
+          memory: mem,
           onUpdate: opts?.onUpdate || null,
           onCompactionSummary: opts?.onCompactionSummary || null,
         });
@@ -937,26 +1042,46 @@ export async function runHybridAcpTurn({
   }
 
   const extraAllowedMcp = Array.isArray(opts.allowedMcpTools) ? opts.allowedMcpTools : [];
-  const allowedMcpTools = wowMcp
+  const baseAllowedMcp = wowMcp
     ? [...new Set([...WOW_MCP_ALLOWED_TOOLS, ...extraAllowedMcp])]
     : (opts.allowedMcpTools || null);
+  const allowedMcpTools = wowMcp && isProactive
+    ? (toolCall) => {
+      const rawName = String(toolCall?.name || toolCall?.toolName || '').trim().toLowerCase();
+      if (/(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(rawName)) {
+        return false;
+      }
+      return isAllowedMcpTool(toolCall, baseAllowedMcp);
+    }
+    : baseAllowedMcp;
+
+  let activeWorkingState = null;
+  const makeMcpTurnCtx = (sessionId = null, extra = {}) => ({
+    ...extra,
+    charKey,
+    context: req.context,
+    same: req.same || null,
+    contextCache: opts.contextCache || null,
+    almanac: alm,
+    memory: mem,
+    proactive: isProactive,
+    client: req.context?.client || null,
+    onUpdate: opts?.onUpdate || null,
+    onMemoryMutated: (rev) => {
+      if (activeWorkingState && typeof rev === 'number') {
+        activeWorkingState.lastMemoryRev = rev;
+      }
+    },
+    sessionId,
+    now: nowVal,
+  });
 
   let httpBinding = null;
   if (wowMcp && transport === 'http') {
     httpBinding = wowMcp.getOrCreateHttpBinding
       ? await wowMcp.getOrCreateHttpBinding(sessionKey)
       : await wowMcp.createHttpBinding(sessionKey);
-    httpBinding.setTurn({
-      charKey,
-      context: req.context,
-      same: req.same || null,
-      contextCache: opts.contextCache || null,
-      almanac: alm,
-      client: req.context?.client || null,
-      onUpdate: opts?.onUpdate || null,
-      sessionId: null,
-      now: nowVal,
-    });
+    httpBinding.setTurn(makeMcpTurnCtx(null));
   }
 
   const buildMcpList = (capabilities) => {
@@ -988,17 +1113,7 @@ export async function runHybridAcpTurn({
     allowTool: opts?.allowTool || null,
     allowedMcpTools,
     onMcpMessage: wowMcp && transport === 'acp'
-      ? (params, turnCtx) => wowMcp.handleMcpMessage(params, {
-        ...turnCtx,
-        charKey,
-        context: req.context,
-        same: req.same || null,
-        contextCache: opts.contextCache || null,
-        almanac: alm,
-        client: req.context?.client || null,
-        onUpdate: opts?.onUpdate || null,
-        now: nowVal,
-      })
+      ? (params, turnCtx) => wowMcp.handleMcpMessage(params, makeMcpTurnCtx(turnCtx?.sessionId || null, turnCtx))
       : undefined,
     buildSessionParams: (ctx) => {
       const mcpServers = buildMcpList(ctx?.capabilities);
@@ -1007,32 +1122,13 @@ export async function runHybridAcpTurn({
     mcpServers: dedupeMcpServers(opts.mcpServers || []),
     onSessionActive: (sid) => {
       if (httpBinding) {
-        httpBinding.setTurn({
-          charKey,
-          context: req.context,
-          same: req.same || null,
-          contextCache: opts.contextCache || null,
-          almanac: alm,
-          client: req.context?.client || null,
-          onUpdate: opts?.onUpdate || null,
-          sessionId: sid,
-          now: nowVal,
-        });
+        httpBinding.setTurn(makeMcpTurnCtx(sid));
       }
     },
     buildPrompt({ isNewSession, sessionId, state, capabilities, pendingHandoff }) {
+      activeWorkingState = state;
       if (httpBinding) {
-        httpBinding.setTurn({
-          charKey,
-          context: req.context,
-          same: req.same || null,
-          contextCache: opts.contextCache || null,
-          almanac: alm,
-          client: req.context?.client || null,
-          onUpdate: opts?.onUpdate || null,
-          sessionId,
-          now: nowVal,
-        });
+        httpBinding.setTurn(makeMcpTurnCtx(sessionId));
       }
       const parts = [];
 
@@ -1042,6 +1138,9 @@ export async function runHybridAcpTurn({
         parts.push(alm.formatFreshnessTurn1(req.context?.client || null, nowVal));
         state.sentTopics = [];
         state.compactSnapshot = null;
+        state.lastMemoryRev = null;
+        state.lastMemoryCharKey = null;
+        state.lastMemoryHadNotes = false;
       } else {
         const fd = alm.formatFreshnessDelta(state.freshnessKey || null, req.context?.client || null, nowVal);
         if (fd.changed) {
@@ -1054,7 +1153,7 @@ export async function runHybridAcpTurn({
       if (isNewSession) {
         if (pendingHandoff?.summary) {
           parts.push(`## Previous adventure summary\n${pendingHandoff.summary}`);
-        } else if (!req?.proactive && Array.isArray(req?.history) && req.history.length > 0) {
+        } else if (!isProactive && Array.isArray(req?.history) && req.history.length > 0) {
           const historyLines = [];
           for (const turn of req.history) {
             if (turn && turn.q && turn.a) {
@@ -1088,8 +1187,32 @@ export async function runHybridAcpTurn({
         charKey,
         contextCache: opts.contextCache || null,
         hasMcp: Boolean(wowMcp),
+        proactive: isProactive,
       });
       state.compactSnapshot = ctxTurn.snapshot;
+
+      // 4b. Cross-Chat Companion Memory (user-side outside anchored prefix; Turn 1, alt switch, or out-of-band rev change).
+      if (mem) {
+        const currentMemRev = mem.getRev();
+        const altSwitched = Boolean(
+          ctxTurn.mode === 'alt_reset'
+          || (state.lastMemoryCharKey != null && charKey != null && state.lastMemoryCharKey !== charKey),
+        );
+        const revChanged = state.lastMemoryRev !== currentMemRev;
+        if (isNewSession || altSwitched || revChanged) {
+          const reason = isNewSession || state.lastMemoryRev == null
+            ? 'turn1'
+            : altSwitched
+              ? 'alt_switch'
+              : (state.lastMemoryHadNotes ? 'rev_change' : 'turn1');
+          const memText = mem.formatForTurn({ charKey, now: nowVal, reason });
+          if (memText) parts.push(memText);
+          state.lastMemoryHadNotes = Boolean(memText && memText.startsWith('## Companion memory'));
+        }
+        state.lastMemoryRev = currentMemRev;
+        state.lastMemoryCharKey = charKey ?? null;
+      }
+
       parts.push(ctxTurn.text);
 
       // 5. Player's question.
@@ -1121,6 +1244,7 @@ export async function runHybridAcpTurn({
           charKey,
           enginePromptOpts: baseEngineOpts,
           history: req?.history || [],
+          memory: mem,
           onUpdate: opts?.onUpdate || null,
           onCompactionSummary: opts?.onCompactionSummary || null,
         });
@@ -1148,6 +1272,7 @@ export async function runHybridAcpTurn({
             charKey,
             enginePromptOpts: baseEngineOpts,
             history: req?.history || [],
+            memory: mem,
             onCompactionSummary: opts?.onCompactionSummary || null,
           });
         };

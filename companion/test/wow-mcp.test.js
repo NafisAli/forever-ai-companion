@@ -425,7 +425,7 @@ test('AcpEngine dispatches type: "acp" mcp/message end-to-end, enforces allowlis
   assert.equal(res.text, 'Bank checked.');
   const recorded = JSON.parse(fs.readFileSync(logFile, 'utf8'))[0];
   assert.deepEqual(recorded.perms, ['allow-once', 'reject-once', 'reject-once']);
-  assert.equal(recorded.toolCount, 6);
+  assert.equal(recorded.toolCount, 9);
   assert.deepEqual(recorded.bankItems, [{ name: 'Mithril Ore', itemId: 3858, count: 20 }]);
   assert.equal(recorded.badServerError, -32602);
   assert.ok(updates.some((u) => u.type === 'tool_activity' && u.toolName === 'get_storage' && u.status === 'in_progress'));

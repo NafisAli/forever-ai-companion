@@ -5,8 +5,11 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { readContextSection } from './cache.js';
+import { ACCOUNT_CATEGORIES, ALL_CATEGORIES, CHARACTER_CATEGORIES, MAX_NOTE_CHARS } from './memory.js';
+import { err } from '../i18n.js';
 
 export const WOW_MCP_SERVER_NAME = 'forever_ai_companion_wow';
+export const WOW_MCP_WRITE_TOOL_NAMES = Object.freeze(['save_memory', 'forget_memory']);
 export const WOW_MCP_TOOL_NAMES = [
   'get_storage',
   'get_recipes',
@@ -14,6 +17,9 @@ export const WOW_MCP_TOOL_NAMES = [
   'get_world_state',
   'get_open_window',
   'search_forever_guide',
+  'get_memories',
+  'save_memory',
+  'forget_memory',
 ];
 export const WOW_MCP_ALLOWED_TOOLS = [
   `mcp__${WOW_MCP_SERVER_NAME}__*`,
@@ -60,6 +66,8 @@ function safeTokenEqual(a, b) {
 
 export function createWowMcpServer({
   almanac = null,
+  memory = null,
+  getMemory = null,
   getContextCache = () => ({}),
   onToolActivity = null,
   now = () => new Date(),
@@ -74,6 +82,7 @@ export function createWowMcpServer({
   const sessionBindings = new Map(); // sessionKey -> bindingHandle
 
   const activeNow = (turnCtx) => turnCtx?.now || now();
+  const activeMemory = (turnCtx) => turnCtx?.memory || (typeof getMemory === 'function' ? getMemory() : memory);
 
   const readSection = (section, turnCtx) => {
     const contextCache = turnCtx?.contextCache
@@ -103,6 +112,8 @@ export function createWowMcpServer({
       inputSchema: spec.inputSchema && typeof spec.inputSchema === 'object'
         ? spec.inputSchema
         : { type: 'object', properties: {} },
+      writeMemory: Boolean(spec.writeMemory),
+      validate: typeof spec.validate === 'function' ? spec.validate : null,
       handler: spec.handler,
     });
   }
@@ -118,15 +129,17 @@ export function createWowMcpServer({
     return tools.delete(String(name || '').trim());
   }
 
-  function listTools() {
-    return [...tools.values()].map(({ name, description, inputSchema }) => ({
-      name,
-      description,
-      inputSchema,
-    }));
+  function listTools({ readOnly = false } = {}) {
+    return [...tools.values()]
+      .filter((t) => !readOnly || !t.writeMemory)
+      .map(({ name, description, inputSchema }) => ({
+        name,
+        description,
+        inputSchema,
+      }));
   }
 
-  // --- Built-in 6 read-only WoW tools ---------------------------------------
+  // --- Built-in 6 read-only WoW tools + 3 Companion Memory tools -----------
 
   registerTools([
     {
@@ -540,6 +553,180 @@ export function createWowMcpServer({
         };
       },
     },
+    {
+      name: 'get_memories',
+      description: 'Read durable cross-Chat Companion Memory notes (account-wide preference/roster or per-character goal/farming/plan, including other alts).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          scope: { type: 'string', enum: ['all', 'account', 'character'] },
+          charKey: { type: 'string' },
+          category: { type: 'string', enum: ['preference', 'roster', 'goal', 'farming', 'plan'] },
+          query: { type: 'string' },
+        },
+      },
+      validate: (args = {}, turnCtx = {}) => {
+        if (args.scope !== undefined && args.scope !== null && !['all', 'account', 'character'].includes(String(args.scope).trim().toLowerCase())) {
+          throw err('memoryInvalidScope');
+        }
+        if (args.category !== undefined && args.category !== null && String(args.category).trim() !== '') {
+          const cat = String(args.category).trim().toLowerCase();
+          if (!ALL_CATEGORIES.includes(cat)) {
+            throw err('memoryInvalidCategory', { category: String(args.category), scope: String(args.scope || 'all') });
+          }
+        }
+        if (args.charKey !== undefined && args.charKey !== null) {
+          if (typeof args.charKey !== 'string' || /[\x00-\x1f\x7f]/.test(args.charKey) || args.charKey.trim().length > 80) {
+            throw err('memoryCharRequired');
+          }
+        }
+        if (String(args.scope || '').trim().toLowerCase() === 'character') {
+          const ck = String(args.charKey || turnCtx?.charKey || '').trim();
+          if (!ck) throw err('memoryCharRequired');
+        }
+      },
+      handler: async (args = {}, turnCtx = {}) => {
+        const mem = activeMemory(turnCtx);
+        if (!mem) {
+          return {
+            available: false,
+            activeCharKey: turnCtx?.charKey || null,
+            memoryRev: 0,
+            account: [],
+            characters: {},
+            characterKeys: [],
+            counts: { account: 0, characters: 0, total: 0 },
+          };
+        }
+        const scope = args.scope ? String(args.scope).trim().toLowerCase() : 'all';
+        const explicitChar = args.charKey !== undefined && args.charKey !== null && String(args.charKey).trim() !== ''
+          ? String(args.charKey).trim()
+          : null;
+        const resolvedCharKey = scope === 'character'
+          ? (explicitChar || (turnCtx?.charKey ? String(turnCtx.charKey).trim() : null))
+          : explicitChar;
+        const listed = mem.list({
+          scope,
+          charKey: resolvedCharKey,
+          category: args.category || null,
+          query: args.query || null,
+          now: activeNow(turnCtx),
+        });
+        return {
+          available: true,
+          activeCharKey: turnCtx?.charKey || null,
+          ...listed,
+        };
+      },
+    },
+    {
+      name: 'save_memory',
+      description: 'Save or update a durable, persona-agnostic Memory Note (<= 160 chars). Character notes (goal/farming/plan) bind to the active character; account notes (preference/roster) apply across characters. Disabled on Field Notes tips.',
+      writeMemory: true,
+      inputSchema: {
+        type: 'object',
+        required: ['scope', 'category', 'text'],
+        properties: {
+          scope: { type: 'string', enum: ['account', 'character'] },
+          category: { type: 'string', enum: ['preference', 'roster', 'goal', 'farming', 'plan'] },
+          text: { type: 'string', minLength: 1, maxLength: MAX_NOTE_CHARS },
+          replaceId: { type: 'string' },
+          source: { type: 'string', enum: ['explicit', 'inferred'] },
+          charKey: { type: 'string' },
+        },
+      },
+      validate: (args = {}, turnCtx = {}) => {
+        if (turnCtx?.proactive) throw err('memoryProactiveLocked');
+        if (!activeMemory(turnCtx)) throw new Error('Companion memory store is unavailable.');
+        const scope = typeof args.scope === 'string' ? args.scope.trim().toLowerCase() : '';
+        if (scope !== 'account' && scope !== 'character') throw err('memoryInvalidScope');
+        const category = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
+        const allowedCats = scope === 'account' ? ACCOUNT_CATEGORIES : CHARACTER_CATEGORIES;
+        if (!allowedCats.includes(category)) {
+          throw err('memoryInvalidCategory', { category: String(args.category ?? ''), scope });
+        }
+        if (typeof args.text !== 'string') throw err('memoryTextRequired');
+        const cleanText = args.text.replace(/\s+/g, ' ').trim();
+        if (!cleanText) throw err('memoryTextRequired');
+        if (cleanText.length > MAX_NOTE_CHARS) {
+          throw err('memoryNoteTooLong', { max: MAX_NOTE_CHARS, len: cleanText.length });
+        }
+        if (args.source !== undefined && args.source !== null) {
+          const src = String(args.source).trim().toLowerCase();
+          if (src !== 'explicit' && src !== 'inferred') {
+            throw new Error('Memory tool source must be "explicit" or "inferred".');
+          }
+        }
+        if (args.replaceId !== undefined && args.replaceId !== null && (typeof args.replaceId !== 'string' || !args.replaceId.trim())) {
+          throw err('memoryIdRequired');
+        }
+        if (scope === 'account') {
+          if (args.charKey !== undefined && args.charKey !== null && String(args.charKey).trim() !== '') {
+            throw new Error('Account-scoped memory notes must not specify charKey.');
+          }
+        } else {
+          const activeChar = turnCtx?.charKey ? String(turnCtx.charKey).trim() : '';
+          if (!activeChar) throw err('memoryCharRequired');
+          if (args.charKey !== undefined && args.charKey !== null && String(args.charKey).trim() !== '') {
+            if (String(args.charKey).trim() !== activeChar) {
+              throw err('memoryWrongCharacter', { charKey: activeChar });
+            }
+          }
+        }
+      },
+      handler: async (args = {}, turnCtx = {}) => {
+        const mem = activeMemory(turnCtx);
+        const scope = String(args.scope).trim().toLowerCase();
+        const charKey = scope === 'character' ? String(turnCtx.charKey).trim() : null;
+        const source = args.source ? String(args.source).trim().toLowerCase() : 'explicit';
+        const res = mem.upsert({
+          scope,
+          charKey,
+          category: String(args.category).trim().toLowerCase(),
+          text: args.text,
+          source,
+          replaceId: args.replaceId || null,
+        }, { now: activeNow(turnCtx) });
+        turnCtx?.onMemoryMutated?.(res.memoryRev);
+        return { saved: true, ...res };
+      },
+    },
+    {
+      name: 'forget_memory',
+      description: 'Retire/delete an obsolete Memory Note by id (scoped to account or active character). Disabled on Field Notes tips.',
+      writeMemory: true,
+      inputSchema: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', minLength: 1 },
+          reason: { type: 'string', maxLength: 120 },
+        },
+      },
+      validate: (args = {}, turnCtx = {}) => {
+        if (turnCtx?.proactive) throw err('memoryProactiveLocked');
+        const mem = activeMemory(turnCtx);
+        if (!mem) throw new Error('Companion memory store is unavailable.');
+        if (typeof args.id !== 'string' || !args.id.trim()) throw err('memoryIdRequired');
+        if (args.reason !== undefined && args.reason !== null && (typeof args.reason !== 'string' || args.reason.length > 120)) {
+          throw new Error('forget_memory reason must be a string up to 120 characters.');
+        }
+        const existing = mem.get(args.id.trim(), { now: activeNow(turnCtx) });
+        if (existing && existing.scope === 'character') {
+          const activeChar = turnCtx?.charKey ? String(turnCtx.charKey).trim() : '';
+          if (!activeChar || existing.charKey !== activeChar) {
+            throw err('memoryWrongCharacter', { charKey: activeChar || 'none' });
+          }
+        }
+      },
+      handler: async (args = {}, turnCtx = {}) => {
+        const mem = activeMemory(turnCtx);
+        const id = String(args.id).trim();
+        const res = mem.remove({ id }, { now: activeNow(turnCtx) });
+        if (res.removed) turnCtx?.onMemoryMutated?.(res.memoryRev);
+        return { id, ...res };
+      },
+    },
   ]);
 
   function emitActivity(turnCtx, payload) {
@@ -559,7 +746,7 @@ export function createWowMcpServer({
       return {};
     }
     if (method === 'tools/list') {
-      return { tools: listTools() };
+      return { tools: listTools({ readOnly: Boolean(turnCtx?.proactive) }) };
     }
     if (method === 'tools/call') {
       const requestedName = String(params?.name || '').trim();
@@ -570,7 +757,29 @@ export function createWowMcpServer({
         err.rpcCode = -32602;
         throw err;
       }
+      if (tool.writeMemory && turnCtx?.proactive) {
+        return {
+          content: [{ type: 'text', text: err('memoryProactiveLocked').message }],
+          isError: true,
+        };
+      }
+      if (params?.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments))) {
+        return {
+          content: [{ type: 'text', text: 'Tool arguments must be a JSON object.' }],
+          isError: true,
+        };
+      }
       const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+      if (typeof tool.validate === 'function') {
+        try {
+          tool.validate(args, turnCtx);
+        } catch (e) {
+          return {
+            content: [{ type: 'text', text: String(e?.message || e || 'Invalid tool arguments') }],
+            isError: true,
+          };
+        }
+      }
       const toolCallId = `wowmcp-${++callSeq}`;
       const activityBase = {
         type: 'tool_activity',

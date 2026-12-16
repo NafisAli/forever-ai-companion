@@ -927,6 +927,7 @@ export async function askAntigravity(engine, cfg, system, messages, req = {}, op
         compactor: opts.compactor || null,
         wowMcp: opts.wowMcp || null,
         almanac: opts.almanac || null,
+        memory: opts.memory || null,
         provider: 'antigravity',
         cfg,
         messages,
