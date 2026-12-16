@@ -14,7 +14,7 @@ import { ADDON_NAME, LEGACY_NAME, wowPaths } from './config.js';
 import { LEGACY_MIGRATION_ENABLED } from './identity.js';
 import { addonFiles } from './assets.js';
 import { isWowRunning } from './detect.js';
-import { POOL_SIZE, ensurePool, isPoolReady, resetPool } from './downlink.js';
+import { POOL_SIZE, ensurePool, isPoolReady, resetPool } from './downlink/pool.js';
 import { migrateSavedVariables } from './migrate.js';
 
 export const TOC_NAME = `${ADDON_NAME}.toc`;
@@ -84,14 +84,32 @@ export function finishLegacyMigration(wowDir, { wowRunning, log = () => {} } = {
   return removed;
 }
 
-// Copies only top-level addon source files (*.lua, .toc). Never touches slots/,
-// preserving live Lua-only /reload updates while WoW is running.
+function isSafeAddonRelPath(relPath) {
+  if (typeof relPath !== 'string' || !relPath) return false;
+  const normalized = relPath.replace(/\\/g, '/');
+  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) return false;
+  const segments = normalized.split('/');
+  if (segments.some((s) => !s || s === '.' || s === '..' || s.toLowerCase() === 'slots')) return false;
+  return true;
+}
+
+// Copies addon source & asset files (including subfolders and binary assets)
+// while strictly excluding slots/, preserving live /reload updates while WoW runs.
 export function writeAddonFiles(wowDir, files = addonFiles()) {
   const p = wowPaths(wowDir);
-  fs.mkdirSync(p.addonDir, { recursive: true });
-  for (const [name, content] of Object.entries(files)) {
-    if (name.includes('/') || name.includes('\\')) continue;
-    fs.writeFileSync(path.join(p.addonDir, name), content);
+  const addonRoot = path.resolve(p.addonDir);
+  fs.mkdirSync(addonRoot, { recursive: true });
+  for (const [relPath, content] of Object.entries(files)) {
+    if (!isSafeAddonRelPath(relPath)) continue;
+    const parts = relPath.replace(/\\/g, '/').split('/');
+    const dest = path.resolve(addonRoot, ...parts);
+    if (!dest.startsWith(addonRoot + path.sep)) continue;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (Buffer.isBuffer(content) || content instanceof Uint8Array) {
+      fs.writeFileSync(dest, content);
+    } else {
+      fs.writeFileSync(dest, String(content), 'utf8');
+    }
   }
 }
 

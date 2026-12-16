@@ -5,8 +5,8 @@
 //   - On closed -> running (or startup while running), on any status/detail
 //     transition, and on clean shutdown: emits CONTROL(status) immediately.
 //   - While WoW runs idle: emits a keepalive CONTROL(status) every 5 min
-//     (300 s), resetting the timer whenever downlink.js writes any frame.
-import { isWowRunningAsync } from './detect.js';
+//     (300 s), resetting the timer whenever downlink/pool.js writes any frame.
+import { isWowRunningAsync } from '../detect.js';
 
 export const WOW_POLL_MS = 10_000;
 export const KEEPALIVE_MS = 5 * 60 * 1000;

@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { adler32, lzwDecompress } from './codec.js';
+import { adler32, lzwDecompress } from './downlink/codec.js';
 import { FRAME_MAGIC, OTHER_EDITION_MAGICS } from './identity.js';
 export { adler32, lzwDecompress };
 // Decodes the cell grid the addon draws before taking a screenshot.

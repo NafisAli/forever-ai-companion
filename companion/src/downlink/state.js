@@ -1,9 +1,9 @@
 // Atomic per-wowDir persistence for the Downlink Cursor and processed request ids.
-// Stores { version: 2, wowDirs: { [normalizedWowDir]: { poolGen, nextSlot, processed } } }
+// Stores { version: 2, wowDirs: { [normalizedWowDir]: { poolGen, overflowGen, nextSlot, maxWrittenSlot, writtenSlots, processed } } }
 // and safely ignores legacy flat { nextSig, answers } state files on load.
 import fs from 'node:fs';
 import path from 'node:path';
-import { env } from './config.js';
+import { env } from '../config.js';
 
 const STATE_VERSION = 2;
 const MAX_PROCESSED = 200;
@@ -38,8 +38,36 @@ function positiveInt(value, fallback) {
   return Number.isInteger(value) && value >= 1 ? value : fallback;
 }
 
+function nonNegInt(value, fallback) {
+  return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+function normalizeOverflowGen(value) {
+  return Number.isInteger(value) && value >= 2 ? value : 0;
+}
+
+function normalizeWrittenSlots(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (Number.isInteger(item) && item >= 1 && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 function defaultEntry() {
-  return { poolGen: 1, nextSlot: 1, processed: [] };
+  return {
+    poolGen: 1,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  };
 }
 
 function readAll(file) {
@@ -59,9 +87,17 @@ export function loadState(wowDir, file = stateFile()) {
   const wowDirs = readAll(file);
   const entry = wowDirs[normalizeStateKey(wowDir)];
   if (!entry || typeof entry !== 'object') return defaultEntry();
+  const writtenSlots = normalizeWrittenSlots(entry.writtenSlots);
+  let maxWrittenSlot = nonNegInt(entry.maxWrittenSlot, 0);
+  for (const s of writtenSlots) {
+    if (s > maxWrittenSlot) maxWrittenSlot = s;
+  }
   return {
     poolGen: positiveInt(entry.poolGen, 1),
+    overflowGen: normalizeOverflowGen(entry.overflowGen),
     nextSlot: positiveInt(entry.nextSlot, 1),
+    maxWrittenSlot,
+    writtenSlots,
     processed: Array.isArray(entry.processed)
       ? entry.processed.filter((id) => typeof id === 'string').slice(-MAX_PROCESSED)
       : [],
@@ -71,9 +107,17 @@ export function loadState(wowDir, file = stateFile()) {
 export function saveState(wowDir, state, file = stateFile()) {
   if (!wowDir) throw new Error('saveState requires a wowDir');
   const wowDirs = readAll(file);
+  const writtenSlots = normalizeWrittenSlots(state.writtenSlots);
+  let maxWrittenSlot = nonNegInt(state.maxWrittenSlot, 0);
+  for (const s of writtenSlots) {
+    if (s > maxWrittenSlot) maxWrittenSlot = s;
+  }
   const clean = {
     poolGen: positiveInt(state.poolGen, 1),
+    overflowGen: normalizeOverflowGen(state.overflowGen),
     nextSlot: positiveInt(state.nextSlot, 1),
+    maxWrittenSlot,
+    writtenSlots,
     processed: Array.isArray(state.processed)
       ? state.processed.filter((id) => typeof id === 'string').slice(-MAX_PROCESSED)
       : [],

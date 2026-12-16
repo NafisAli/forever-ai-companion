@@ -15,8 +15,8 @@ Json.lua
 Collect.lua
 Uplink.lua
 Voice.lua
-DownlinkCodec.lua
-Live.lua
+transport\DownlinkCodec.lua
+transport\Live.lua
 Chats.lua
 Personas.lua
 UI.lua

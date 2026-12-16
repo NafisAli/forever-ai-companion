@@ -128,7 +128,8 @@ const MESSAGES = {
     unreadable: 'The request could not be read: something was covering the top-left corner of the screen.',
     unreadableScreen: 'I could not read the question on the screen: something was covering the top edge of the game window.',
     unreadableQuestion: '(unreadable question)',
-    slotsExhausted: 'This WoW session has used all 2,000 message slots. Restart WoW completely to continue (a /reload is not enough).',
+    slotsExhausted: 'This WoW session has used all 10,000 message slots. Restart WoW completely to continue (a /reload is not enough).',
+    slotsReloadRequired: 'This WoW session has filled its 10,000 message slots. Type /reload in WoW to switch to a fresh overflow slot pool (no restart needed).',
     pickFolder: 'Choose the World of Warcraft folder (or the _forever_ folder inside it)',
 
     echoIntro: 'Connection test OK. This is not an AI: the app received your question and this data.',

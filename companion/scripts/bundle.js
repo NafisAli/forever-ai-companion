@@ -8,6 +8,33 @@ import { build } from 'esbuild';
 import { ROOT } from '../src/config.js';
 import { GUIDE_FILES, addonFiles, appIconIco, appIconPng, foreverGuide, knowledgeReadme, sampleContext, trayCsSource, ttsEngineSource, uiHtml } from '../src/assets.js';
 
+export function serializeEmbeddedAddonFiles(files) {
+  const text = {};
+  const bin = {};
+  for (const [relPath, content] of Object.entries(files)) {
+    const normalized = String(relPath).replace(/\\/g, '/');
+    if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) continue;
+    const segments = normalized.split('/');
+    if (!normalized || segments.some((s) => !s || s === '.' || s === '..' || s.toLowerCase() === 'slots')) {
+      continue;
+    }
+    if (Buffer.isBuffer(content) || content instanceof Uint8Array) {
+      bin[normalized] = Buffer.from(content).toString('base64');
+    } else {
+      text[normalized] = String(content);
+    }
+  }
+  return [
+    `const ADDON_TEXT = ${JSON.stringify(text)};`,
+    `const ADDON_BIN = ${JSON.stringify(bin)};`,
+    `export const addonFiles = () => {`,
+    `  const out = { ...ADDON_TEXT };`,
+    `  for (const [k, b64] of Object.entries(ADDON_BIN)) out[k] = Buffer.from(b64, 'base64');`,
+    `  return out;`,
+    `};`,
+  ].join('\n');
+}
+
 export async function bundleApp(outfile) {
   let captureEmbed = `export const captureHelperExe = () => null;\nexport const captureHelperSha256 = () => null;`;
   if (process.platform === 'win32') {
@@ -26,7 +53,7 @@ export async function bundleApp(outfile) {
   }
   // Replace src/assets.js with a module that has every file embedded.
   const embedded = `
-const ADDON = ${JSON.stringify(addonFiles())};
+${serializeEmbeddedAddonFiles(addonFiles())}
 const UI = ${JSON.stringify(uiHtml())};
 const SAMPLE = ${JSON.stringify(sampleContext())};
 const KNOWLEDGE = ${JSON.stringify(knowledgeReadme())};
@@ -42,7 +69,6 @@ export const GUIDE_FILES = ${JSON.stringify(GUIDE_FILES)};
 const GUIDES = ${JSON.stringify(Object.fromEntries(GUIDE_FILES.map((f) => [f, foreverGuide(f)])))};
 export const foreverGuide = (file = 'wow-forever.md') => GUIDES[file] || '';
 export const ttsEngineSource = () => TTS;
-export const addonFiles = () => ({ ...ADDON });
 export const uiHtml = () => UI;
 export const sampleContext = () => structuredClone(SAMPLE);
 export const knowledgeReadme = () => KNOWLEDGE;

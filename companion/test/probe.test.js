@@ -119,7 +119,7 @@ test('the probe monitor is idle until a test starts, and stops by itself afterwa
 
 test('the addon\'s "start recording" request turns the monitor on and is answered by the app, not the AI', async () => {
   const { loadConfig } = await import('../src/config.js');
-  const { createDownlink } = await import('../src/downlink.js');
+  const { createDownlink } = await import('../src/downlink/pool.js');
   const { install } = await import('../src/install.js');
   const { handleRequest } = await import('../src/watcher.js');
   const wow = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-wow-'));

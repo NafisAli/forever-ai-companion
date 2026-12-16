@@ -1318,13 +1318,14 @@ end
 -- What the line under the chat title shows for each state of the app (see
 -- Live:AppState). Red: questions won't be answered until the player fixes it.
 local APP_LINE = {
-  closed       = { "bad",  "APP_CLOSED",       "APP_CLOSED_TIP" },
-  stuck        = { "bad",  "APP_STUCK",        "APP_STUCK_TIP" },
-  ["need-ai"]    = { "bad",  "APP_NEED_AI",      "APP_NEED_AI_TIP" },
-  ["need-login"] = { "bad",  "APP_NEED_LOGIN",   "APP_NEED_LOGIN_TIP" },
-  problem      = { "bad",  "APP_PROBLEM",      "APP_PROBLEM_TIP" },
-  restart      = { "warn", "APP_RESTART_GAME", "APP_RESTART_GAME_TIP" },
-  checking     = { "idle", "APP_CHECKING",     nil },
+  closed          = { "bad",  "APP_CLOSED",       "APP_CLOSED_TIP" },
+  stuck           = { "bad",  "APP_STUCK",        "APP_STUCK_TIP" },
+  ["need-ai"]     = { "bad",  "APP_NEED_AI",      "APP_NEED_AI_TIP" },
+  ["need-login"]  = { "bad",  "APP_NEED_LOGIN",   "APP_NEED_LOGIN_TIP" },
+  problem         = { "bad",  "APP_PROBLEM",      "APP_PROBLEM_TIP" },
+  ["reload-pool"] = { "warn", "APP_RELOAD_POOL",  "APP_RELOAD_POOL_TIP" },
+  restart         = { "warn", "APP_RESTART_GAME", "APP_RESTART_GAME_TIP" },
+  checking        = { "idle", "APP_CHECKING",     nil },
 }
 
 -- Tooltip of the line: title and explanation of the app's current status.
@@ -1336,7 +1337,7 @@ function UI:AppStatusHelp()
   if line then
     local baseTip = line[3] and L[line[3]] or nil
     if detail and detail ~= "" then
-      if state == "restart" or not baseTip then
+      if state == "restart" or state == "reload-pool" or not baseTip then
         return L[line[2]], detail
       end
       return L[line[2]], detail .. "\n\n" .. baseTip

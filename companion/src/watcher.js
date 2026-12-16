@@ -10,7 +10,7 @@ import path from 'node:path';
 import { PROACTIVE_KINDS, wowPaths } from './config.js';
 import { decodeImage } from './image.js';
 import { GridUnreadableError, decodeGrid } from './grid.js';
-import { createDownlink } from './downlink.js';
+import { createDownlink } from './downlink/pool.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from './prompt.js';
 import { guideFreshness } from './guide.js';
 import { ask, canSearch, closeProviderSessions } from './providers.js';

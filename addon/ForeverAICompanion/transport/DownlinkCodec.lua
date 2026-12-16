@@ -4,7 +4,8 @@
 -- data) on a dedicated off-screen WorldFrame with SetIgnoreParentScale(true).
 -- Strictly Lua 5.1 sandbox-safe; shares Core.lua's 4 ms/frame budget via
 -- cooperative coroutines (never yields across pcall).
-local _, ns = ...
+local ADDON, ns = ...
+local ADDON_FOLDER = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"
 
 local DownlinkCodec = {}
 ns.DownlinkCodec = DownlinkCodec
@@ -21,7 +22,7 @@ DownlinkCodec.MAX_WIRE_LEN = 6107
 DownlinkCodec.MAX_RAW_LEN = 32768
 DownlinkCodec.MAX_CHUNKS = 16
 DownlinkCodec.PENDING_TIMEOUT = 150
-DownlinkCodec.FONT_SIZE = 128
+DownlinkCodec.FONT_SIZE = 120
 DownlinkCodec.BUDGET_MS = 4
 DownlinkCodec.GLYPH_YIELD_INTERVAL = 256
 DownlinkCodec.LZW_YIELD_INTERVAL = 1024
@@ -67,7 +68,7 @@ function DownlinkCodec.Adler32(s, step)
   return b * 65536.0 + a
 end
 
--- LZW decompressor symmetric with Uplink.Compress and companion/src/codec.js
+-- LZW decompressor symmetric with Uplink.Compress and companion/src/downlink/codec.js
 -- (9..16-bit MSB-first codes, 65,536-entry dictionary cap).
 -- Yields every ~1,024 codes via optional `step()`.
 function DownlinkCodec.LzwDecompress(data, rawLen, step)
@@ -297,9 +298,44 @@ local function normalizePath(p)
   return type(p) == "string" and p:gsub("/", "\\"):lower() or ""
 end
 
--- Creates a fresh FontString and attempts to load `fontPath` at size 128.
--- Returns the FontString if the font loaded, or nil for a 0-byte / missing stub.
+function DownlinkCodec:ReleaseFontString(fs)
+  if not fs then return end
+  if fs.SetText then pcall(fs.SetText, fs, "") end
+  if fs.Hide then pcall(fs.Hide, fs) end
+  if fs.ClearAllPoints then pcall(fs.ClearAllPoints, fs) end
+end
+
+-- Reusable CreateFont probe object (ADR-0014): avoids FontString:SetFont()'s
+-- async cold-load delay and same-frame Hide() cancellation on Wow.exe 1.60.1.
+function DownlinkCodec:EnsureProbeFont()
+  if self.probeFont then return self.probeFont end
+  if type(CreateFont) ~= "function" then return nil end
+  local name = ADDON_FOLDER .. "_DownlinkProbeFont"
+  local existing = _G and _G[name]
+  if existing then
+    self.probeFont = existing
+    return existing
+  end
+  local ok, fontObj = pcall(CreateFont, name)
+  if ok and fontObj then
+    self.probeFont = fontObj
+    return fontObj
+  end
+  return nil
+end
+
+-- Creates a fresh FontString and attempts to load `fontPath` at size 120.
+-- Uses one reusable CreateFont object + fresh FontString:SetFontObject() when
+-- available (synchronous 1-call cold load + immediate Hide/ClearAllPoints when
+-- empty). If CreateFont is absent, falls back to FontString:SetFont() and defers
+-- cleanup of failed probes to the next poll (never same-frame Hide/ClearAllPoints).
 function DownlinkCodec:TryLoadFont(fontPath)
+  if self.deferredHideFs then
+    local prev = self.deferredHideFs
+    self.deferredHideFs = nil
+    self:ReleaseFontString(prev)
+  end
+
   local host = self:EnsureHost()
   local fs = host:CreateFontString(nil, "ARTWORK")
   self.fontStringCount = (self.fontStringCount or 0) + 1
@@ -308,14 +344,33 @@ function DownlinkCodec:TryLoadFont(fontPath)
   if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
   fs:Show()
 
+  local targetPath = normalizePath(fontPath)
+  local probeFont = self:EnsureProbeFont()
+  if probeFont and probeFont.SetFont and fs.SetFontObject then
+    local okSet, retSet = pcall(probeFont.SetFont, probeFont, fontPath, self.FONT_SIZE, "")
+    if okSet and retSet ~= false and retSet ~= nil then
+      pcall(fs.SetFontObject, fs, probeFont)
+      local okGet, gotPath = pcall(fs.GetFont, fs)
+      if okGet and type(gotPath) == "string" and normalizePath(gotPath) == targetPath then
+        return fs
+      end
+    end
+    self:ReleaseFontString(fs)
+    return nil
+  end
+
   local okSet, retSet = pcall(fs.SetFont, fs, fontPath, self.FONT_SIZE, "")
   local okGet, gotPath = pcall(fs.GetFont, fs)
   if okSet and retSet ~= false and retSet ~= nil
     and okGet and type(gotPath) == "string"
-    and normalizePath(gotPath) == normalizePath(fontPath)
+    and normalizePath(gotPath) == targetPath
   then
     return fs
   end
+
+  -- Fallback path: never Hide()/ClearAllPoints() on the same frame as a failed
+  -- SetFont(), or WoW 1.60.1 cancels the queued async cold-font load.
+  self.deferredHideFs = fs
   return nil
 end
 
@@ -341,7 +396,7 @@ function DownlinkCodec:ReadSlotAsync(fontPath, cb)
   end
 
   local measurePair = makeMeasurePair(fs)
-  local job = { cb = cb }
+  local job = { cb = cb, fs = fs }
   job.co = coroutine.create(function()
     local function step()
       if nowMs() > (job.deadline or 0) then coroutine.yield() end
@@ -365,6 +420,9 @@ function DownlinkCodec:ReadSlotAsync(fontPath, cb)
     cur.deadline = nowMs() + budget
     local resumed, res = coroutine.resume(cur.co)
     if coroutine.status(cur.co) ~= "dead" then return end
+
+    DownlinkCodec:ReleaseFontString(cur.fs)
+    cur.fs = nil
 
     DownlinkCodec.activeJob = nil
     if #DownlinkCodec.queue > 0 then
