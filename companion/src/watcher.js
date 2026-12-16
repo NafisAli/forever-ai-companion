@@ -44,7 +44,7 @@ export function readRequest(file) {
 
 export async function handleRequest(req, {
   cfg, downlink, system, log = () => {}, onEvent = () => {},
-  contextCache = {}, saveCache = () => {}, probeMonitor = null,
+  contextCache = {}, saveCache = () => {}, probeMonitor = null, almanac = null,
   askFn = ask, turnControl = null, progressOpts = null,
 }) {
   if (turnControl?.cancelled) {
@@ -100,10 +100,13 @@ export async function handleRequest(req, {
   });
   turnControl?.onStart?.(emitter);
   let answer;
+  let afterDelivery = null;
   try {
     // Channel probe: answered by the app itself, not by the AI. The addon
     // first asks the app to start watching the game's files (probeStart).
     const askOpts = {
+      contextCache,
+      almanac,
       onUpdate: emitter.onUpdate,
       ...(turnControl?.signal ? { signal: turnControl.signal } : {}),
     };
@@ -155,6 +158,7 @@ export async function handleRequest(req, {
 
     const summary = emitter.finish();
     const { text, model, usage } = res;
+    afterDelivery = typeof res?.afterDelivery === 'function' ? res.afterDelivery : null;
     const replyText = cleanAnswer(text) || runInLang(lang, () => t('emptyAnswer'));
     answer = {
       id: req.id,
@@ -210,6 +214,11 @@ export async function handleRequest(req, {
     ...(answer.tokens ? { tokens: answer.tokens } : {}),
     ...(answer.sources ? { sources: answer.sources } : {}),
   }, { lang });
+  if (afterDelivery && answer.ok) {
+    Promise.resolve()
+      .then(() => afterDelivery())
+      .catch((e) => log(`Auto-compaction background error: ${e.message}`));
+  }
   return answer;
 }
 
@@ -369,6 +378,7 @@ export function startWatcher({
           contextCache,
           saveCache: saveContextCache,
           probeMonitor,
+          almanac: guides?.almanac || null,
           askFn,
           turnControl,
           progressOpts,

@@ -16,7 +16,7 @@ const guideText = (date, extra = '') => `---\ndate: ${date}\ngameVersion: 1.61.0
 test('the built-in guide has a date and the game build it describes', () => {
   assert.ok(builtin, 'header parsed');
   assert.match(builtin.meta.date, /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(builtin.meta.build, 70938);
+  assert.equal(builtin.meta.build, 71346);
   assert.ok(!builtin.body.startsWith('---'), 'the header is not sent to the AI');
   assert.match(builtin.body, /December 9, 2026/);
   assert.match(builtin.body, /esMX: La Ciudad Anegada/, 'Spanish client names for Spanish players');
@@ -32,23 +32,23 @@ test('the built-in guide has a date and the game build it describes', () => {
 
 test('the AI knows today\'s date, the guide\'s age and when the game is newer', () => {
   const now = new Date(2026, 11, 20); // 20 Dec 2026
-  const fresh = guideFreshness(builtin, { now: new Date(2026, 10, 20), client: { build: 70938, version: '1.60.1' } });
+  const fresh = guideFreshness(builtin, { now: new Date(2026, 11, 18), client: { build: 71346, version: '1.60.1' } });
   assert.equal(fresh.stale, false);
   assert.equal(fresh.gameNewer, false);
 
   const system = buildSystem('', 'fizzi', { now, client: { build: 71500, version: '1.61.0' } });
   assert.match(system, /Today is December 20, 2026/);
-  assert.match(system, /The WoW Forever base guide was last reviewed on November \d+, 2026/);
+  assert.match(system, /The WoW Forever base guide was last reviewed on December \d+, 2026/);
   assert.match(system, /version 1\.61\.0 \(build 71500\)/);
   assert.match(system, /Blizzard updated the game after the guide/);
   assert.match(system, /the most recent information wins/);
   assert.ok(!system.includes('date: 2026'), 'no raw header in the prompt');
 
   // Old guide, same game: still warns.
-  const old = freshnessSection(builtin, { now: new Date(2027, 0, 30), client: { build: 70938 } });
+  const old = freshnessSection(builtin, { now: new Date(2027, 0, 30), client: { build: 71346 } });
   assert.match(old, /the guide is \d+ days old/);
   // Fresh guide, same game: no warning.
-  const ok = freshnessSection(builtin, { now: new Date(2026, 10, 14), client: { build: 70938 } });
+  const ok = freshnessSection(builtin, { now: new Date(2026, 11, 20), client: { build: 71346 } });
   assert.doesNotMatch(ok, /Warning/);
 });
 
@@ -62,11 +62,11 @@ test('only a real, newer guide replaces the one the app has', async (t) => {
   assert.equal(validGuide('---\nfecha: hoy\n---\nWorld of Warcraft: Forever'), null);
   assert.equal(validGuide(guideText('2026-12-01', 'x'.repeat(300 * 1024))), null);
 
-  let served = guideText('2026-12-01');
+  let served = guideText('2027-01-10');
   let calls = 0;
   const fakeFetch = async (url, { headers }) => {
     calls++;
-    if (headers['if-none-match'] === '"v2"' && served.includes('2026-12-01')) return new Response(null, { status: 304 });
+    if (headers['if-none-match'] === '"v2"' && served.includes('2027-01-10')) return new Response(null, { status: 304 });
     return new Response(served, { status: 200, headers: { etag: '"v2"' } });
   };
   let updated = null;
@@ -74,7 +74,7 @@ test('only a real, newer guide replaces the one the app has', async (t) => {
   t.after(() => u.stop());
 
   assert.equal(await u.check('manual'), true);
-  assert.equal(updated.meta.date, '2026-12-01');
+  assert.equal(updated.meta.date, '2027-01-10');
   const now = currentGuide(dir);
   assert.equal(now.source, 'descargada');
   assert.equal(now.meta.build, 71500);
@@ -83,12 +83,12 @@ test('only a real, newer guide replaces the one the app has', async (t) => {
   assert.equal(await u.check('manual'), false);
   served = guideText('2026-11-01');
   assert.equal(await u.check('manual'), false);
-  assert.equal(currentGuide(dir).meta.date, '2026-12-01');
+  assert.equal(currentGuide(dir).meta.date, '2027-01-10');
 
   // A broken download keeps the last good guide.
   served = 'Service Unavailable';
   assert.equal(await u.check('manual'), false);
-  assert.equal(currentGuide(dir).meta.date, '2026-12-01');
+  assert.equal(currentGuide(dir).meta.date, '2027-01-10');
 
   // The game patched: check right away, but at most every 30 minutes.
   const before = calls;

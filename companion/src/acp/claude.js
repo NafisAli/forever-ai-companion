@@ -11,7 +11,8 @@ import { execFile, spawn } from 'node:child_process';
 import { env } from '../config.js';
 import { findClaudeCode, spawnArgs } from '../claude-code.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
-import { flattenPrompt, splitSystemDetails } from '../prompt.js';
+import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
+import { runHybridAcpTurn } from '../context/compactor.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
 
@@ -432,13 +433,82 @@ export async function askClaudeCode(engine, cfg, system, messages, req = {}, opt
   }
 
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
-  const { baseSystem, questionDetails, freshness } = splitSystemDetails(system);
-  const anchoredPrefix = baseSystem;
-  const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
-
   const bin = foundAcp.kind === 'script' ? foundAcp.nodePath : foundAcp.binPath;
   const args = foundAcp.kind === 'script' ? [foundAcp.scriptPath] : [];
   const childEnv = { ...process.env, CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1' };
+
+  if (req?.context && typeof req.context === 'object' && opts.compactContext !== false) {
+    try {
+      return await runHybridAcpTurn({
+        engine,
+        compactor: opts.compactor || null,
+        wowMcp: opts.wowMcp || null,
+        almanac: opts.almanac || null,
+        provider: 'claude-code',
+        cfg,
+        messages,
+        req,
+        opts,
+        transport: 'acp',
+        buildBaseEngineOpts: ({ anchoredPrefix, webSearch: ws, sessionKey: sk }) => ({
+          provider: 'claude-code',
+          sessionKey: sk,
+          anchoredPrefix,
+          bin,
+          args,
+          cwd: workDir,
+          env: childEnv,
+          shell: false,
+          clientInfo: CLIENT_INFO,
+          initializeParams: claudeAcpInitializeParams,
+          validateInit: verifyClaudeAcpLockdown,
+          buildSessionParams: ({ mcpServers = [] } = {}) => claudeAcpSessionParams({
+            anchoredPrefix,
+            webSearch: ws,
+            cwd: workDir,
+            mcpServers,
+          }),
+          model: c.model,
+          effort: c.effort,
+          matchModelAlias: true,
+          inputMode: 'exclusive',
+          recycleOnCancel: false,
+          timeoutMs: cfg.timeoutMs,
+          inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
+          shouldResetOnError: isClaudeAuthError,
+        }),
+        formatAnswer: (result) => {
+          let text = String(result.text || '');
+          if (result.stopReason === 'refusal' && !text.trim()) {
+            throw err('refused');
+          }
+          if (result.stopReason === 'max_tokens' && text.trim()) {
+            text += ' [...]';
+          }
+          if (!text.trim()) {
+            throw err('claudeNoAnswer');
+          }
+          const label = prettyClaudeModel(result.model || c.model);
+          return {
+            text,
+            model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
+          };
+        },
+      });
+    } catch (e) {
+      if (e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'CLAUDE_ACP_LOCKDOWN_FAILED') {
+        opts?.log?.(`Claude ACP unavailable (${e.message}); falling back to claude CLI.`);
+        return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir });
+      }
+      if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_CANCELLED') throw e;
+      if (e?.message === t('refused')) throw e;
+      throw new Error(friendlyClaudeError(e?.message || String(e)));
+    }
+  }
+
+  const { baseSystem, questionDetails, freshness } = splitSystemDetails(system);
+  const anchoredPrefix = baseSystem;
+  const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
 
   let result;
   try {
@@ -486,6 +556,7 @@ export async function askClaudeCode(engine, cfg, system, messages, req = {}, opt
       webSearch,
       allowTool: opts?.allowTool || null,
       allowedMcpTools: opts?.allowedMcpTools || null,
+      onMcpMessage: opts?.onMcpMessage || null,
       mcpServers: opts?.mcpServers || [],
       matchModelAlias: true,
       inputMode: 'exclusive',

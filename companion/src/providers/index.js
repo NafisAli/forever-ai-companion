@@ -17,6 +17,8 @@ import { BUSY_RETRY_MS, openaiCompatible, openaiUsage } from './legacy/openai.js
 import { createAcpEngine } from '../acp/engine.js';
 import { askAntigravity } from '../acp/antigravity.js';
 import { askClaudeCode, claudeCodeArgs, claudeCodeUsage } from '../acp/claude.js';
+import { createCompactionCoordinator } from '../context/compactor.js';
+import { createWowMcpServer } from '../context/wow-mcp.js';
 
 export {
   BUSY_RETRY_MS,
@@ -156,9 +158,26 @@ async function codex(cfg, system, messages) {
 }
 
 const acpEngine = createAcpEngine();
+const wowMcpServer = createWowMcpServer();
+let compactionSummaryHook = null;
+const acpCompactor = createCompactionCoordinator({
+  engine: acpEngine,
+  onCompactionSummary: (payload) => compactionSummaryHook?.(payload),
+});
 
-export function closeProviderSessions() {
-  return acpEngine.close();
+export const getAcpEngine = () => acpEngine;
+export const getWowMcpServer = () => wowMcpServer;
+export const getAcpCompactor = () => acpCompactor;
+export function setCompactionSummaryHook(fn) {
+  compactionSummaryHook = typeof fn === 'function' ? fn : null;
+}
+
+export async function closeProviderSessions() {
+  acpCompactor.cancelAll();
+  await Promise.allSettled([
+    acpEngine.close(),
+    wowMcpServer.close(),
+  ]);
 }
 
 export function cancelActiveTurn(filter) {
@@ -187,9 +206,17 @@ async function echo(cfg, system, messages, req) {
 const PROVIDERS = {
   anthropic,
   openai: openaiCompatible,
-  'claude-code': (cfg, system, messages, req, opts) => askClaudeCode(acpEngine, cfg, system, messages, req, opts),
+  'claude-code': (cfg, system, messages, req, opts) => askClaudeCode(acpEngine, cfg, system, messages, req, {
+    wowMcp: wowMcpServer,
+    compactor: acpCompactor,
+    ...opts,
+  }),
   codex,
-  antigravity: (cfg, system, messages, req, opts) => askAntigravity(acpEngine, cfg, system, messages, req, opts),
+  antigravity: (cfg, system, messages, req, opts) => askAntigravity(acpEngine, cfg, system, messages, req, {
+    wowMcp: wowMcpServer,
+    compactor: acpCompactor,
+    ...opts,
+  }),
   echo,
 };
 

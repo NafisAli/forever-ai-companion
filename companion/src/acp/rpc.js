@@ -5,8 +5,11 @@ import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnArgs } from '../claude-code.js';
+import { WOW_MCP_ALLOWED_TOOLS, WOW_MCP_SERVER_NAME } from '../context/wow-mcp.js';
 import { shellQuote } from '../providers/legacy/codex.js';
 import { err } from '../i18n.js';
+
+export { WOW_MCP_ALLOWED_TOOLS, WOW_MCP_SERVER_NAME };
 
 const isWin = process.platform === 'win32';
 
@@ -339,6 +342,8 @@ export function isWebLookupTool(toolCall) {
   return false;
 }
 
+const DANGEROUS_MCP_SUBTOOL_RE = /browser|execute_url|command|bash|shell|terminal|read_file|write_file|edit_file|delete|patch|grep|glob|find|list_dir|subagent|skill|notebook|computer_use/i;
+
 // Fail-closed allowlist check for explicit companion MCP tools (e.g. Track 3 WoW MCP).
 export function isAllowedMcpTool(toolCall, allowedMcpTools) {
   if (!allowedMcpTools || !toolCall || typeof toolCall !== 'object') return false;
@@ -347,15 +352,32 @@ export function isAllowedMcpTool(toolCall, allowedMcpTools) {
 
   const fullName = String(toolCall.name || toolCall.toolName || '').trim().toLowerCase();
   if (!fullName) return false;
+  const title = String(toolCall.title || '').trim();
+  if (DANGEROUS_TITLE_RE.test(title)) return false;
 
+  const serverHint = String(toolCall.serverName || toolCall.server || toolCall._meta?.mcpServer || '').trim().toLowerCase();
   const list = allowedMcpTools instanceof Set ? [...allowedMcpTools] : Array.isArray(allowedMcpTools) ? allowedMcpTools : [];
   for (const entry of list) {
     const allowed = String(entry || '').trim().toLowerCase();
     if (!allowed) continue;
-    if (allowed === fullName) return true;
-    if (allowed.endsWith(':*') || allowed.endsWith('__*')) {
+    if (allowed === fullName) {
+      if (DANGEROUS_MCP_SUBTOOL_RE.test(fullName)) return false;
+      return true;
+    }
+    if (allowed.endsWith(':*') || allowed.endsWith('__*') || allowed.endsWith('_*') || allowed.endsWith('/*')) {
       const prefix = allowed.slice(0, -1);
-      if (fullName.startsWith(prefix)) return true;
+      if (prefix.length < 4) continue;
+      if (fullName.startsWith(prefix)) {
+        const sub = fullName.slice(prefix.length);
+        if (!sub || DANGEROUS_MCP_SUBTOOL_RE.test(sub)) return false;
+        return true;
+      }
+      if (serverHint && !fullName.includes(':') && !fullName.startsWith('mcp__')) {
+        const serverFromPrefix = prefix.replace(/^mcp_+/, '').replace(/(?:__+|[:_/]+)$/, '');
+        if (serverHint === serverFromPrefix && !DANGEROUS_MCP_SUBTOOL_RE.test(fullName)) {
+          return true;
+        }
+      }
     }
   }
   return false;

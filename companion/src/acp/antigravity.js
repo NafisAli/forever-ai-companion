@@ -11,7 +11,8 @@ import { acpUsage, createAcpClient, killChild, pickFallbackEffort } from './rpc.
 import { macTerminal, spawnArgs, visibleConsole } from '../claude-code.js';
 import { openUrl as defaultOpenUrl } from '../app/system.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
-import { flattenPrompt, splitSystemDetails } from '../prompt.js';
+import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
+import { runHybridAcpTurn } from '../context/compactor.js';
 import { err, t } from '../i18n.js';
 
 const isWin = process.platform === 'win32';
@@ -917,10 +918,72 @@ export async function askAntigravity(engine, cfg, system, messages, req = {}, op
   }
 
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
+  const webSearch = !req?.proactive && cfg.webSearch !== false;
+
+  if (req?.context && typeof req.context === 'object' && opts.compactContext !== false) {
+    try {
+      return await runHybridAcpTurn({
+        engine,
+        compactor: opts.compactor || null,
+        wowMcp: opts.wowMcp || null,
+        almanac: opts.almanac || null,
+        provider: 'antigravity',
+        cfg,
+        messages,
+        req,
+        opts,
+        transport: 'http',
+        providerNote: ANTIGRAVITY_NOTE,
+        buildBaseEngineOpts: ({ anchoredPrefix, sessionKey: sk }) => ({
+          provider: 'antigravity',
+          sessionKey: sk,
+          anchoredPrefix,
+          bin: found.path,
+          args: antigravityAcpArgs(c, { profileDir }),
+          cwd: workDir,
+          env: cleanAntigravityEnv(process.env),
+          clientInfo: CLIENT_INFO,
+          buildSessionParams: ({ mcpServers = [] } = {}) => ({
+            ...(mcpServers.length ? { mcpServers } : {}),
+            _meta: {
+              antigravity: {
+                systemPrompt: { append: anchoredPrefix },
+              },
+            },
+          }),
+          validateResult: (res) => classifyAntigravityResult(res),
+          model: c.model,
+          effort: c.effort,
+          resolveModel: resolveAntigravityModel,
+          fallbackEffort: fallbackAntigravityEffort,
+          inputMode: 'exclusive',
+          recycleOnCancel: true,
+          timeoutMs: cfg.timeoutMs,
+          inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
+          shouldResetOnError: isAntigravityAuthError,
+        }),
+        formatAnswer: (result) => {
+          const text = classifyAntigravityResult(result);
+          const name = prettyAntigravityModel(result.model || c.model);
+          return {
+            text,
+            model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
+          };
+        },
+      });
+    } catch (e) {
+      if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'ACP_CANCELLED') throw e;
+      if (e?.isQuotaError || e?.message === t('refused') || e?.message === t('antigravityNoAnswer')) throw e;
+      if (isAntigravityAuthError(e) || e?.isAuthError) {
+        antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
+      }
+      throw new Error(friendlyAntigravityError(e?.message || String(e)));
+    }
+  }
+
   const { baseSystem, questionDetails, freshness } = splitSystemDetails(system);
   const anchoredPrefix = baseSystem ? `${baseSystem}\n\n${ANTIGRAVITY_NOTE}` : ANTIGRAVITY_NOTE;
   const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
-  const webSearch = !req?.proactive && cfg.webSearch !== false;
 
   let result;
   try {

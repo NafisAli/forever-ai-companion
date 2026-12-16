@@ -32,21 +32,29 @@ export function detectAcpVersion(initResult) {
 export function extractCapabilities(initResult, protocolGen = detectAcpVersion(initResult)) {
   if (protocolGen === 'v2') {
     const sess = initResult?.capabilities?.session || {};
+    const mcp = sess?.mcp;
     return {
       protocolGen: 'v2',
       supportsResume: true,
       supportsAntigravitySystemPromptAppend: Boolean(initResult?._meta?.antigravity?.systemPrompt?.append),
       supportsV2SystemPromptOverride: Boolean(sess?.systemPrompt?.mode?.override),
       supportsCompaction: Boolean(sess?.compaction),
+      hasMcpCapsFlag: Boolean(mcp && typeof mcp === 'object'),
+      supportsHttpMcp: Boolean(mcp?.http),
+      supportsAcpMcp: Boolean(mcp?.acp),
     };
   }
   const ac = initResult?.agentCapabilities || {};
+  const mcp = ac?.mcpCapabilities;
   return {
     protocolGen: 'v1',
     supportsResume: Boolean(ac?.sessionCapabilities?.resume),
     supportsAntigravitySystemPromptAppend: Boolean(ac?._meta?.antigravity?.systemPrompt?.append),
     supportsV2SystemPromptOverride: false,
     supportsCompaction: false,
+    hasMcpCapsFlag: Boolean(mcp && typeof mcp === 'object'),
+    supportsHttpMcp: Boolean(mcp?.http),
+    supportsAcpMcp: Boolean(mcp?.acp),
   };
 }
 
@@ -55,7 +63,7 @@ export function hashAnchoredPrefix(prefix) {
 }
 
 function defaultStore() {
-  return { version: STORE_VERSION, sessions: {}, quarantined: [] };
+  return { version: STORE_VERSION, sessions: {}, quarantined: [], handoffs: {} };
 }
 
 export function loadAcpSessions(file = acpSessionsFile()) {
@@ -67,7 +75,10 @@ export function loadAcpSessions(file = acpSessionsFile()) {
       ? { ...raw.sessions }
       : {};
     const quarantined = Array.isArray(raw.quarantined) ? raw.quarantined.slice(-MAX_QUARANTINED) : [];
-    return { version: STORE_VERSION, sessions, quarantined };
+    const handoffs = raw.handoffs && typeof raw.handoffs === 'object' && !Array.isArray(raw.handoffs)
+      ? { ...raw.handoffs }
+      : {};
+    return { version: STORE_VERSION, sessions, quarantined, handoffs };
   } catch {
     return defaultStore();
   }
@@ -79,6 +90,7 @@ export function saveAcpSessions(store, file = acpSessionsFile()) {
     version: STORE_VERSION,
     sessions: store?.sessions && typeof store.sessions === 'object' ? store.sessions : {},
     quarantined: Array.isArray(store?.quarantined) ? store.quarantined.slice(-MAX_QUARANTINED) : [],
+    handoffs: store?.handoffs && typeof store.handoffs === 'object' ? store.handoffs : {},
   };
   writeAtomic(file, JSON.stringify(clean, null, 2) + '\n');
   return clean;
@@ -481,6 +493,7 @@ async function runEphemeralPrompt(opts) {
     webSearch = false,
     allowTool = null,
     allowedMcpTools = null,
+    onMcpMessage = null,
     mcpServers = [],
     sessionMeta = null,
     resolveModel = null,
@@ -570,6 +583,19 @@ async function runEphemeralPrompt(opts) {
           inPermission = Math.max(0, inPermission - 1);
           armInactivity();
         }
+      }
+      if (method === 'mcp/message' && typeof onMcpMessage === 'function') {
+        inPermission++;
+        clearInactivity();
+        try {
+          return await onMcpMessage(params, { sessionId: params?.sessionId || sessionId, onUpdate });
+        } finally {
+          inPermission = Math.max(0, inPermission - 1);
+          armInactivity();
+        }
+      }
+      if ((method === 'mcp/connect' || method === 'mcp/disconnect') && typeof onMcpMessage === 'function') {
+        return {};
       }
       const missing = new Error('Method not found');
       missing.rpcCode = -32601;
@@ -686,9 +712,56 @@ export function createAcpEngine({
   const servers = new Map(); // serverKey -> ServerEntry
   const locks = new Map();   // serverKey -> Promise chain
   const closing = new Set(); // in-flight evictServer promises
+  const inflightTurns = new Set(); // active/queued turns before and during getOrCreateServer
+  const handoffs = new Map(); // sessionStoreKey -> { summary, charKey, source, createdAt }
 
   const resolveStoreFile = () => (storeFile === undefined ? acpSessionsFile() : storeFile);
   const makeServerKey = ({ provider = 'generic', bin, args, cwd }) => JSON.stringify([provider, bin, args, cwd]);
+
+  const getHandoffRecord = (provider, chatId) => {
+    if (!chatId) return null;
+    const key = sessionStoreKey(provider, chatId);
+    if (handoffs.has(key)) return handoffs.get(key);
+    const file = resolveStoreFile();
+    if (!file) return null;
+    const store = loadAcpSessions(file);
+    const rec = store?.handoffs?.[key] || null;
+    if (rec) handoffs.set(key, rec);
+    return rec;
+  };
+
+  const clearHandoffRecord = (provider, chatId) => {
+    if (!chatId) return;
+    const key = sessionStoreKey(provider, chatId);
+    handoffs.delete(key);
+    const file = resolveStoreFile();
+    if (file) {
+      const store = loadAcpSessions(file);
+      if (store.handoffs?.[key]) {
+        delete store.handoffs[key];
+        saveAcpSessions(store, file);
+      }
+    }
+  };
+
+  const setHandoffRecord = (provider, chatId, handoff) => {
+    if (!chatId || !handoff) return;
+    const key = sessionStoreKey(provider, chatId);
+    handoffs.set(key, handoff);
+    for (const server of servers.values()) {
+      if (!provider || server.provider === provider) {
+        server.sessions.delete(chatId);
+      }
+    }
+    const file = resolveStoreFile();
+    if (file) {
+      const store = loadAcpSessions(file);
+      if (!store.handoffs || typeof store.handoffs !== 'object') store.handoffs = {};
+      store.handoffs[key] = handoff;
+      delete store.sessions[key];
+      saveAcpSessions(store, file);
+    }
+  };
 
   const clearIdle = (server) => {
     if (server?.idleTimer) {
@@ -829,6 +902,7 @@ export function createAcpEngine({
       sessions: new Map(),     // sessionKey -> SessionEntry
       activeTurns: new Map(),  // sessionId -> TurnState
       pendingTurns: new Map(), // sessionKey -> TurnState (before sessionId / during lock)
+      mcpMessageHandler: null,
       idleTimer: null,
       closed: false,
     };
@@ -876,6 +950,24 @@ export function createAcpEngine({
           } finally {
             turn?.resumeInactivity?.();
           }
+        }
+        if (method === 'mcp/message') {
+          const turn = findTurn(server, params?.sessionId);
+          const handler = turn?.onMcpMessage || server.mcpMessageHandler;
+          if (typeof handler === 'function') {
+            turn?.pauseInactivity?.();
+            try {
+              return await handler(params, {
+                sessionId: params?.sessionId || turn?.sessionId || null,
+                onUpdate: turn?.onUpdate || null,
+              });
+            } finally {
+              turn?.resumeInactivity?.();
+            }
+          }
+        }
+        if ((method === 'mcp/connect' || method === 'mcp/disconnect') && server.mcpMessageHandler) {
+          return {};
         }
         const missing = new Error('Method not found');
         missing.rpcCode = -32601;
@@ -946,6 +1038,7 @@ export function createAcpEngine({
         webSearch = false,
         allowTool = null,
         allowedMcpTools = null,
+        onMcpMessage = null,
         mcpServers = [],
         sessionMeta = null,
         resolveModel = null,
@@ -959,6 +1052,8 @@ export function createAcpEngine({
         inactivityTimeoutMs = timeoutMs,
         shouldResetOnError = null,
         onUpdate = null,
+        onSessionActive = null,
+        internal = false,
       } = opts;
 
       if (!sessionKey) {
@@ -974,8 +1069,10 @@ export function createAcpEngine({
         provider,
         sessionKey,
         sessionId: null,
+        server: null,
         cancelled: false,
         promptSent: false,
+        isInternal: Boolean(internal),
         recycleOnCancel,
         cancelGraceMs,
         onUpdate,
@@ -984,21 +1081,27 @@ export function createAcpEngine({
       };
       pendingControl.sendBarrier = new Promise((resolve) => { pendingControl.resolveBarrier = resolve; });
       pendingControl.promptDone = new Promise((resolve) => { pendingControl.resolveDone = resolve; });
+      inflightTurns.add(pendingControl);
 
       return withServerLock(key, async () => {
-        const server = await getOrCreateServer({
-          provider,
-          bin,
-          args,
-          cwd,
-          env: childEnv,
-          shell,
-          clientInfo,
-          initializeParams,
-          validateInit,
-          timeoutMs,
-        });
-        server.pendingTurns.set(sessionKey, pendingControl);
+        try {
+          if (pendingControl.cancelled) throw createTurnCancelledError();
+          const server = await getOrCreateServer({
+            provider,
+            bin,
+            args,
+            cwd,
+            env: childEnv,
+            shell,
+            clientInfo,
+            initializeParams,
+            validateInit,
+            timeoutMs,
+          });
+          pendingControl.server = server;
+          if (pendingControl.cancelled) throw createTurnCancelledError();
+          server.pendingTurns.set(sessionKey, pendingControl);
+          server.mcpMessageHandler = onMcpMessage || null;
 
         const baseSessionParams = {
           cwd,
@@ -1008,8 +1111,8 @@ export function createAcpEngine({
 
         const shouldRollover = (rec) => {
           if (!rec || rec.quarantined || rec.turnCount <= 0) return true;
-          if (prefixHash !== null && rec.anchoredPrefixHash !== prefixHash) return true;
-          if (lastTurnId !== undefined && rec.lastTurnId !== null && rec.lastTurnId !== undefined && rec.lastTurnId !== lastTurnId) {
+          if (!internal && prefixHash !== null && rec.anchoredPrefixHash !== prefixHash) return true;
+          if (!internal && lastTurnId !== undefined && rec.lastTurnId !== null && rec.lastTurnId !== undefined && rec.lastTurnId !== lastTurnId) {
             return true;
           }
           return false;
@@ -1119,6 +1222,7 @@ export function createAcpEngine({
           }
 
           pendingControl.sessionId = entry.sessionId;
+          onSessionActive?.(entry.sessionId);
           if (pendingControl.cancelled) throw createTurnCancelledError();
 
           const cfgRes = await configureSession({
@@ -1152,6 +1256,7 @@ export function createAcpEngine({
 
           // Snapshot volatile context state; commit only after turn completes cleanly.
           const workingState = structuredClone(entry.contextState || { lastMemoryRev: null });
+          const pendingHandoff = !internal && isNewSession ? getHandoffRecord(provider, sessionKey) : null;
           const promptText = typeof buildPrompt === 'function'
             ? buildPrompt({
               isNewSession,
@@ -1161,6 +1266,7 @@ export function createAcpEngine({
               state: workingState,
               capabilities: server.capabilities,
               initResult: server.initResult,
+              pendingHandoff,
             })
             : String(prompt ?? '');
 
@@ -1179,6 +1285,7 @@ export function createAcpEngine({
             webSearch,
             allowTool,
             allowedMcpTools,
+            onMcpMessage,
             inputMode,
             onUpdate,
             clearInactivity() {
@@ -1253,6 +1360,7 @@ export function createAcpEngine({
             initResult: server.initResult,
             protocolGen: server.protocolGen,
             sessionId: entry.sessionId,
+            turnCount: internal ? entry.turnCount : (entry.turnCount + 1),
             reusedSession: !isNewSession,
             resumedSession: isResumedSession,
           };
@@ -1263,6 +1371,12 @@ export function createAcpEngine({
             throw err('refused');
           }
 
+          if (internal) {
+            entry.lastUsedAt = Date.now();
+            entry.contextUsage = out.contextUsage ?? entry.contextUsage;
+            return out;
+          }
+
           // Commit volatile deltas and persist atomically.
           entry.contextState = workingState;
           entry.turnCount += 1;
@@ -1271,6 +1385,9 @@ export function createAcpEngine({
           entry.contextUsage = out.contextUsage ?? entry.contextUsage;
           entry.anchoredPrefixHash = prefixHash ?? entry.anchoredPrefixHash;
           persistSessionRecord(provider, sessionKey, entry);
+          if (pendingHandoff) {
+            clearHandoffRecord(provider, sessionKey);
+          }
 
           return out;
         };
@@ -1328,18 +1445,25 @@ export function createAcpEngine({
           pendingControl.resolveBarrier();
           pendingControl.resolveDone();
           server.pendingTurns.delete(sessionKey);
+          server.mcpMessageHandler = null;
           if (!server.closed) scheduleIdle(server);
+        }
+        } finally {
+          inflightTurns.delete(pendingControl);
+          pendingControl.resolveBarrier();
+          pendingControl.resolveDone();
         }
       });
     },
 
-    async cancelActiveTurn({ provider = null, sessionKey = null, sessionId = null } = {}) {
+    async cancelActiveTurn({ provider = null, sessionKey = null, sessionId = null, internalOnly = false } = {}) {
       let targetServer = null;
       let targetControl = null;
 
       for (const server of servers.values()) {
         if (provider && server.provider !== provider) continue;
         for (const ctrl of server.pendingTurns.values()) {
+          if (internalOnly && !ctrl.isInternal) continue;
           if (sessionId && ctrl.sessionId !== sessionId) continue;
           if (sessionKey && ctrl.sessionKey !== sessionKey) continue;
           targetServer = server;
@@ -1349,7 +1473,19 @@ export function createAcpEngine({
         if (targetControl) break;
       }
 
-      if (!targetControl || !targetServer) {
+      if (!targetControl) {
+        for (const ctrl of inflightTurns) {
+          if (provider && ctrl.provider !== provider) continue;
+          if (internalOnly && !ctrl.isInternal) continue;
+          if (sessionId && ctrl.sessionId !== sessionId) continue;
+          if (sessionKey && ctrl.sessionKey !== sessionKey) continue;
+          targetControl = ctrl;
+          targetServer = ctrl.server || null;
+          break;
+        }
+      }
+
+      if (!targetControl) {
         return { cancelled: false, recycled: false };
       }
 
@@ -1357,9 +1493,10 @@ export function createAcpEngine({
       targetControl.onUpdate?.({ type: 'status', sessionId: targetControl.sessionId, state: 'cancelling' });
       await targetControl.sendBarrier;
 
+      const srv = targetServer || targetControl.server;
       let recycled = false;
-      if (targetControl.promptSent && targetControl.sessionId && !targetServer.closed) {
-        targetServer.client.notify('session/cancel', { sessionId: targetControl.sessionId });
+      if (targetControl.promptSent && targetControl.sessionId && srv && !srv.closed) {
+        srv.client.notify('session/cancel', { sessionId: targetControl.sessionId });
         const graceMs = Math.max(0, Number(targetControl.cancelGraceMs ?? defaultCancelGraceMs));
         let timer = null;
         const settled = await Promise.race([
@@ -1373,8 +1510,11 @@ export function createAcpEngine({
 
         if (targetControl.recycleOnCancel || !settled) {
           recycled = true;
-          await evictServer(targetServer, { kill: !settled });
+          await evictServer(srv, { kill: !settled });
         }
+      } else if (targetControl.recycleOnCancel && srv && !srv.closed) {
+        recycled = true;
+        await evictServer(srv, { kill: false });
       }
 
       return { cancelled: true, recycled };
@@ -1384,6 +1524,13 @@ export function createAcpEngine({
       for (const server of servers.values()) {
         if (!provider || server.provider === provider) {
           server.sessions.delete(sessionKey);
+        }
+      }
+      if (provider) {
+        handoffs.delete(sessionStoreKey(provider, sessionKey));
+      } else {
+        for (const k of [...handoffs.keys()]) {
+          if (k.endsWith(`::${sessionKey}`)) handoffs.delete(k);
         }
       }
       const file = resolveStoreFile();
@@ -1396,9 +1543,45 @@ export function createAcpEngine({
             changed = true;
           }
         }
+        for (const [k] of Object.entries(store.handoffs || {})) {
+          if (k.endsWith(`::${sessionKey}`) && (!provider || k.startsWith(`${provider}::`))) {
+            delete store.handoffs[k];
+            changed = true;
+          }
+        }
         if (changed) saveAcpSessions(store, file);
       }
     },
+
+    getSessionInfo(provider, sessionKey) {
+      if (!provider || !sessionKey) return null;
+      for (const server of servers.values()) {
+        if (server.provider === provider && server.sessions.has(sessionKey)) {
+          const entry = server.sessions.get(sessionKey);
+          return {
+            sessionId: entry.sessionId,
+            turnCount: entry.turnCount || 0,
+            contextUsage: entry.contextUsage ?? null,
+            lastTurnId: entry.lastTurnId ?? null,
+          };
+        }
+      }
+      const file = resolveStoreFile();
+      if (!file) return null;
+      const store = loadAcpSessions(file);
+      const rec = store?.sessions?.[sessionStoreKey(provider, sessionKey)];
+      if (!rec || rec.quarantined) return null;
+      return {
+        sessionId: rec.sessionId,
+        turnCount: rec.turnCount || 0,
+        contextUsage: rec.contextUsage ?? null,
+        lastTurnId: rec.lastTurnId ?? null,
+      };
+    },
+
+    getPendingHandoff: getHandoffRecord,
+    setPendingHandoff: setHandoffRecord,
+    clearPendingHandoff: clearHandoffRecord,
 
     async close() {
       const list = [...servers.values()];

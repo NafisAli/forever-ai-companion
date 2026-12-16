@@ -40,7 +40,7 @@ import { installMacUpdate } from '../platform/macos/mac-update.js';
 import { removeKeychainKey } from '../secrets.js';
 import * as sys from './system.js';
 import { err, getAppLang, setAppLang, t } from '../i18n.js';
-import { TOPICS_FILE, currentGuide, guideFreshness, startGuideUpdates, topicsUrl } from '../guide.js';
+import { createForeverAlmanac } from '../context/almanac.js';
 import { createUpdater } from '../updater.js';
 
 export const VERSION = '1.13.1';
@@ -92,21 +92,19 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
   }) : null;
   const devBuild = sys.isPackaged() ? null : readDevBuildInfo(ROOT);
 
-  // WoW Forever guide: the one inside the app or a newer downloaded one.
+  // WoW Forever Almanac: dual-source freshest-wins updater over built-in guides + user knowledge/.
   const guideDir = path.join(env.dataDir, 'guide');
-  let guide = currentGuide(guideDir);
-  const guideUpdates = startGuideUpdates({
-    url: cfg.guideUrl, dir: guideDir, log, onUpdate: () => { guide = currentGuide(guideDir); },
-  });
-  // Detailed topics (dungeons, zones, classes...): each question gets its sections.
-  let topics = currentGuide(guideDir, TOPICS_FILE);
-  const topicsUpdates = startGuideUpdates({
-    url: topicsUrl(cfg.guideUrl), dir: guideDir, file: TOPICS_FILE, log, onUpdate: () => { topics = currentGuide(guideDir, TOPICS_FILE); },
+  const almanac = createForeverAlmanac({
+    dir: guideDir,
+    knowledgeDir: knowledgeDir(),
+    guideUrl: cfg.guideUrl,
+    log,
   });
   const guides = {
-    current: () => guide,
-    topics: () => topics,
-    onPatch: () => { guideUpdates.check('patch'); topicsUpdates.check('patch'); },
+    almanac,
+    current: () => almanac.getBaseGuide(),
+    topics: () => almanac.getTopicsGuide(),
+    onPatch: () => almanac.checkUpdates('patch'),
   };
 
   const wowDirValid = () => Boolean(cfg.wowDir && fs.existsSync(cfg.wowDir));
@@ -231,6 +229,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
   // so signing in shows up in the game right away.
   function noteSignIn(provider, s) {
     if (cfg.provider !== provider || s.error) return;
+    loginCheck = null;
     const ok = Boolean(s.installed && s.loggedIn);
     if (ok !== aiSignedIn) { aiSignedIn = ok; beacon?.refresh(); }
   }
@@ -352,13 +351,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
         autostart: autostart === undefined ? (autostart = await sys.getAutostart()) : autostart,
         closeAction: cfg.closeAction || 'ask',
         tray: trayReady,
-        guide: guide ? {
-          date: guide.meta.date,
-          source: guide.source,
-          age: guideFreshness(guide).age,
-          stale: guideFreshness(guide).stale,
-          autoUpdate: Boolean(cfg.guideUrl),
-        } : null,
+        guide: almanac.getStatus(),
         update: updater ? updater.state() : null,
       };
     },
@@ -385,8 +378,8 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     },
 
     async checkGuide() {
-      const [updated, topicsUpdated] = await Promise.all([guideUpdates.check('manual'), topicsUpdates.check('manual')]);
-      return { updated: updated || topicsUpdated, date: guide?.meta.date || null };
+      const r = await almanac.checkUpdates('manual');
+      return { updated: r.updated, date: r.date };
     },
 
     setTrayReady(v) { trayReady = Boolean(v); },
@@ -442,8 +435,9 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     async testAI() {
       const req = { id: 'test', question: t('testQuestion'), context: sampleContext(), history: [] };
       const started = Date.now();
-      const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(guide ? { guide } : {}) });
-      const { text, model } = await ask(cfg, system, buildMessages(req), req);
+      const baseGuide = almanac.getBaseGuide();
+      const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });
+      const { text, model } = await ask(cfg, system, buildMessages(req), req, { almanac });
       return { text: plainAnswer(cleanAnswer(text)), model, seconds: ((Date.now() - started) / 1000).toFixed(1) };
     },
 
@@ -663,8 +657,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
       closeProviderSessions().catch(() => {});
       beacon.stop();
       clearInterval(loginTimer);
-      guideUpdates.stop();
-      topicsUpdates.stop();
+      almanac.stop();
       updater?.stop();
       if (legacyTimer) clearInterval(legacyTimer);
       legacyTimer = null;
