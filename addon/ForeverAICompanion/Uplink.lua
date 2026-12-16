@@ -330,3 +330,55 @@ function Uplink:Finish(success)
   self.callback = nil
   if cb then cb(success) end
 end
+
+-- Compact out-of-band cancel payload (~80-120 B JSON; zero character collection).
+function Uplink.CancelPayload(id, chatId)
+  local payload = {
+    id = tostring(id),
+    cancel = true,
+  }
+  if chatId and chatId ~= "" then
+    payload.chat = { id = tostring(chatId) }
+  end
+  if ns.Live and ns.Live.RequestFields then
+    payload.downlink = ns.Live:RequestFields()
+  end
+  return payload
+end
+
+-- Sends a lightweight out-of-band cancel Uplink immediately over Voice Uplink
+-- (when available) and/or Visual Uplink without collecting character state.
+function Uplink:SendCancel(id, chatId, opts)
+  if not id or id == "" then return false end
+  opts = opts or {}
+  local json = ns.Json.Encode(Uplink.CancelPayload(id, chatId))
+  local frame = Uplink.Frame(json)
+  local voiceSent = false
+  local visualSent = false
+
+  if ns.Voice and ns.Voice.Available and ns.Voice:Available() then
+    voiceSent = ns.Voice:Send(frame, "cancel-" .. tostring(id)) and true or false
+  end
+
+  local wantVisual = (not voiceSent) or opts.both == true or opts.visual == true
+  if wantVisual then
+    if not self.busy and not self.preparing then
+      visualSent = self:Send(frame, opts.callback) and true or false
+    elseif not voiceSent and C_Timer and C_Timer.After then
+      C_Timer.After(0.15, function()
+        if not self.busy and not self.preparing then
+          self:Send(frame, opts.callback)
+        end
+      end)
+    end
+  end
+
+  self.lastCancel = {
+    id = tostring(id),
+    bytes = #frame,
+    jsonBytes = #json,
+    voice = voiceSent,
+    visual = visualSent,
+  }
+  return voiceSent or visualSent, self.lastCancel
+end

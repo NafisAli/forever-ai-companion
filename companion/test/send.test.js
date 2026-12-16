@@ -183,6 +183,7 @@ test('asking shows a thin strip (no screenshot, UI untouched) that decodes', () 
   const { req, stripPx } = decodeDump(dump);
   assert.equal(req.question, 'test');
   assert.equal(req.context.quests.length, 30);
+  assert.equal(req.prefs.thoughts, true, 'outgoing Uplink request defaults prefs.thoughts = true');
   assert.ok(stripPx <= 60, `strip is ${stripPx}px tall`);
 });
 

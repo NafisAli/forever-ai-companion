@@ -6,7 +6,14 @@ ns.Core = Core
 
 local HISTORY_TURNS_SENT = 6      -- earlier Q&A of the same chat sent along
 local HISTORY_ANSWER_CHARS = 600
-local PENDING_TIMEOUT = 150       -- seconds
+local PENDING_TIMEOUT = 150       -- seconds (silent non-ACP / unacked fallback)
+local ACP_INACTIVITY_TIMEOUT = 90 -- seconds after ack/progress on active ACP turns
+local CANCEL_FALLBACK_TIMEOUT = 8 -- seconds before Stop locally unlocks
+
+Core.PENDING_TIMEOUT = PENDING_TIMEOUT
+Core.ACP_INACTIVITY_TIMEOUT = ACP_INACTIVITY_TIMEOUT
+Core.CANCEL_FALLBACK_TIMEOUT = CANCEL_FALLBACK_TIMEOUT
+Core.RETENTION_MODES = { sources = true, minimal = true, all = true }
 
 local function chat(msg)
   print("|cff2ee59dForever AI Next:|r " .. msg)
@@ -14,6 +21,90 @@ end
 
 function Core:FindEntry(id)
   return ns.Chats:FindEntry(id)
+end
+
+function Core:ThoughtsEnabled()
+  if ns.db and type(ns.db.prefs) == "table" and ns.db.prefs.thoughts == false then
+    return false
+  end
+  return true
+end
+
+function Core:SetThoughtsEnabled(enabled)
+  if not ns.db then return true end
+  ns.db.prefs = ns.db.prefs or {}
+  ns.db.prefs.thoughts = enabled and true or false
+  return ns.db.prefs.thoughts
+end
+
+function Core:RetentionMode()
+  local mode = ns.db and ns.db.retention
+  if type(mode) == "string" and self.RETENTION_MODES[mode] then
+    return mode
+  end
+  return "sources"
+end
+
+function Core:SetRetentionMode(mode)
+  if not ns.db or not self.RETENTION_MODES[mode] then
+    return self:RetentionMode()
+  end
+  ns.db.retention = mode
+  return mode
+end
+
+function Core:ApplyRetention(entry)
+  if type(entry) ~= "table" then return end
+  entry.cue = nil
+  entry.cueArg = nil
+  entry.cancelling = nil
+  entry.cancelRequestedAt = nil
+  local mode = self:RetentionMode()
+  if mode == "minimal" then
+    entry.sources = nil
+    entry.thought = nil
+  elseif mode == "sources" then
+    entry.thought = nil
+  end
+end
+
+-- Truncates to at most maxChars UTF-8 characters so multi-byte sequences
+-- (like the trailing ellipsis) are never sliced mid-codepoint.
+local function truncateUtf8Chars(s, maxChars)
+  if type(s) ~= "string" or maxChars <= 0 then return "" end
+  local len = #s
+  local i = 1
+  local chars = 0
+  while i <= len do
+    if chars >= maxChars then
+      return s:sub(1, i - 1)
+    end
+    local b = s:byte(i)
+    local step = 1
+    if b >= 240 then
+      step = 4
+    elseif b >= 224 then
+      step = 3
+    elseif b >= 192 then
+      step = 2
+    end
+    i = i + step
+    chars = chars + 1
+  end
+  return s
+end
+
+local function mergeSources(entry, incoming)
+  if type(incoming) ~= "table" or #incoming == 0 then return end
+  entry.sources = entry.sources or {}
+  local seen = {}
+  for _, s in ipairs(entry.sources) do seen[s] = true end
+  for _, s in ipairs(incoming) do
+    if type(s) == "string" and s ~= "" and not seen[s] then
+      seen[s] = true
+      entry.sources[#entry.sources + 1] = s
+    end
+  end
 end
 
 -- A question sent through the invisible voice with no CONTROL(ack) after this
@@ -31,14 +122,30 @@ function Core:HasUnackedPending()
   return unacked
 end
 
+function Core:HasCancellingPending()
+  local cancelling = false
+  ns.Chats:EachEntry(function(e)
+    if e.status == "pending" and e.cancelling then cancelling = true end
+  end)
+  return cancelling
+end
+
 function Core:HasPending()
   local now = time()
   local any = false
   local resend
   local expired = {}
+  local cancelTimedOut = {}
   ns.Chats:EachEntry(function(e, c)
     if e.status ~= "pending" then return end
-    if now - (e.t or now) > PENDING_TIMEOUT then
+    if e.cancelling and (now - (e.cancelRequestedAt or now)) >= CANCEL_FALLBACK_TIMEOUT then
+      cancelTimedOut[#cancelTimedOut + 1] = { entry = e, owner = c }
+      return
+    end
+    local isActiveAcp = (e.hasProgress == true) or (e.acked == true and e.isAcp == true)
+    local timeout = isActiveAcp and ACP_INACTIVITY_TIMEOUT or PENDING_TIMEOUT
+    local baseTs = isActiveAcp and (e.lastActivityAt or e.t or now) or (e.t or now)
+    if now - baseTs > timeout then
       -- A tip nobody answered is not worth an error in the chat: it is removed.
       -- It does not give up the voice either: unlike the player's own
       -- questions, a tip never gets the strip as a second chance, so one lost
@@ -49,8 +156,11 @@ function Core:HasPending()
         return
       end
       e.status = "error"
+      e.phase = "error"
+      e.errCode = "timeout"
       e.answer = L.NO_ANSWER
       e.timedOut = true -- an answer that still arrives is shown (see ApplyReply)
+      self:ApplyRetention(e)
       -- Sent through the voice and nothing came back, not even after the strip:
       -- the voice isn't working this session.
       if e.viaVoice then ns.Voice.broken = true end
@@ -58,11 +168,15 @@ function Core:HasPending()
       return
     end
     any = true
-    if e.viaVoice and not e.proactive and not e.resent and not e.acked and not resend and not self.working and now - (e.t or now) > VOICE_TIMEOUT then
+    if e.viaVoice and not e.proactive and not e.resent and not e.acked and not e.cancelling and not resend and not self.working and now - (e.t or now) > VOICE_TIMEOUT then
       e.resent = true
       resend = { entry = e, question = e.shown or e.question, chatId = c.id }
     end
   end)
+  for _, item in ipairs(cancelTimedOut) do
+    local hasPartial = type(item.entry.partial) == "string" and item.entry.partial ~= ""
+    self:FinishCancelled(item.entry, item.owner, hasPartial)
+  end
   for _, id in ipairs(expired) do ns.Chats:RemoveEntry(id) end
   if #expired > 0 then ns.UI:Refresh() end
   if resend then
@@ -409,16 +523,32 @@ function Core:Ask(question, extra, chatId, again, opts)
     assistant = ns.Personas:Current().id,
     lang = L.code,                  -- the app writes its error messages in this language
     history = silent and {} or self:RecentTurns(chatData, HISTORY_TURNS_SENT),
+    prefs = { thoughts = self:ThoughtsEnabled() },
   }
   for k, v in pairs(extra or {}) do req[k] = v end
 
-  local entry = again or { id = id, question = question, shown = shown, status = "pending", t = time(), proactive = silent and req.proactive or nil }
-  if not again then ns.Chats:AddMessage(chatData, entry) end
+  local entry = again or {
+    id = id,
+    question = question,
+    shown = shown,
+    status = "pending",
+    phase = "sending",
+    pseq = 0,
+    t = time(),
+    proactive = silent and req.proactive or nil,
+  }
+  if again then
+    entry.phase = "sending"
+  else
+    ns.Chats:AddMessage(chatData, entry)
+  end
   req.chat = { id = chatData.id, title = chatData.title }
 
-  local function fail(msg)
+  local function fail(msg, errCode)
     Core.working = false
     entry.status = "error"
+    entry.phase = "error"
+    if errCode then entry.errCode = errCode end
     entry.answer = msg
     status("")
     -- A tip that could not be prepared is dropped, not shown as an error.
@@ -460,7 +590,9 @@ function Core:Ask(question, extra, chatId, again, opts)
       return
     end
     if not ok then
-      fail(string.format(L.PREP_FAILED, tostring(err)))
+      local why = tostring(err)
+      local errCode = (why == L.DOESNT_FIT or why:find("bytes")) and "too_big" or (why == L.SEND_IN_PROGRESS and "busy_sending" or nil)
+      fail(string.format(L.PREP_FAILED, why), errCode)
       return
     end
     if Core.lastEncode then Core.lastEncode.frames = frames end
@@ -483,15 +615,142 @@ function Core:Ask(question, extra, chatId, again, opts)
 end
 
 
-function Core:OnAck(id)
+function Core:OnAck(id, ctrl)
   if not id then return end
   local entry = self:FindEntry(id)
-  if entry then
+  if entry and entry.status == "pending" then
     entry.acked = true
+    entry.lastActivityAt = time()
+    local hasPartial = type(entry.partial) == "string" and entry.partial ~= ""
+    entry.phase = entry.cancelling and "cancelling" or (hasPartial and "streaming" or "queued")
+    if type(ctrl) == "table" then
+      if type(ctrl.ctx) == "table" then
+        local ctxCopy = {}
+        for _, cat in ipairs(ctrl.ctx) do
+          if type(cat) == "string" and cat ~= "" then ctxCopy[#ctxCopy + 1] = cat end
+        end
+        entry.ctx = ctxCopy
+      end
+      if ctrl.delta ~= nil then entry.delta = ctrl.delta and true or false end
+      if ctrl.acp ~= nil then entry.isAcp = ctrl.acp and true or false end
+    end
     if entry.viaVoice then ns.Voice.broken = nil end
   end
   if ns.Live and ns.Live.OnAck then ns.Live:OnAck(id) end
   if ns.UI and ns.UI.RefreshStatusBar then ns.UI:RefreshStatusBar() end
+end
+
+function Core:ApplyProgress(ctrl)
+  if type(ctrl) ~= "table" or not ctrl.id then return false end
+  local entry = self:FindEntry(ctrl.id)
+  if not entry or entry.status ~= "pending" then return false end
+
+  local pseq = tonumber(ctrl.pseq)
+  if not pseq or pseq <= (entry.pseq or 0) then return false end
+
+  entry.pseq = pseq
+  entry.acked = true
+  entry.hasProgress = true
+  entry.isAcp = true
+  entry.lastActivityAt = time()
+  if entry.viaVoice then ns.Voice.broken = nil end
+
+  mergeSources(entry, ctrl.sources)
+
+  if type(ctrl.replace) == "string" then
+    entry.partial = ctrl.replace
+  elseif type(ctrl.delta) == "string" then
+    entry.partial = (entry.partial or "") .. ctrl.delta
+  end
+
+  if type(entry.partial) == "string" and entry.partial ~= "" then
+    -- Hide active cue once streamed reply text begins appearing (ADR-0012).
+    entry.cue = nil
+    entry.cueArg = nil
+    entry.phase = entry.cancelling and "cancelling" or "streaming"
+  else
+    if type(ctrl.cue) == "string" and ctrl.cue ~= "" then
+      entry.cue = ctrl.cue
+      entry.cueArg = (type(ctrl.arg) == "string" and ctrl.arg ~= "") and truncateUtf8Chars(ctrl.arg, 48) or nil
+    end
+    entry.phase = entry.cancelling and "cancelling" or (entry.cue == "streaming" and "streaming" or "working")
+  end
+
+  if self:ThoughtsEnabled() and type(ctrl.thought) == "string" and ctrl.thought ~= "" then
+    entry.thought = truncateUtf8Chars(ctrl.thought, 160)
+  end
+
+  if ns.Live and ns.Live.OnProgress then ns.Live:OnProgress(ctrl.id) end
+  if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+  if ns.Button and ns.Button.Update then ns.Button:Update() end
+  return true
+end
+
+function Core:FinishCancelled(entry, owner, hadPartialHint)
+  if type(entry) ~= "table" or entry.status ~= "pending" then return false end
+  local hasPartial = type(entry.partial) == "string" and entry.partial ~= ""
+  local copy = ns.Personas and ns.Personas.CancelledCopy and ns.Personas:CancelledCopy(hasPartial) or L.CANCELLED
+  if hasPartial then
+    entry.answer = entry.partial
+    entry.cancelFooter = copy
+  else
+    entry.answer = copy
+    entry.cancelFooter = nil
+  end
+  entry.partial = nil
+  entry.status = "cancelled"
+  entry.phase = "cancelled"
+  entry.cancelled = true
+  self:ApplyRetention(entry)
+  if owner then owner.updated = time() end
+  if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
+  if ns.UI and ns.UI.SetStatus then ns.UI:SetStatus("") end
+  if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+  if ns.Button and ns.Button.Update then ns.Button:Update() end
+  return true
+end
+
+function Core:CancelPending(id)
+  local entry, owner
+  if id then
+    entry, owner = self:FindEntry(id)
+  else
+    local current = ns.Chats and ns.Chats:Get(ns.db and ns.db.currentChat)
+    for i = #(current and current.messages or {}), 1, -1 do
+      local m = current.messages[i]
+      if m.status == "pending" then entry, owner = m, current break end
+    end
+  end
+  if not entry or entry.status ~= "pending" then return false end
+
+  if not entry.cancelling then
+    entry.cancelling = true
+    entry.phase = "cancelling"
+    entry.cancelRequestedAt = time()
+    if ns.Uplink and ns.Uplink.SendCancel then
+      ns.Uplink:SendCancel(entry.id, owner and owner.id, { both = not entry.acked })
+    end
+    if ns.Live and ns.Live.OnCancelSent then ns.Live:OnCancelSent() end
+
+    local targetId = entry.id
+    local function scheduleFallback(delay, fn)
+      if ns.Live and ns.Live.After then
+        ns.Live:After(delay, fn)
+      elseif C_Timer and C_Timer.After then
+        C_Timer.After(delay, fn)
+      end
+    end
+    scheduleFallback(CANCEL_FALLBACK_TIMEOUT, function()
+      local cur, curOwner = Core:FindEntry(targetId)
+      if cur and cur.status == "pending" and cur.cancelling then
+        local hasPartial = type(cur.partial) == "string" and cur.partial ~= ""
+        Core:FinishCancelled(cur, curOwner, hasPartial)
+      end
+    end)
+
+    if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+  end
+  return true
 end
 
 local function applyResync(data, resync)
@@ -515,10 +774,25 @@ function Core:ApplyReply(reply)
 
   entry.timedOut = nil
   entry.acked = true
+  entry.partial = nil
+  entry.cue = nil
+  entry.cueArg = nil
+  entry.cancelling = nil
+  entry.cancelRequestedAt = nil
   -- It came back: the app got the question, so the voice works after all.
   if entry.viaVoice then ns.Voice.broken = nil end
   entry.status = reply.ok and "done" or "error"
+  entry.phase = entry.status
   entry.answer = reply.text ~= nil and reply.text or reply.answer
+  if reply.ok then
+    entry.errCode = nil
+    entry.errDetail = nil
+  else
+    if type(reply.errCode) == "string" and reply.errCode ~= "" then entry.errCode = reply.errCode end
+    if type(reply.detail) == "string" and reply.detail ~= "" then entry.errDetail = reply.detail end
+  end
+  mergeSources(entry, reply.sources)
+  self:ApplyRetention(entry)
   -- Tokens the answer used (read, of which cached, written), if the AI said.
   if type(reply.tokens) == "table" then
     entry.tokens = {
@@ -564,12 +838,23 @@ function Core:ApplyReply(reply)
 end
 
 function Core:ApplyControl(ctrl)
-  if type(ctrl) ~= "table" then return end
+  if type(ctrl) ~= "table" then return false end
   local data = self:CharData()
   if ctrl.resync then applyResync(data, ctrl.resync) end
 
   if ctrl.kind == "ack" then
-    if ctrl.id then self:OnAck(ctrl.id) end
+    if ctrl.id then self:OnAck(ctrl.id, ctrl) end
+    return true
+  elseif ctrl.kind == "progress" then
+    return self:ApplyProgress(ctrl)
+  elseif ctrl.kind == "cancelled" then
+    if ctrl.id then
+      local entry, owner = self:FindEntry(ctrl.id)
+      if entry and entry.status == "pending" then
+        return self:FinishCancelled(entry, owner, ctrl.hadPartial)
+      end
+    end
+    return false
   elseif ctrl.kind == "failed" then
     -- The companion saw our strip/screenshot but could not read it: fail
     -- unacknowledged pending questions sent shortly before that.
@@ -579,7 +864,11 @@ function Core:ApplyControl(ctrl)
       ns.Chats:EachEntry(function(e)
         if e.status == "pending" and not e.acked and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
           e.status = "error"
+          e.phase = "error"
+          e.errCode = (type(ctrl.errCode) == "string" and ctrl.errCode ~= "") and ctrl.errCode or "unreadable"
+          e.errDetail = ctrl.message
           e.answer = (ctrl.message or L.READ_FAILED) .. " " .. L.TRY_AGAIN
+          self:ApplyRetention(e)
           failed = failed + 1
         end
       end)
@@ -596,7 +885,7 @@ end
 -- Events ------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
                      "PLAYERBANKSLOTS_CHANGED", "TAXIMAP_OPENED", "QUEST_TURNED_IN",
                      "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
                      "CRAFT_SHOW", "CRAFT_UPDATE", "TRAINER_SHOW", "TRAINER_UPDATE",
@@ -650,6 +939,8 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if ns.Proactive then pcall(ns.Proactive.Init, ns.Proactive) end
     -- Build the strip's textures in the background once the login rush is over.
     C_Timer.After(5, function() pcall(ns.Uplink.Warmup, ns.Uplink) end)
+  elseif event == "PLAYER_LOGOUT" then
+    if ns.Live and ns.Live.SavePendingReassembly then pcall(ns.Live.SavePendingReassembly, ns.Live) end
   elseif not ns.db then
     return
   elseif event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" or event == "PLAYERBANKSLOTS_CHANGED" then

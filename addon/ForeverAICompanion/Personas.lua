@@ -13,6 +13,37 @@ ns.Personas = Personas
 
 Personas.ORDER = { "fizzi", "rizzik" }
 
+Personas.CUE_CODES = {
+  "compacting",
+  "web_search",
+  "web_read",
+  "memory_save",
+  "memory_forget",
+  "window",
+  "storage",
+  "recipes",
+  "abilities",
+  "world",
+  "guide",
+  "memory_read",
+  "thinking",
+  "streaming",
+}
+
+Personas.ERR_CODES = {
+  "rate_limit",
+  "quota",
+  "auth",
+  "overloaded",
+  "refused",
+  "timeout",
+  "unreadable",
+  "too_big",
+  "busy_sending",
+  "slots_exhausted",
+  "unknown",
+}
+
 Personas.list = {
   fizzi = {
     id = "fizzi",
@@ -43,6 +74,11 @@ Personas.list = {
     errorIntro = L.FIZZI_ERROR_INTRO,
     tooltipThinking = L.FIZZI_TOOLTIP_THINKING,
     statusOnline = L.FIZZI_STATUS_ONLINE,
+    cancelling = L.FIZZI_CANCELLING,
+    cancelledPartial = L.FIZZI_CANCELLED_PARTIAL,
+    cancelledEmpty = L.FIZZI_CANCELLED_EMPTY,
+    cues = L.FIZZI_CUES,
+    errors = L.FIZZI_ERRORS,
     colors = {
       window   = { 0.055, 0.067, 0.078, 0.97 },
       sidebar  = { 0.039, 0.047, 0.056, 1 },
@@ -90,6 +126,11 @@ Personas.list = {
     errorIntro = L.RIZZIK_ERROR_INTRO,
     tooltipThinking = L.RIZZIK_TOOLTIP_THINKING,
     statusOnline = L.RIZZIK_STATUS_ONLINE,
+    cancelling = L.RIZZIK_CANCELLING,
+    cancelledPartial = L.RIZZIK_CANCELLED_PARTIAL,
+    cancelledEmpty = L.RIZZIK_CANCELLED_EMPTY,
+    cues = L.RIZZIK_CUES,
+    errors = L.RIZZIK_ERRORS,
     colors = {
       window   = { 0.07, 0.055, 0.052, 0.97 },
       sidebar  = { 0.052, 0.04, 0.038, 1 },
@@ -189,4 +230,42 @@ function Personas:ThinkingText(tick)
   tick = tick or 0
   local list = self:Current().thinking
   return list[math.floor(tick / 6) % #list + 1] .. string.rep(".", tick % 3 + 1)
+end
+
+-- Maps a semantic cue code (+ optional short arg) into persona-owned microcopy.
+-- Unknown or missing cue codes fall back gracefully to rotating ThinkingText.
+function Personas:CueText(cue, arg, tick)
+  local p = self:Current()
+  local tmpl = type(cue) == "string" and p.cues and p.cues[cue] or nil
+  if not tmpl then
+    return self:ThinkingText(tick)
+  end
+  local text
+  if type(tmpl) == "table" then
+    if type(arg) == "string" and arg ~= "" and type(tmpl.withArg) == "string" then
+      text = tmpl.withArg:gsub("{arg}", function() return arg end)
+    else
+      text = tmpl.base or ""
+    end
+  else
+    text = tostring(tmpl)
+  end
+  local dots = string.rep(".", ((tick ~= nil and tick or 2) % 3) + 1)
+  return text .. dots
+end
+
+-- Maps a structured errCode into two-tier diegetic headline + 1 plain recovery line.
+function Personas:ErrorCopy(errCode, detail)
+  local p = self:Current()
+  local errors = p.errors or {}
+  local resolved = (type(errCode) == "string" and errors[errCode]) and errCode or "unknown"
+  local entry = errors[resolved] or {}
+  local headline = entry.headline or p.errorIntro or L.SOMETHING_WRONG
+  local recovery = entry.recovery or L.TRY_AGAIN
+  return headline, recovery, resolved, detail
+end
+
+function Personas:CancelledCopy(hadPartial)
+  local p = self:Current()
+  return hadPartial and p.cancelledPartial or p.cancelledEmpty
 end

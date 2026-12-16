@@ -294,6 +294,14 @@ test('getBudgetTier() computes >30%, 10-30%, <=10% thresholds and stamps CONTROL
 
   dl.syncCursor({ gen: 1, nextSlot: 91 });
   assert.equal(dl.getBudgetTier(), 'final-only');
+  // final-only tier skips CONTROL(progress) without consuming a slot.
+  const skippedProg = dl.sendControl({ kind: 'progress', id: 'q-final', pseq: 1, cue: 'thinking' });
+  assert.equal(skippedProg.ok, false);
+  assert.equal(skippedProg.skipped, true);
+  assert.equal(skippedProg.tier, 'final-only');
+  assert.equal(skippedProg.written, 0);
+  assert.equal(dl.getState().nextSlot, 91);
+
   dl.sendControl({ kind: 'ack', id: 'q-final' });
   assert.equal(decodeSlotFont(fs.readFileSync(p.downlinkSlot(91))).payload.tier, 'final-only');
 });
@@ -344,6 +352,7 @@ test('pool.js stamps gen, syncs (gen, overflowGen) cursor, rolls over to g2/g3 o
   assert.equal(f5.type, FRAME_TYPE.CONTROL);
   assert.equal(f5.payload.kind, 'status');
   assert.equal(f5.payload.state, 'reload-pool');
+  assert.equal(f5.payload.errCode, 'slots_exhausted');
   assert.equal(f5.payload.overflowGen, 2);
   assert.equal(f5.payload.gen, 1);
   assert.match(f5.payload.detail, /\/reload/);
@@ -401,6 +410,7 @@ test('pool.js stamps gen, syncs (gen, overflowGen) cursor, rolls over to g2/g3 o
   assert.equal(fRestart.type, FRAME_TYPE.CONTROL);
   assert.equal(fRestart.payload.kind, 'status');
   assert.equal(fRestart.payload.state, 'restart');
+  assert.equal(fRestart.payload.errCode, 'slots_exhausted');
   assert.match(fRestart.payload.detail, /Restart WoW/);
 
   const noOp = dl.sendControl({ kind: 'status', state: 'ready' });
@@ -423,17 +433,32 @@ test('watcher.js emits CONTROL(ack) immediately inside enqueue() before earlier 
 
   // Enqueue two requests back-to-back synchronously: BOTH acks must be written
   // to disk immediately before the async queue finishes processing request 1.
-  const p1 = watcher.enqueue({ id: 'req-1', question: 'first', downlink: { gen: 1, nextSlot: 1 } });
-  const p2 = watcher.enqueue({ id: 'req-2', question: 'second', downlink: { gen: 1, nextSlot: 1 } });
+  const p1 = watcher.enqueue({
+    id: 'req-1',
+    question: 'first',
+    context: { character: { name: 'Sharp' }, gear: [{ slot: 'head' }] },
+    downlink: { gen: 1, nextSlot: 1 },
+  });
+  const p2 = watcher.enqueue({
+    id: 'req-2',
+    question: 'second',
+    same: { gear: 'h1' },
+    context: { quests: [{ id: 1 }] },
+    downlink: { gen: 1, nextSlot: 1 },
+  });
 
   const ack1 = decodeSlotFont(fs.readFileSync(p.downlinkSlot(1)));
   const ack2 = decodeSlotFont(fs.readFileSync(p.downlinkSlot(2)));
   assert.equal(ack1.type, FRAME_TYPE.CONTROL);
   assert.equal(ack1.payload.kind, 'ack');
   assert.equal(ack1.payload.id, 'req-1');
+  assert.deepEqual(ack1.payload.ctx, ['character', 'gear']);
+  assert.equal(ack1.payload.delta, false);
   assert.equal(ack2.type, FRAME_TYPE.CONTROL);
   assert.equal(ack2.payload.kind, 'ack');
   assert.equal(ack2.payload.id, 'req-2');
+  assert.deepEqual(ack2.payload.ctx, ['gear', 'quests']);
+  assert.equal(ack2.payload.delta, true);
 
   await Promise.all([p1, p2]);
   const rep1 = decodeSlotFont(fs.readFileSync(p.downlinkSlot(3)));
@@ -655,7 +680,7 @@ test('Live.lua 5-state poller: BACKGROUND_IDLE 0 polling, BURST_DRAIN multi-chun
   assert.equal(afterStart, 'ready|BACKGROUND_IDLE|2|4');
   assert.equal(idlePolls, '0', 'BACKGROUND_IDLE performs zero polling');
   assert.equal(openState, 'WINDOW_OPEN_IDLE');
-  assert.equal(pollsOnShow, '2', 'immediate 2-poll drain on UI:OnShow');
+  assert.equal(pollsOnShow, '1', 'immediate 1-empty-poll drain on UI:OnShow (ADR-0009)');
   assert.equal(pollsDuringOpen, '2', '3 s cadence while window open');
   assert.equal(pollsAfterHide, '0', 'hiding window stops idle polling');
   assert.equal(ackState, 'AWAITING_ACK');
