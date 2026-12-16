@@ -1,14 +1,20 @@
-// Generic ACP client tests: usage normalization, config selectors, SSRF-safe
-// tool permission filtering, and stdio JSON-RPC lifecycle.
+// ACP RPC transport and AcpEngine tests: usage normalization, v1/v2 negotiation,
+// config selectors, SSRF-safe + MCP allowlist permissions, atomic persistence,
+// session/resume recovery, rollover, quarantine + 1x retry, delta rollback,
+// send-barrier cancellation, and activity-based inactivity watchdogs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  acpPermissionResponse, acpUsage, createAcpSessionPool, findConfigOption, flattenConfigOptions, isPublicHttpUrl,
-  isWebLookupTool, pickFallbackEffort, runAcpPrompt,
-} from '../src/acp.js';
+  acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, findConfigOption,
+  flattenConfigOptions, isAllowedMcpTool, isPublicHttpUrl, isWebLookupTool,
+  pickFallbackEffort, setConfigOptionParams,
+} from '../src/acp/rpc.js';
+import {
+  createAcpEngine, createAcpSessionPool, detectAcpVersion, loadAcpSessions, runAcpPrompt,
+} from '../src/acp/engine.js';
 
 const PERM_OPTIONS = [
   { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
@@ -17,25 +23,47 @@ const PERM_OPTIONS = [
   { optionId: 'reject-always', name: 'Always reject', kind: 'reject_always' },
 ];
 
-test('acpUsage normalizes camelCase, Claude uncached input, and legacy snake_case usage', () => {
+test('acpUsage normalizes camelCase, Gemini exclusive input, Claude uncached/write input, and ignores usage_update occupancy', () => {
   assert.deepEqual(
     acpUsage({ inputTokens: 10415, outputTokens: 657, thoughtTokens: 616, cachedReadTokens: 8113, totalTokens: 11072 }),
     { input: 10415, cached: 8113, output: 657 },
   );
-  // Claude-style uncached inputTokens (< cachedReadTokens) plus thoughtTokens > outputTokens.
+  // Gemini agy 1.5.29 exclusive inputTokens even when cachedReadTokens <= inputTokens (totalTokens = input + cachedRead + output).
+  assert.deepEqual(
+    acpUsage({ inputTokens: 10000, cachedReadTokens: 5000, outputTokens: 100, thoughtTokens: 50, totalTokens: 15100 }),
+    { input: 15000, cached: 5000, output: 100 },
+  );
+  // Real agy 1.5.29 Turn 2 from #25.
+  assert.deepEqual(
+    acpUsage({ inputTokens: 2290, cachedReadTokens: 8757, outputTokens: 64, thoughtTokens: 52, totalTokens: 11111 }),
+    { input: 11047, cached: 8757, output: 64 },
+  );
+  // Claude-style uncached inputTokens (< cachedReadTokens) plus cachedWriteTokens and thoughtTokens > outputTokens.
   assert.deepEqual(
     acpUsage({ inputTokens: 278, outputTokens: 4, thoughtTokens: 12, cachedReadTokens: 30214, cachedWriteTokens: 100 }),
     { input: 30592, cached: 30214, output: 12 },
+  );
+  // Claude ACP Turn 1 with cachedWriteTokens > 0 and cachedReadTokens === 0.
+  assert.deepEqual(
+    acpUsage({ inputTokens: 2, cachedReadTokens: 0, cachedWriteTokens: 802, outputTokens: 50 }),
+    { input: 804, cached: 0, output: 50 },
   );
   assert.deepEqual(
     acpUsage({ input_tokens: 120, output_tokens: 15, thinking_tokens: 5, cache_read_tokens: 40 }),
     { input: 120, cached: 40, output: 15 },
   );
+  // Context occupancy notifications must never clobber turn token counts.
+  assert.equal(acpUsage({ sessionUpdate: 'usage_update', used: 10970, size: 1048576 }), null);
+  assert.deepEqual(
+    acpContextUsage({ sessionUpdate: 'usage_update', used: 10970, size: 1048576 }),
+    { used: 10970, size: 1048576 },
+  );
+  assert.equal(acpContextUsage({ used: 100, size: 0 }), null);
   assert.equal(acpUsage(null), null);
   assert.equal(acpUsage({}), null);
 });
 
-test('config option helpers flatten groups, locate selectors, and choose effort fallbacks', () => {
+test('config option helpers flatten groups, locate v1/v2 selectors, build params, and choose effort fallbacks', () => {
   const flat = flattenConfigOptions([
     { value: 'low', name: 'Low' },
     { group: 'advanced', name: 'Advanced', options: [{ value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra' }] },
@@ -49,6 +77,20 @@ test('config option helpers flatten groups, locate selectors, and choose effort 
   ];
   assert.equal(findConfigOption(cfgOpts, 'model')?.id, 'model_select');
   assert.equal(findConfigOption(cfgOpts, 'thought_level')?.id, 'reasoning_effort');
+
+  // ACP v2 uses configId + type: 'id'.
+  const v2Opts = [
+    { configId: 'model', category: 'model', currentValue: 'sonnet', options: [] },
+    { configId: 'thought_level', currentValue: 'low', options: [] },
+  ];
+  assert.equal(configOptionId(v2Opts[0]), 'model');
+  assert.equal(findConfigOption(v2Opts, 'thought_level')?.configId, 'thought_level');
+  assert.deepEqual(setConfigOptionParams('v1', 's1', cfgOpts[2], 'high'), {
+    sessionId: 's1', configId: 'reasoning_effort', value: 'high',
+  });
+  assert.deepEqual(setConfigOptionParams('v2', 's2', v2Opts[0], 'opus'), {
+    sessionId: 's2', configId: 'model', type: 'id', value: 'opus',
+  });
 
   assert.equal(pickFallbackEffort(['medium', 'high'], 'low'), 'medium');
   assert.equal(pickFallbackEffort(['low', 'medium', 'high'], 'max'), 'low');
@@ -73,7 +115,7 @@ test('isPublicHttpUrl blocks private, loopback, link-local and non-HTTP URLs', (
   assert.equal(isPublicHttpUrl('not a url'), false);
 });
 
-test('acpPermissionResponse enforces allowWeb and fail-closed tool safety rules', () => {
+test('acpPermissionResponse enforces allowWeb, extensible MCP allowlist, and fail-closed safety rules', () => {
   const webFetch = {
     toolCallId: 'tc1',
     kind: 'fetch',
@@ -97,6 +139,7 @@ test('acpPermissionResponse enforces allowWeb and fail-closed tool safety rules'
   const browserTool = { toolCallId: 'tc9', kind: 'fetch', name: 'browser_subagent', title: 'Open browser' };
   const execUrlTool = { toolCallId: 'tc10', kind: 'fetch', name: 'execute_url', title: 'Execute URL' };
   const mcpTool = { toolCallId: 'tc11', kind: 'other', name: 'mcp_server_fetch', title: 'Calling MCP tool' };
+  const wowMcpTool = { toolCallId: 'tc11b', kind: 'other', name: 'mcp__forever_ai_companion_wow__get_bank', title: 'Read WoW bank' };
   const ssrfFetch = {
     toolCallId: 'tc12',
     kind: 'fetch',
@@ -111,15 +154,13 @@ test('acpPermissionResponse enforces allowWeb and fail-closed tool safety rules'
     rawInput: { url: 'file:///etc/passwd' },
   };
 
-  // With allowWeb: false, everything is rejected.
-  for (const tc of [webFetch, webSearch, localCmd, localRead, localEdit]) {
+  for (const tc of [webFetch, webSearch, localCmd, localRead, localEdit, wowMcpTool]) {
     assert.deepEqual(
       acpPermissionResponse({ toolCall: tc, options: PERM_OPTIONS }, { allowWeb: false }),
       { outcome: { outcome: 'selected', optionId: 'reject-once' } },
     );
   }
 
-  // With allowWeb: true, only read-only public web search/fetch are allowed.
   assert.equal(isWebLookupTool(webFetch), true);
   assert.equal(isWebLookupTool(webSearch), true);
   assert.deepEqual(
@@ -131,7 +172,7 @@ test('acpPermissionResponse enforces allowWeb and fail-closed tool safety rules'
     { outcome: { outcome: 'selected', optionId: 'allow-once' } },
   );
 
-  for (const denied of [localCmd, localRead, localEdit, localDelete, localGrep, localFind, browserTool, execUrlTool, mcpTool, ssrfFetch, fileUriFetch]) {
+  for (const denied of [localCmd, localRead, localEdit, localDelete, localGrep, localFind, browserTool, execUrlTool, mcpTool, wowMcpTool, ssrfFetch, fileUriFetch]) {
     assert.equal(isWebLookupTool(denied), false, denied.title || denied.name);
     assert.deepEqual(
       acpPermissionResponse({ toolCall: denied, options: PERM_OPTIONS }, { allowWeb: true }),
@@ -139,7 +180,19 @@ test('acpPermissionResponse enforces allowWeb and fail-closed tool safety rules'
     );
   }
 
-  // Fallback when reject_once is missing -> reject_always; when no options -> cancelled.
+  // Extensible allowlist permits explicit companion MCP tools while keeping unknown MCP/local tools blocked.
+  const allowedMcp = ['mcp__forever_ai_companion_wow__*'];
+  assert.equal(isAllowedMcpTool(wowMcpTool, allowedMcp), true);
+  assert.equal(isAllowedMcpTool(mcpTool, allowedMcp), false);
+  assert.deepEqual(
+    acpPermissionResponse({ toolCall: wowMcpTool, options: PERM_OPTIONS }, { allowWeb: false, allowedMcpTools: allowedMcp }),
+    { outcome: { outcome: 'selected', optionId: 'allow-once' } },
+  );
+  assert.deepEqual(
+    acpPermissionResponse({ toolCall: mcpTool, options: PERM_OPTIONS }, { allowWeb: false, allowedMcpTools: allowedMcp }),
+    { outcome: { outcome: 'selected', optionId: 'reject-once' } },
+  );
+
   assert.deepEqual(
     acpPermissionResponse({ toolCall: localCmd, options: [{ optionId: 'no-always', name: 'No', kind: 'reject_always' }] }, { allowWeb: true }),
     { outcome: { outcome: 'selected', optionId: 'no-always' } },
@@ -232,7 +285,6 @@ process.stdin.on('data', async (chunk) => {
       if (dropNextSession && msg.params.sessionId === 's-1') {
         activeSessions.delete('s-1');
       }
-      // Split metadata: tool_call announces kind/rawInput, permission request omits them.
       send({
         jsonrpc: '2.0',
         method: 'session/update',
@@ -281,7 +333,6 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  // 1. Standard configOptions flow + permission merging + ignoring thoughts + rejecting fs/*.
   const r1 = await runAcpPrompt({
     bin: process.execPath,
     args: [script],
@@ -308,7 +359,6 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
   assert.deepEqual(calls1[5].permDecision, { outcome: { outcome: 'selected', optionId: 'allow-once' } });
   assert.equal(calls1[5].fsError.code, -32601);
 
-  // 2. Legacy server without configOptions falls back to session/set_model.
   fs.writeFileSync(logFile, '[]');
   process.env.FAKE_ACP_TEST_MODE = 'legacy';
   const r2 = await runAcpPrompt({
@@ -326,7 +376,6 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
   assert.ok(calls2.some((c) => c.method === 'session/set_model' && c.params.modelId === 'legacy-m'));
   assert.deepEqual(calls2.find((c) => c.permDecision)?.permDecision, { outcome: { outcome: 'selected', optionId: 'reject-once' } });
 
-  // 3. Timeout sends session/cancel and rejects with ACP_TIMEOUT.
   fs.writeFileSync(logFile, '[]');
   process.env.FAKE_ACP_TEST_MODE = 'hang';
   await assert.rejects(
@@ -353,7 +402,6 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
 
   const baseOpts = { bin: process.execPath, args: [script], cwd: dir, timeoutMs: 10000 };
 
-  // 1. Turn 1 in chat A initializes server and opens s-1.
   const a1 = await pool.prompt({
     ...baseOpts,
     sessionKey: 'chat-A',
@@ -368,7 +416,6 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
   assert.equal(a1.text, 'Hello world.');
   assert.deepEqual(pool.stats(), { servers: 1, sessions: 1 });
 
-  // 2. Turn 2 in chat A reuses server + s-1 with incremental prompt and live webSearch=false gating.
   const a2 = await pool.prompt({
     ...baseOpts,
     sessionKey: 'chat-A',
@@ -381,7 +428,6 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
   assert.equal(a2.sessionId, 's-1');
   assert.equal(a2.reusedSession, true);
 
-  // 3. Chat B opens s-2 on the SAME warm server (no second initialize).
   const b1 = await pool.prompt({
     ...baseOpts,
     sessionKey: 'chat-B',
@@ -393,7 +439,6 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
   assert.equal(b1.reusedSession, false);
   assert.deepEqual(pool.stats(), { servers: 1, sessions: 2 });
 
-  // 4. Context change on chat A starts a fresh session s-3 with seeded prompt.
   const a3 = await pool.prompt({
     ...baseOpts,
     sessionKey: 'chat-A',
@@ -420,7 +465,6 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
   const perms = calls.filter((c) => c.permDecision).map((c) => c.permDecision.outcome.optionId);
   assert.deepEqual(perms, ['allow-once', 'reject-once', 'allow-once', 'allow-once']);
 
-  // 5. Stale/unknown session error on reuse transparently re-seeds once with session/new.
   await pool.close();
   assert.deepEqual(pool.stats(), { servers: 0, sessions: 0 });
   fs.writeFileSync(logFile, '[]');
@@ -448,7 +492,6 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
     ],
   );
 
-  // 6. Idle timeout closes the background ACP server automatically.
   await pool.close();
   delete process.env.FAKE_ACP_TEST_MODE;
   const idlePool = createAcpSessionPool({ idleTimeoutMs: 80 });
@@ -457,4 +500,448 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
   assert.equal(idlePool.stats().servers, 1);
   await new Promise((r) => setTimeout(r, 180));
   assert.equal(idlePool.stats().servers, 0);
+});
+
+test('detectAcpVersion checks "info" in response (never protocolVersion)', () => {
+  assert.equal(detectAcpVersion({ protocolVersion: 2, agentInfo: { name: 'agy', version: '1.5.29' }, agentCapabilities: {} }), 'v1');
+  assert.equal(detectAcpVersion({ protocolVersion: 1, info: { name: 'claude-agent-acp', version: '0.117.1' }, capabilities: {} }), 'v2');
+  assert.equal(detectAcpVersion({ protocolVersion: 2, info: { name: 'claude-agent-acp', version: '0.117.1' }, capabilities: {} }), 'v2');
+  assert.equal(detectAcpVersion(null), 'v1');
+});
+
+const FAKE_ENGINE_ACP = `
+import fs from 'node:fs';
+const logFile = process.env.FAKE_ENG_LOG;
+const stateFile = process.env.FAKE_ENG_STATE;
+const modeFile = process.env.FAKE_ENG_MODE_FILE;
+const getCtrl = () => {
+  try { return modeFile && fs.existsSync(modeFile) ? JSON.parse(fs.readFileSync(modeFile, 'utf8')) : {}; }
+  catch { return {}; }
+};
+const record = (entry) => {
+  const prev = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
+  prev.push(entry);
+  fs.writeFileSync(logFile, JSON.stringify(prev));
+};
+const readState = () => (fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { nextNum: 0, sessions: {} });
+const writeState = (s) => fs.writeFileSync(stateFile, JSON.stringify(s));
+
+let buf = '';
+let nextReqId = 900;
+const pendingClient = new Map();
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+const callClient = (method, params) => new Promise((resolve) => {
+  const id = nextReqId++;
+  pendingClient.set(id, resolve);
+  send({ jsonrpc: '2.0', id, method, params });
+});
+
+let activePrompt = null;
+
+process.stdin.on('data', async (chunk) => {
+  buf += String(chunk);
+  const lines = buf.split(/\\r?\\n/);
+  buf = lines.pop() ?? '';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const msg = JSON.parse(line);
+    if (msg.id !== undefined && !msg.method && pendingClient.has(msg.id)) {
+      const done = pendingClient.get(msg.id);
+      pendingClient.delete(msg.id);
+      done(msg);
+      continue;
+    }
+    record({ method: msg.method, params: msg.params });
+
+    if (msg.method === 'initialize') {
+      const isV2 = Boolean(getCtrl().v2 ?? (process.env.FAKE_ENG_V2 === '1'));
+      if (isV2) {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            protocolVersion: 2,
+            info: { name: 'FakeV2', version: '2.0' },
+            capabilities: { session: { compaction: {}, systemPrompt: { mode: { override: {} } } } },
+          },
+        });
+      } else {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            protocolVersion: 2, // intentionally 2 without "info" to verify "info" in response rule
+            agentInfo: { name: 'FakeV1', version: '1.5.29' },
+            agentCapabilities: { sessionCapabilities: { resume: {} } },
+          },
+        });
+      }
+      continue;
+    }
+
+    const isV2 = Boolean(getCtrl().v2 ?? (process.env.FAKE_ENG_V2 === '1'));
+    const makeConfig = (m, e) => (isV2
+      ? [
+        { configId: 'model', category: 'model', currentValue: m, options: [{ value: 'm-default', name: 'Default' }, { value: 'm-fast', name: 'Fast' }] },
+        { configId: 'thought_level', category: 'thought_level', currentValue: e, options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+      ]
+      : [
+        { id: 'model', category: 'model', currentValue: m, options: [{ value: 'm-default', name: 'Default' }, { value: 'm-fast', name: 'Fast' }] },
+        { id: 'thought_level', category: 'thought_level', currentValue: e, options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+      ]);
+
+    if (msg.method === 'session/new') {
+      const st = readState();
+      const sid = 'eng-s-' + (++st.nextNum);
+      st.sessions[sid] = { model: 'm-default', effort: 'high' };
+      writeState(st);
+      send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: sid, configOptions: makeConfig('m-default', 'high') } });
+    } else if (msg.method === 'session/resume') {
+      const st = readState();
+      if (getCtrl().corruptResume || process.env.FAKE_ENG_CORRUPT_RESUME === '1' || !st.sessions[msg.params.sessionId]) {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Invalid session: corrupted' } });
+        continue;
+      }
+      // Cross-process resume resets model/effort back to defaults (just like agy 1.5.29).
+      st.sessions[msg.params.sessionId] = { model: 'm-default', effort: 'high' };
+      writeState(st);
+      send({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: { sessionId: msg.params.sessionId, configOptions: makeConfig('m-default', 'high') },
+      });
+    } else if (msg.method === 'session/load') {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'session/load must never be called' } });
+    } else if (msg.method === 'session/set_config_option') {
+      const st = readState();
+      const cur = st.sessions[msg.params.sessionId] || { model: 'm-default', effort: 'high' };
+      if (msg.params.configId === 'model') cur.model = msg.params.value;
+      if (msg.params.configId === 'thought_level') cur.effort = msg.params.value;
+      st.sessions[msg.params.sessionId] = cur;
+      writeState(st);
+      send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: makeConfig(cur.model, cur.effort) } });
+    } else if (msg.method === 'session/cancel') {
+      if (activePrompt && activePrompt.sessionId === msg.params.sessionId) {
+        clearTimeout(activePrompt.timer);
+        const promptId = activePrompt.id;
+        activePrompt = null;
+        setTimeout(() => {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' } } });
+          send({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
+        }, 20);
+      }
+    } else if (msg.method === 'session/prompt') {
+      const sid = msg.params.sessionId;
+      const ctrl = getCtrl();
+      const mode = ctrl.promptMode || process.env.FAKE_ENG_PROMPT_MODE || 'normal';
+      if (mode === 'corrupt-once') {
+        if (modeFile) fs.writeFileSync(modeFile, JSON.stringify({ ...ctrl, promptMode: 'normal' }));
+        process.env.FAKE_ENG_PROMPT_MODE = 'normal';
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Corrupted session state: ' + sid } });
+        continue;
+      }
+      if (mode === 'refuse') {
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'refusal' } });
+        continue;
+      }
+      if (mode === 'stream-slow') {
+        // Emits chunks every 80ms for 240ms (exceeds 130ms inactivity window if chunks didn't reset it).
+        setTimeout(() => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'A' } } } }), 60);
+        setTimeout(() => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'B' } } } }), 130);
+        setTimeout(() => {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'C' } } } });
+          send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 3 } } });
+        }, 200);
+        continue;
+      }
+      if (mode === 'perm-slow') {
+        // Permission check pauses inactivity watchdog while waiting 200ms (> 100ms inactivity limit).
+        setTimeout(async () => {
+          await callClient('session/request_permission', {
+            sessionId: sid,
+            toolCall: { toolCallId: 'tc-p', kind: 'search', name: 'search_web', title: 'Search web', rawInput: { query: 'test' } },
+            options: [{ optionId: 'allow-once', kind: 'allow_once' }],
+          });
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'PermOK' } } } });
+          send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 2 } } });
+        }, 20);
+        continue;
+      }
+      if (mode === 'wait-cancel') {
+        activePrompt = {
+          id: msg.id,
+          sessionId: sid,
+          timer: setTimeout(() => {
+            send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+          }, 5000),
+        };
+        continue;
+      }
+      if (mode === 'hang') {
+        continue;
+      }
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'pondering' } } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-1', status: 'in_progress', kind: 'search', name: 'search_web', title: 'Searching Forever' } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'compaction_update', status: 'in_progress' } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'compaction_update', status: 'completed', summary: 'compact ok' } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'usage_update', used: 2500, size: 1000000 } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Engine reply.' } } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } } });
+      send({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          stopReason: 'end_turn',
+          usage: { inputTokens: 100, cachedReadTokens: 80, outputTokens: 12, totalTokens: 192 },
+        },
+      });
+    }
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+`;
+
+test('AcpEngine handles v1/v2 configId, atomic persistence, session/resume, rollover, quarantine, delta rollback, and onUpdate', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-engine-'));
+  const script = path.join(dir, 'fake-engine.mjs');
+  const logFile = path.join(dir, 'eng-calls.json');
+  const stateFile = path.join(dir, 'eng-state.json');
+  const modeFile = path.join(dir, 'eng-mode.json');
+  const storeFile = path.join(dir, 'acp-sessions.json');
+  const setCtrl = (patch) => fs.writeFileSync(modeFile, JSON.stringify(patch));
+  setCtrl({});
+  fs.writeFileSync(script, FAKE_ENGINE_ACP);
+  process.env.FAKE_ENG_LOG = logFile;
+  process.env.FAKE_ENG_STATE = stateFile;
+  process.env.FAKE_ENG_MODE_FILE = modeFile;
+
+  let engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000 });
+  t.after(async () => {
+    await engine.close();
+    for (const k of ['FAKE_ENG_LOG', 'FAKE_ENG_STATE', 'FAKE_ENG_MODE_FILE', 'FAKE_ENG_V2', 'FAKE_ENG_PROMPT_MODE', 'FAKE_ENG_CORRUPT_RESUME']) {
+      delete process.env[k];
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const base = {
+    provider: 'test-v1',
+    bin: process.execPath,
+    args: [script],
+    cwd: dir,
+    sessionKey: 'chat-1',
+    anchoredPrefix: 'prefix-A',
+    model: 'm-fast',
+    effort: 'low',
+    timeoutMs: 10000,
+  };
+
+  // 1. Turn 1 creates eng-s-1, emits normalized onUpdate events, and persists AcpSessionRecord.
+  const updates = [];
+  const r1 = await engine.prompt({
+    ...base,
+    turnId: 't1',
+    buildPrompt: ({ state }) => {
+      state.lastMemoryRev = 7;
+      state.sentDelta = 'delta-1';
+      return 'Turn 1';
+    },
+    onUpdate: (ev) => updates.push(ev),
+  });
+  assert.equal(r1.protocolGen, 'v1');
+  assert.equal(r1.sessionId, 'eng-s-1');
+  assert.equal(r1.resumedSession, false);
+  assert.deepEqual(r1.usage, { input: 180, cached: 80, output: 12 });
+  assert.deepEqual(r1.contextUsage, { used: 2500, size: 1000000 });
+  assert.ok(updates.some((u) => u.type === 'thought_delta' && u.text === 'pondering'));
+  assert.ok(updates.some((u) => u.type === 'text_delta' && u.text === 'Engine reply.'));
+  assert.ok(updates.some((u) => u.type === 'tool_activity' && u.name === 'search_web'));
+  assert.ok(updates.some((u) => u.type === 'usage_update' && u.used === 2500 && u.size === 1000000));
+  assert.ok(updates.some((u) => u.type === 'compaction_update' && u.status === 'completed'));
+  assert.ok(updates.some((u) => u.type === 'status' && u.state === 'idle'));
+
+  const persisted1 = loadAcpSessions(storeFile);
+  const rec1 = persisted1.sessions['test-v1::chat-1'];
+  assert.equal(rec1.sessionId, 'eng-s-1');
+  assert.equal(rec1.lastTurnId, 't1');
+  assert.equal(rec1.turnCount, 1);
+  assert.equal(rec1.contextState.lastMemoryRev, 7);
+
+  // 2. Refusal rolls back volatile workingState delta and keeps turnCount / lastTurnId unchanged.
+  setCtrl({ promptMode: 'refuse' });
+  await assert.rejects(
+    engine.prompt({
+      ...base,
+      lastTurnId: 't1',
+      turnId: 't2-refused',
+      buildPrompt: ({ state }) => {
+        state.lastMemoryRev = 999;
+        state.sentDelta = 'should-rollback';
+        return 'Turn 2 refused';
+      },
+    }),
+    /declined/,
+  );
+  setCtrl({});
+  const afterRefusal = loadAcpSessions(storeFile).sessions['test-v1::chat-1'];
+  assert.equal(afterRefusal.lastTurnId, 't1');
+  assert.equal(afterRefusal.turnCount, 1);
+  assert.equal(afterRefusal.contextState.lastMemoryRev, 7);
+  assert.equal(afterRefusal.contextState.sentDelta, 'delta-1');
+
+  // 3. Restart engine -> recovers via session/resume (NEVER session/load) and re-applies model + thought_level.
+  await engine.close();
+  fs.writeFileSync(logFile, '[]');
+  engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000 });
+  let seenStateOnResume = null;
+  const r2 = await engine.prompt({
+    ...base,
+    lastTurnId: 't1',
+    turnId: 't2',
+    buildPrompt: ({ isNewSession, isResumedSession, state }) => {
+      seenStateOnResume = { isNewSession, isResumedSession, ...state };
+      state.lastMemoryRev = 8;
+      return 'Turn 2 resumed';
+    },
+  });
+  assert.equal(r2.sessionId, 'eng-s-1');
+  assert.equal(r2.resumedSession, true);
+  assert.deepEqual(seenStateOnResume, { isNewSession: false, isResumedSession: true, lastMemoryRev: 7, sentDelta: 'delta-1' });
+  const resumeCalls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  assert.ok(resumeCalls.some((c) => c.method === 'session/resume' && c.params.sessionId === 'eng-s-1'));
+  assert.ok(!resumeCalls.some((c) => c.method === 'session/load'), 'session/load must never be called');
+  const setCfgs = resumeCalls.filter((c) => c.method === 'session/set_config_option');
+  assert.ok(setCfgs.some((c) => c.params.configId === 'model' && c.params.value === 'm-fast'));
+  assert.ok(setCfgs.some((c) => c.params.configId === 'thought_level' && c.params.value === 'low'));
+
+  // 4. Corrupted session on session/resume is quarantined and retries 1x with fresh session/new.
+  await engine.close();
+  setCtrl({ corruptResume: true });
+  engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000 });
+  const r3 = await engine.prompt({ ...base, lastTurnId: 't2', turnId: 't3', prompt: 'Turn 3' });
+  setCtrl({});
+  assert.equal(r3.sessionId, 'eng-s-2');
+  assert.equal(r3.resumedSession, false);
+  const afterQuarantine = loadAcpSessions(storeFile);
+  assert.ok(afterQuarantine.quarantined.some((q) => q.sessionId === 'eng-s-1'));
+  assert.equal(afterQuarantine.sessions['test-v1::chat-1'].sessionId, 'eng-s-2');
+
+  // 4b. Corrupted session on session/prompt is quarantined and retries 1x with fresh session/new.
+  setCtrl({ promptMode: 'corrupt-once' });
+  const r3b = await engine.prompt({ ...base, lastTurnId: 't3', turnId: 't3b', prompt: 'Turn 3b' });
+  setCtrl({});
+  assert.equal(r3b.sessionId, 'eng-s-3');
+  assert.ok(loadAcpSessions(storeFile).quarantined.some((q) => q.sessionId === 'eng-s-2'));
+
+  // 5. Rollover on lastTurnId divergence or anchoredPrefix change.
+  const r4 = await engine.prompt({ ...base, lastTurnId: 'other-turn', turnId: 't4', prompt: 'Diverged' });
+  assert.equal(r4.sessionId, 'eng-s-4');
+  const r5 = await engine.prompt({ ...base, anchoredPrefix: 'prefix-B', lastTurnId: 't4', turnId: 't5', prompt: 'Prefix drift' });
+  assert.equal(r5.sessionId, 'eng-s-5');
+
+  // 6. ACP v2 uses configId + type: "id".
+  setCtrl({ v2: true });
+  fs.writeFileSync(logFile, '[]');
+  const rv2 = await engine.prompt({
+    ...base,
+    provider: 'test-v2',
+    sessionKey: 'chat-v2',
+    turnId: 'v2-1',
+    prompt: 'Hello v2',
+  });
+  setCtrl({});
+  assert.equal(rv2.protocolGen, 'v2');
+  const v2Calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  const v2Configs = v2Calls.filter((c) => c.method === 'session/set_config_option');
+  assert.deepEqual(v2Configs[0].params, { sessionId: rv2.sessionId, configId: 'model', type: 'id', value: 'm-fast' });
+  assert.deepEqual(v2Configs[1].params, { sessionId: rv2.sessionId, configId: 'thought_level', type: 'id', value: 'low' });
+});
+
+test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) and activity-based inactivity watchdog', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-cancel-'));
+  const script = path.join(dir, 'fake-engine.mjs');
+  const logFile = path.join(dir, 'cancel-calls.json');
+  const stateFile = path.join(dir, 'cancel-state.json');
+  const modeFile = path.join(dir, 'cancel-mode.json');
+  const storeFile = path.join(dir, 'acp-sessions.json');
+  const setCtrl = (patch) => fs.writeFileSync(modeFile, JSON.stringify(patch));
+  setCtrl({});
+  fs.writeFileSync(script, FAKE_ENGINE_ACP);
+  process.env.FAKE_ENG_LOG = logFile;
+  process.env.FAKE_ENG_STATE = stateFile;
+  process.env.FAKE_ENG_MODE_FILE = modeFile;
+
+  const engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000, defaultCancelGraceMs: 400 });
+  t.after(async () => {
+    await engine.close();
+    for (const k of ['FAKE_ENG_LOG', 'FAKE_ENG_STATE', 'FAKE_ENG_MODE_FILE', 'FAKE_ENG_PROMPT_MODE']) delete process.env[k];
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const base = { bin: process.execPath, args: [script], cwd: dir, timeoutMs: 10000 };
+
+  // 1. Fast cancel (Claude ACP: recycleOnCancel: false) keeps warm subprocess alive.
+  setCtrl({ promptMode: 'wait-cancel' });
+  const fastCheck = assert.rejects(
+    engine.prompt({ ...base, provider: 'claude', sessionKey: 'c-fast', recycleOnCancel: false, prompt: 'Slow' }),
+    (e) => e?.code === 'ACP_CANCELLED',
+  );
+  await new Promise((r) => setTimeout(r, 120));
+  const fastCancel = await engine.cancelActiveTurn({ provider: 'claude', sessionKey: 'c-fast' });
+  assert.equal(fastCancel.cancelled, true);
+  assert.equal(fastCancel.recycled, false);
+  await fastCheck;
+  assert.equal(engine.stats().servers, 1);
+
+  // 2. Post-interrupt recycle (Antigravity: recycleOnCancel: true) waits for settle then recycles subprocess.
+  const agyCheck = assert.rejects(
+    engine.prompt({ ...base, provider: 'agy', sessionKey: 'c-agy', recycleOnCancel: true, prompt: 'Slow agy' }),
+    (e) => e?.code === 'ACP_CANCELLED',
+  );
+  await new Promise((r) => setTimeout(r, 120));
+  const agyCancel = await engine.cancelActiveTurn({ provider: 'agy', sessionKey: 'c-agy' });
+  assert.equal(agyCancel.cancelled, true);
+  assert.equal(agyCancel.recycled, true);
+  await agyCheck;
+  assert.equal(engine.stats().servers, 1, 'only agy server was recycled; claude stayed warm');
+
+  // 3. Activity-based watchdog: streaming chunks keep turn alive past inactivityTimeoutMs; silent hang times out.
+  setCtrl({ promptMode: 'stream-slow' });
+  const streamRes = await engine.prompt({
+    ...base,
+    provider: 'stream',
+    sessionKey: 'c-stream',
+    timeoutMs: 5000,
+    inactivityTimeoutMs: 140,
+    prompt: 'Stream',
+  });
+  assert.equal(streamRes.text, 'ABC');
+
+  // Pending permission pauses inactivity timer so permission resolution > inactivityTimeoutMs succeeds.
+  setCtrl({ promptMode: 'perm-slow' });
+  const permRes = await engine.prompt({
+    ...base,
+    provider: 'stream',
+    sessionKey: 'c-stream',
+    webSearch: true,
+    timeoutMs: 5000,
+    inactivityTimeoutMs: 100,
+    allowTool: () => new Promise((resolve) => setTimeout(() => resolve(true), 160)),
+    prompt: 'Perm',
+  });
+  assert.equal(permRes.text, 'PermOK');
+
+  // Genuine silence past inactivityTimeoutMs cancels and throws ACP_TIMEOUT.
+  setCtrl({ promptMode: 'hang' });
+  await assert.rejects(
+    engine.prompt({
+      ...base,
+      provider: 'stream',
+      sessionKey: 'c-stream',
+      timeoutMs: 5000,
+      inactivityTimeoutMs: 120,
+      prompt: 'Hang',
+    }),
+    (e) => e?.code === 'ACP_TIMEOUT',
+  );
 });

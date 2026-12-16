@@ -5,8 +5,8 @@
 // in the background, keeping all data.
 import fs from 'node:fs';
 import path from 'node:path';
-import { env } from './config.js';
-import { APP_BUNDLE, BUNDLE_ID, afterShellQuits, bundlePath, exec, installedBundle } from './app/system.js';
+import { env } from '../../config.js';
+import { APP_BUNDLE, BUNDLE_ID, afterShellQuits, bundlePath, exec, installedBundle } from '../../app/system.js';
 
 const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 

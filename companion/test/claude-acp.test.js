@@ -1,0 +1,450 @@
+// Claude Subscription ACP v2 tests: direct node.exe spawn, experimental v2
+// negotiation, #25 tool/MCP lockdown (strictMcpConfig, settingSources, tools,
+// no disable-slash-commands), ADR-0013 prefix hygiene, fail-closed permissions,
+// fast cancel, on-demand install/status, and automatic legacy claude -p fallback.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  DEFAULT_CLAUDE_ACP_VERSION, claudeAcpEntrypoint, claudeAcpInitializeParams, claudeAcpInstallDir,
+  claudeAcpSessionParams, claudeAcpStatus, findClaudeAcp, installClaudeAcp, verifyClaudeAcpLockdown,
+} from '../src/acp/claude.js';
+import { applyPreset, env, loadConfig } from '../src/config.js';
+import { runInLang } from '../src/i18n.js';
+import { ask, cancelActiveTurn, closeProviderSessions } from '../src/providers/index.js';
+import { createController } from '../src/app/controller.js';
+import { createServer } from '../src/app/server.js';
+
+const FAKE_CLAUDE_ACP_V2 = `
+import fs from 'node:fs';
+const logFile = process.env.FAKE_CLAUDE_ACP_LOG;
+const record = (entry) => {
+  const prev = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
+  prev.push(entry);
+  fs.writeFileSync(logFile, JSON.stringify(prev));
+};
+
+let buf = '';
+let nextReqId = 700;
+let nextSessionNum = 0;
+let activeModel = 'claude-opus-5-5';
+let activeEffort = 'medium';
+let pendingCancel = null;
+const pendingClient = new Map();
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+const callClient = (method, params) => new Promise((resolve) => {
+  const id = nextReqId++;
+  pendingClient.set(id, resolve);
+  send({ jsonrpc: '2.0', id, method, params });
+});
+
+const v2ConfigOptions = () => [
+  {
+    configId: 'model',
+    category: 'model',
+    name: 'Model',
+    type: 'select',
+    currentValue: activeModel,
+    options: [
+      { value: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+      { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+      { value: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+    ],
+  },
+  {
+    configId: 'thought_level',
+    category: 'thought_level',
+    name: 'Effort',
+    type: 'select',
+    currentValue: activeEffort,
+    options: [
+      { value: 'low', name: 'Low' },
+      { value: 'medium', name: 'Medium' },
+      { value: 'high', name: 'High' },
+    ],
+  },
+];
+
+process.stdin.on('data', async (chunk) => {
+  buf += String(chunk);
+  const lines = buf.split(/\\r?\\n/);
+  buf = lines.pop() ?? '';
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const msg = JSON.parse(line);
+    if (msg.id !== undefined && !msg.method && pendingClient.has(msg.id)) {
+      const done = pendingClient.get(msg.id);
+      pendingClient.delete(msg.id);
+      done(msg);
+      continue;
+    }
+    if (msg.method === 'initialize') {
+      record({
+        cmd: 'init',
+        v2Env: process.env.CLAUDE_AGENT_ACP_EXPERIMENTAL_V2,
+        argv: process.argv.slice(2),
+        params: msg.params,
+      });
+      if (process.env.FAKE_CLAUDE_ACP_UNLOCKED === '1') {
+        // Missing v2 capabilities.session.systemPrompt.mode.override -> must fail lockdown and fall back!
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            protocolVersion: 2,
+            info: { name: '@agentclientprotocol/claude-agent-acp', version: '0.117.1' },
+            capabilities: { session: {} },
+          },
+        });
+      } else {
+        send({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            protocolVersion: 2,
+            info: { name: '@agentclientprotocol/claude-agent-acp', title: 'Claude Agent', version: '0.117.1' },
+            capabilities: {
+              session: {
+                mcp: { stdio: {}, http: {}, acp: {} },
+                systemPrompt: { mode: { override: {} } },
+                compaction: {},
+              },
+            },
+            authMethods: [],
+          },
+        });
+      }
+    } else if (msg.method === 'session/new') {
+      record({ cmd: 'new', params: msg.params });
+      send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'c-sess-' + (++nextSessionNum), configOptions: v2ConfigOptions() } });
+    } else if (msg.method === 'session/resume') {
+      record({ cmd: 'resume', params: msg.params });
+      send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: msg.params.sessionId, configOptions: v2ConfigOptions() } });
+    } else if (msg.method === 'session/set_config_option') {
+      record({ cmd: 'set_config_option', params: msg.params });
+      if (msg.params?.type !== 'id') {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'v2 requires type: "id"' } });
+        continue;
+      }
+      if (msg.params.configId === 'model') activeModel = msg.params.value;
+      if (msg.params.configId === 'thought_level') activeEffort = msg.params.value;
+      send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: v2ConfigOptions() } });
+    } else if (msg.method === 'session/cancel') {
+      record({ cmd: 'cancel', params: msg.params });
+      if (pendingCancel && pendingCancel.sessionId === msg.params.sessionId) {
+        clearTimeout(pendingCancel.timer);
+        const pid = pendingCancel.id;
+        pendingCancel = null;
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' } } });
+        send({ jsonrpc: '2.0', id: pid, result: { stopReason: 'cancelled' } });
+      }
+    } else if (msg.method === 'session/prompt') {
+      if (process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL === '1') {
+        pendingCancel = {
+          id: msg.id,
+          sessionId: msg.params.sessionId,
+          timer: setTimeout(() => send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }), 5000),
+        };
+        continue;
+      }
+      const perms = [];
+      if (process.env.FAKE_CLAUDE_ACP_PERMS === '1') {
+        const webPerm = await callClient('session/request_permission', {
+          sessionId: msg.params.sessionId,
+          toolCall: { toolCallId: 'tc-w', kind: 'search', name: 'WebSearch', title: 'Search the web', rawInput: { query: 'Wowhead Forever' } },
+          options: [{ optionId: 'allow-once', kind: 'allow_once' }, { optionId: 'reject-once', kind: 'reject_once' }],
+        });
+        const mcpPerm = await callClient('session/request_permission', {
+          sessionId: msg.params.sessionId,
+          toolCall: { toolCallId: 'tc-m', kind: 'other', name: 'mcp__claude_ai__gmail', title: 'Read Gmail' },
+          options: [{ optionId: 'allow-once', kind: 'allow_once' }, { optionId: 'reject-once', kind: 'reject_once' }],
+        });
+        const wowMcpPerm = await callClient('session/request_permission', {
+          sessionId: msg.params.sessionId,
+          toolCall: { toolCallId: 'tc-wow', kind: 'other', name: 'mcp__forever_ai_companion_wow__get_bank', title: 'Read bank' },
+          options: [{ optionId: 'allow-once', kind: 'allow_once' }, { optionId: 'reject-once', kind: 'reject_once' }],
+        });
+        perms.push(
+          { tool: 'web', outcome: webPerm.result?.outcome },
+          { tool: 'leaked-mcp', outcome: mcpPerm.result?.outcome },
+          { tool: 'wow-mcp', outcome: wowMcpPerm.result?.outcome },
+        );
+      }
+      record({ cmd: 'prompt', params: msg.params, perms, model: activeModel, effort: activeEffort });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'usage_update', used: 2167, size: 1000000 } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Go to Deadmines.' } } } });
+      send({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          stopReason: 'end_turn',
+          usage: { inputTokens: 2, cachedReadTokens: 1655, cachedWriteTokens: 510, outputTokens: 45 },
+        },
+      });
+    }
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+`;
+
+const FAKE_CLAUDE_LEGACY = `
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+const logFile = process.env.FAKE_CLAUDE_LEGACY_LOG;
+if (args[0] === 'auth' && args[1] === 'status') {
+  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claudeai' }));
+  process.exit(0);
+}
+let stdin = '';
+process.stdin.on('data', (d) => { stdin += d; });
+process.stdin.on('end', () => {
+  if (logFile) fs.writeFileSync(logFile, JSON.stringify({ args, stdin }));
+  console.log(JSON.stringify({
+    is_error: false,
+    result: 'Legacy claude -p fallback answer.',
+    modelUsage: { 'claude-sonnet-5-5': { inputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 706, outputTokens: 15 } },
+  }));
+});
+`;
+
+test('claudeAcpInitializeParams, claudeAcpSessionParams, and verifyClaudeAcpLockdown enforce #25 security requirements', () => {
+  const init = claudeAcpInitializeParams({ name: 'test', version: '1.0' });
+  assert.equal(init.protocolVersion, 2);
+  assert.deepEqual(init.capabilities, { session: { compaction: {} } });
+
+  const mcpServers = [{ type: 'acp', name: 'forever_ai_companion_wow', serverId: 'forever_ai_companion_wow' }];
+  const withWeb = claudeAcpSessionParams({ anchoredPrefix: 'You are Fizzi.', webSearch: true, cwd: 'C:\\sandbox', mcpServers });
+  assert.deepEqual(withWeb.systemPrompt, { mode: 'override', content: [{ type: 'text', text: 'You are Fizzi.' }] });
+  assert.equal(withWeb._meta.systemPrompt, 'You are Fizzi.');
+  assert.deepEqual(withWeb._meta.claudeCode.options, {
+    strictMcpConfig: true,
+    settingSources: [],
+    tools: ['WebSearch', 'WebFetch'],
+  });
+  assert.deepEqual(withWeb.mcpServers, mcpServers);
+  assert.equal(JSON.stringify(withWeb).includes('disable-slash-commands'), false);
+
+  const noWeb = claudeAcpSessionParams({ anchoredPrefix: 'You are Fizzi.', webSearch: false, cwd: 'C:\\sandbox' });
+  assert.deepEqual(noWeb._meta.claudeCode.options.tools, []);
+
+  assert.doesNotThrow(() => verifyClaudeAcpLockdown({
+    protocolVersion: 2,
+    info: { name: 'claude-agent-acp', version: '0.117.1' },
+    capabilities: { session: { systemPrompt: { mode: { override: {} } } } },
+  }));
+  assert.throws(
+    () => verifyClaudeAcpLockdown({ protocolVersion: 2, agentInfo: { name: 'v1' }, agentCapabilities: {} }),
+    (e) => e?.code === 'CLAUDE_ACP_LOCKDOWN_FAILED',
+  );
+  assert.throws(
+    () => verifyClaudeAcpLockdown({ protocolVersion: 2, info: { name: 'claude' }, capabilities: { session: {} } }),
+    (e) => e?.code === 'CLAUDE_ACP_LOCKDOWN_FAILED',
+  );
+});
+
+test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, supports resume/fast-cancel, and falls back to claude -p', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-claude-acp-'));
+  const prevDataDir = env.dataDir;
+  env.dataDir = path.join(dir, 'data');
+
+  const logFile = path.join(dir, 'claude-acp-calls.json');
+  const legacyLog = path.join(dir, 'claude-legacy.json');
+  const legacyScript = path.join(dir, 'fake-claude.mjs');
+  fs.writeFileSync(legacyScript, FAKE_CLAUDE_LEGACY);
+  const legacyBin = process.platform === 'win32'
+    ? path.join(dir, 'claude.cmd')
+    : path.join(dir, 'claude');
+  if (process.platform === 'win32') {
+    fs.writeFileSync(legacyBin, `@node "%~dp0fake-claude.mjs" %*\r\n`);
+  } else {
+    fs.writeFileSync(legacyBin, `#!/bin/sh\nexec "${process.execPath}" "${legacyScript}" "$@"\n`, { mode: 0o755 });
+  }
+
+  process.env.FAKE_CLAUDE_ACP_LOG = logFile;
+  process.env.FAKE_CLAUDE_LEGACY_LOG = legacyLog;
+
+  t.after(async () => {
+    await closeProviderSessions();
+    env.dataDir = prevDataDir;
+    for (const k of ['FAKE_CLAUDE_ACP_LOG', 'FAKE_CLAUDE_LEGACY_LOG', 'FAKE_CLAUDE_ACP_PERMS', 'FAKE_CLAUDE_ACP_UNLOCKED', 'FAKE_CLAUDE_ACP_WAIT_CANCEL']) {
+      delete process.env[k];
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'claude-code', model: 'sonnet', effort: 'low', timeoutMs: 20000 });
+  cfg.claudeCode = { ...cfg.claudeCode, bin: legacyBin, model: 'sonnet', effort: 'low', acpVersion: DEFAULT_CLAUDE_ACP_VERSION };
+
+  const system = 'You are Fizzi.\n\n## Date and version\nToday is December 16, 2026.\n\n## Base guide\n<forever-guide>\nForever.\n</forever-guide>';
+  const messages = [{ role: 'user', content: 'Where should I go?' }];
+
+  // 1. Not installed yet -> automatic fallback to claude -p.
+  assert.equal(findClaudeAcp(cfg.claudeCode), null);
+  const fb1 = await runInLang('en', () => ask(cfg, system, messages, {}));
+  assert.equal(fb1.text, 'Legacy claude -p fallback answer.');
+  assert.match(fb1.model, /Claude Sonnet 5\.5/);
+  assert.ok(fs.existsSync(legacyLog));
+
+  // 2. Install fake claude-agent-acp entrypoint into managed tools dir -> runs v2 ACP directly via node.exe.
+  const entry = claudeAcpEntrypoint(claudeAcpInstallDir(DEFAULT_CLAUDE_ACP_VERSION));
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, FAKE_CLAUDE_ACP_V2);
+  const foundAcp = findClaudeAcp(cfg.claudeCode);
+  assert.equal(foundAcp.kind, 'script');
+  assert.equal(foundAcp.scriptPath, entry);
+
+  process.env.FAKE_CLAUDE_ACP_PERMS = '1';
+  const acpRes1 = await runInLang('en', () => ask(
+    cfg,
+    system,
+    messages,
+    { chat: { id: 'cc-1' }, id: 't1' },
+    {
+      mcpServers: [{ type: 'acp', name: 'forever_ai_companion_wow', serverId: 'forever_ai_companion_wow' }],
+      allowedMcpTools: ['mcp__forever_ai_companion_wow__*'],
+    },
+  ));
+  assert.equal(acpRes1.text, 'Go to Deadmines.');
+  assert.match(acpRes1.model, /Claude Sonnet 5\.5 · your subscription/);
+  assert.deepEqual(acpRes1.usage, { input: 2167, cached: 1655, output: 45 });
+  assert.deepEqual(acpRes1.contextUsage, { used: 2167, size: 1000000 });
+
+  let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  const initCall = calls.find((c) => c.cmd === 'init');
+  assert.equal(initCall.v2Env, '1');
+  assert.deepEqual(initCall.params.capabilities, { session: { compaction: {} } });
+
+  const newCall = calls.find((c) => c.cmd === 'new');
+  assert.deepEqual(newCall.params.mcpServers, [{ type: 'acp', name: 'forever_ai_companion_wow', serverId: 'forever_ai_companion_wow' }]);
+  assert.equal(newCall.params.systemPrompt.mode, 'override');
+  assert.ok(newCall.params.systemPrompt.content[0].text.includes('You are Fizzi.'));
+  assert.ok(!newCall.params.systemPrompt.content[0].text.includes('Today is December 16, 2026'), 'ADR-0013: freshness kept outside anchored prefix');
+  assert.deepEqual(newCall.params._meta.claudeCode.options, {
+    strictMcpConfig: true,
+    settingSources: [],
+    tools: ['WebSearch', 'WebFetch'],
+  });
+  assert.equal(JSON.stringify(calls).includes('disable-slash-commands'), false);
+
+  const cfgCalls = calls.filter((c) => c.cmd === 'set_config_option');
+  assert.equal(cfgCalls.some((c) => c.params.configId === 'model' && c.params.type === 'id' && c.params.value === 'claude-sonnet-5-5'), true);
+  assert.equal(cfgCalls.some((c) => c.params.configId === 'thought_level' && c.params.type === 'id' && c.params.value === 'low'), true);
+
+  const promptCall = calls.find((c) => c.cmd === 'prompt');
+  assert.ok(promptCall.params.prompt[0].text.includes('Today is December 16, 2026'), 'freshness delivered on Turn 1 user side');
+  assert.deepEqual(promptCall.perms, [
+    { tool: 'web', outcome: { outcome: 'selected', optionId: 'allow-once' } },
+    { tool: 'leaked-mcp', outcome: { outcome: 'selected', optionId: 'reject-once' } },
+    { tool: 'wow-mcp', outcome: { outcome: 'selected', optionId: 'allow-once' } },
+  ]);
+  delete process.env.FAKE_CLAUDE_ACP_PERMS;
+
+  // 3. Cross-process session/resume preserves lockdown options and reuses sessionId.
+  await closeProviderSessions();
+  const acpRes2 = await runInLang('en', () => ask(
+    { ...cfg, webSearch: false },
+    system,
+    [{ role: 'user', content: 'Follow-up' }],
+    { chat: { id: 'cc-1' }, lastTurnId: 't1', id: 't2' },
+  ));
+  assert.equal(acpRes2.text, 'Go to Deadmines.');
+  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  const resumeCall = calls.find((c) => c.cmd === 'resume');
+  assert.equal(resumeCall.params.sessionId, 'c-sess-1');
+  assert.deepEqual(resumeCall.params._meta.claudeCode.options.tools, []);
+
+  // 4. Fast cancel keeps warm subprocess alive (recycled: false).
+  await closeProviderSessions();
+  process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL = '1';
+  const slowCheck = assert.rejects(
+    ask(cfg, system, messages, { chat: { id: 'cc-2' }, id: 'tc' }),
+    (e) => e?.code === 'ACP_CANCELLED',
+  );
+  await new Promise((r) => setTimeout(r, 120));
+  const cancelRes = await cancelActiveTurn({ provider: 'claude-code', sessionKey: 'cc-2' });
+  assert.equal(cancelRes.cancelled, true);
+  assert.equal(cancelRes.recycled, false);
+  await slowCheck;
+  delete process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL;
+
+  // 5. Lockdown verification failure falls back automatically to claude -p.
+  await closeProviderSessions();
+  fs.rmSync(legacyLog, { force: true });
+  process.env.FAKE_CLAUDE_ACP_UNLOCKED = '1';
+  const fb2 = await runInLang('en', () => ask(cfg, system, messages, {}));
+  assert.equal(fb2.text, 'Legacy claude -p fallback answer.');
+  assert.ok(fs.existsSync(legacyLog));
+});
+
+test('installClaudeAcp and controller/server endpoints manage on-demand Claude ACP install and status', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-claude-inst-'));
+  const prevDataDir = env.dataDir;
+  env.dataDir = path.join(dir, 'data');
+
+  const wowDir = path.join(dir, 'World of Warcraft', '_forever_');
+  fs.mkdirSync(path.join(wowDir, 'Interface', 'AddOns'), { recursive: true });
+  fs.mkdirSync(path.join(wowDir, 'WTF'), { recursive: true });
+
+  const legacyScript = path.join(dir, 'fake-claude.mjs');
+  fs.writeFileSync(legacyScript, FAKE_CLAUDE_LEGACY);
+  const legacyBin = process.platform === 'win32' ? path.join(dir, 'claude.cmd') : path.join(dir, 'claude');
+  if (process.platform === 'win32') {
+    fs.writeFileSync(legacyBin, `@node "%~dp0fake-claude.mjs" %*\r\n`);
+  } else {
+    fs.writeFileSync(legacyBin, `#!/bin/sh\nexec "${process.execPath}" "${legacyScript}" "$@"\n`, { mode: 0o755 });
+  }
+  fs.mkdirSync(env.dataDir, { recursive: true });
+  fs.writeFileSync(path.join(env.dataDir, 'config.json'), JSON.stringify({ wowDir, claudeCode: { bin: legacyBin } }));
+
+  t.after(() => {
+    env.dataDir = prevDataDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Direct installClaudeAcp unit check with mocked npm execution.
+  let seenNpmArgs = null;
+  const installed = await installClaudeAcp({
+    version: '0.117.1',
+    findNodeImpl: () => process.execPath,
+    findNpmImpl: () => ({ kind: 'cli', nodePath: process.execPath, scriptPath: 'npm-cli.js' }),
+    execImpl: (_bin, args, _opts, cb) => {
+      seenNpmArgs = args;
+      const entry = claudeAcpEntrypoint(claudeAcpInstallDir('0.117.1'));
+      fs.mkdirSync(path.dirname(entry), { recursive: true });
+      fs.writeFileSync(entry, FAKE_CLAUDE_ACP_V2);
+      cb(null, '', '');
+    },
+  });
+  assert.ok(seenNpmArgs.includes('@agentclientprotocol/claude-agent-acp@0.117.1'));
+  assert.ok(fs.existsSync(installed.path));
+  assert.equal(claudeAcpStatus({ acpVersion: '0.117.1' }).installed, true);
+
+  // Controller & server claude-status exposes `acp` and claude-acp-install detects existing install.
+  const controller = createController({ log: () => {} });
+  const server = createServer(controller, { log: () => {} });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    controller.stop();
+    server.close();
+  });
+
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (p, body = {}) => fetch(`${base}/api/${p}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forever-ai-companion': '1' },
+    body: JSON.stringify(body),
+  }).then((r) => r.json());
+
+  const st = await post('claude-status');
+  assert.equal(st.installed, true);
+  assert.equal(st.loggedIn, true);
+  assert.equal(st.acp.installed, true);
+  assert.equal(st.acp.source, 'managed');
+  assert.equal(st.acp.version, '0.117.1');
+
+  const instRes = await post('claude-acp-install');
+  assert.equal(instRes.already, true);
+  assert.equal(instRes.acp.installed, true);
+});

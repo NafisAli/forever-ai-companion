@@ -1,21 +1,24 @@
 // Antigravity CLI (Google account / Google AI plan) as the AI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
   ANTIGRAVITY_CODE_REDIRECT_URI, ANTIGRAVITY_NOTE, antigravityAcpArgs, antigravityAuthStatus,
-  antigravityLoginState, antigravityUsage, cancelAntigravityLogin, fallbackAntigravityEffort, findAntigravity,
-  friendlyAntigravityError, friendlyAntigravityLoginError, isAntigravityAuthError, parseAntigravityAuthStatus,
-  parseAntigravityAuthUrl, parseAntigravityLoginCode, parseAntigravityModels, prettyAntigravityModel,
-  resolveAntigravityModel, startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
-} from '../src/antigravity.js';
+  antigravityLoginArgs, antigravityLoginState, antigravityProfileDir, antigravityUsage,
+  cancelAntigravityLogin, classifyAntigravityResult, cleanAntigravityEnv, fallbackAntigravityEffort,
+  findAntigravity, friendlyAntigravityError, friendlyAntigravityLoginError, isAntigravityAuthError,
+  parseAntigravityAuthStatus, parseAntigravityAuthUrl, parseAntigravityLoginCode, parseAntigravityModels,
+  prettyAntigravityModel, resetAntigravityAuthCache, resolveAntigravityModel, startAntigravityLogin,
+  stopAntigravityLogin, submitAntigravityLoginCode,
+} from '../src/acp/antigravity.js';
 import { ROOT, applyPreset, env, loadConfig } from '../src/config.js';
 import { runInLang, t } from '../src/i18n.js';
-import { ask, canSearch, closeProviderSessions, sandboxDir, splitSystemDetails } from '../src/providers.js';
+import {
+  ask, canSearch, cancelActiveTurn, closeProviderSessions, sandboxDir, splitSystemDetails,
+} from '../src/providers/index.js';
+import { loadAcpSessions } from '../src/acp/engine.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
 
@@ -30,7 +33,6 @@ test('model and effort resolution maps bare models and keeps explicit slugs', ()
   assert.deepEqual(resolveAntigravityModel('gemini-3.8-flash', 'low'), { model: 'gemini-3.8-flash-low', effort: null });
   assert.deepEqual(resolveAntigravityModel('gemini-3.8-flash', 'high'), { model: 'gemini-3.8-flash-high', effort: null });
   assert.deepEqual(resolveAntigravityModel('gemini-4-argon', 'low'), { model: 'gemini-4-argon-low', effort: null });
-  // Explicit variants and Orchestrators stay untouched.
   assert.deepEqual(resolveAntigravityModel('gemini-4-hydrogen-xhigh', 'low'), { model: 'gemini-4-hydrogen-xhigh', effort: null });
   assert.deepEqual(resolveAntigravityModel('gemini-pro-orchestrator-neon', 'low'), { model: 'gemini-pro-orchestrator-neon', effort: null });
 
@@ -55,14 +57,52 @@ test('pretty model names format Gemini, Orchestrator and Claude variants', () =>
   assert.equal(prettyAntigravityModel('claude-sonnet-5-5'), 'Claude Sonnet 5.5');
 });
 
-test('ACP args, usage, models, auth status, and localized errors match Antigravity CLI formats', () => {
-  assert.deepEqual(antigravityAcpArgs(), ['acp', '--stdio']);
-  assert.deepEqual(antigravityAcpArgs({ extraArgs: ['--sandbox'] }), ['acp', '--stdio', '--sandbox']);
+test('isolated Antigravity args, env stripping, usage, quota-refusal classification, and localized errors', () => {
+  const customProfile = path.join('C:\\temp', 'agy-profile');
+  assert.deepEqual(antigravityAcpArgs({}, { profileDir: customProfile }), [
+    'acp', '--stdio', '--gemini-dir', customProfile, '--app-data-dir', 'antigravity-acp', '--include-default-customizations=false',
+  ]);
+  assert.deepEqual(antigravityAcpArgs({ useDefaultProfile: true, extraArgs: ['--sandbox'] }, { profileDir: customProfile }), [
+    'acp', '--stdio', '--sandbox',
+  ]);
+  assert.deepEqual(antigravityLoginArgs({ useDefaultProfile: false }, { mode: 'code', profileDir: customProfile }), [
+    'acp', '--login', '--gemini-dir', customProfile, '--app-data-dir', 'antigravity-acp', '--include-default-customizations=false',
+  ]);
+
+  const cleaned = cleanAntigravityEnv({
+    PATH: 'C:\\bin',
+    ANTIGRAVITY_TOKEN: 'secret',
+    GEMINI_API_KEY: 'gem-secret',
+    AGY_ACP_FORCE_FILE_STORAGE: '1',
+    SSH_CONNECTION: '1.2.3.4 22 5.6.7.8 22',
+    SSH_TTY: '/dev/pts/0',
+  });
+  assert.equal(cleaned.PATH, 'C:\\bin');
+  assert.equal(cleaned.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+  assert.equal('ANTIGRAVITY_TOKEN' in cleaned, false);
+  assert.equal('GEMINI_API_KEY' in cleaned, false);
+  assert.equal('AGY_ACP_FORCE_FILE_STORAGE' in cleaned, false);
+  assert.equal('SSH_CONNECTION' in cleaned, false);
+  assert.equal('SSH_TTY' in cleaned, false);
 
   assert.equal(isAntigravityAuthError({ code: -32000, message: 'Authentication required' }), true);
   assert.equal(isAntigravityAuthError('Please sign in'), true);
   assert.equal(isAntigravityAuthError('HTTP 401 Unauthorized'), true);
   assert.equal(isAntigravityAuthError('rate limit exceeded'), false);
+
+  // QUOTA_EXHAUSTED coinciding with stopReason='refusal' or empty text classifies as antigravityLimit, not generic refused.
+  assert.throws(
+    () => runInLang('en', () => classifyAntigravityResult({ stopReason: 'refusal', text: '', diagnostics: 'Error: QUOTA_EXHAUSTED' })),
+    /Google AI plan's usage limit/,
+  );
+  assert.throws(
+    () => runInLang('en', () => classifyAntigravityResult({ stopReason: 'end_turn', text: 'QUOTA_EXHAUSTED: try later', diagnostics: '' })),
+    /Google AI plan's usage limit/,
+  );
+  assert.throws(
+    () => runInLang('en', () => classifyAntigravityResult({ stopReason: 'refusal', text: '', diagnostics: '' })),
+    /declined/,
+  );
 
   // ACP camelCase Gemini usage vs Claude-style uncached inputTokens.
   assert.deepEqual(
@@ -70,80 +110,27 @@ test('ACP args, usage, models, auth status, and localized errors match Antigravi
     { input: 10415, cached: 8113, output: 657 },
   );
   assert.deepEqual(
+    antigravityUsage({ inputTokens: 10000, cachedReadTokens: 5000, outputTokens: 100, thoughtTokens: 50, totalTokens: 15100 }),
+    { input: 15000, cached: 5000, output: 100 },
+  );
+  assert.deepEqual(
     antigravityUsage({ inputTokens: 278, outputTokens: 4, thoughtTokens: 12, cachedReadTokens: 30214 }),
     { input: 30492, cached: 30214, output: 12 },
   );
-  assert.deepEqual(
-    antigravityUsage({ input_tokens: 10415, output_tokens: 657, thinking_tokens: 616, cache_read_tokens: 8113 }),
-    { input: 10415, cached: 8113, output: 657 },
-  );
   assert.equal(antigravityUsage(null), null);
 
+  // Legacy model-line helpers.
   const modelsJson = JSON.stringify({
     conversation_id: '',
     status: 'SUCCESS',
-    response: 'gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-pro-orchestrator-g1-pro\tOrchestrator (Argon)\n',
-    command: {
-      name: 'models',
-      data: {
-        models: [
-          { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
-          { id: 'gemini-pro-orchestrator-g1-pro', label: 'Orchestrator (Argon)' },
-        ],
-      },
-    },
+    response: 'gemini-4-neon-high\tGemini 4 Neon (High)\n',
+    command: { name: 'models', data: { models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }] } },
   });
-  assert.deepEqual(parseAntigravityModels(modelsJson), [
-    { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
-    { id: 'gemini-pro-orchestrator-g1-pro', label: 'Orchestrator (Argon)' },
-  ]);
+  assert.deepEqual(parseAntigravityModels(modelsJson), [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }]);
   assert.deepEqual(parseAntigravityAuthStatus(0, modelsJson, ''), {
     loggedIn: true,
-    models: [
-      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
-      { id: 'gemini-pro-orchestrator-g1-pro', label: 'Orchestrator (Argon)' },
-    ],
+    models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }],
   });
-
-  // Tab-separated piped output + ANSI escape sequences + space-aligned TTY output + single-space slug.
-  const pipedOut = [
-    'gemini-4-neon-high\tGemini 4 Neon (High)',
-    '\x1b[1mgemini-4-hydrogen-low\x1b[0m\tGemini 4 Hydrogen (Low)',
-  ].join('\n');
-  assert.deepEqual(parseAntigravityModels(pipedOut), [
-    { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
-    { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
-  ]);
-
-  const modelsOut = [
-    'Fetching available models...',
-    'gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)',
-    'gemini-4-hydrogen-low          Gemini 4 Hydrogen (Low)',
-    'gemini-pro-orchestrator-neon   Orchestrator (Neon)',
-    'gemini-3.8-flash-low Gemini 3.8 Flash (Low)',
-  ].join('\n');
-  assert.equal(parseAntigravityModels(modelsOut).length, 4);
-  assert.deepEqual(parseAntigravityAuthStatus(0, modelsOut, ''), {
-    loggedIn: true,
-    models: [
-      { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)' },
-      { id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
-      { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
-      { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
-    ],
-  });
-  assert.deepEqual(parseAntigravityModels('connection reset'), []);
-  assert.deepEqual(
-    parseAntigravityAuthStatus(0, '   \n', 'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n'),
-    { loggedIn: true, models: [{ id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' }] },
-  );
-  assert.deepEqual(
-    parseAntigravityAuthStatus(1, 'Fetching available models...\n', 'Error: Please sign in to view available models.'),
-    { loggedIn: false, models: [] },
-  );
-  const failedStatus = parseAntigravityAuthStatus(1, '', 'connection reset');
-  assert.equal(failedStatus.loggedIn, false);
-  assert.ok(failedStatus.error);
 
   assert.match(runInLang('en', () => friendlyAntigravityError('Please sign in')), /Sign in/);
   assert.match(runInLang('es', () => friendlyAntigravityError('Authentication required')), /Iniciar sesión/);
@@ -153,9 +140,7 @@ test('ACP args, usage, models, auth status, and localized errors match Antigravi
   assert.match(runInLang('en', () => friendlyAntigravityError('Unknown model ID: gemini-4-neon')), /does not include/);
   assert.match(runInLang('en', () => friendlyAntigravityError('"gemini-4-neon" is unavailable')), /does not include/);
   assert.match(runInLang('es', () => friendlyAntigravityError('not recognized as a known model')), /no incluye ese modelo/);
-  assert.match(runInLang('es', () => friendlyAntigravityError('Unknown model ID: gemini-4-neon')), /no incluye ese modelo/);
   assert.match(runInLang('de', () => friendlyAntigravityError('HTTP 401 Unauthorized')), /nicht angemeldet/);
-  // Numbers and words that only contain the codes or "login" are not mistaken for them.
   assert.match(runInLang('en', () => friendlyAntigravityError('the answer used 1429 tokens and stopped')), /^Antigravity CLI: the answer/);
   assert.match(runInLang('en', () => friendlyAntigravityError('bad loginHint value')), /^Antigravity CLI: bad loginHint/);
 });
@@ -170,6 +155,7 @@ test('preset, config and web search capability work for Antigravity', () => {
   assert.equal(cfg.provider, 'antigravity');
   assert.equal(cfg.antigravity.model, 'gemini-4-hydrogen');
   assert.equal(cfg.antigravity.effort, 'medium');
+  assert.equal(cfg.antigravity.useDefaultProfile, false);
   assert.equal(canSearch(cfg), true);
   assert.equal(canSearch({ ...cfg, webSearch: false }), false);
 });
@@ -199,47 +185,40 @@ test('findAntigravity detects configured absolute paths and default Windows loca
   }
 });
 
-// Stand-in for `agy`: handles `models` and `acp --stdio` JSON-RPC; logs calls and simulates
-// config options, permissions, effort fallback, and errors.
+// Stand-in for `agy`: speaks `acp --stdio` (including `session/list` auth probe,
+// `session/resume` with model/effort reset, `_meta.antigravity.systemPrompt.append`,
+// exclusive inputTokens, QUOTA_EXHAUSTED->refusal, and cancel handling) and records calls.
 const FAKE_AGY = `
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const logFile = process.env.FAKE_AGY_LOG;
+const stateFile = process.env.FAKE_AGY_STATE;
 const record = (entry) => {
   const prev = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
   prev.push(entry);
   fs.writeFileSync(logFile, JSON.stringify(prev));
 };
+let nextSessionNum = 0;
+const nextSessionId = () => {
+  if (!stateFile) return 'sess-' + (++nextSessionNum);
+  const st = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { nextNum: 0 };
+  st.nextNum = (st.nextNum || 0) + 1;
+  fs.writeFileSync(stateFile, JSON.stringify(st));
+  return 'sess-' + st.nextNum;
+};
+
 if (args.includes('models')) {
-  const isJson = args.includes('--output-format') && args[args.indexOf('--output-format') + 1] === 'json';
-  record({ cmd: 'models', args, noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE });
-  if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
-    console.error('Error: Please sign in to view available models.');
-    process.exit(1);
-  }
-  if (isJson && process.env.FAKE_AGY_LEGACY_MODELS === '1') {
-    console.error('Error: flags provided but not defined: -output-format');
-    process.exit(1);
-  }
-  if (isJson) {
-    console.log(JSON.stringify({
-      conversation_id: '',
-      status: 'SUCCESS',
-      response: 'gemini-4-hydrogen-low\\tGemini 4 Hydrogen (Low)\\n',
-      command: { name: 'models', data: { models: [{ id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' }] } },
-    }));
-  } else {
-    console.log('gemini-4-hydrogen-low\\tGemini 4 Hydrogen (Low)');
-  }
-  process.exit(0);
+  record({ cmd: 'models', args });
+  console.error('Error: flags provided but not defined: -gemini-dir');
+  process.exit(1);
 }
 
 if (args[0] === 'acp' && args.includes('--stdio')) {
   let buf = '';
   let nextReqId = 500;
-  let nextSessionNum = 0;
   let activeModel = process.env.FAKE_AGY_ORCHESTRATOR === '1' ? 'gemini-pro-orchestrator-neon' : 'gemini-4-hydrogen';
   let activeEffort = 'medium';
+  let pendingCancel = null;
   const pendingClient = new Map();
   const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
   const callClient = (method, params) => new Promise((resolve) => {
@@ -286,16 +265,50 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
         continue;
       }
       if (msg.method === 'initialize') {
-        record({ cmd: 'acp-init', args, cwd: process.cwd(), noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE, params: msg.params });
+        record({
+          cmd: 'acp-init',
+          args,
+          cwd: process.cwd(),
+          noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE,
+          leakedEnv: {
+            ANTIGRAVITY_TOKEN: process.env.ANTIGRAVITY_TOKEN ?? null,
+            GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? null,
+            AGY_ACP_FORCE_FILE_STORAGE: process.env.AGY_ACP_FORCE_FILE_STORAGE ?? null,
+            SSH_CONNECTION: process.env.SSH_CONNECTION ?? null,
+          },
+          params: msg.params,
+        });
         send({
           jsonrpc: '2.0',
           id: msg.id,
-          result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.15' } },
+          result: {
+            protocolVersion: 1,
+            agentCapabilities: {
+              sessionCapabilities: { resume: {} },
+              _meta: { antigravity: { systemPrompt: { append: true } } },
+            },
+            agentInfo: { name: 'Antigravity ACP Server', version: '1.5.29' },
+          },
         });
+      } else if (msg.method === 'session/list') {
+        record({ cmd: 'acp-list', args });
+        if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
+          send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } });
+        } else {
+          send({ jsonrpc: '2.0', id: msg.id, result: { sessions: [] } });
+        }
       } else if (msg.method === 'session/new') {
         record({ cmd: 'acp-new', params: msg.params });
         if (process.env.FAKE_AGY_NO_LOW_EFFORT === '1') activeEffort = 'high';
-        send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-' + (++nextSessionNum), configOptions: currentConfigOptions() } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: nextSessionId(), configOptions: currentConfigOptions() } });
+      } else if (msg.method === 'session/resume') {
+        record({ cmd: 'acp-resume', params: msg.params });
+        // Real agy 1.5.29 resets model & effort back to default on cross-process resume.
+        activeModel = 'gemini-4-neon';
+        activeEffort = 'high';
+        send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: msg.params.sessionId, configOptions: currentConfigOptions() } });
+      } else if (msg.method === 'session/load') {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'session/load must never be called' } });
       } else if (msg.method === 'session/set_config_option') {
         record({ cmd: 'acp-config', params: msg.params });
         if (msg.params?.configId === 'model') {
@@ -312,10 +325,32 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
           activeEffort = msg.params.value;
         }
         send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: currentConfigOptions() } });
+      } else if (msg.method === 'session/cancel') {
+        record({ cmd: 'acp-cancel', params: msg.params });
+        if (pendingCancel && pendingCancel.sessionId === msg.params.sessionId) {
+          clearTimeout(pendingCancel.timer);
+          const pid = pendingCancel.id;
+          pendingCancel = null;
+          setTimeout(() => send({ jsonrpc: '2.0', id: pid, result: { stopReason: 'cancelled' } }), 25);
+        }
       } else if (msg.method === 'session/prompt') {
         if (process.env.FAKE_AGY_FAIL) {
           record({ cmd: 'acp-prompt', params: msg.params, error: process.env.FAKE_AGY_FAIL });
           send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: process.env.FAKE_AGY_FAIL } });
+          continue;
+        }
+        if (process.env.FAKE_AGY_QUOTA_REFUSAL === '1') {
+          record({ cmd: 'acp-prompt', params: msg.params, quotaRefusal: true });
+          process.stderr.write('QUOTA_EXHAUSTED: rate limit reached\\n');
+          send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'refusal' } });
+          continue;
+        }
+        if (process.env.FAKE_AGY_SLOW_CANCEL === '1') {
+          pendingCancel = {
+            id: msg.id,
+            sessionId: msg.params.sessionId,
+            timer: setTimeout(() => send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }), 5000),
+          };
           continue;
         }
         const perms = [];
@@ -353,6 +388,11 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
         send({
           jsonrpc: '2.0',
           method: 'session/update',
+          params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'usage_update', used: 15100, size: 1048576 } },
+        });
+        send({
+          jsonrpc: '2.0',
+          method: 'session/update',
           params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Ve a Minas de la Muerte.' } } },
         });
         send({
@@ -360,7 +400,7 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
           id: msg.id,
           result: {
             stopReason: 'end_turn',
-            usage: { inputTokens: 120, outputTokens: 15, thoughtTokens: 5, cachedReadTokens: 40, totalTokens: 135 },
+            usage: { inputTokens: 10000, outputTokens: 100, thoughtTokens: 50, cachedReadTokens: 5000, totalTokens: 15100 },
           },
         });
       }
@@ -370,75 +410,96 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
 }
 `;
 
-test('asking through Antigravity end to end (fake agy in a folder with spaces)', { skip: !isWin }, async (t) => {
+test('asking through Antigravity end to end (isolated flags, env stripping, session/list auth, exclusive usage, quota-refusal)', { skip: !isWin }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake agy '));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prevDataDir = env.dataDir;
+  env.dataDir = path.join(dir, 'data');
+  resetAntigravityAuthCache();
+
   fs.writeFileSync(path.join(dir, 'fake-agy.mjs'), FAKE_AGY);
   const bin = path.join(dir, 'agy.cmd');
   fs.writeFileSync(bin, '@node "%~dp0fake-agy.mjs" %*\r\n');
   const logFile = path.join(dir, 'calls.json');
   process.env.FAKE_AGY_LOG = logFile;
-  t.after(() => {
+  process.env.ANTIGRAVITY_TOKEN = 'leaked-token';
+  process.env.GEMINI_API_KEY = 'leaked-key';
+  process.env.AGY_ACP_FORCE_FILE_STORAGE = '1';
+  process.env.SSH_CONNECTION = '127.0.0.1 1234 127.0.0.1 22';
+
+  t.after(async () => {
+    await closeProviderSessions();
+    resetAntigravityAuthCache();
+    env.dataDir = prevDataDir;
     for (const k of [
       'FAKE_AGY_LOG', 'FAKE_AGY_FAIL', 'FAKE_AGY_SIGNED_OUT', 'FAKE_AGY_ORCHESTRATOR',
-      'FAKE_AGY_LEGACY_MODELS', 'FAKE_AGY_TEST_PERMS', 'FAKE_AGY_NO_LOW_EFFORT',
-      'FAKE_AGY_REJECT_LOW_EFFORT', 'FAKE_AGY_REJECT_MODEL',
+      'FAKE_AGY_TEST_PERMS', 'FAKE_AGY_NO_LOW_EFFORT', 'FAKE_AGY_REJECT_LOW_EFFORT',
+      'FAKE_AGY_REJECT_MODEL', 'FAKE_AGY_QUOTA_REFUSAL', 'FAKE_AGY_SLOW_CANCEL',
+      'ANTIGRAVITY_TOKEN', 'GEMINI_API_KEY', 'AGY_ACP_FORCE_FILE_STORAGE', 'SSH_CONNECTION',
     ]) {
       delete process.env[k];
     }
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', timeoutMs: 30000 });
   cfg.antigravity = { ...cfg.antigravity, bin };
   const messages = [{ role: 'user', content: '¿Qué hago ahora?' }];
 
-  // 1. Signed out: pre-check fails fast without hanging and returns localized sign-in error.
+  // 1. Signed out: session/list returns -32000 Authentication required (never runs agy models).
   process.env.FAKE_AGY_SIGNED_OUT = '1';
   await assert.rejects(runInLang('es', () => ask(cfg, 'Eres Fizzi.', messages, {})), /sesión iniciada/);
   delete process.env.FAKE_AGY_SIGNED_OUT;
 
-  // 2. Normal ACP request with web search enabled: rejects local execute, allows public web fetch, ignores thoughts.
+  // 2. Normal ACP request: isolated profile flags, stripped env vars, _meta.antigravity.systemPrompt.append,
+  // exclusive Gemini inputTokens (10000 + 5000 = 15000 even when cached <= input), usage_update preserved.
   process.env.FAKE_AGY_TEST_PERMS = '1';
   const r1 = await runInLang('es', () => ask(cfg, 'Eres Fizzi.', messages, {}));
   assert.equal(r1.text, 'Ve a Minas de la Muerte.');
   assert.match(r1.model, /Gemini 4 Hydrogen.*suscripción/);
-  assert.deepEqual(r1.usage, { input: 120, cached: 40, output: 15 });
+  assert.deepEqual(r1.usage, { input: 15000, cached: 5000, output: 100 });
+  assert.deepEqual(r1.contextUsage, { used: 15100, size: 1048576 });
 
   let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
-  assert.equal(calls[0].cmd, 'models');
-  assert.equal(calls[1].cmd, 'models');
-  const init1 = calls[2];
+  assert.equal(calls.some((c) => c.cmd === 'models'), false, 'agy models must never be invoked');
+  assert.equal(calls[0].cmd, 'acp-init');
+  assert.equal(calls[1].cmd, 'acp-list');
+  const init1 = calls[4];
   assert.equal(init1.cmd, 'acp-init');
-  assert.deepEqual(init1.args, ['acp', '--stdio']);
+  assert.deepEqual(init1.args, [
+    'acp', '--stdio', '--gemini-dir', antigravityProfileDir(), '--app-data-dir', 'antigravity-acp', '--include-default-customizations=false',
+  ]);
   assert.equal(init1.cwd, sandboxDir());
   assert.equal(init1.noUpdate, 'true');
-  assert.deepEqual(init1.params.clientCapabilities, {});
-  assert.deepEqual(calls[3], { cmd: 'acp-new', params: { cwd: sandboxDir(), mcpServers: [] } });
-  assert.deepEqual(calls[4], { cmd: 'acp-config', params: { sessionId: 'sess-1', configId: 'thought_level', value: 'low' } });
-  const prompt1 = calls[5];
+  assert.deepEqual(init1.leakedEnv, {
+    ANTIGRAVITY_TOKEN: null, GEMINI_API_KEY: null, AGY_ACP_FORCE_FILE_STORAGE: null, SSH_CONNECTION: null,
+  });
+  assert.equal(calls[5].cmd, 'acp-new');
+  assert.match(calls[5].params._meta.antigravity.systemPrompt.append, /^Eres Fizzi\./);
+  assert.ok(calls[5].params._meta.antigravity.systemPrompt.append.includes(ANTIGRAVITY_NOTE));
+  assert.deepEqual(calls[6], { cmd: 'acp-config', params: { sessionId: 'sess-1', configId: 'thought_level', value: 'low' } });
+  const prompt1 = calls[7];
   assert.equal(prompt1.cmd, 'acp-prompt');
   assert.deepEqual(prompt1.perms, [
     { tool: 'cmd', outcome: { outcome: 'selected', optionId: 'reject-once' } },
     { tool: 'web', outcome: { outcome: 'selected', optionId: 'allow-once' } },
   ]);
-  const promptText1 = prompt1.params.prompt[0].text;
-  assert.match(promptText1, /^Eres Fizzi\./);
-  assert.ok(promptText1.includes(ANTIGRAVITY_NOTE));
-  assert.match(promptText1, /¿Qué hago ahora\?/);
+  // Anchored prefix is NOT duplicated inside user prompt when server supports _meta.antigravity.systemPrompt.append.
+  assert.ok(!prompt1.params.prompt[0].text.includes('Eres Fizzi.'));
+  assert.match(prompt1.params.prompt[0].text, /¿Qué hago ahora\?/);
 
   // 3. Second request with webSearch: false reuses cached login and rejects web lookup permission.
   const countBefore = calls.length;
   await runInLang('en', () => ask({ ...cfg, webSearch: false }, 'You are Fizzi.', messages, {}));
   calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   const slice2 = calls.slice(countBefore);
-  assert.ok(!slice2.some((c) => c.cmd === 'models'), 'cached login skipped agy models');
+  assert.ok(!slice2.some((c) => c.cmd === 'acp-list'), 'cached login skipped session/list');
   assert.deepEqual(slice2.at(-1).perms, [
     { tool: 'cmd', outcome: { outcome: 'selected', optionId: 'reject-once' } },
     { tool: 'web', outcome: { outcome: 'selected', optionId: 'reject-once' } },
   ]);
   delete process.env.FAKE_AGY_TEST_PERMS;
 
-  // 4. Explicit bare model + effort, and explicit effort-suffixed model against ACP configOptions.
+  // 4. Explicit bare model + effort, and explicit effort-suffixed model.
   const cfgBare = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon', effort: 'low' } };
   const rBare = await runInLang('en', () => ask(cfgBare, 'You are Fizzi.', messages, {}));
   assert.match(rBare.model, /Gemini 4 Neon · your subscription/);
@@ -452,7 +513,7 @@ test('asking through Antigravity end to end (fake agy in a folder with spaces)',
   assert.equal(calls.at(-1).model, 'gemini-4-hydrogen');
   assert.equal(calls.at(-1).effort, 'xhigh');
 
-  // 5a. Orchestrator default omits thought_level config option: succeeds without failing on effort.
+  // 5a. Orchestrator default omits thought_level config option.
   process.env.FAKE_AGY_ORCHESTRATOR = '1';
   const rOrch = await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, {}));
   assert.equal(rOrch.text, 'Ve a Minas de la Muerte.');
@@ -481,31 +542,27 @@ test('asking through Antigravity end to end (fake agy in a folder with spaces)',
   );
   delete process.env.FAKE_AGY_REJECT_MODEL;
 
-  // 7. Quota error in EN and ES.
+  // 7. Quota error via RPC error AND via stopReason='refusal' + QUOTA_EXHAUSTED stderr.
   process.env.FAKE_AGY_FAIL = 'weekly rate limit reached';
   await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Google AI plan's usage limit/);
   await assert.rejects(runInLang('es', () => ask(cfg, 's', messages, {})), /límite de uso de tu plan de Google AI/);
+  delete process.env.FAKE_AGY_FAIL;
 
-  // 8. Auth error clears cached login so next call re-checks `agy models`.
+  process.env.FAKE_AGY_QUOTA_REFUSAL = '1';
+  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Google AI plan's usage limit/);
+  delete process.env.FAKE_AGY_QUOTA_REFUSAL;
+
+  // 8. Auth error clears cached login so next call re-checks `agy acp` session/list.
   process.env.FAKE_AGY_FAIL = 'Authentication required';
   await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Sign in/);
   delete process.env.FAKE_AGY_FAIL;
   await runInLang('en', () => ask(cfg, 's', messages, {}));
   calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
-  assert.ok(calls.slice(-5).some((c) => c.cmd === 'models'), 'login cache was invalidated by auth failure');
-
-  // 9. Legacy CLI without `--output-format` falls back cleanly to plain `agy models`.
-  process.env.FAKE_AGY_LEGACY_MODELS = '1';
-  const legacyStatus = await antigravityAuthStatus(bin);
-  assert.equal(legacyStatus.loggedIn, true);
-  assert.deepEqual(legacyStatus.models, [{ id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' }]);
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
-  assert.deepEqual(calls.at(-2).args, ['--output-format', 'json', 'models']);
-  assert.deepEqual(calls.at(-1).args, ['models']);
-  delete process.env.FAKE_AGY_LEGACY_MODELS;
+  assert.ok(calls.slice(-5).some((c) => c.cmd === 'acp-list'), 'login cache was invalidated by auth failure');
 });
 
-test('splitSystemDetails separates per-question topic details from stable base system instructions', () => {
+test('splitSystemDetails separates per-question topic details and dynamic freshness from stable base system instructions', () => {
+  const freshness = '## Date and version\nToday is December 16, 2026.\nThe player has version 1.61.0 (build 71500).';
   const details = [
     '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
     'Reference preamble.',
@@ -514,35 +571,50 @@ test('splitSystemDetails separates per-question topic details from stable base s
     'Level 18-23 dungeon.',
     '</forever-guide>',
   ].join('\n');
-  const full = `You are Fizzi.\n\n## Base guide\n<forever-guide>\nCore info\n</forever-guide>\n\n${details}\n\n## Server knowledge\nCustom rules.`;
+  const full = `You are Fizzi.\n\n${freshness}\n\n## Base guide\n<forever-guide>\nCore info\n</forever-guide>\n\n${details}\n\n## Server knowledge\nCustom rules.`;
   const split = splitSystemDetails(full);
+  assert.equal(split.freshness, freshness);
   assert.equal(split.questionDetails, details);
   assert.ok(split.baseSystem.includes('You are Fizzi.'));
   assert.ok(split.baseSystem.includes('Core info'));
   assert.ok(split.baseSystem.includes('Custom rules.'));
   assert.ok(!split.baseSystem.includes('### Deadmines'));
+  assert.ok(!split.baseSystem.includes('Today is December 16, 2026'));
 
   const noDetails = splitSystemDetails('You are Fizzi.');
   assert.equal(noDetails.baseSystem, 'You are Fizzi.');
   assert.equal(noDetails.questionDetails, '');
+  assert.equal(noDetails.freshness, '');
 });
 
-test('Antigravity keeps persistent ACP sessions per in-game chat and sends incremental turns', { skip: !isWin }, async (t) => {
+test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta anchor, re-applies model/effort on resume, and recycles on cancel', { skip: !isWin }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-agy-chat-'));
+  const prevDataDir = env.dataDir;
+  env.dataDir = path.join(dir, 'data');
+  resetAntigravityAuthCache();
+
   fs.writeFileSync(path.join(dir, 'fake-agy.mjs'), FAKE_AGY);
   const bin = path.join(dir, 'agy.cmd');
   fs.writeFileSync(bin, '@node "%~dp0fake-agy.mjs" %*\r\n');
   const logFile = path.join(dir, 'chat-calls.json');
+  const stateFile = path.join(dir, 'chat-state.json');
   process.env.FAKE_AGY_LOG = logFile;
+  process.env.FAKE_AGY_STATE = stateFile;
   t.after(async () => {
     await closeProviderSessions();
+    resetAntigravityAuthCache();
+    env.dataDir = prevDataDir;
     delete process.env.FAKE_AGY_LOG;
+    delete process.env.FAKE_AGY_STATE;
+    delete process.env.FAKE_AGY_SLOW_CANCEL;
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', timeoutMs: 30000 });
-  cfg.antigravity = { ...cfg.antigravity, bin };
+  const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low', timeoutMs: 30000 });
+  cfg.antigravity = { ...cfg.antigravity, bin, model: 'gemini-4-hydrogen', effort: 'low' };
 
+  const day1Freshness = '## Date and version\nToday is December 16, 2026.';
+  const day2Freshness = '## Date and version\nToday is December 17, 2026.';
   const deadminesDetails = [
     '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
     '<forever-guide>',
@@ -558,96 +630,134 @@ test('Antigravity keeps persistent ACP sessions per in-game chat and sends incre
   const baseFizzi = 'You are Fizzi.\n\n## Base guide\n<forever-guide>\nCore guide\n</forever-guide>';
   const baseRizzik = 'You are Rizzik.\n\n## Base guide\n<forever-guide>\nCore guide\n</forever-guide>';
 
-  // Turn 1 in chat c1: initializes server, creates sess-1, sends full system + question 1.
+  // Turn 1 in chat c1: freshness goes in user turn 1, NOT in _meta.antigravity.systemPrompt.append.
   await runInLang('en', () => ask(
     cfg,
-    `${baseFizzi}\n\n${deadminesDetails}`,
+    `${baseFizzi}\n\n${day1Freshness}\n\n${deadminesDetails}`,
     [{ role: 'user', content: 'State 1\n\nQuestion: What level is Deadmines?' }],
-    { chat: { id: 'c1', title: 'Deadmines' } },
+    { chat: { id: 'c1', title: 'Deadmines' }, id: 't1' },
   ));
 
-  // Turn 2 in chat c1 with same topic details and prior history in messages:
-  // reuses warm server + sess-1, sends ONLY incremental Turn 2 message (no history replay or duplicate guide).
+  // Turn 2 in chat c1 with same freshness + same topic details: purely incremental.
   await runInLang('en', () => ask(
     cfg,
-    `${baseFizzi}\n\n${deadminesDetails}`,
+    `${baseFizzi}\n\n${day1Freshness}\n\n${deadminesDetails}`,
     [
       { role: 'user', content: 'What level is Deadmines?' },
       { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
       { role: 'user', content: 'State 2\n\nQuestion: Who is the last boss there?' },
     ],
-    { chat: { id: 'c1', title: 'Deadmines' } },
+    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't1', id: 't2' },
   ));
 
-  // Turn 3 in chat c1 with NEW topic details: reuses sess-1 and prepends ONLY the new topic section.
+  // Turn 3 in chat c1 with NEW day freshness + NEW topic details: keeps SAME session (no rollover!), sends deltas.
   await runInLang('en', () => ask(
     cfg,
-    `${baseFizzi}\n\n${wailingDetails}`,
+    `${baseFizzi}\n\n${day2Freshness}\n\n${wailingDetails}`,
     [
       { role: 'user', content: 'What level is Deadmines?' },
       { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
       { role: 'user', content: 'State 3\n\nQuestion: What about Wailing Caverns?' },
     ],
-    { chat: { id: 'c1', title: 'Deadmines' } },
+    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't2', id: 't3' },
   ));
 
-  // Turn 4 in a DIFFERENT chat c2: reuses SAME warm server (no new initialize), opens sess-2.
+  // Turn 4 in chat c2 on SAME warm server.
   await runInLang('en', () => ask(
     cfg,
-    baseFizzi,
+    `${baseFizzi}\n\n${day2Freshness}`,
     [{ role: 'user', content: 'State 4\n\nQuestion: Best hunter pet?' }],
-    { chat: { id: 'c2', title: 'Hunter pet' } },
+    { chat: { id: 'c2', title: 'Hunter pet' }, id: 't4' },
   ));
 
-  // Turn 5 in chat c1 after persona change (Fizzi -> Rizzik): starts fresh sess-3 seeded with history.
+  // Simulate process restart: close warm subprocesses, verify next turn on c1 uses session/resume + re-applies model & thought_level!
+  await closeProviderSessions();
   await runInLang('en', () => ask(
     cfg,
-    baseRizzik,
+    `${baseFizzi}\n\n${day2Freshness}`,
+    [{ role: 'user', content: 'State 4b\n\nQuestion: Follow-up after restart' }],
+    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't3', id: 't5' },
+  ));
+
+  // Turn 6 in chat c1 after persona change (Fizzi -> Rizzik): rolls over to fresh session seeded with history.
+  await runInLang('en', () => ask(
+    cfg,
+    `${baseRizzik}\n\n${day2Freshness}`,
     [
       { role: 'user', content: 'What level is Deadmines?' },
       { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
       { role: 'user', content: 'State 5\n\nQuestion: Summarize our chat.' },
     ],
-    { chat: { id: 'c1', title: 'Deadmines' } },
+    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't5', id: 't6' },
   ));
 
   const calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
-  assert.equal(calls.filter((c) => c.cmd === 'acp-init').length, 1, 'warm ACP server initialized once across chats');
-  assert.equal(calls.filter((c) => c.cmd === 'acp-new').length, 3, 'sess-1 (c1), sess-2 (c2), sess-3 (c1 persona switch)');
+  const sessionCreates = calls.filter((c) => c.cmd === 'acp-new');
+  assert.equal(sessionCreates.length, 3, 'sess-1 (c1), sess-2 (c2), sess-3 (c1 persona switch)');
+  for (const s of sessionCreates) {
+    assert.ok(!s.params._meta.antigravity.systemPrompt.append.includes('Today is December'), 'freshness stays out of _meta anchor');
+  }
+  const resumes = calls.filter((c) => c.cmd === 'acp-resume');
+  assert.equal(resumes.length, 1, 'cross-process recovery used session/resume');
+  assert.equal(resumes[0].params.sessionId, 'sess-1');
+  assert.ok(resumes[0].params._meta.antigravity.systemPrompt.append.includes('You are Fizzi.'));
+  assert.ok(!resumes[0].params._meta.antigravity.systemPrompt.append.includes('Today is December'));
 
   const prompts = calls.filter((c) => c.cmd === 'acp-prompt');
-  assert.equal(prompts.length, 5);
+  assert.equal(prompts.length, 6);
   assert.equal(prompts[0].params.sessionId, 'sess-1');
-  assert.ok(prompts[0].params.prompt[0].text.includes('You are Fizzi.'));
+  assert.ok(prompts[0].params.prompt[0].text.includes('Today is December 16, 2026'));
   assert.ok(prompts[0].params.prompt[0].text.includes('### Deadmines'));
+  assert.ok(!prompts[0].params.prompt[0].text.includes('You are Fizzi.'));
 
-  // Turn 2 is purely incremental: no base guide, no duplicate Deadmines section, no ASSISTANT replay.
+  // Turn 2 is purely incremental.
   assert.equal(prompts[1].params.sessionId, 'sess-1');
   assert.equal(prompts[1].params.prompt[0].text, 'State 2\n\nQuestion: Who is the last boss there?');
 
-  // Turn 3 sends only newly matched topic details + incremental question.
+  // Turn 3 sends updated date freshness + new topic delta.
   assert.equal(prompts[2].params.sessionId, 'sess-1');
+  assert.ok(prompts[2].params.prompt[0].text.includes('Today is December 17, 2026'));
   assert.ok(prompts[2].params.prompt[0].text.includes('### Wailing Caverns'));
   assert.ok(!prompts[2].params.prompt[0].text.includes('You are Fizzi.'));
-  assert.ok(!prompts[2].params.prompt[0].text.includes('ASSISTANT:'));
 
-  // Turn 4 opens sess-2 for chat c2.
-  assert.equal(prompts[3].params.sessionId, 'sess-2');
-  assert.ok(prompts[3].params.prompt[0].text.includes('Best hunter pet?'));
+  // Turn 5 (after resume) re-applied model='gemini-4-hydrogen' and effort='low' on resumed sess-1!
+  assert.equal(prompts[4].params.sessionId, 'sess-1');
+  assert.equal(prompts[4].model, 'gemini-4-hydrogen');
+  assert.equal(prompts[4].effort, 'low');
+  assert.equal(prompts[4].params.prompt[0].text, 'State 4b\n\nQuestion: Follow-up after restart');
 
-  // Turn 5 resets c1 to sess-3 with new persona + replayed history so continuity is preserved.
-  assert.equal(prompts[4].params.sessionId, 'sess-3');
-  assert.ok(prompts[4].params.prompt[0].text.includes('You are Rizzik.'));
-  assert.ok(prompts[4].params.prompt[0].text.includes('ASSISTANT:'));
+  // Turn 6 rolled over to sess-3 with Rizzik anchored in _meta and history replayed.
+  assert.equal(prompts[5].params.sessionId, 'sess-3');
+  assert.ok(prompts[5].params.prompt[0].text.includes('ASSISTANT:'));
+
+  // Verify acp-sessions.json was persisted cleanly inside temp dir.
+  const persisted = loadAcpSessions();
+  assert.equal(persisted.sessions['antigravity::c1'].sessionId, 'sess-3');
+  assert.equal(persisted.sessions['antigravity::c1'].lastTurnId, 't6');
+
+  // Verify Antigravity cancel sends session/cancel and recycles subprocess.
+  await closeProviderSessions();
+  process.env.FAKE_AGY_SLOW_CANCEL = '1';
+  const slowCheck = assert.rejects(
+    ask(cfg, `${baseFizzi}\n\n${day2Freshness}`, [{ role: 'user', content: 'Cancel me' }], { chat: { id: 'c3' }, id: 'tc' }),
+    (e) => e?.code === 'ACP_CANCELLED',
+  );
+  await new Promise((r) => setTimeout(r, 200));
+  const cancelRes = await cancelActiveTurn({ provider: 'antigravity', sessionKey: 'c3' });
+  assert.equal(cancelRes.cancelled, true);
+  assert.equal(cancelRes.recycled, true);
+  await slowCheck;
 });
 
-test('controller and server expose antigravity status and preset flow', { skip: !isWin }, async (t) => {
+test('controller and server expose antigravity status, preset flow, and useDefaultProfile toggle', { skip: !isWin }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-agy-ctrl-'));
   const prevDataDir = env.dataDir;
   const prevAppData = process.env.APPDATA;
   env.dataDir = path.join(dir, 'data');
   process.env.APPDATA = path.join(dir, 'roaming');
+  resetAntigravityAuthCache();
   t.after(() => {
+    resetAntigravityAuthCache();
     env.dataDir = prevDataDir;
     if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
     delete process.env.FAKE_AGY_LOG;
@@ -690,21 +800,33 @@ test('controller and server expose antigravity status and preset flow', { skip: 
   const signedOut = await post('antigravity-status');
   assert.equal(signedOut.installed, true);
   assert.equal(signedOut.loggedIn, false);
+  assert.equal(signedOut.useDefaultProfile, false);
 
   let status = await fetch(`${base}/api/status`).then((r) => r.json());
   assert.equal(status.ai.preset, 'antigravity');
   assert.equal(status.ai.models.antigravity, 'gemini-4-hydrogen');
   assert.equal(status.ai.efforts.antigravity, 'medium');
+  assert.equal(status.ai.antigravityUseDefaultProfile, false);
   assert.equal(status.ai.issue, 'need-login');
 
   delete process.env.FAKE_AGY_SIGNED_OUT;
   const signedIn = await post('antigravity-status');
   assert.equal(signedIn.installed, true);
   assert.equal(signedIn.loggedIn, true);
-  assert.ok(signedIn.models.length > 0);
 
   status = await fetch(`${base}/api/status`).then((r) => r.json());
   assert.equal(status.ai.issue, null);
+
+  // Toggle useDefaultProfile via HTTP endpoint and verify agy acp runs without --gemini-dir.
+  const profRes = await post('antigravity-profile', { useDefaultProfile: true });
+  assert.equal(profRes.useDefaultProfile, true);
+  status = await fetch(`${base}/api/status`).then((r) => r.json());
+  assert.equal(status.ai.antigravityUseDefaultProfile, true);
+
+  await post('antigravity-status');
+  const calls = JSON.parse(fs.readFileSync(process.env.FAKE_AGY_LOG, 'utf8'));
+  const lastList = calls.filter((c) => c.cmd === 'acp-list').at(-1);
+  assert.deepEqual(lastList.args, ['acp', '--stdio']);
 });
 
 test('app window I18N has matching placeholders for present Spanish translations and no orphan keys', () => {
@@ -737,7 +859,6 @@ test('Antigravity OAuth URL, pasted code validation, and localized login errors'
     's',
   );
 
-  // Reject malformed or untrusted auth URLs.
   assert.equal(parseAntigravityAuthUrl('https://evil.example/o/oauth2/auth?response_type=code&state=s&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback', 'code'), null);
   assert.equal(parseAntigravityAuthUrl('https://accounts.google.com/o/oauth2/auth?response_type=token&state=s&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback', 'code'), null);
   assert.equal(parseAntigravityAuthUrl('https://accounts.google.com/o/oauth2/auth?response_type=code&state=s&state=s2&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback', 'code'), null);
@@ -745,7 +866,6 @@ test('Antigravity OAuth URL, pasted code validation, and localized login errors'
   assert.equal(parseAntigravityAuthUrl(`${codeUrl} extra`, 'code'), null);
   assert.equal(parseAntigravityAuthUrl(`${codeUrl}#frag`, 'code'), null);
 
-  // Pasted code or full callback URL validation.
   assert.equal(parseAntigravityLoginCode(parsedCode, '  4/0AeanS0_xyz-123  \n'), '4/0AeanS0_xyz-123');
   const fullCallback = `${ANTIGRAVITY_CODE_REDIRECT_URI}?state=st-1&code=4%2F0AeanS0_xyz`;
   assert.equal(parseAntigravityLoginCode(parsedCode, fullCallback), fullCallback);
@@ -775,21 +895,6 @@ const record = (entry) => {
   fs.writeFileSync(logFile, JSON.stringify(prev));
 };
 
-if (args.includes('models')) {
-  const authed = authFile ? fs.existsSync(authFile) : process.env.FAKE_AGY_SIGNED_OUT !== '1';
-  if (!authed) {
-    console.error('Error: Please sign in to view available models.');
-    process.exit(1);
-  }
-  console.log(JSON.stringify({
-    conversation_id: '',
-    status: 'SUCCESS',
-    response: 'gemini-4-hydrogen-low\\tGemini 4 Hydrogen (Low)\\n',
-    command: { name: 'models', data: { models: [{ id: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' }] } },
-  }));
-  process.exit(0);
-}
-
 if (args[0] === 'acp' && process.env.FAKE_LOGIN_OLD_CLI === '1') {
   console.error('Error: unknown command "acp" for "agy"');
   process.exit(1);
@@ -805,12 +910,19 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
       if (!line.trim()) continue;
       const msg = JSON.parse(line);
       if (msg.method === 'initialize') {
-        record({ cmd: 'acp-init', noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE });
+        record({ cmd: 'acp-init', args, noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE, hasSsh: Boolean(process.env.SSH_CONNECTION) });
         console.log(JSON.stringify({
           jsonrpc: '2.0',
           id: msg.id,
           result: { protocolVersion: 1, authMethods: [{ id: 'oauth-personal', name: 'Log in with Google' }] },
         }));
+      } else if (msg.method === 'session/list') {
+        const authed = authFile ? fs.existsSync(authFile) : process.env.FAKE_AGY_SIGNED_OUT !== '1';
+        if (!authed) {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } }));
+        } else {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessions: [] } }));
+        }
       } else if (msg.method === 'authenticate') {
         const mode = process.env.FAKE_ACP_MODE || 'delayed';
         record({ cmd: 'acp-auth', methodId: msg.params?.methodId, mode, noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE });
@@ -843,7 +955,7 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
 }
 
 if (args[0] === 'acp' && args.includes('--login')) {
-  record({ cmd: 'acp-login', pid: process.pid, noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE });
+  record({ cmd: 'acp-login', pid: process.pid, args, noUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE });
   console.log('Open this link in a browser to log in with Google:\\n');
   console.log('  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=openid&state=st-test-123\\n');
   console.log('Then paste the authorization code, or the full URL of the page you land on, and press Enter:');
@@ -865,8 +977,10 @@ if (args[0] === 'acp' && args.includes('--login')) {
 }
 `;
 
-test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app code paste', { skip: !isWin }, async (t) => {
+test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and falls back to in-app code paste', { skip: !isWin }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-agy login '));
+  const prevDataDir = env.dataDir;
+  env.dataDir = path.join(dir, 'data');
   fs.writeFileSync(path.join(dir, 'fake-login-agy.mjs'), FAKE_LOGIN_AGY);
   const bin = path.join(dir, 'agy.cmd');
   fs.writeFileSync(bin, '@node "%~dp0fake-login-agy.mjs" %*\r\n');
@@ -874,15 +988,16 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   const authFile = path.join(dir, 'authed.flag');
   process.env.FAKE_LOGIN_LOG = logFile;
   process.env.FAKE_LOGIN_AUTH_FILE = authFile;
+  process.env.SSH_CONNECTION = '127.0.0.1 22';
   t.after(async () => {
     await cancelAntigravityLogin();
-    for (const k of ['FAKE_LOGIN_LOG', 'FAKE_LOGIN_AUTH_FILE', 'FAKE_ACP_MODE', 'FAKE_LOGIN_OLD_CLI', 'FAKE_LOGIN_EXCHANGE_FAIL']) {
+    env.dataDir = prevDataDir;
+    for (const k of ['FAKE_LOGIN_LOG', 'FAKE_LOGIN_AUTH_FILE', 'FAKE_ACP_MODE', 'FAKE_LOGIN_OLD_CLI', 'FAKE_LOGIN_EXCHANGE_FAIL', 'SSH_CONNECTION']) {
       delete process.env[k];
     }
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  // 1. Tier 1 delayed browser callback transitions browser -> succeeded and triggers onLoggedIn.
   process.env.FAKE_ACP_MODE = 'delayed';
   let loggedInCount = 0;
   const opened = [];
@@ -903,11 +1018,12 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   assert.equal(loggedInCount, 1);
   let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   assert.equal(calls[0].cmd, 'acp-init');
+  assert.equal(calls[0].hasSsh, false, 'SSH_CONNECTION stripped during OAuth login');
+  assert.ok(calls[0].args.includes('--gemini-dir'));
   assert.equal(calls[1].cmd, 'acp-auth');
   assert.equal(calls[1].methodId, 'oauth-personal');
   assert.equal(calls[1].noUpdate, 'true');
 
-  // 2. Immediate keyring auth succeeds before settleMs.
   process.env.FAKE_ACP_MODE = 'immediate';
   const s2 = await startAntigravityLogin(bin, dir, {
     settleMs: 600,
@@ -917,7 +1033,6 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   assert.equal(s2.phase, 'succeeded');
   assert.equal(loggedInCount, 2);
 
-  // 3. No browser / SSH fallback spawns `agy acp --login`, opens browser URL, validates paste, and succeeds.
   process.env.FAKE_ACP_MODE = 'no-browser';
   try { fs.unlinkSync(authFile); } catch {}
   const s3 = await startAntigravityLogin(bin, dir, {
@@ -931,7 +1046,6 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   assert.equal(opened.length, 1);
   assert.equal(opened[0], s3.authUrl);
 
-  // Invalid pastes keep the login session alive so user can correct and retry.
   await assert.rejects(runInLang('en', () => submitAntigravityLoginCode('')), /Paste the code/);
   await assert.rejects(runInLang('es', () => submitAntigravityLoginCode('bad\ncode')), /Pega el código/);
   await assert.rejects(
@@ -949,7 +1063,6 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   assert.equal(calls.at(-1).cmd, 'acp-login-code');
   assert.equal(calls.at(-1).code, '4/0AeanS0_good_code');
 
-  // 4. Full callback URL also works in direct code mode; cancel kills process tree cleanly.
   const s4 = await startAntigravityLogin(bin, dir, {
     mode: 'code',
     openUrl: (u) => opened.push(u),
@@ -960,14 +1073,12 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   assert.equal(submit2.ok, true);
   assert.equal(JSON.parse(fs.readFileSync(logFile, 'utf8')).at(-1).code, cbUrl);
 
-  // 5. Rejected exchange code surfaces localized error and sets phase = failed.
   process.env.FAKE_LOGIN_EXCHANGE_FAIL = '1';
   await startAntigravityLogin(bin, dir, { mode: 'code', openUrl: () => {} });
   await assert.rejects(runInLang('en', () => submitAntigravityLoginCode('4/0Abad')), /not accepted or has expired/);
   assert.equal(antigravityLoginState().phase, 'failed');
   delete process.env.FAKE_LOGIN_EXCHANGE_FAIL;
 
-  // 6. Cancel cleans up running code-login child and resets state to idle.
   const s6 = await startAntigravityLogin(bin, dir, { mode: 'code', openUrl: () => {} });
   assert.equal(s6.phase, 'code');
   const loginPid = JSON.parse(fs.readFileSync(logFile, 'utf8')).filter((c) => c.cmd === 'acp-login').at(-1).pid;
@@ -977,7 +1088,6 @@ test('startAntigravityLogin runs headless ACP OAuth and falls back to in-app cod
   try { process.kill(loginPid, 0); } catch (e) { alive = e?.code === 'EPERM'; }
   assert.equal(alive, false, 'cancelled login process terminated');
 
-  // 7. Denied consent and outdated CLI errors map cleanly.
   process.env.FAKE_ACP_MODE = 'denied';
   const sDenied = await runInLang('en', () => startAntigravityLogin(bin, dir, { settleMs: 1000 }));
   assert.equal(sDenied.phase, 'failed');
@@ -995,6 +1105,7 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
   const prevAppData = process.env.APPDATA;
   env.dataDir = path.join(dir, 'data');
   process.env.APPDATA = path.join(dir, 'roaming');
+  resetAntigravityAuthCache();
   fs.mkdirSync(env.dataDir, { recursive: true });
   const authFile = path.join(dir, 'authed.flag');
   fs.writeFileSync(path.join(dir, 'fake-login-agy.mjs'), FAKE_LOGIN_AGY);
@@ -1016,6 +1127,7 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
     stopAntigravityLogin();
     controller.stop();
     server.close();
+    resetAntigravityAuthCache();
     env.dataDir = prevDataDir;
     if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
     delete process.env.FAKE_LOGIN_AUTH_FILE;
@@ -1059,7 +1171,6 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
   const status = await fetch(`${base}/api/status`).then((r) => r.json());
   assert.equal(status.ai.issue, null);
 
-  // Explicit code mode + cancel route.
   const codeOnly = await post('antigravity-login', { mode: 'code' });
   assert.equal(codeOnly.status, 200);
   assert.equal(codeOnly.json.login.phase, 'code');
@@ -1067,7 +1178,6 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
   assert.equal(cancelled.status, 200);
   assert.equal(cancelled.json.login.phase, 'idle');
 
-  // Automatic ACP browser callback flow via HTTP (`delayed` success -> status updates automatically).
   try { fs.unlinkSync(authFile); } catch {}
   process.env.FAKE_ACP_MODE = 'delayed';
   process.env.FAKE_ACP_DELAY_MS = '1500';

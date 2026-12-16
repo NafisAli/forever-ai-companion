@@ -58,11 +58,11 @@ export const DEFAULTS = {
     apiKeyEnv: 'OPENAI_API_KEY',
   },
   // model: "sonnet" | "opus" | "haiku" | "default" (the plan's default) or a full model id.
-  claudeCode: { bin: 'claude', model: 'sonnet', effort: 'low', extraArgs: [] },
+  claudeCode: { bin: 'claude', model: 'sonnet', effort: 'low', extraArgs: [], acpBin: null, acpVersion: '0.117.1' },
   // Codex CLI with a ChatGPT Plus / Pro plan. model: "default" (the plan's) or a slug.
   codex: { bin: 'codex', model: 'default', effort: 'low', extraArgs: [] },
   // Antigravity CLI (`agy`) with a Google account or Google AI Pro / Ultra plan.
-  antigravity: { bin: 'agy', model: 'default', effort: 'low', extraArgs: [] },
+  antigravity: { bin: 'agy', model: 'default', effort: 'low', extraArgs: [], useDefaultProfile: false },
 
   // Set by the app window: "claude" | "chatgpt" | "gemini" | "grok" | "ollama" | "claude-code" | "codex" | "antigravity" | "echo".
   // When set, it overrides provider/anthropic/openai above (see PRESETS).

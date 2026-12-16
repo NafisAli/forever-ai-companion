@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
-import { macTerminal, shQuote, spawnArgs, visibleConsole } from './claude-code.js';
-import { t } from './i18n.js';
-import { env } from './config.js';
-import { installDir, powershell } from './app/system.js';
+import { macTerminal, shQuote, spawnArgs, visibleConsole } from '../../claude-code.js';
+import { t } from '../../i18n.js';
+import { env } from '../../config.js';
+import { installDir, powershell } from '../../app/system.js';
 
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';

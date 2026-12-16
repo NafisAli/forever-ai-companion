@@ -18,24 +18,25 @@ import {
 import { normalizeStateKey } from '../state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
-import { ask, canSearch, closeProviderSessions, sandboxDir } from '../providers.js';
+import { ask, canSearch, closeProviderSessions, sandboxDir } from '../providers/index.js';
 import { startWatcher } from '../watcher.js';
 import { authStatus, findClaudeCode, openInstall, openLogin } from '../claude-code.js';
+import { claudeAcpStatus, installClaudeAcp } from '../acp/claude.js';
 import {
   codexAuthStatus, codexInstallState, codexSearchState, codexVersion, findCodex, installCodex, openCodexLogin, searchCodex,
-} from '../codex.js';
+} from '../providers/legacy/codex.js';
 import {
   antigravityAuthStatus, antigravityLoginState, cancelAntigravityLogin, findAntigravity, notifyAntigravityLoggedIn,
-  openAntigravityInstall, startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
-} from '../antigravity.js';
+  openAntigravityInstall, resetAntigravityAuthCache, startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
+} from '../acp/antigravity.js';
 import { ttsEngineSource } from '../assets.js';
 import {
   ENGINE_DLL, compileEngine, installVoiceMachineWide, isLegacyEngineRegistered, isLegacyVoiceVisible, isVoiceVisible,
   machineEngineState, uninstallVoiceMachineWide,
 } from '../tts-voice.js';
 import { removeLegacyInstallDir } from '../migrate.js';
-import { disableMacVoice, enableMacVoice, macVoiceStatus, removeMacVoice, requestScreenAccess } from '../mac-voice.js';
-import { installMacUpdate } from '../mac-update.js';
+import { disableMacVoice, enableMacVoice, macVoiceStatus, removeMacVoice, requestScreenAccess } from '../platform/macos/mac-voice.js';
+import { installMacUpdate } from '../platform/macos/mac-update.js';
 import { removeKeychainKey } from '../secrets.js';
 import * as sys from './system.js';
 import { err, getAppLang, setAppLang, t } from '../i18n.js';
@@ -216,7 +217,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
         ? await authStatus(found.path)
         : provider === 'codex'
         ? await codexAuthStatus(found.path)
-        : await antigravityAuthStatus(found.path);
+        : await antigravityAuthStatus(found.path, { useDefaultProfile: Boolean(cfg.antigravity?.useDefaultProfile) });
       return s.error ? null : s.loggedIn;
     })();
     loginCheck = run;
@@ -340,6 +341,7 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
           effortDefaults: Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.effort).map(([k, v]) => [k, v.effort])),
           webSearch: cfg.webSearch !== false,
+          antigravityUseDefaultProfile: Boolean(cfg.antigravity?.useDefaultProfile),
           // Why the chosen AI can't answer yet: "need-ai" (no AI or no key),
           // "need-login" (Claude Code / Codex signed out), or null.
           issue: ['need-ai', 'need-login'].includes(notReadyReason()) ? notReadyReason() : null,
@@ -501,11 +503,19 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
 
     async claudeStatus() {
       const found = findClaudeCode(cfg.claudeCode.bin);
+      const acp = claudeAcpStatus(cfg.claudeCode);
       const out = found
-        ? { installed: true, source: found.source, ...(await authStatus(found.path)) }
-        : { installed: false, loggedIn: false };
+        ? { installed: true, source: found.source, acp, ...(await authStatus(found.path)) }
+        : { installed: false, loggedIn: false, acp };
       noteSignIn('claude-code', out);
       return out;
+    },
+
+    claudeAcpInstall() {
+      const acp = claudeAcpStatus(cfg.claudeCode);
+      if (acp.installed) return { already: true, acp };
+      installClaudeAcp({ version: cfg.claudeCode.acpVersion, log }).catch(() => { /* reported by claudeStatus */ });
+      return { started: true, acp: claudeAcpStatus(cfg.claudeCode) };
     },
 
     claudeInstall() {
@@ -568,15 +578,29 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     async antigravityStatus() {
       const found = findAntigravity(cfg.antigravity.bin);
       const login = antigravityLoginState();
-      if (!found) return { installed: false, loggedIn: false, login };
+      const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
+      if (!found) return { installed: false, loggedIn: false, useDefaultProfile, login };
       if (login.phase === 'starting' || login.phase === 'submitting') {
-        return { installed: true, source: found.source, loggedIn: false, login };
+        return { installed: true, source: found.source, loggedIn: false, useDefaultProfile, login };
       }
-      const out = { installed: true, source: found.source, ...(await antigravityAuthStatus(found.path)) };
+      const out = {
+        installed: true,
+        source: found.source,
+        useDefaultProfile,
+        ...(await antigravityAuthStatus(found.path, { useDefaultProfile })),
+      };
       if (out.loggedIn) notifyAntigravityLoggedIn();
       out.login = antigravityLoginState();
       noteSignIn('antigravity', out);
       return out;
+    },
+
+    setAntigravityProfile({ useDefaultProfile } = {}) {
+      const next = Boolean(useDefaultProfile);
+      save({ antigravity: { useDefaultProfile: next } });
+      resetAntigravityAuthCache();
+      closeProviderSessions().catch(() => {});
+      return { useDefaultProfile: next };
     },
 
     antigravityInstall() {
@@ -587,14 +611,16 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     async antigravityLogin({ mode } = {}) {
       const found = findAntigravity(cfg.antigravity.bin);
       if (!found) throw err('installAntigravityFirst');
+      const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
       const login = await startAntigravityLogin(found.path, sandboxDir(), {
         mode: mode === 'code' ? 'code' : 'auto',
         clientVersion: VERSION,
+        useDefaultProfile,
         openUrl,
         onLoggedIn: () => checkLogin(),
       });
       if (login.phase === 'succeeded') {
-        const s = await antigravityAuthStatus(found.path);
+        const s = await antigravityAuthStatus(found.path, { useDefaultProfile });
         if (s.loggedIn) {
           notifyAntigravityLoggedIn();
           noteSignIn('antigravity', { installed: true, ...s });
@@ -607,8 +633,9 @@ export function createController({ log = () => {}, onUpdateAvailable = () => {},
     async antigravityLoginCode({ code } = {}) {
       const found = findAntigravity(cfg.antigravity.bin);
       if (!found) throw err('installAntigravityFirst');
+      const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
       await submitAntigravityLoginCode(code);
-      const s = await antigravityAuthStatus(found.path);
+      const s = await antigravityAuthStatus(found.path, { useDefaultProfile });
       if (s.loggedIn) notifyAntigravityLoggedIn();
       const out = { installed: true, source: found.source, ...s, login: antigravityLoginState() };
       noteSignIn('antigravity', out);

@@ -696,6 +696,15 @@ const I18N = {
     'uninstall.text': 'This deletes the addon from the game, your settings (including keys) and the app. It can\'t be undone.',
     'uninstall.endTitle': 'Uninstall complete',
     'uninstall.endText': 'You can close this window now.',
+    'ai.agyDefaultProfile': 'Use default ~/.gemini profile',
+    'ai.agyDefaultProfileText': 'Off (recommended): isolates Forever AI Companion in its own profile so personal MCP servers and IDE chats stay separate. Turn on to reuse your ~/.gemini profile.',
+    'ai.claudeAcpTitle': 'Claude ACP session engine',
+    'ai.claudeAcpInstalled': 'Installed (v{v}): persistent, cache-warm conversations enabled.',
+    'ai.claudeAcpInstalling': 'Installing Claude ACP (v{v})…',
+    'ai.claudeAcpError': 'Could not install Claude ACP: {error}',
+    'ai.claudeAcpNoNode': 'Node.js was not found on this PC, so questions will use the standard claude -p mode.',
+    'ai.claudeAcpOptional': 'Optional (v{v}): speeds up multi-turn chats with persistent prompt-cached sessions. Uses claude -p fallback until installed.',
+    'ai.claudeAcpInstallBtn': 'Install Claude ACP',
   },
   es: {
     'nav.steps': 'Pasos de la configuración',
@@ -1909,6 +1918,26 @@ const VIEWS = {
           <div><div class="head"><span class="title">${t(`effort.${v}`)}</span>${v === effortRec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${t(`effort.${v}.desc`)}</div></div></label>`).join('')}</div>`]);
     }
 
+    const claudeAcp = id === 'claude-code' ? cli[id]?.acp : null;
+    const claudeAcpBusy = claudeAcp?.install?.status === 'installing';
+    const claudeAcpCard = id === 'claude-code' && cli[id]?.installed && claudeAcp
+      ? `<div class="card"><div class="line"><div class="t"><b>${t('ai.claudeAcpTitle')}</b><p>${
+        claudeAcp.installed ? t('ai.claudeAcpInstalled', { v: esc(claudeAcp.version) })
+          : claudeAcpBusy ? t('ai.claudeAcpInstalling', { v: esc(claudeAcp.version) })
+            : claudeAcp.install?.status === 'error' ? `<span style="color:var(--bad)">${t('ai.claudeAcpError', { error: esc(claudeAcp.install.error) })}</span>`
+              : !claudeAcp.nodeAvailable ? t('ai.claudeAcpNoNode')
+                : t('ai.claudeAcpOptional', { v: esc(claudeAcp.version) })
+      }</p></div>${
+        !claudeAcp.installed && claudeAcp.nodeAvailable
+          ? `<button class="btn small" data-act="claude-acp-install" ${claudeAcpBusy ? 'disabled' : ''}>${claudeAcpBusy ? `<span class="spin"></span>${t('busy.installing')}` : t('ai.claudeAcpInstallBtn')}</button>`
+          : ''
+      }</div></div>`
+      : '';
+    const agyProfileCard = id === 'antigravity'
+      ? `<div class="card"><div class="line"><div class="t"><b>${t('ai.agyDefaultProfile')}</b><p>${t('ai.agyDefaultProfileText')}</p></div>
+          <label class="switch" title="${esc(t('ai.agyDefaultProfile'))}"><input type="checkbox" id="agy-default-profile" ${status.ai?.antigravityUseDefaultProfile ? 'checked' : ''}><i></i></label></div></div>`
+      : '';
+
     const ready = !CLI[id] || (cli[id]?.installed && cli[id]?.loggedIn);
     const testOk = aiTest?.state === 'ok' && active === id;
     return {
@@ -1919,6 +1948,8 @@ const VIEWS = {
         ${items.length ? `<div class="card" style="margin-top:18px"><h3>${t('ai.setup', { name: p.name })}</h3>
           <ol class="todo">${items.map(([ok, title, d, act], i) => `<li><span class="n ${ok ? 'ok' : ''}">${ok ? '✓' : i + 1}</span>
             <div><b>${title}</b>${d.startsWith('<ol>') ? d : d ? `<p>${d}</p>` : ''}${act ? `<div class="act">${act}</div>` : ''}</div></li>`).join('')}</ol></div>` : ''}
+        ${claudeAcpCard}
+        ${agyProfileCard}
         ${SEARCHES.includes(id) ?`<div class="card"><div class="line"><div class="t"><b>${t('ai.web')}</b><p>${t('ai.webText')}</p></div>
           <label class="switch" title="${esc(t('ai.webTitle'))}"><input type="checkbox" id="web-search" ${status.ai.webSearch ? 'checked' : ''}><i></i></label></div></div>` : ''}
         <div class="result" id="ai-result">${aiTest ? aiTest.html : ''}</div>`,
@@ -1944,6 +1975,16 @@ const VIEWS = {
           };
         });
         bindWebSearch();
+        const agyProf = $('agy-default-profile');
+        if (agyProf) {
+          agyProf.onchange = async () => {
+            try {
+              await api('antigravity-profile', { useDefaultProfile: agyProf.checked });
+              await checkCli('antigravity', true);
+            } catch (e) { toast('bad', esc(e.message)); }
+            await refresh(true);
+          };
+        }
         const mt = $('model-text');
         if (mt) mt.oninput = () => { aiModel = mt.value; };
         const agyCode = $('agy-login-code');
@@ -2383,6 +2424,13 @@ const ACTIONS = {
     const r = await api('codex-pick');
     if (!r.cancelled) await checkCli('codex');
   }),
+  'claude-acp-install': async () => {
+    try {
+      const r = await api('claude-acp-install');
+      if (r.already) toast('ok', t('ai.cliInstalled'));
+      await checkCli('claude-code', true);
+    } catch (e) { toast('bad', esc(e.message)); }
+  },
   'cli-login': async () => {
     const id = aiChoice;
     if (id === 'antigravity') {
@@ -2513,7 +2561,7 @@ function checkCli(id, fresh = false) {
 }
 let codexAutoSearched = false;
 setInterval(() => {
-  if (!stopped && mode === 'wizard' && step === 'ai' && CLI[aiChoice] && !(cli[aiChoice]?.installed && cli[aiChoice]?.loggedIn)) checkCli(aiChoice);
+  if (!stopped && mode === 'wizard' && step === 'ai' && CLI[aiChoice] && (!(cli[aiChoice]?.installed && cli[aiChoice]?.loggedIn) || (aiChoice === 'claude-code' && cli[aiChoice]?.acp?.install?.status === 'installing'))) checkCli(aiChoice);
 }, 3000);
 
 async function checkVoice() {

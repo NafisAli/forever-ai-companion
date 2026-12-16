@@ -25,8 +25,8 @@ import { createServer, findRunning, findRunningInstance, listen, quitRunningInst
 import * as sys from './system.js';
 import { appIconIco, trayCsSource } from '../assets.js';
 import { ensureTrayExe, startTray } from '../tray.js';
-import { startShellChannel } from '../mac-shell.js';
-import { fixMacPath } from '../mac-path.js';
+import { startShellChannel } from '../platform/macos/mac-shell.js';
+import { fixMacPath } from '../platform/macos/mac-path.js';
 import { err, t } from '../i18n.js';
 import { migrateDataDir, removeLegacyInstallDir, tidyLegacyDataDir } from '../migrate.js';
 import { isLegacyEngineRegistered, isLegacyVoiceVisible } from '../tts-voice.js';

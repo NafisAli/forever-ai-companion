@@ -7,7 +7,7 @@
 // stdout is ignored by the app). app -> service: our stdin, one command per line.
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { trayTexts } from './tray.js';
+import { trayTexts } from '../../tray.js';
 
 export const PREFIX = '@@faic ';
 

@@ -7,8 +7,8 @@ import path from 'node:path';
 import { applyPreset, loadConfig } from '../src/config.js';
 import {
   CODEX_DISABLE, CODEX_MUST_DISABLE, codexArgs, friendlyCodexError, parseCodexEvents, parseLoginStatus, rejectedCodexFeatures, shellQuote,
-} from '../src/codex.js';
-import { ask, callWithoutFeatures, canSearch } from '../src/providers.js';
+} from '../src/providers/legacy/codex.js';
+import { ask, callWithoutFeatures, canSearch } from '../src/providers/index.js';
 import { runInLang } from '../src/i18n.js';
 
 test('Codex runs as a plain chat model with our instructions', () => {

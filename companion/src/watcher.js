@@ -13,7 +13,7 @@ import { GridUnreadableError, decodeGrid } from './grid.js';
 import { createDownlink } from './downlink.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from './prompt.js';
 import { guideFreshness } from './guide.js';
-import { ask, canSearch, closeProviderSessions } from './providers.js';
+import { ask, canSearch, closeProviderSessions } from './providers/index.js';
 import { loadContextCache, resolveContext, saveContextCache } from './context-cache.js';
 import { startScreenReader } from './screen-reader.js';
 import { probeReport, startProbeMonitor } from './probe.js';
