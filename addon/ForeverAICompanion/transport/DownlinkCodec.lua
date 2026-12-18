@@ -305,39 +305,12 @@ function DownlinkCodec:ReleaseFontString(fs)
   if fs.ClearAllPoints then pcall(fs.ClearAllPoints, fs) end
 end
 
--- Reusable CreateFont probe object (ADR-0014): avoids FontString:SetFont()'s
--- async cold-load delay and same-frame Hide() cancellation on Wow.exe 1.60.1.
-function DownlinkCodec:EnsureProbeFont()
-  if self.probeFont then return self.probeFont end
-  if type(CreateFont) ~= "function" then return nil end
-  local name = ADDON_FOLDER .. "_DownlinkProbeFont"
-  local existing = _G and _G[name]
-  if existing then
-    self.probeFont = existing
-    return existing
-  end
-  local ok, fontObj = pcall(CreateFont, name)
-  if ok and fontObj then
-    self.probeFont = fontObj
-    return fontObj
-  end
-  return nil
-end
-
-local function makeMeasurePair(fs)
-  local utf8char = DownlinkCodec.Utf8Char
-  return function(cp)
-    fs:SetText(utf8char(cp) .. "A")
-    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
-    return w or 0
-  end
-end
-
 -- Creates a fresh FontString and attempts to load `fontPath` at size 120.
--- Uses one reusable CreateFont object + fresh FontString:SetFontObject() when
--- available (synchronous 1-call cold load + immediate Hide/ClearAllPoints when
--- empty). If CreateFont is absent, falls back to FontString:SetFont() and defers
--- cleanup of failed probes to the next poll (never same-frame Hide/ClearAllPoints).
+-- Uses fresh FontString:SetFont() directly (stateless per slot; never reuses a
+-- shared CreateFont object, which on WoW 1.60.1 returns void from SetFont() and
+-- leaks the previous valid slot's font face across subsequent 0-byte stubs).
+-- Defers Hide()/ClearAllPoints() of failed probes to the next poll so WoW 1.60.1
+-- never cancels a queued async cold-font load on the same frame.
 function DownlinkCodec:TryLoadFont(fontPath)
   if self.deferredHideFs then
     local prev = self.deferredHideFs
@@ -354,37 +327,6 @@ function DownlinkCodec:TryLoadFont(fontPath)
   fs:Show()
 
   local targetPath = normalizePath(fontPath)
-  local probeFont = self:EnsureProbeFont()
-  if probeFont and probeFont.SetFont and fs.SetFontObject then
-    -- In WoW 1.60.1, Font:SetFont() on a CreateFont() object may return nil (void)
-    -- and accepts 0-byte stub paths into GetFont(). Never measure or hide on the
-    -- same frame as SetFontObject(): let ReadSlotAsync's next-frame OnUpdate
-    -- measure U+E005/U+E006 and map bad_calibration (0-byte .notdef) -> "empty".
-    local okSet, retSet = pcall(probeFont.SetFont, probeFont, fontPath, self.FONT_SIZE, "")
-    local okGet, gotPath = false, nil
-    if okSet and retSet ~= false then
-      pcall(fs.SetFontObject, fs, probeFont)
-      okGet, gotPath = pcall(fs.GetFont, fs)
-      if (not okGet or type(gotPath) ~= "string" or gotPath == "") and probeFont.GetFont then
-        okGet, gotPath = pcall(probeFont.GetFont, probeFont)
-      end
-      if okGet and type(gotPath) == "string" and normalizePath(gotPath) == targetPath then
-        self.lastProbeDiag = { mode = "createFont", ok = true, okSet = okSet, retSet = retSet, gotPath = gotPath }
-        return fs
-      end
-    end
-    self.lastProbeDiag = {
-      mode = "createFont",
-      ok = false,
-      okSet = okSet,
-      retSet = retSet,
-      gotPath = gotPath,
-      targetPath = targetPath,
-    }
-    self:ReleaseFontString(fs)
-    return nil
-  end
-
   local okSet, retSet = pcall(fs.SetFont, fs, fontPath, self.FONT_SIZE, "")
   local okGet, gotPath = pcall(fs.GetFont, fs)
   if okSet and retSet ~= false and retSet ~= nil
@@ -394,10 +336,19 @@ function DownlinkCodec:TryLoadFont(fontPath)
     return fs
   end
 
-  -- Fallback path: never Hide()/ClearAllPoints() on the same frame as a failed
-  -- SetFont(), or WoW 1.60.1 cancels the queued async cold-font load.
+  -- Never Hide()/ClearAllPoints() on the same frame as a failed SetFont(), or
+  -- WoW 1.60.1 cancels the queued async cold-font load.
   self.deferredHideFs = fs
   return nil
+end
+
+local function makeMeasurePair(fs)
+  local utf8char = DownlinkCodec.Utf8Char
+  return function(cp)
+    fs:SetText(utf8char(cp) .. "A")
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return w or 0
+  end
 end
 
 -- Reads and verifies a Metric Font slot asynchronously under Core's 4 ms/frame budget.

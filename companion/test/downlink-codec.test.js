@@ -915,10 +915,10 @@ test('ReadSlotAsync returns empty on 0-byte stub and yields cooperatively across
 });
 
 // ---------------------------------------------------------------------------
-// 8. ADR-0014 CreateFont + SetFontObject synchronous loader & SetFont fallback
+// 8. FontString:SetFont stateless loader & deferred Hide/ClearAllPoints cleanup
 // ---------------------------------------------------------------------------
 
-test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 with immediate FontString cleanup', () => {
+test('DownlinkCodec:TryLoadFont uses stateless FontString:SetFont at FONT_SIZE=120 and ignores CreateFont', () => {
   const [frame] = encodeFrames(FRAME_TYPE.CONTROL, { kind: 'status', gen: 1, ts: 1700000000, state: 'ready' }, { messageId: 5 });
 
   const out = runLua(`
@@ -929,33 +929,13 @@ test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 wi
     local PHYS_PER_EM = 120
 
     local createFontCalls = 0
-    local fontObjs = {}
-    local fontStrings = {}
-    local onUpdates = {}
-
-    CreateFont = function(name)
+    CreateFont = function()
       createFontCalls = createFontCalls + 1
-      local fo = { _name = name, _font = nil, _size = nil }
-      if _G and name then _G[name] = fo end
-      function fo:SetFont(path, size, flags)
-        self._lastAttempt = { path = path, size = size, flags = flags }
-        if path:find("empty") or path:find("missing_sentinel") then
-          return false
-        end
-        if path:find("mismatch") then
-          self._font = "Fonts\\\\FRIZQT__.TTF"
-          self._size = size
-          return true
-        end
-        self._font = path
-        self._size = size
-        return true
-      end
-      function fo:GetFont() return self._font, self._size end
-      fontObjs[#fontObjs + 1] = fo
-      return fo
+      error("CreateFont must not be used for slot polling")
     end
 
+    local fontStrings = {}
+    local onUpdates = {}
     WorldFrame = {}
     CreateFrame = function()
       local f = {}
@@ -969,7 +949,7 @@ test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 wi
       function f:CreateFontString()
         local fs = {
           shown = false, anchored = false, hideCalls = 0, clearCalls = 0,
-          _font = nil, _size = nil, _fontObj = nil, _text = "",
+          _font = nil, _size = nil, _text = "",
         }
         function fs:SetPoint() self.anchored = true end
         function fs:ClearAllPoints() self.anchored = false; self.clearCalls = self.clearCalls + 1 end
@@ -977,11 +957,11 @@ test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 wi
         function fs:Hide() self.shown = false; self.hideCalls = self.hideCalls + 1 end
         function fs:SetWordWrap() end
         function fs:SetNonSpaceWrap() end
-        function fs:SetFontObject(fo)
-          self._fontObj = fo
-          if fo then self._font, self._size = fo:GetFont() end
+        function fs:SetFont(path, size)
+          if path:find("empty") or path:find("missing_sentinel") then return false end
+          if path:find("mismatch") then self._font = "Fonts\\\\FRIZQT__.TTF"; self._size = size; return true end
+          self._font = path; self._size = size; return true
         end
-        function fs:SetFont() error("fallback SetFont must not be called when CreateFont is available") end
         function fs:GetFont() return self._font, self._size end
         function fs:SetText(t) self._text = t end
         function fs:GetUnboundedStringWidth()
@@ -999,137 +979,35 @@ test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 wi
 
     assert(ns.DownlinkCodec.FONT_SIZE == 120, "FONT_SIZE must be 120")
 
-    -- 1) Empty stub -> immediate Hide/ClearAllPoints, 1 CreateFont created
+    -- 1) Empty stub -> defers Hide/ClearAllPoints until next poll, never calls CreateFont
     local rEmpty
     ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\empty.ttf", function(res) rEmpty = res end)
     assert(rEmpty.status == "empty")
-    assert(createFontCalls == 1)
-    assert(#fontStrings == 1 and not fontStrings[1].shown and not fontStrings[1].anchored)
-    assert(fontStrings[1].hideCalls == 1 and fontStrings[1].clearCalls == 1)
+    assert(createFontCalls == 0)
+    assert(#fontStrings == 1 and fontStrings[1].shown and fontStrings[1].anchored)
+    assert(fontStrings[1].hideCalls == 0 and fontStrings[1].clearCalls == 0)
 
-    -- 2) Mismatch -> reuses same CreateFont, immediate Hide/ClearAllPoints
-    local rMis
-    ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\mismatch.ttf", function(res) rMis = res end)
-    assert(rMis.status == "empty")
-    assert(createFontCalls == 1, "must reuse single CreateFont")
-    assert(#fontStrings == 2 and not fontStrings[2].shown and not fontStrings[2].anchored)
-    assert(fontStrings[2].hideCalls == 1 and fontStrings[2].clearCalls == 1)
-
-    -- 3) Valid slot -> reuses same CreateFont, fresh FontString, cleans up after decode completes
+    -- 2) Valid slot -> cleans up previous failed probe, decodes valid slot, and cleans up after decode
     local rValid
     ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\0001.ttf", function(res) rValid = res end)
     assert(rValid == nil, "ReadSlotAsync completes on OnUpdate")
-    assert(createFontCalls == 1)
-    assert(#fontStrings == 3 and fontStrings[3].shown and fontStrings[3].anchored)
-    assert(fontStrings[3]._size == 120 and fontStrings[3]._fontObj == fontObjs[1])
+    assert(not fontStrings[1].shown and not fontStrings[1].anchored)
+    assert(fontStrings[1].hideCalls == 1 and fontStrings[1].clearCalls == 1)
+    assert(#fontStrings == 2 and fontStrings[2].shown and fontStrings[2].anchored and fontStrings[2]._size == 120)
     for _ = 1, 50 do
       if rValid then break end
       for fr, fn in pairs(onUpdates) do if fn then fn(fr, 0.016) end end
     end
     assert(rValid and rValid.status == "ok" and rValid.frame.payload.state == "ready")
-    assert(not fontStrings[3].shown and not fontStrings[3].anchored)
-    assert(fontStrings[3].hideCalls == 1 and fontStrings[3].clearCalls == 1)
+    assert(not fontStrings[2].shown and not fontStrings[2].anchored)
+    assert(fontStrings[2].hideCalls == 1 and fontStrings[2].clearCalls == 1)
 
-    -- 4) Live:ProbeSentinel also uses reusable CreateFont and immediately cleans up its FontString
+    -- 3) Live:ProbeSentinel succeeds on sentinel.ttf and immediately cleans up its FontString
     ns.db = {}
     assert(ns.Live:ProbeSentinel(0) == true)
-    assert(createFontCalls == 1)
-    assert(#fontStrings == 4 and not fontStrings[4].shown and not fontStrings[4].anchored)
-    assert(fontStrings[4].hideCalls == 1 and fontStrings[4].clearCalls == 1)
-    assert(ns.Live:ProbeSentinel(99) == true) -- sentinel path without missing_sentinel still probes via CreateFont
-
-    RESULT = "ok"
-  `, { ADVANCES: serializeAdvances(frame.ttf) }, ['Json.lua', 'Uplink.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua']);
-
-  assert.equal(out, 'ok');
-});
-
-test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) and 0-byte stubs reporting targetPath on WoW 1.60.1', () => {
-  const [frame] = encodeFrames(FRAME_TYPE.CONTROL, { kind: 'status', gen: 1, ts: 1700000000, state: 'ready' }, { messageId: 8 });
-
-  const out = runLua(`
-    ${LUA_HELPERS}
-    local ADV = {}
-    for cp, aw in ADVANCES:gmatch("(%d+)=(%d+)") do ADV[tonumber(cp)] = tonumber(aw) end
-    local A_AW = ADV[${CP_SENTINEL_A}] or 1024
-    local PHYS_PER_EM = 120
-
-    CreateFont = function(name)
-      local fo = { _name = name, _font = nil, _size = nil }
-      if _G and name then _G[name] = fo end
-      function fo:SetFont(path, size)
-        -- WoW 1.60.1 SimpleFont:SetFont returns nil (void) AND accepts 0-byte
-        -- stub paths into GetFont() (leaving glyphs as uniform .notdef width).
-        self._font = path
-        self._size = size
-        return nil
-      end
-      function fo:GetFont() return self._font, self._size end
-      return fo
-    end
-
-    local onUpdates = {}
-    WorldFrame = {}
-    CreateFrame = function()
-      local f = {}
-      function f:SetIgnoreParentScale() end
-      function f:SetAlpha() end
-      function f:SetSize() end
-      function f:SetPoint() end
-      function f:EnableMouse() end
-      function f:Show() end
-      function f:SetScript(ev, fn) if ev == "OnUpdate" then onUpdates[f] = fn end end
-      function f:CreateFontString()
-        local fs = { _font = nil, _size = nil, _text = "", shown = false, anchored = false, hideCalls = 0, clearCalls = 0 }
-        function fs:SetPoint() self.anchored = true end
-        function fs:ClearAllPoints() self.anchored = false; self.clearCalls = self.clearCalls + 1 end
-        function fs:Show() self.shown = true end
-        function fs:Hide() self.shown = false; self.hideCalls = self.hideCalls + 1 end
-        function fs:SetWordWrap() end
-        function fs:SetNonSpaceWrap() end
-        function fs:SetFontObject(fo)
-          if fo then self._font, self._size = fo:GetFont() end
-        end
-        function fs:GetFont() return self._font, self._size end
-        function fs:SetText(t) self._text = t end
-        function fs:GetUnboundedStringWidth()
-          -- 0-byte stubs measure every codepoint identically (.notdef fallback)
-          if self._font and self._font:find("empty") then
-            return 42
-          end
-          local cp = decodeUtf8First(self._text)
-          local aw = ADV[cp]
-          if not aw then return 0 end
-          local qPx = math.floor(((aw + A_AW) * PHYS_PER_EM / ${UNITS_PER_EM}) + 0.5)
-          return qPx * (128 / PHYS_PER_EM)
-        end
-        return fs
-      end
-      return f
-    end
-
-    -- 1) Sentinel probe succeeds even when Font:SetFont returns nil
-    ns.db = {}
-    assert(ns.Live:ProbeSentinel(0) == true, "sentinel must succeed when Font:SetFont returns nil")
-    assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == true)
-
-    -- 2) 0-byte stub whose GetFont() matches targetPath resolves via OnUpdate as status=empty (never bad_calibration!)
-    local rEmpty
-    ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\empty.ttf", function(res) rEmpty = res end)
-    for _ = 1, 20 do
-      if rEmpty then break end
-      for fr, fn in pairs(onUpdates) do if fn then fn(fr, 0.016) end end
-    end
-    assert(rEmpty and rEmpty.status == "empty", "0-byte stub must return empty, not error")
-
-    -- 3) Next valid slot decodes cleanly via OnUpdate
-    local rValid
-    ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\0001.ttf", function(res) rValid = res end)
-    for _ = 1, 50 do
-      if rValid then break end
-      for fr, fn in pairs(onUpdates) do if fn then fn(fr, 0.016) end end
-    end
-    assert(rValid and rValid.status == "ok" and rValid.frame.payload.state == "ready", "valid slot must decode cleanly")
+    assert(createFontCalls == 0)
+    assert(#fontStrings == 3 and not fontStrings[3].shown and not fontStrings[3].anchored)
+    assert(fontStrings[3].hideCalls == 1 and fontStrings[3].clearCalls == 1)
 
     RESULT = "ok"
   `, { ADVANCES: serializeAdvances(frame.ttf) }, ['Json.lua', 'Uplink.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua']);
