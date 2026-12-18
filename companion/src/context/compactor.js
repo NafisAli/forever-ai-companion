@@ -3,7 +3,7 @@
 // and shared hybrid ACP turn orchestration.
 import { ACP_TOPICS_BUDGET, createForeverAlmanac } from './almanac.js';
 import { buildAcpSystem, flattenPrompt, guideSection } from './prompt.js';
-import { isAllowedMcpTool } from '../acp/rpc.js';
+import { extractMcpToolCall, isAllowedMcpTool } from '../acp/rpc.js';
 import { WOW_MCP_ALLOWED_TOOLS } from './wow-mcp.js';
 
 export const SOFT_CONTEXT_RATIO = 0.6;
@@ -1047,8 +1047,13 @@ export async function runHybridAcpTurn({
     : (opts.allowedMcpTools || null);
   const allowedMcpTools = wowMcp && isProactive
     ? (toolCall) => {
+      const extracted = extractMcpToolCall(toolCall);
       const rawName = String(toolCall?.name || toolCall?.toolName || '').trim().toLowerCase();
-      if (/(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(rawName)) {
+      if (
+        /(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(rawName)
+        || /(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(extracted.toolName || '')
+        || /(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(extracted.fullName || '')
+      ) {
         return false;
       }
       return isAllowedMcpTool(toolCall, baseAllowedMcp);

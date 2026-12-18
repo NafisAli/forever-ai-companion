@@ -193,6 +193,42 @@ test('acpPermissionResponse enforces allowWeb, extensible MCP allowlist, and fai
     { outcome: { outcome: 'selected', optionId: 'reject-once' } },
   );
 
+  // Antigravity 1.6+ lazy MCP wrapper (`call_mcp_tool`) + per-session `_<8hex>` server suffix + "MCP tool" title.
+  const agyLazyMcp = {
+    name: 'call_mcp_tool',
+    title: 'Call MCP tool forever_ai_companion_wow_87269b63/get_abilities',
+    kind: 'other',
+    rawInput: {
+      ServerName: 'forever_ai_companion_wow_87269b63',
+      ToolName: 'get_abilities',
+      Arguments: '{}',
+    },
+  };
+  const agyDirectSlash = {
+    name: 'forever_ai_companion_wow_87269b63/get_storage',
+    title: 'MCP tool: get_storage',
+    kind: 'other',
+  };
+  const agyTitleOnly = {
+    title: 'MCP tool forever_ai_companion_wow_87269b63/get_abilities',
+    kind: 'other',
+  };
+  assert.equal(isAllowedMcpTool(agyLazyMcp, allowedMcp), true);
+  assert.equal(isAllowedMcpTool(agyDirectSlash, allowedMcp), true);
+  assert.equal(isAllowedMcpTool(agyTitleOnly, allowedMcp), true);
+  assert.equal(isWebLookupTool(agyLazyMcp), false);
+
+  // Fail-closed checks for spoofed/foreign/dangerous MCP calls through call_mcp_tool or bad suffixes.
+  for (const deniedMcp of [
+    { name: 'call_mcp_tool', title: 'forever_ai_companion_wow/get_abilities', rawInput: { ServerName: 'other_mcp_server', ToolName: 'get_abilities' } },
+    { name: 'call_mcp_tool', rawInput: { ServerName: 'forever_ai_companion_wow_nothex!!', ToolName: 'get_abilities' } },
+    { name: 'call_mcp_tool', rawInput: { ServerName: 'forever_ai_companion_wow_87269b63', ToolName: 'read_file' } },
+    { name: 'forever_ai_companion_wow_evil/get_abilities', kind: 'other' },
+    { name: 'forever_ai_companion_wow_87269b63/run_command', kind: 'other' },
+  ]) {
+    assert.equal(isAllowedMcpTool(deniedMcp, allowedMcp), false, JSON.stringify(deniedMcp));
+  }
+
   assert.deepEqual(
     acpPermissionResponse({ toolCall: localCmd, options: [{ optionId: 'no-always', name: 'No', kind: 'reject_always' }] }, { allowWeb: true }),
     { outcome: { outcome: 'selected', optionId: 'no-always' } },

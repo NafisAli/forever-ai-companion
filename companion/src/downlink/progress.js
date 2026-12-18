@@ -287,12 +287,16 @@ export function mapToolActivityToCue(event) {
   if (!event || typeof event !== 'object') return null;
   let name = normalizeToolName(event.name || event.toolName);
   const title = String(event.title || '').trim();
+  const kind = String(event.kind || '').trim().toLowerCase();
+  let input = parseRawInput(event.rawInput);
+  if ((!name || name === 'call_mcp_tool') && (input.ToolName || input.toolName)) {
+    name = normalizeToolName(input.ToolName || input.toolName);
+    input = parseRawInput(input.Arguments ?? input.arguments);
+  }
   if (!name && title) {
     const m = KNOWN_TOOL_TITLE_RE.exec(title);
     if (m) name = m[1].toLowerCase();
   }
-  const kind = String(event.kind || '').trim().toLowerCase();
-  const input = parseRawInput(event.rawInput);
 
   if (name === 'get_storage') {
     const arg = cleanArg(input.query || input.item || input.name);

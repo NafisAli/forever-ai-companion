@@ -343,6 +343,65 @@ export function isWebLookupTool(toolCall) {
 }
 
 const DANGEROUS_MCP_SUBTOOL_RE = /browser|execute_url|command|bash|shell|terminal|read_file|write_file|edit_file|delete|patch|grep|glob|find|list_dir|subagent|skill|notebook|computer_use/i;
+const DANGEROUS_MCP_TITLE_RE = /\b(?:open\s+browser|browser\s+subagent|execute_url|run\s+command|bash|shell|terminal|read\s+file|write\s+file|edit\s+file|delete\s+file|grep|files?\s+named|list\s+dir|subagent|notebook)\b/i;
+const SESSION_HASH_SUFFIX_RE = /^[0-9a-f]{8}$/;
+
+function matchesAllowedMcpServer(serverName, expectedServer) {
+  if (!serverName || !expectedServer) return false;
+  if (serverName === expectedServer) return true;
+  if (serverName.startsWith(`${expectedServer}_`)) {
+    return SESSION_HASH_SUFFIX_RE.test(serverName.slice(expectedServer.length + 1));
+  }
+  return false;
+}
+
+// Extracts normalized { fullName, serverName, toolName } from an ACP toolCall,
+// supporting direct MCP tool names (`mcp__srv__tool`, `srv/tool`, `srv:tool`)
+// as well as Antigravity's lazy `call_mcp_tool` wrapper (`rawInput.ServerName`/`ToolName`).
+export function extractMcpToolCall(toolCall) {
+  if (!toolCall || typeof toolCall !== 'object') return { fullName: '', serverName: '', toolName: '' };
+  const rawInput = toolCall.rawInput && typeof toolCall.rawInput === 'object' && !Array.isArray(toolCall.rawInput)
+    ? toolCall.rawInput
+    : null;
+  const fullName = String(toolCall.name || toolCall.toolName || '').trim().toLowerCase();
+  const explicitServer = String(
+    toolCall.serverName || toolCall.server || toolCall._meta?.mcpServer
+    || rawInput?.ServerName || rawInput?.serverName || rawInput?.server || '',
+  ).trim().toLowerCase();
+
+  if (!fullName || fullName === 'call_mcp_tool') {
+    const wrappedTool = String(rawInput?.ToolName || rawInput?.toolName || rawInput?.tool || '').trim().toLowerCase();
+    if (explicitServer || wrappedTool) {
+      return {
+        fullName: explicitServer && wrappedTool ? `${explicitServer}/${wrappedTool}` : wrappedTool,
+        serverName: explicitServer,
+        toolName: wrappedTool,
+      };
+    }
+    const kind = typeof toolCall.kind === 'string' ? toolCall.kind.trim().toLowerCase() : '';
+    const title = String(toolCall.title || '').trim();
+    if ((!kind || kind === 'other') && title) {
+      const m = /\b([a-z0-9][a-z0-9_.-]{2,})[/:]([a-z0-9][a-z0-9_.-]*)\b/i.exec(title);
+      if (m) {
+        const srv = m[1].toLowerCase();
+        const tl = m[2].toLowerCase();
+        return { fullName: `${srv}/${tl}`, serverName: srv, toolName: tl };
+      }
+    }
+    return { fullName: '', serverName: explicitServer, toolName: '' };
+  }
+
+  // Parse `server/tool` or `server:tool` or `mcp__server__tool`.
+  const slashOrColon = /^([a-z0-9][a-z0-9_.-]*)[/:]([a-z0-9][a-z0-9_.-]*)$/.exec(fullName);
+  if (slashOrColon) {
+    return { fullName, serverName: slashOrColon[1], toolName: slashOrColon[2] };
+  }
+  const doubleUnder = /^mcp__([a-z0-9][a-z0-9_.-]*?)__([a-z0-9][a-z0-9_.-]*)$/.exec(fullName);
+  if (doubleUnder) {
+    return { fullName, serverName: doubleUnder[1], toolName: doubleUnder[2] };
+  }
+  return { fullName, serverName: explicitServer, toolName: fullName };
+}
 
 // Fail-closed allowlist check for explicit companion MCP tools (e.g. Track 3 WoW MCP).
 export function isAllowedMcpTool(toolCall, allowedMcpTools) {
@@ -350,12 +409,12 @@ export function isAllowedMcpTool(toolCall, allowedMcpTools) {
   if (typeof allowedMcpTools === 'function') return Boolean(allowedMcpTools(toolCall));
   if (hasUnsafeToolSignals(toolCall)) return false;
 
-  const fullName = String(toolCall.name || toolCall.toolName || '').trim().toLowerCase();
-  if (!fullName) return false;
   const title = String(toolCall.title || '').trim();
-  if (DANGEROUS_TITLE_RE.test(title)) return false;
+  if (DANGEROUS_MCP_TITLE_RE.test(title)) return false;
 
-  const serverHint = String(toolCall.serverName || toolCall.server || toolCall._meta?.mcpServer || '').trim().toLowerCase();
+  const { fullName, serverName, toolName } = extractMcpToolCall(toolCall);
+  if (!fullName && !toolName) return false;
+
   const list = allowedMcpTools instanceof Set ? [...allowedMcpTools] : Array.isArray(allowedMcpTools) ? allowedMcpTools : [];
   for (const entry of list) {
     const allowed = String(entry || '').trim().toLowerCase();
@@ -372,9 +431,17 @@ export function isAllowedMcpTool(toolCall, allowedMcpTools) {
         if (!sub || DANGEROUS_MCP_SUBTOOL_RE.test(sub)) return false;
         return true;
       }
-      if (serverHint && !fullName.includes(':') && !fullName.startsWith('mcp__')) {
-        const serverFromPrefix = prefix.replace(/^mcp_+/, '').replace(/(?:__+|[:_/]+)$/, '');
-        if (serverHint === serverFromPrefix && !DANGEROUS_MCP_SUBTOOL_RE.test(fullName)) {
+      const serverFromPrefix = prefix.replace(/^mcp_+/, '').replace(/(?:__+|[:_/]+)$/, '');
+      if (serverFromPrefix && serverName && toolName && matchesAllowedMcpServer(serverName, serverFromPrefix)) {
+        if (!DANGEROUS_MCP_SUBTOOL_RE.test(toolName)) {
+          return true;
+        }
+      }
+      // Also handle `mcp_<server>_<8hex>_<tool>` single-underscore form.
+      if (serverFromPrefix && fullName.startsWith(`mcp_${serverFromPrefix}_`)) {
+        const rest = fullName.slice(`mcp_${serverFromPrefix}_`.length);
+        const hashMatch = /^([0-9a-f]{8})_(.+)$/.exec(rest);
+        if (hashMatch && hashMatch[2] && !DANGEROUS_MCP_SUBTOOL_RE.test(hashMatch[2])) {
           return true;
         }
       }
