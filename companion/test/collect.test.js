@@ -589,6 +589,45 @@ test('the classic auction house window is read too', () => {
   assert.deepEqual(JSON.parse(seenJson), [{ itemId: 4306, name: 'Paño de seda', quantity: 10, unit: 1200, bid: 500 }], 'cheapest per item');
 });
 
+test('modern recipe window: empty child profession info falls back to the base profession (WoW Forever 1.60.1, #45)', () => {
+  // Live 1.60.1 shapes: GetChildProfessionInfo() is a table with professionName = "",
+  // the classic GetTradeSkillLine/GetNumTradeSkills API does not exist.
+  const extra = `
+    local byLink = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(l) -- the real API also takes an item ID (reagents)
+      if type(l) == "number" then return l == 2996 and "Bolt of Linen Cloth" or nil end
+      return byLink(l)
+    end
+    local recipes = {
+      [1263080] = { recipeID = 1263080, name = "Loom", learned = false, relativeDifficulty = 0 },
+      [2385] = { recipeID = 2385, name = "Brown Linen Vest", learned = true, relativeDifficulty = 1, numAvailable = 2 },
+      [2387] = { recipeID = 2387, name = "Linen Cloak", learned = true, relativeDifficulty = 3 },
+    }
+    C_TradeSkillUI = {
+      GetChildProfessionInfo = function()
+        return { professionName = "", professionID = 0, skillLevel = 0, maxSkillLevel = 0, expansionName = "" }
+      end,
+      GetBaseProfessionInfo = function()
+        return { professionName = "Tailoring", professionID = 197, skillLevel = 15, maxSkillLevel = 75, expansionName = "Unknown" }
+      end,
+      GetAllRecipeIDs = function() return { 1263080, 2385, 2387 } end,
+      GetRecipeInfo = function(id) return recipes[id] end,
+      GetRecipeSchematic = function(id)
+        return { reagentSlotSchematics = { { quantityRequired = 3, reagents = { { itemID = 2996 } } } } }
+      end,
+    }
+  `;
+  const json = runLua('RESULT = ns.Json.Encode(ns.Collect:Recipes())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  const out = JSON.parse(json);
+  assert.equal(out.profession, 'Tailoring');
+  assert.equal(out.rank, 15);
+  assert.equal(out.max, 75);
+  assert.deepEqual(out.recipes, [
+    { name: 'Brown Linen Vest', difficulty: 'yellow', canMake: 2, reagents: '3x Bolt of Linen Cloth' },
+    { name: 'Linen Cloak', difficulty: 'grey' },
+  ], 'only learned recipes; no reagents for grey');
+});
+
 test('recipes of the open profession window, with skill-up color and reagents', () => {
   const extra = `
     GetTradeSkillLine = function() return "Herrería", 75, 150 end

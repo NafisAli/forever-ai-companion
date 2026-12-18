@@ -1719,11 +1719,23 @@ end
 
 -- Modern window (C_TradeSkillUI).
 local MODERN_DIFFICULTY = { [0] = "orange", "yellow", "green", "grey" }
+-- The first of child/base profession info that names a profession. WoW Forever
+-- 1.60.1 returns a child info table with professionName = "" (#45).
+local function openProfessionInfo(T)
+  for _, get in ipairs({ T.GetChildProfessionInfo, T.GetBaseProfessionInfo }) do
+    local info = get and get()
+    if info then
+      for _, name in ipairs({ info.professionName, info.parentProfessionName }) do
+        if type(name) == "string" and name ~= "" then return info, name end
+      end
+    end
+  end
+end
+
 local function modernRecipes()
   local T = C_TradeSkillUI
-  local info = (T.GetChildProfessionInfo and T.GetChildProfessionInfo()) or (T.GetBaseProfessionInfo and T.GetBaseProfessionInfo())
-  local profession = info and (info.professionName or info.parentProfessionName)
-  if not profession or profession == "" then return nil end
+  local info, profession = openProfessionInfo(T)
+  if not profession then return nil end
   local list = {}
   for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
     local r = T.GetRecipeInfo(id)
