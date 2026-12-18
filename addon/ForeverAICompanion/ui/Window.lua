@@ -1020,9 +1020,15 @@ function Window:LayoutHUD()
   f.hudCue:SetPoint("TOPLEFT", f, "TOPLEFT", left + 16, top)
   f.hudCue:SetPoint("TOPRIGHT", f, "TOPRIGHT", daylight and -60 or -92, top)
 
+  -- SetMaxLines(2) caps the drawn lines but not the FontString's height on
+  -- 1.60.1 (a long reply measured 200 px), and the default vertical centring
+  -- then drew the two lines below the HUD: give it a fixed 2-line box, top-aligned.
   f.hudLine:ClearAllPoints()
   f.hudLine:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 18)
   f.hudLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 18)
+  if f.hudLine.SetJustifyV then f.hudLine:SetJustifyV("TOP") end
+  local _, lineSize = f.hudLine:GetFont()
+  f.hudLine:SetHeight(math.ceil((tonumber(lineSize) or 13) * 2.5))
 
   f.expandBtn:ClearAllPoints()
   if daylight then

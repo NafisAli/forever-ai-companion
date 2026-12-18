@@ -116,6 +116,7 @@ const LUA_PRELUDE = `
       SetText = function(self, txt) self.textValue = txt end,
       GetText = function(self) return self.textValue or "" end,
       SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
+      SetJustifyV = function(self, v) self.justifyV = v end,
       SetColorTexture = function(self, r, g, b, a) self.color = { r, g, b, a } end,
       SetVertexColor = function(self, r, g, b, a) self.vertexColor = { r, g, b, a } end,
       SetTexture = function(self, tex) self.texture = tex end,
@@ -593,6 +594,31 @@ test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset
     RESULT = table.concat({ clamped, minOk, keptDrag, bounds, saved, reset }, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(out, 'true|true|true|true|800x600|720x500:720x500');
+});
+
+test('Window.lua Compact HUD reply line is a fixed 2-line, top-aligned box inside the HUD (#45)', () => {
+  // Live 1.60.1: SetMaxLines(2) caps the drawn lines but not the FontString's height
+  // (200 px for a long reply), and the default vertical centring drew the 2 lines
+  // below the 118 px HUD.
+  const out = runLua(DUI_WINDOW_MOCK + `
+    ns.db = { ui = { theme = "auto" }, prefs = {} }
+    ns.Personas:Set("rizzik")
+    ns.Chats:Init()
+    local chat = ns.Chats:Current()
+    ns.Chats:AddMessage(chat, { id = "r1", question = "Plan?", t = 1700000000, status = "done",
+      answer = string.rep("A long leveling plan line that wraps many times. ", 20) })
+    ns.Window:Show()
+    ns.Window:Collapse()
+    local f = ns.Window.frame
+    local l = f.hudLine
+    local _, size = l:GetFont()
+    local h = l.h or 0
+    local fitsTwoLines = h >= size * 2 and h <= size * 3
+    local _, _, _, _, topY = l:GetPoint(1)
+    local insideHud = (-topY + h) <= f:GetHeight() - 34   -- above the 24 px composer + 10 px inset
+    RESULT = tostring(l.justifyV) .. "|" .. tostring(fitsTwoLines) .. "|" .. tostring(insideHud)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'TOP|true|true');
 });
 
 test('Window.lua context pills on DaylightUI chips: label sits right of the icon and the pill leaves room for both (#45)', () => {
