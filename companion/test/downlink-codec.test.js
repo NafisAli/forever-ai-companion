@@ -1044,6 +1044,79 @@ test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 wi
   assert.equal(out, 'ok');
 });
 
+test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) on WoW 1.60.1', () => {
+  const [frame] = encodeFrames(FRAME_TYPE.CONTROL, { kind: 'status', gen: 1, ts: 1700000000, state: 'ready' }, { messageId: 8 });
+
+  const out = runLua(`
+    ${LUA_HELPERS}
+    local ADV = {}
+    for cp, aw in ADVANCES:gmatch("(%d+)=(%d+)") do ADV[tonumber(cp)] = tonumber(aw) end
+    local A_AW = ADV[${CP_SENTINEL_A}] or 1024
+    local PHYS_PER_EM = 120
+
+    CreateFont = function(name)
+      local fo = { _name = name, _font = nil, _size = nil }
+      if _G and name then _G[name] = fo end
+      function fo:SetFont(path, size)
+        -- WoW 1.60.1 SimpleFont:SetFont returns nil (void) even on success;
+        -- on a 0-byte stub it leaves _font unchanged (nil or previous valid path).
+        if not path:find("empty") then
+          self._font = path
+          self._size = size
+        end
+        return nil
+      end
+      function fo:GetFont() return self._font, self._size end
+      return fo
+    end
+
+    WorldFrame = {}
+    CreateFrame = function()
+      local f = {}
+      function f:SetIgnoreParentScale() end
+      function f:SetAlpha() end
+      function f:SetSize() end
+      function f:SetPoint() end
+      function f:EnableMouse() end
+      function f:Show() end
+      function f:SetScript() end
+      function f:CreateFontString()
+        local fs = { _font = nil, _size = nil, _text = "" }
+        function fs:SetPoint() end
+        function fs:ClearAllPoints() end
+        function fs:Show() end
+        function fs:Hide() end
+        function fs:SetWordWrap() end
+        function fs:SetNonSpaceWrap() end
+        function fs:SetFontObject(fo)
+          if fo then self._font, self._size = fo:GetFont() end
+        end
+        function fs:GetFont() return self._font, self._size end
+        return fs
+      end
+      return f
+    end
+
+    -- 1) Sentinel probe succeeds even when Font:SetFont returns nil
+    ns.db = {}
+    assert(ns.Live:ProbeSentinel(0) == true, "sentinel must succeed when Font:SetFont returns nil")
+    assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == true)
+
+    -- 2) Subsequent 0-byte slot probe must still return nil (retains previous sentinel path != targetPath)
+    local fsEmpty = ns.DownlinkCodec:TryLoadFont("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\empty.ttf")
+    assert(fsEmpty == nil, "0-byte stub must fail when Font:SetFont leaves previous path")
+    assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == false)
+
+    -- 3) Next valid slot succeeds
+    local fsValid = ns.DownlinkCodec:TryLoadFont("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\0001.ttf")
+    assert(fsValid ~= nil, "valid slot must succeed when Font:SetFont returns nil")
+
+    RESULT = "ok"
+  `, { ADVANCES: serializeAdvances(frame.ttf) }, ['Json.lua', 'Uplink.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua']);
+
+  assert.equal(out, 'ok');
+});
+
 test('DownlinkCodec:TryLoadFont SetFont fallback defers Hide/ClearAllPoints of failed probes to the next poll', () => {
   const [frame] = encodeFrames(FRAME_TYPE.CONTROL, { kind: 'status', gen: 1, ts: 1700000000, state: 'ready' }, { messageId: 6 });
 

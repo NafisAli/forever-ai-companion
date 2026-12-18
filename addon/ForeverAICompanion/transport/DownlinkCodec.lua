@@ -347,14 +347,30 @@ function DownlinkCodec:TryLoadFont(fontPath)
   local targetPath = normalizePath(fontPath)
   local probeFont = self:EnsureProbeFont()
   if probeFont and probeFont.SetFont and fs.SetFontObject then
+    -- In WoW 1.60.1, Font:SetFont() on a CreateFont() object may return nil (void)
+    -- on success rather than true; verify actual load via GetFont() == targetPath
+    -- (a failed 0-byte probe leaves probeFont on nil or the previous slot's path).
     local okSet, retSet = pcall(probeFont.SetFont, probeFont, fontPath, self.FONT_SIZE, "")
-    if okSet and retSet ~= false and retSet ~= nil then
+    local okGet, gotPath = false, nil
+    if okSet and retSet ~= false then
       pcall(fs.SetFontObject, fs, probeFont)
-      local okGet, gotPath = pcall(fs.GetFont, fs)
+      okGet, gotPath = pcall(fs.GetFont, fs)
+      if (not okGet or type(gotPath) ~= "string" or gotPath == "") and probeFont.GetFont then
+        okGet, gotPath = pcall(probeFont.GetFont, probeFont)
+      end
       if okGet and type(gotPath) == "string" and normalizePath(gotPath) == targetPath then
+        self.lastProbeDiag = { mode = "createFont", ok = true, okSet = okSet, retSet = retSet, gotPath = gotPath }
         return fs
       end
     end
+    self.lastProbeDiag = {
+      mode = "createFont",
+      ok = false,
+      okSet = okSet,
+      retSet = retSet,
+      gotPath = gotPath,
+      targetPath = targetPath,
+    }
     self:ReleaseFontString(fs)
     return nil
   end
