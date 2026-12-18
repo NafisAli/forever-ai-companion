@@ -22,6 +22,33 @@ const EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
 
 export const acpSessionsFile = () => path.join(env.dataDir, 'acp-sessions.json');
 
+// Denied tool permissions, one JSON line each, so a live refusal can be traced
+// to the exact toolCall shape the agent sent (#45). Best-effort, capped at ~256 KB.
+const PERMISSION_DENIALS_FILE = 'acp-permission-denials.log';
+function decidePermission(params, toolCall, policy) {
+  const response = acpPermissionResponse({ ...params, toolCall }, policy);
+  try {
+    const optionId = response?.outcome?.optionId;
+    const option = (params?.options || []).find((o) => o?.optionId === optionId);
+    if (option && !/^reject/i.test(String(option.kind || ''))) return response;
+    if (process.env.NODE_TEST_CONTEXT) return response; // keep `node --test` out of the real data dir
+    const clip = (v) => (typeof v === 'string' && v.length > 300 ? `${v.slice(0, 300)}…` : v);
+    const rawInput = toolCall?.rawInput && typeof toolCall.rawInput === 'object'
+      ? Object.fromEntries(Object.entries(toolCall.rawInput).map(([k, v]) => [k, clip(typeof v === 'string' ? v : JSON.stringify(v))]))
+      : toolCall?.rawInput ?? null;
+    const file = path.join(env.dataDir, PERMISSION_DENIALS_FILE);
+    if (fs.existsSync(file) && fs.statSync(file).size > 256_000) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, `${JSON.stringify({
+      at: new Date().toISOString(),
+      sessionId: params?.sessionId || null,
+      toolCall: { toolCallId: toolCall?.toolCallId, name: toolCall?.name, title: clip(toolCall?.title), kind: toolCall?.kind, rawInput },
+      options: (params?.options || []).map((o) => o?.kind || o?.optionId),
+      outcome: response?.outcome || null,
+    })}\n`);
+  } catch { /* diagnostics only */ }
+  return response;
+}
+
 // Detects ACP generation via `"info" in response` (never `protocolVersion`:
 // some v1 servers such as `agy` may report `protocolVersion: 2` while using
 // v1 `agentInfo` / `agentCapabilities`).
@@ -575,10 +602,7 @@ async function runEphemeralPrompt(opts) {
           const tcId = params?.toolCall?.toolCallId;
           const prev = tcId ? turnState.toolCalls.get(tcId) : null;
           const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
-          return acpPermissionResponse(
-            { ...params, toolCall: mergedToolCall },
-            { allowWeb: webSearch, allowTool, allowedMcpTools },
-          );
+          return decidePermission(params, mergedToolCall, { allowWeb: webSearch, allowTool, allowedMcpTools });
         } finally {
           inPermission = Math.max(0, inPermission - 1);
           armInactivity();
@@ -939,14 +963,11 @@ export function createAcpEngine({
             const tcId = params?.toolCall?.toolCallId;
             const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
             const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
-            return acpPermissionResponse(
-              { ...params, toolCall: mergedToolCall },
-              {
-                allowWeb: Boolean(turn?.webSearch),
-                allowTool: turn?.allowTool || null,
-                allowedMcpTools: turn?.allowedMcpTools || null,
-              },
-            );
+            return decidePermission(params, mergedToolCall, {
+              allowWeb: Boolean(turn?.webSearch),
+              allowTool: turn?.allowTool || null,
+              allowedMcpTools: turn?.allowedMcpTools || null,
+            });
           } finally {
             turn?.resumeInactivity?.();
           }
