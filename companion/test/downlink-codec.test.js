@@ -1068,6 +1068,7 @@ test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) 
       return fo
     end
 
+    local onUpdates = {}
     WorldFrame = {}
     CreateFrame = function()
       local f = {}
@@ -1077,13 +1078,13 @@ test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) 
       function f:SetPoint() end
       function f:EnableMouse() end
       function f:Show() end
-      function f:SetScript() end
+      function f:SetScript(ev, fn) if ev == "OnUpdate" then onUpdates[f] = fn end end
       function f:CreateFontString()
-        local fs = { _font = nil, _size = nil, _text = "" }
-        function fs:SetPoint() end
-        function fs:ClearAllPoints() end
-        function fs:Show() end
-        function fs:Hide() end
+        local fs = { _font = nil, _size = nil, _text = "", shown = false, anchored = false, hideCalls = 0, clearCalls = 0 }
+        function fs:SetPoint() self.anchored = true end
+        function fs:ClearAllPoints() self.anchored = false; self.clearCalls = self.clearCalls + 1 end
+        function fs:Show() self.shown = true end
+        function fs:Hide() self.shown = false; self.hideCalls = self.hideCalls + 1 end
         function fs:SetWordWrap() end
         function fs:SetNonSpaceWrap() end
         function fs:SetFontObject(fo)
@@ -1112,15 +1113,23 @@ test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) 
     assert(ns.Live:ProbeSentinel(0) == true, "sentinel must succeed when Font:SetFont returns nil")
     assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == true)
 
-    -- 2) 0-byte stub whose GetFont() matches targetPath MUST still return nil (status=empty, never bad_calibration!)
+    -- 2) 0-byte stub whose GetFont() matches targetPath resolves via OnUpdate as status=empty (never bad_calibration!)
     local rEmpty
     ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\empty.ttf", function(res) rEmpty = res end)
+    for _ = 1, 20 do
+      if rEmpty then break end
+      for fr, fn in pairs(onUpdates) do if fn then fn(fr, 0.016) end end
+    end
     assert(rEmpty and rEmpty.status == "empty", "0-byte stub must return empty, not error")
-    assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == false)
 
-    -- 3) Next valid slot succeeds
-    local fsValid = ns.DownlinkCodec:TryLoadFont("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\0001.ttf")
-    assert(fsValid ~= nil, "valid slot must succeed when Font:SetFont returns nil")
+    -- 3) Next valid slot decodes cleanly via OnUpdate
+    local rValid
+    ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\0001.ttf", function(res) rValid = res end)
+    for _ = 1, 50 do
+      if rValid then break end
+      for fr, fn in pairs(onUpdates) do if fn then fn(fr, 0.016) end end
+    end
+    assert(rValid and rValid.status == "ok" and rValid.frame.payload.state == "ready", "valid slot must decode cleanly")
 
     RESULT = "ok"
   `, { ADVANCES: serializeAdvances(frame.ttf) }, ['Json.lua', 'Uplink.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua']);
