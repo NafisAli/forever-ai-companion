@@ -82,8 +82,8 @@ export async function handleRequest(req, {
     (req.chat?.title ? ` · chat «${req.chat.title}»` : '');
   log(`Question from ${who}${req.assistant ? ` for ${req.assistant}` : ''}: ${req.question}`);
   if (req.context && typeof req.context === 'object') {
-    log(`Secciones enviadas: ${sentNow.filter((k) => k !== 'diagnostics').join(', ') || '(ninguna)'}` +
-      ` · sin cambios: ${Object.keys(req.same || {}).join(', ') || '(ninguna)'}`);
+    log(`Sections sent: ${sentNow.filter((k) => k !== 'diagnostics').join(', ') || '(none)'}` +
+      ` · unchanged: ${Object.keys(req.same || {}).join(', ') || '(none)'}`);
     // Why the addon could not read some sections: for the log, not for the AI.
     if (req.context.diagnostics) {
       log(`Sections with errors in the game: ${JSON.stringify(req.context.diagnostics)}`);
@@ -112,10 +112,10 @@ export async function handleRequest(req, {
     };
     const workPromise = req.probeStart && probeMonitor
       ? (probeMonitor.activate(), Promise.resolve({
-        text: runInLang(lang, () => t('probeRecording')), model: 'prueba de canales',
+        text: runInLang(lang, () => t('probeRecording')), model: 'channel probe',
       }))
       : req.probe && probeMonitor
-      ? Promise.resolve(probeReport(req.probe, probeMonitor)).then((r) => ({ ...r, model: 'prueba de canales' }))
+      ? Promise.resolve(probeReport(req.probe, probeMonitor)).then((r) => ({ ...r, model: 'channel probe' }))
       : Promise.resolve(runInLang(lang, () => askFn(
         cfg,
         typeof system === 'function' ? system(req) : system,
@@ -171,7 +171,7 @@ export async function handleRequest(req, {
     // Tokens the answer used, shown in the game under the answer.
     if (usage) answer.tokens = { i: usage.input, c: usage.cached, o: usage.output };
     const spent = usage ? `, ${usage.input + usage.output} tokens (${usage.input} read, ${usage.cached} cached, ${usage.output} written)` : '';
-    log(`Respuesta (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
+    log(`Reply (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
   } catch (e) {
     if (turnControl?.cancelled || e?.code === 'ACP_CANCELLED') {
       const summary = emitter.cancel();
@@ -417,7 +417,7 @@ export function startWatcher({
         } catch (e) {
           if (e instanceof GridUnreadableError && img.attempt >= 3) {
             doneSeqs.add(img.seq);
-            log(`Franja ilegible: ${e.message}`);
+            log(`Unreadable pixel strip: ${e.message}`);
             reportFailure(t('unreadableScreen'));
           }
           return;
@@ -466,7 +466,7 @@ export function startWatcher({
         try {
           req = readRequest(file);
         } catch (e) {
-          log(`Captura ${name}: ${e.message}`);
+          log(`Screenshot ${name}: ${e.message}`);
           seen.add(name);
           if (e instanceof GridUnreadableError) {
             fs.rmSync(file, { force: true });

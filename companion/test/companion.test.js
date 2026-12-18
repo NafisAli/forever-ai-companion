@@ -74,11 +74,15 @@ test('screenshot request -> Metric Font .ttf reply decoded by addon Lua', async 
   const req = readRequest(shot);
   assert.equal(req.question, '¿Dónde estoy?');
 
-  const answer = await handleRequest(req, { cfg, downlink, system: buildSystem('') });
+  const logs = [];
+  const answer = await handleRequest(req, { cfg, downlink, system: buildSystem(''), log: (m) => logs.push(m) });
   assert.ok(answer.ok);
   // The request came from a Spanish game client: the app answers in Spanish.
   assert.match(answer.answer, /Thoradin, Enano Paladín nivel 24/);
   assert.match(answer.answer, /Prueba de conexión OK/);
+  // ...but the companion's own log stays English whatever the player's language.
+  assert.ok(logs.includes('Sections sent: character, position · unchanged: (none)'), logs.join('\n'));
+  assert.ok(logs.some((m) => /^Reply \(.+, \d+\.\d s\):\n/.test(m)), logs.join('\n'));
 
   // The addon reported nextSlot = 2 in the same poolGen, so slot 1 stayed 0 bytes and slot 2 got the REPLY .ttf.
   assert.equal(fs.statSync(p.downlinkSlot(1)).size, 0);
