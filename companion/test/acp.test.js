@@ -218,6 +218,30 @@ test('acpPermissionResponse enforces allowWeb, extensible MCP allowlist, and fai
   assert.equal(isAllowedMcpTool(agyTitleOnly, allowedMcp), true);
   assert.equal(isWebLookupTool(agyLazyMcp), false);
 
+  // Live agy 1.6.0 permission request captured in #45: the call_mcp_tool wrapper is `kind: "execute"`.
+  const agyLiveLazyMcp = {
+    toolCallId: 'call_8804505042098912345',
+    name: 'call_mcp_tool',
+    title: 'MCP Tool get_recipes',
+    kind: 'execute',
+    rawInput: { Arguments: '{"profession":"Tailoring"}', ServerName: 'forever_ai_companion_wow', ToolName: 'get_recipes' },
+  };
+  assert.equal(isAllowedMcpTool(agyLiveLazyMcp, allowedMcp), true);
+  assert.deepEqual(
+    acpPermissionResponse({ toolCall: agyLiveLazyMcp, options: PERM_OPTIONS }, { allowedMcpTools: allowedMcp }),
+    { outcome: { outcome: 'selected', optionId: 'allow-once' } },
+  );
+  // `execute` stays fail-closed for anything that is not an allowlisted wrapped MCP tool.
+  for (const deniedExecute of [
+    { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, ServerName: 'other_mcp_server' } },
+    { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, ToolName: 'run_command' } },
+    { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, Command: 'del /s *' } },
+    { ...agyLiveLazyMcp, name: 'run_command', rawInput: { ServerName: 'forever_ai_companion_wow', ToolName: 'get_recipes' } },
+    { name: 'forever_ai_companion_wow/get_recipes', kind: 'execute' },
+  ]) {
+    assert.equal(isAllowedMcpTool(deniedExecute, allowedMcp), false, JSON.stringify(deniedExecute));
+  }
+
   // Fail-closed checks for spoofed/foreign/dangerous MCP calls through call_mcp_tool or bad suffixes.
   for (const deniedMcp of [
     { name: 'call_mcp_tool', title: 'forever_ai_companion_wow/get_abilities', rawInput: { ServerName: 'other_mcp_server', ToolName: 'get_abilities' } },

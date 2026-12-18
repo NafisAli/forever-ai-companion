@@ -407,7 +407,11 @@ export function extractMcpToolCall(toolCall) {
 export function isAllowedMcpTool(toolCall, allowedMcpTools) {
   if (!allowedMcpTools || !toolCall || typeof toolCall !== 'object') return false;
   if (typeof allowedMcpTools === 'function') return Boolean(allowedMcpTools(toolCall));
-  if (hasUnsafeToolSignals(toolCall)) return false;
+  // agy 1.6 labels its `call_mcp_tool` wrapper `kind: "execute"` (live #45 capture). Waive only
+  // that kind check; the wrapped server/tool must still match the allowlist below.
+  const isMcpWrapper = String(toolCall.name || '').trim().toLowerCase() === 'call_mcp_tool'
+    && String(toolCall.kind || '').trim().toLowerCase() === 'execute';
+  if (hasUnsafeToolSignals(isMcpWrapper ? { ...toolCall, kind: 'other' } : toolCall)) return false;
 
   const title = String(toolCall.title || '').trim();
   if (DANGEROUS_MCP_TITLE_RE.test(title)) return false;
