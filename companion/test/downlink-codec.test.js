@@ -1044,7 +1044,7 @@ test('DownlinkCodec:TryLoadFont uses one reusable CreateFont at FONT_SIZE=120 wi
   assert.equal(out, 'ok');
 });
 
-test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) on WoW 1.60.1', () => {
+test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) and 0-byte stubs reporting targetPath on WoW 1.60.1', () => {
   const [frame] = encodeFrames(FRAME_TYPE.CONTROL, { kind: 'status', gen: 1, ts: 1700000000, state: 'ready' }, { messageId: 8 });
 
   const out = runLua(`
@@ -1058,12 +1058,10 @@ test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) 
       local fo = { _name = name, _font = nil, _size = nil }
       if _G and name then _G[name] = fo end
       function fo:SetFont(path, size)
-        -- WoW 1.60.1 SimpleFont:SetFont returns nil (void) even on success;
-        -- on a 0-byte stub it leaves _font unchanged (nil or previous valid path).
-        if not path:find("empty") then
-          self._font = path
-          self._size = size
-        end
+        -- WoW 1.60.1 SimpleFont:SetFont returns nil (void) AND accepts 0-byte
+        -- stub paths into GetFont() (leaving glyphs as uniform .notdef width).
+        self._font = path
+        self._size = size
         return nil
       end
       function fo:GetFont() return self._font, self._size end
@@ -1092,6 +1090,18 @@ test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) 
           if fo then self._font, self._size = fo:GetFont() end
         end
         function fs:GetFont() return self._font, self._size end
+        function fs:SetText(t) self._text = t end
+        function fs:GetUnboundedStringWidth()
+          -- 0-byte stubs measure every codepoint identically (.notdef fallback)
+          if self._font and self._font:find("empty") then
+            return 42
+          end
+          local cp = decodeUtf8First(self._text)
+          local aw = ADV[cp]
+          if not aw then return 0 end
+          local qPx = math.floor(((aw + A_AW) * PHYS_PER_EM / ${UNITS_PER_EM}) + 0.5)
+          return qPx * (128 / PHYS_PER_EM)
+        end
         return fs
       end
       return f
@@ -1102,9 +1112,10 @@ test('DownlinkCodec:TryLoadFont handles CreateFont:SetFont returning nil (void) 
     assert(ns.Live:ProbeSentinel(0) == true, "sentinel must succeed when Font:SetFont returns nil")
     assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == true)
 
-    -- 2) Subsequent 0-byte slot probe must still return nil (retains previous sentinel path != targetPath)
-    local fsEmpty = ns.DownlinkCodec:TryLoadFont("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\empty.ttf")
-    assert(fsEmpty == nil, "0-byte stub must fail when Font:SetFont leaves previous path")
+    -- 2) 0-byte stub whose GetFont() matches targetPath MUST still return nil (status=empty, never bad_calibration!)
+    local rEmpty
+    ns.DownlinkCodec:ReadSlotAsync("Interface\\\\AddOns\\\\ForeverAICompanionNext\\\\slots\\\\0\\\\empty.ttf", function(res) rEmpty = res end)
+    assert(rEmpty and rEmpty.status == "empty", "0-byte stub must return empty, not error")
     assert(ns.DownlinkCodec.lastProbeDiag and ns.DownlinkCodec.lastProbeDiag.ok == false)
 
     -- 3) Next valid slot succeeds

@@ -324,6 +324,32 @@ function DownlinkCodec:EnsureProbeFont()
   return nil
 end
 
+local function makeMeasurePair(fs)
+  local utf8char = DownlinkCodec.Utf8Char
+  return function(cp)
+    fs:SetText(utf8char(cp) .. "A")
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return w or 0
+  end
+end
+
+-- Verifies that the loaded font actually contains our Metric Font calibration
+-- glyphs (U+E005 -> 256 FUnits, U+E006 -> 16576 FUnits). On WoW 1.60.1,
+-- CreateFont():SetFont() accepts 0-byte stubs into GetFont() without error,
+-- so checking calibration distinguishes an unwritten 0-byte stub (where both
+-- codepoints measure identically as .notdef) from a real Metric Font slot.
+local function hasValidCalibration(fs)
+  if not (fs and fs.SetText and (fs.GetUnboundedStringWidth or fs.GetStringWidth)) then
+    return true
+  end
+  local measure = makeMeasurePair(fs)
+  local w0 = measure(CP_CAL_0)
+  local w255 = measure(CP_CAL_255)
+  if type(w0) ~= "number" or type(w255) ~= "number" then return false end
+  local stepPx = (w255 - w0) / 255
+  return stepPx == stepPx and w255 > w0 and stepPx > 0.1
+end
+
 -- Creates a fresh FontString and attempts to load `fontPath` at size 120.
 -- Uses one reusable CreateFont object + fresh FontString:SetFontObject() when
 -- available (synchronous 1-call cold load + immediate Hide/ClearAllPoints when
@@ -348,8 +374,9 @@ function DownlinkCodec:TryLoadFont(fontPath)
   local probeFont = self:EnsureProbeFont()
   if probeFont and probeFont.SetFont and fs.SetFontObject then
     -- In WoW 1.60.1, Font:SetFont() on a CreateFont() object may return nil (void)
-    -- on success rather than true; verify actual load via GetFont() == targetPath
-    -- (a failed 0-byte probe leaves probeFont on nil or the previous slot's path).
+    -- and may still report a 0-byte stub's path via GetFont(). Verify both
+    -- GetFont() == targetPath AND real calibration glyphs before treating the
+    -- slot as loaded.
     local okSet, retSet = pcall(probeFont.SetFont, probeFont, fontPath, self.FONT_SIZE, "")
     local okGet, gotPath = false, nil
     if okSet and retSet ~= false then
@@ -358,7 +385,9 @@ function DownlinkCodec:TryLoadFont(fontPath)
       if (not okGet or type(gotPath) ~= "string" or gotPath == "") and probeFont.GetFont then
         okGet, gotPath = pcall(probeFont.GetFont, probeFont)
       end
-      if okGet and type(gotPath) == "string" and normalizePath(gotPath) == targetPath then
+      if okGet and type(gotPath) == "string" and normalizePath(gotPath) == targetPath
+        and hasValidCalibration(fs)
+      then
         self.lastProbeDiag = { mode = "createFont", ok = true, okSet = okSet, retSet = retSet, gotPath = gotPath }
         return fs
       end
@@ -380,6 +409,7 @@ function DownlinkCodec:TryLoadFont(fontPath)
   if okSet and retSet ~= false and retSet ~= nil
     and okGet and type(gotPath) == "string"
     and normalizePath(gotPath) == targetPath
+    and hasValidCalibration(fs)
   then
     return fs
   end
@@ -388,15 +418,6 @@ function DownlinkCodec:TryLoadFont(fontPath)
   -- SetFont(), or WoW 1.60.1 cancels the queued async cold-font load.
   self.deferredHideFs = fs
   return nil
-end
-
-local function makeMeasurePair(fs)
-  local utf8char = DownlinkCodec.Utf8Char
-  return function(cp)
-    fs:SetText(utf8char(cp) .. "A")
-    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
-    return w or 0
-  end
 end
 
 -- Reads and verifies a Metric Font slot asynchronously under Core's 4 ms/frame budget.
