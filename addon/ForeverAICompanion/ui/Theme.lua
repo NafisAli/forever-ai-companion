@@ -820,11 +820,22 @@ function Theme:CreateStatusBar(parent)
   return bar
 end
 
+-- DaylightUI's grip drags itself (start size + mouse travel, clamped to the
+-- screen, top-left pinned; not StartSizing, which can jump to a huge size on
+-- WoW Forever 1.60.1). It is marked `managed`: the owner must not replace its
+-- mouse scripts, and gets the result through frame.OnGripResized(w, h) and
+-- frame.OnGripReset() (right-click).
+Theme.GRIP_MIN_W, Theme.GRIP_MIN_H = 580, 420
 function Theme:CreateGrip(frame)
   if not self.initialized then self:Init() end
   if self.mode == "daylight" then
-    local g = self:CallAPI("Grip", frame, { minW = 580, minH = 420 })
+    local g = self:CallAPI("Grip", frame, {
+      min = { self.GRIP_MIN_W, self.GRIP_MIN_H },
+      set = function(w, h) if frame.OnGripResized then frame.OnGripResized(w, h) end end,
+      reset = function() if frame.OnGripReset then frame.OnGripReset() end end,
+    })
     if g then
+      g.managed = true
       self.used.grip = "DaylightUI.API.Grip"
       return g
     end

@@ -487,8 +487,22 @@ function Window:Build()
   T:RefreshTokens()
   T:OnRefresh(function() Window:RepaintTheme() end)
 
+  -- Never taller or wider than the screen: an old StartSizing jump could have
+  -- saved a size whose grip ends up off-screen and unreachable.
+  local function maxSize(frame)
+    local k = (UIParent:GetEffectiveScale() or 1) / ((frame and frame:GetEffectiveScale()) or 1)
+    if k <= 0 then k = 1 end
+    return math.max(MIN_W, floor((UIParent:GetWidth() or 1920) * k)), math.max(MIN_H, floor((UIParent:GetHeight() or 1080) * k))
+  end
+  local function clampSize(frame, w, h)
+    local maxW, maxH = maxSize(frame)
+    return math.max(MIN_W, math.min(maxW, floor(tonumber(w) or DEFAULTS.width))),
+      math.max(MIN_H, math.min(maxH, floor(tonumber(h) or DEFAULTS.height)))
+  end
+
   local f = T:CreateWindowShell("ForeverAICompanionFrame", s.width, s.height, function() Window:Hide() end)
   self.frame = f
+  s.width, s.height = clampSize(f, s.width, s.height)
   f:SetSize(s.width, s.height)
   if s.point then
     f:SetPoint(s.point, UIParent, s.relPoint or s.point, s.x or 0, s.y or 0)
@@ -500,7 +514,15 @@ function Window:Build()
   f:SetClampedToScreen(true)
   f:SetMovable(true)
   f:SetResizable(true)
-  if f.SetResizeBounds then f:SetResizeBounds(MIN_W, MIN_H) elseif f.SetMinResize then f:SetMinResize(MIN_W, MIN_H) end
+  do
+    local maxW, maxH = maxSize(f)
+    if f.SetResizeBounds then
+      f:SetResizeBounds(MIN_W, MIN_H, maxW, maxH)
+    else
+      if f.SetMinResize then f:SetMinResize(MIN_W, MIN_H) end
+      if f.SetMaxResize then f:SetMaxResize(maxW, maxH) end
+    end
+  end
   f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
   f:Hide()
@@ -519,7 +541,24 @@ function Window:Build()
     saveFullPosition()
   end)
 
-  if type(f.grip) == "table" then
+  -- DaylightUI's managed grip does its own drag and reports back here.
+  function f.OnGripResized(w, h)
+    if Window.collapsed then return end
+    f:SetSize(clampSize(f, w, h))
+    saveFullPosition()
+    Window:Refresh()
+  end
+  -- Right-click on the DaylightUI grip: default size, centered.
+  function f.OnGripReset()
+    if Window.collapsed then return end
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", 0, 20)
+    f:SetSize(clampSize(f, DEFAULTS.width, DEFAULTS.height))
+    saveFullPosition()
+    Window:Refresh()
+  end
+
+  if type(f.grip) == "table" and not f.grip.managed then
     f.grip:SetScript("OnMouseDown", function()
       if not Window.collapsed then f:StartSizing("BOTTOMRIGHT") end
     end)

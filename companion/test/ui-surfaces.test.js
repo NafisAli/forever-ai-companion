@@ -515,6 +515,73 @@ test('Button.lua exposes b.icon/border/background, clips badge inside 24x24 draw
   assert.equal(out, 'true|15x15|12x12|true:false:true:0,0|companion|true');
 });
 
+test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset, and oversized saved sizes clamp to the screen (#45)', () => {
+  const out = runLua(`
+    MenuUtil = { CreateContextMenu = function() end }
+    local origCreateFrame = CreateFrame
+    CreateFrame = function(...)
+      local fr = origCreateFrame(...)
+      if fr.name == "ForeverAICompanionFrame" then
+        fr.SetResizeBounds = function(_, ...) RESIZE_BOUNDS = { ... } end
+      end
+      return fr
+    end
+    local me = {
+      OwnFonts = function() end, RegisterPlugin = function() end,
+      RegisterMover = function() return true end, AddDataText = function() return true end, On = function() end,
+    }
+    DaylightUI = {
+      API = {
+        major = 1, minor = 2, LINE = 2,
+        For = function() return me end,
+        Colors = function() return { TEXT = { 0.9, 0.9, 0.9 }, LABEL = { 0.7, 0.7, 0.7 }, VALUE = { 1, 1, 1 } } end,
+        Accent = function() return 0.9, 0.7, 0.2 end,
+        CardColors = function() return { card = { 0.1, 0.1, 0.1, 1 }, cardEdge = { 0.2, 0.2, 0.2, 1 } } end,
+        MotionOn = function() return true end,
+        Skin = function(f) f.skinned = true end,
+        PaintAccent = function() end,
+        Text = function(p) return p:CreateFontString() end,
+        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b:SetText(lbl); return b end,
+        Close = function(p, fn) local b = CreateFrame("Button", nil, p); if fn then b:SetScript("OnClick", fn) end return b end,
+        Menu = function() end,
+        Rule = function(p) return p:CreateTexture() end,
+        Font = function() return "Fonts\\\\Custom.ttf" end,
+        -- Records opts and installs its own drag handlers, like DaylightUI's Win.Grip.
+        Grip = function(p, opts)
+          GRIP_OPTS = opts
+          local g = CreateFrame("Button", nil, p)
+          DUI_DOWN, DUI_UP = function() end, function() end
+          g:SetScript("OnMouseDown", DUI_DOWN)
+          g:SetScript("OnMouseUp", DUI_UP)
+          return g
+        end,
+        Chip = function(p, lbl) local c = CreateFrame("Button", nil, p); c.text = p:CreateFontString(); c.text:SetText(lbl); return c end,
+        ProgressBar = function(p) return CreateFrame("StatusBar", nil, p) end,
+        BarAccent = function() end,
+      },
+    }
+    -- A size saved by the old StartSizing jump: far larger than the 1280x720 screen.
+    ns.db = { ui = { theme = "auto", width = 5000, height = 3000 }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local f = ns.Window.frame
+    local s = ns.db.ui
+    local clamped = tostring(f:GetWidth() <= 1280 and f:GetHeight() <= 720 and s.width <= 1280 and s.height <= 720)
+    local minOk = tostring(type(GRIP_OPTS) == "table" and type(GRIP_OPTS.min) == "table"
+      and GRIP_OPTS.min[1] == 580 and GRIP_OPTS.min[2] == 420)
+    local keptDrag = tostring(f.grip:GetScript("OnMouseDown") == DUI_DOWN and f.grip:GetScript("OnMouseUp") == DUI_UP)
+    local bounds = tostring(RESIZE_BOUNDS and RESIZE_BOUNDS[1] == 580 and RESIZE_BOUNDS[2] == 420
+      and RESIZE_BOUNDS[3] and RESIZE_BOUNDS[3] <= 1280 and RESIZE_BOUNDS[4] and RESIZE_BOUNDS[4] <= 720)
+    GRIP_OPTS.set(800, 600)
+    local saved = s.width .. "x" .. s.height
+    GRIP_OPTS.reset()
+    local reset = s.width .. "x" .. s.height .. ":" .. f:GetWidth() .. "x" .. f:GetHeight()
+    RESULT = table.concat({ clamped, minOk, keptDrag, bounds, saved, reset }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'true|true|true|true|800x600|720x500:720x500');
+});
+
 test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, Tinker menu, RichText hook, and live turn UX', () => {
   const out = runLua(`
     MENU_OWNER = nil
