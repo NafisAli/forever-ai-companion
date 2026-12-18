@@ -729,9 +729,7 @@ function Window:Build()
   statusBanner.dot = bDot
   local bReload = T:CreateButton(statusBanner, L.THEME_RELOAD_BTN, 86, 20, true)
   bReload:SetPoint("RIGHT", -6, 0)
-  bReload:SetScript("OnClick", function()
-    if ReloadUI then ReloadUI() end
-  end)
+  T:WireReload(bReload, statusBanner)
   bReload:Hide()
   statusBanner.reloadBtn = bReload
   local bText = T:CreateText(statusBanner, "small", T.tokens.text)

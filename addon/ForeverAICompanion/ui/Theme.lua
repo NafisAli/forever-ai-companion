@@ -333,7 +333,92 @@ function Theme:ModeLabel(mode)
   return L.THEME_AUTO
 end
 
--- Hardware-event ReloadUI prompt (ReloadUI is blocked inside C_Timer.After on 1.60.1).
+-- Reload buttons. WoW Forever 1.60.1 refuses ReloadUI() from addon code, even
+-- straight inside a click ("Interface action failed because of an AddOn", #45);
+-- a click on a secure macro button running /reload is allowed (as DaylightUI's
+-- installer does). One shared, invisible SecureActionButton is laid over the
+-- reload button that is showing, out of combat only. It is parented to UIParent
+-- and un-anchored when combat starts, so none of our frames become protected
+-- (the window must stay free to collapse in combat). Without it (combat, or no
+-- secure template) the visible button's own click just says to type /reload.
+local reloadOverlay, reloadWanted
+
+local function reloadOverlayFrame()
+  if reloadOverlay then return reloadOverlay end
+  if InCombatLockdown and InCombatLockdown() then return nil end
+  local ok, b = pcall(CreateFrame, "Button", "ForeverAICompanionSecureReload", UIParent, "SecureActionButtonTemplate")
+  if not ok or type(b) ~= "table" then return nil end
+  b:SetAttribute("type", "macro")
+  b:SetAttribute("macrotext", "/reload")
+  if b.RegisterForClicks then b:RegisterForClicks("AnyUp", "AnyDown") end
+  -- Draws nothing: the button under it shows through and gets its hover.
+  local function pass(script)
+    return function(self)
+      local over = self.over
+      local fn = over and over.GetScript and over:GetScript(script)
+      if fn then pcall(fn, over) end
+    end
+  end
+  b:SetScript("OnEnter", pass("OnEnter"))
+  b:SetScript("OnLeave", pass("OnLeave"))
+  b:Hide()
+  local ev = CreateFrame("Frame")
+  ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+  ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+  ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+      -- Still allowed in this event: drop the overlay before the lockdown starts.
+      b:Hide()
+      b:ClearAllPoints()
+      b.over = nil
+    elseif reloadWanted and reloadWanted:IsVisible() then
+      Theme:PlaceReload(reloadWanted)
+    end
+  end)
+  reloadOverlay = b
+  return b
+end
+
+function Theme:PlaceReload(btn)
+  reloadWanted = btn
+  local o = reloadOverlayFrame()
+  if not o or (InCombatLockdown and InCombatLockdown()) then return false end
+  o.over = btn
+  o:ClearAllPoints()
+  o:SetAllPoints(btn)
+  if o.SetFrameStrata and btn.GetFrameStrata then o:SetFrameStrata(btn:GetFrameStrata()) end
+  if o.SetFrameLevel and btn.GetFrameLevel then o:SetFrameLevel((btn:GetFrameLevel() or 1) + 10) end
+  o:Show()
+  return true
+end
+
+function Theme:ReleaseReload(btn)
+  if reloadWanted == btn then reloadWanted = nil end
+  local o = reloadOverlay
+  if not o or o.over ~= btn or (InCombatLockdown and InCombatLockdown()) then return end
+  o:Hide()
+  o:ClearAllPoints()
+  o.over = nil
+end
+
+-- Makes `btn` a reload button. `container`: a frame whose showing/hiding
+-- should place/release it too (OnShow/OnHide of a child can't be relied on).
+function Theme:WireReload(btn, container)
+  btn:SetScript("OnClick", function()
+    local fight = InCombatLockdown and InCombatLockdown()
+    if print then print("|cffffd100Forever AI Companion:|r " .. (fight and L.THEME_RELOAD_COMBAT or L.THEME_RELOAD_TYPE)) end
+  end)
+  local function place() if btn:IsVisible() then Theme:PlaceReload(btn) end end
+  local function release() Theme:ReleaseReload(btn) end
+  btn:HookScript("OnShow", place)
+  btn:HookScript("OnHide", release)
+  if container then
+    container:HookScript("OnShow", place)
+    container:HookScript("OnHide", release)
+  end
+  return btn
+end
+
 function Theme:PromptReload(targetMode)
   if not self.initialized then self:Init() end
   if not self.reloadPrompt then
@@ -374,10 +459,7 @@ function Theme:PromptReload(targetMode)
 
     local reloadBtn = self:CreateButton(p, L.THEME_RELOAD_BTN, 110, 24, true)
     reloadBtn:SetPoint("BOTTOMRIGHT", -16, 14)
-    reloadBtn:SetScript("OnClick", function()
-      p:Hide()
-      if ReloadUI then ReloadUI() end
-    end)
+    self:WireReload(reloadBtn, p)
 
     local laterBtn = self:CreateButton(p, L.THEME_RELOAD_LATER, 86, 24, false)
     laterBtn:SetPoint("RIGHT", reloadBtn, "LEFT", -8, 0)

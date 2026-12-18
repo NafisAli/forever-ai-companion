@@ -132,10 +132,8 @@ local function addChoice(panel, rows, caption, tip, values, labelFor, indent, op
     local reloadBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     reloadBtn:SetHeight(22)
     reloadBtn:SetText(L.THEME_RELOAD_BTN)
-    reloadBtn:SetScript("OnClick", function()
-      -- Must execute directly inside hardware click event (1.60.1 blocks ReloadUI in timers).
-      if ReloadUI then ReloadUI() end
-    end)
+    -- 1.60.1 refuses ReloadUI() from addon code even inside a click: secure /reload overlay.
+    if ns.Theme and ns.Theme.WireReload then ns.Theme:WireReload(reloadBtn, panel) end
     reloadBtn:Hide()
     row.reloadBtn = reloadBtn
   end

@@ -494,6 +494,8 @@ local EN = {
   THEME_RELOAD_TITLE = "Reload Interface?",
   THEME_RELOAD_TEXT = "Theme Mode saved as %s. Reload your interface to apply the new look.",
   THEME_RELOAD_BTN = "Reload UI",
+  THEME_RELOAD_COMBAT = "Can't reload during combat. Type /reload once the fight is over.",
+  THEME_RELOAD_TYPE = "Type /reload to reload your interface.",
   THEME_RELOAD_LATER = "Later",
   THEME_RELOAD_BANNER = "Theme Mode changed — reload your interface to apply.",
 

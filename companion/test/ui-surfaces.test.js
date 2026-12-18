@@ -71,8 +71,10 @@ const LUA_PRELUDE = `
         if pt then return pt.p, pt.rel, pt.rp, pt.x or 0, pt.y or 0 end
         return "CENTER", UIParent, "CENTER", 0, 0
       end,
-      ClearAllPoints = function(self) self.points = {} end,
-      SetAllPoints = function(self) self.anchored = true end,
+      ClearAllPoints = function(self) self.points = {}; rawset(self, "allPointsTo", nil) end,
+      SetAllPoints = function(self, rel) self.anchored = true; self.allPointsTo = rel end,
+      SetAttribute = function(self, k, v) local a = rawget(self, "attrs") or {}; rawset(self, "attrs", a); a[k] = v end,
+      GetAttribute = function(self, k) local a = rawget(self, "attrs"); return a and a[k] end,
       SetSize = function(self, w, h) self.w, self.h = w, h end,
       SetWidth = function(self, w) self.w = w end,
       SetHeight = function(self, h) self.h = h end,
@@ -340,7 +342,9 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
       tostring(RELOADS),
     }, "|")
   `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
-  assert.equal(duiAuto, `daylight|${ADDON_NAME}|0|0|DaylightUI.API.Skin|DaylightUI.API.Menu|1|false|true|true|false|0|1`);
+  // 1.60.1 refuses ReloadUI() from addon code even in a click (#45): the visible
+  // button never calls it (the secure /reload overlay above it takes the click).
+  assert.equal(duiAuto, `daylight|${ADDON_NAME}|0|0|DaylightUI.API.Skin|DaylightUI.API.Menu|1|false|true|true|true|0|0`);
 
   // 4. DaylightUI present + WantMode == "blizzard": Blizzard chrome + HasDaylight() == true + OwnFonts called.
   const blizzOver = runLua(`
@@ -371,6 +375,37 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
     }, "|")
   `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
   assert.equal(blizzOver, 'blizzard|true|false|ButtonFrameTemplate|true');
+});
+
+test('Reload buttons use a secure /reload overlay, out of combat only, never ReloadUI() (#45)', () => {
+  const out = runLua(`
+    ns.db = { ui = { theme = "blizzard" } }
+    ns.Theme:Init(true)
+    local prompt = ns.Theme:PromptReload("daylight")
+    local o = _G.ForeverAICompanionSecureReload
+    local function state()
+      return tostring(o and o:IsShown()) .. ":" .. tostring(o and rawget(o, "allPointsTo") == prompt.reloadBtn)
+    end
+    local secure = o and o.tpl == "SecureActionButtonTemplate" and o.parent == UIParent
+      and o:GetAttribute("type") == "macro" and o:GetAttribute("macrotext") == "/reload"
+    local shown = state()
+    -- The visible button's own click (overlay absent) never calls ReloadUI.
+    prompt.reloadBtn:Click()
+    local reloadsAfterClick = RELOADS
+    -- Entering combat drops the overlay (still allowed in PLAYER_REGEN_DISABLED).
+    FIRE("PLAYER_REGEN_DISABLED")
+    INCOMBAT = true
+    local inCombat = tostring(o:IsShown()) .. ":" .. tostring(rawget(o, "allPointsTo") ~= nil)
+    -- Leaving combat with the prompt still up puts it back over the button.
+    INCOMBAT = false
+    FIRE("PLAYER_REGEN_ENABLED")
+    local afterCombat = state()
+    -- Hiding the prompt hides the overlay.
+    prompt:Hide()
+    local afterHide = tostring(o:IsShown())
+    RESULT = table.concat({ tostring(secure), shown, tostring(reloadsAfterClick), inCombat, afterCombat, afterHide }, "|")
+  `, {}, ['Locale.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  assert.equal(out, 'true|true:true|0|false:false|true:true|false');
 });
 
 test('Chats.lua consolidates legacy proactive chats into per-character Field Notes and hides PROACTIVE_Q_*', () => {
