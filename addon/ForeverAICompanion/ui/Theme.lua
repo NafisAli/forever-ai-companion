@@ -876,15 +876,30 @@ function Theme:CreatePill(parent, label, iconPath)
     fs:SetPoint("LEFT", icon, "RIGHT", 4, 0)
     pill.text = fs
   elseif type(pill.icon) ~= "table" then
+    -- DaylightUI's chip centres its label and FitWidth()s with no room for an
+    -- icon: move the label right of ours, and size it with Theme:PillWidth.
     local icon = pill:CreateTexture(nil, "ARTWORK")
     icon:SetSize(12, 12)
     icon:SetPoint("LEFT", 4, 0)
     pill.icon = icon
+    if type(pill.text) == "table" and pill.text.ClearAllPoints then
+      pill.text:ClearAllPoints()
+      pill.text:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+      if pill.text.SetJustifyH then pill.text:SetJustifyH("LEFT") end
+    end
   end
   if pill.EnableMouse then pill:EnableMouse(false) end -- display-only
   if type(pill.text) == "table" and pill.text.SetText then pill.text:SetText(label or "") end
   if type(pill.icon) == "table" and iconPath then pill.icon:SetTexture(iconPath) end
   return pill
+end
+
+-- Width for a pill from CreatePill: 4 px inset + 12 px icon + 4 px gap + label
+-- + right padding (10 px, matching DaylightUI's chip padding).
+function Theme:PillWidth(pill, label)
+  local tw = pill and pill.text and pill.text.GetStringWidth and pill.text:GetStringWidth()
+  if type(tw) ~= "number" or tw <= 0 then tw = #(label or "") * 6 end
+  return math.floor(4 + 12 + 4 + tw + 10 + 0.5)
 end
 
 function Theme:CreateChip(parent, label, onClick)

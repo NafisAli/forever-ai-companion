@@ -515,17 +515,11 @@ test('Button.lua exposes b.icon/border/background, clips badge inside 24x24 draw
   assert.equal(out, 'true|15x15|12x12|true:false:true:0,0|companion|true');
 });
 
-test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset, and oversized saved sizes clamp to the screen (#45)', () => {
-  const out = runLua(`
+// DaylightUI API v1 stand-in for Window-level tests. Grip records its opts and
+// installs its own drag handlers; Chip centres its label and sizes itself like
+// DaylightUI's W.Chip (label width + 2 * 11 px padding, no room for an icon).
+const DUI_WINDOW_MOCK = `
     MenuUtil = { CreateContextMenu = function() end }
-    local origCreateFrame = CreateFrame
-    CreateFrame = function(...)
-      local fr = origCreateFrame(...)
-      if fr.name == "ForeverAICompanionFrame" then
-        fr.SetResizeBounds = function(_, ...) RESIZE_BOUNDS = { ... } end
-      end
-      return fr
-    end
     local me = {
       OwnFonts = function() end, RegisterPlugin = function() end,
       RegisterMover = function() return true end, AddDataText = function() return true end, On = function() end,
@@ -555,11 +549,30 @@ test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset
           g:SetScript("OnMouseUp", DUI_UP)
           return g
         end,
-        Chip = function(p, lbl) local c = CreateFrame("Button", nil, p); c.text = p:CreateFontString(); c.text:SetText(lbl); return c end,
+        Chip = function(p, lbl)
+          local c = CreateFrame("Button", nil, p)
+          c.text = c:CreateFontString()
+          c.text:SetPoint("CENTER", c, "CENTER", 0, 0)
+          c.text:SetText(lbl)
+          c.FitWidth = function() c:SetWidth(math.floor(c.text:GetStringWidth() + 22 + 0.5)) end
+          return c
+        end,
         ProgressBar = function(p) return CreateFrame("StatusBar", nil, p) end,
         BarAccent = function() end,
       },
     }
+`;
+
+test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset, and oversized saved sizes clamp to the screen (#45)', () => {
+  const out = runLua(DUI_WINDOW_MOCK + `
+    local origCreateFrame = CreateFrame
+    CreateFrame = function(...)
+      local fr = origCreateFrame(...)
+      if fr.name == "ForeverAICompanionFrame" then
+        fr.SetResizeBounds = function(_, ...) RESIZE_BOUNDS = { ... } end
+      end
+      return fr
+    end
     -- A size saved by the old StartSizing jump: far larger than the 1280x720 screen.
     ns.db = { ui = { theme = "auto", width = 5000, height = 3000 }, prefs = {} }
     ns.Personas:Set("fizzi")
@@ -580,6 +593,29 @@ test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset
     RESULT = table.concat({ clamped, minOk, keptDrag, bounds, saved, reset }, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(out, 'true|true|true|true|800x600|720x500:720x500');
+});
+
+test('Window.lua context pills on DaylightUI chips: label sits right of the icon and the pill leaves room for both (#45)', () => {
+  const out = runLua(DUI_WINDOW_MOCK + `
+    ns.db = { ui = { theme = "auto" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    ns.Window:RefreshContextArea()
+    local rows = {}
+    for _, pill in ipairs(ns.Window.pills or {}) do
+      if pill:IsShown() then
+        local p, rel, rp, x = pill.text:GetPoint(#pill.text.points)
+        local tw = pill.text:GetStringWidth()
+        local textAfterIcon = p == "LEFT" and rel == pill.icon and rp == "RIGHT" and x >= 2
+        local roomy = pill:GetWidth() >= 4 + 12 + (x or 0) + tw + 8
+        rows[#rows + 1] = pill.text:GetText() .. "=" .. tostring(textAfterIcon) .. "/" .. tostring(roomy)
+      end
+    end
+    RESULT = table.concat(rows, ",")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.match(out, /^Hogger=true\/true/, out);
+  for (const row of out.split(',')) assert.match(row, /=true\/true$/, out);
 });
 
 test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, Tinker menu, RichText hook, and live turn UX', () => {

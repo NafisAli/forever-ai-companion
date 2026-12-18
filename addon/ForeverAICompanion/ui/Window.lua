@@ -402,16 +402,9 @@ function Window:RefreshContextArea()
       if type(pill.text) == "table" and pill.text.SetText then pill.text:SetText(item.label) end
       if type(pill.icon) == "table" and item.icon then pill.icon:SetTexture(item.icon) end
       if pill.EnableMouse then pill:EnableMouse(false) end
-      local pw
-      if T:IsDaylight() and type(rawget(pill, "FitWidth")) == "function" then
-        pill.FitWidth()
-        pw = pill:GetWidth()
-      else
-        local tw = pill.text and pill.text.GetStringWidth and pill.text:GetStringWidth() or 40
-        if tw <= 0 then tw = #item.label * 6 end
-        pw = tw + 26
-        pill:SetWidth(pw)
-      end
+      -- Not the DaylightUI chip's FitWidth(): it leaves no room for the icon.
+      local pw = T:PillWidth(pill, item.label)
+      pill:SetWidth(pw)
       pill:SetHeight(18)
       pill:ClearAllPoints()
       pill:SetPoint("LEFT", pillsRow, "LEFT", x, 0)
