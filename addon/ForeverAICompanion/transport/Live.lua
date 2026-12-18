@@ -31,9 +31,11 @@ Live.CADENCE_AWAITING_ACK = 0.25
 Live.CADENCE_AWAITING_REPLY_FAST = 0.5
 Live.CADENCE_AWAITING_REPLY_SLOW = 1.0
 Live.REPLY_FAST_WINDOW = 30
-Live.CADENCE_BURST_FOLLOWUP = 0.1
+Live.CADENCE_BURST_FOLLOWUP = 0.25
 Live.CADENCE_WINDOW_IDLE = 3.0
-Live.SLOT1_PROBE_DELAY = 0.15
+Live.SLOT1_PROBE_DELAY = 0.30
+Live.SENTINEL_RETRY_DELAY = 0.35
+Live.SENTINEL_MAX_ATTEMPTS = 3
 
 Live.STALE = 660        -- 11 min (2 x 5 min keepalive + 60 s grace)
 Live.LOGIN_GRACE = 15   -- 15 s startup grace window before "checking" -> "closed"
@@ -479,7 +481,14 @@ function Live:RunPoll()
       return
     end
 
-    -- Slot is empty: exit BURST_DRAIN after 1 empty poll (ADR-0009).
+    -- Slot is empty: exit BURST_DRAIN after 2 consecutive empty polls (0 ms + 0.25 s)
+    -- so WoW 1.60.1's async cold FontString:SetFont() load (~0.2-0.3 s) completes
+    -- on attempt #2 without dropping out of burst drain.
+    if self.pollState == "BURST_DRAIN" and (self.burstEmpty or 0) < 1 then
+      self.burstEmpty = (self.burstEmpty or 0) + 1
+      self:Schedule(self.CADENCE_BURST_FOLLOWUP)
+      return
+    end
     self:TransitionToSteady()
     self:FlushDrainCallbacks()
   end)
@@ -594,34 +603,52 @@ function Live:Init()
     end
   end
 
-  local sentinelOk = self:ProbeSentinel(db.overflowGen)
-  if not sentinelOk and db.overflowGen >= 2 then
-    -- WoW was restarted and resetPool() removed slots/g<k>/: fall back to primary pool.
-    db.overflowGen = 0
-    db.nextSlot = 1
-    db.poolGen = nil
-    db.lastFrameTs = nil
-    db.lastAppState = nil
-    db.lastAppDetail = nil
-    db.reassemblerPending = nil
-    if self.reassembler then self.reassembler:AbortPending("pool_reset") end
-    sentinelOk = self:ProbeSentinel(0)
+  local function beginPolling()
+    self:After(self.LOGIN_GRACE, function()
+      if self.initToken == initToken then self:EvaluateLiveness() end
+    end)
+
+    if db.nextSlot > 1 then
+      self:RunSlot1StartupProbe(initToken)
+    else
+      self:EnterBurstDrain(true)
+    end
   end
-  if not sentinelOk then
+
+  local function probeStartupSentinel(attempt)
+    if self.initToken ~= initToken then return end
+    local sentinelOk = self:ProbeSentinel(db.overflowGen)
+    if not sentinelOk and db.overflowGen >= 2 then
+      sentinelOk = self:ProbeSentinel(0)
+      if sentinelOk then
+        -- WoW was restarted and resetPool() removed slots/g<k>/: fall back to primary pool.
+        db.overflowGen = 0
+        db.nextSlot = 1
+        db.poolGen = nil
+        db.lastFrameTs = nil
+        db.lastAppState = nil
+        db.lastAppDetail = nil
+        db.reassemblerPending = nil
+        if self.reassembler then self.reassembler:AbortPending("pool_reset") end
+      end
+    end
+    if sentinelOk then
+      beginPolling()
+      return
+    end
+    -- On a fresh Wow.exe launch, FontString:SetFont() loads cold sentinel.ttf
+    -- asynchronously (~0.2-0.3 s): retry before declaring "restart" required.
+    if attempt < (self.SENTINEL_MAX_ATTEMPTS or 3) then
+      self:After(self.SENTINEL_RETRY_DELAY or 0.35, function()
+        probeStartupSentinel(attempt + 1)
+      end)
+      return
+    end
     self.stopped = true
     self:SetAppState("restart", nil)
-    return
   end
 
-  self:After(self.LOGIN_GRACE, function()
-    if self.initToken == initToken then self:EvaluateLiveness() end
-  end)
-
-  if db.nextSlot > 1 then
-    self:RunSlot1StartupProbe(initToken)
-  else
-    self:EnterBurstDrain(true)
-  end
+  probeStartupSentinel(1)
 end
 
 -- Downlink Cursor carried on every Uplink request.

@@ -621,9 +621,9 @@ test('Live.lua 5-state poller: BACKGROUND_IDLE 0 polling, BURST_DRAIN multi-chun
     ADVANCE(60) -- 60 s in BACKGROUND_IDLE: zero polls!
     local pollsAfterIdle = #POLL_LOG
 
-    -- Open window: immediate 2-poll (0 ms + 0.1 s), then 3 s cadence.
+    -- Open window: immediate 2-poll (0 ms + 0.25 s), then 3 s cadence.
     ns.UI:Show()
-    ADVANCE(0.2)
+    ADVANCE(0.3)
     local openState = ns.Live.pollState
     local pollsOnShow = #POLL_LOG - pollsAfterIdle
     ADVANCE(6.1) -- 2 ticks at 3 s
@@ -658,12 +658,12 @@ test('Live.lua 5-state poller: BACKGROUND_IDLE 0 polling, BURST_DRAIN multi-chun
     ADVANCE(4.01) -- ~4 polls at 1.0 s
     local slowPolls = #POLL_LOG - beforeSlow
 
-    -- Multi-chunk REPLY in Slots 3 and 4 drains via BURST_DRAIN (~0.1 s) and delivers full text.
+    -- Multi-chunk REPLY in Slots 3 and 4 drains via BURST_DRAIN (0 ms + 0.25 s follow-up) and delivers full text.
     SLOTS[3] = { status = "ok", frame = { type = 1, seq = 0, fin = false, messageId = 3,
       payload = { id = "q1", gen = 4, text = "Hello " } } }
     SLOTS[4] = { status = "ok", frame = { type = 1, seq = 1, fin = true, messageId = 3,
       payload = { id = "q1", ok = true, text = "Azeroth!" } } }
-    ADVANCE(1.2)
+    ADVANCE(1.35)
     local answer = entry.status .. ":" .. tostring(entry.answer) .. ":" .. ns.db.nextSlot .. ":" .. ns.Live.pollState
 
     RESULT = table.concat({
@@ -680,7 +680,7 @@ test('Live.lua 5-state poller: BACKGROUND_IDLE 0 polling, BURST_DRAIN multi-chun
   assert.equal(afterStart, 'ready|BACKGROUND_IDLE|2|4');
   assert.equal(idlePolls, '0', 'BACKGROUND_IDLE performs zero polling');
   assert.equal(openState, 'WINDOW_OPEN_IDLE');
-  assert.equal(pollsOnShow, '1', 'immediate 1-empty-poll drain on UI:OnShow (ADR-0009)');
+  assert.equal(pollsOnShow, '2', 'immediate 2-empty-poll drain on UI:OnShow (cold FontString:SetFont safety)');
   assert.equal(pollsDuringOpen, '2', '3 s cadence while window open');
   assert.equal(pollsAfterHide, '0', 'hiding window stops idle polling');
   assert.equal(ackState, 'AWAITING_ACK');
@@ -736,11 +736,37 @@ test('Live.lua Slot-1 poolGen sync across /reload vs pool reset (empty or new ge
 
 test('Live.lua Sentinel failure, 15 s grace / 11 min STALE, unknown control kind, poisoned slot, exhaustion & /ai status', () => {
   const out = runLua(LIVE_HARNESS + `
-    -- 1. Sentinel Font failure -> restart immediately, 0 slot reads.
+    -- 1. Sentinel Font failure -> retries 3x (0s, +0.35s, +0.7s) then enters restart, 0 slot reads.
     SENTINEL_OK = false
     ns.Live:Init()
     ADVANCE(20)
     local sentinelFail = ns.Live:AppState() .. ":" .. #POLL_LOG
+
+    -- 1b. Cold sentinel fails on attempt #1, succeeds on attempt #2 (+0.35 s) -> boots cleanly (no restart).
+    local coldCalls = 0
+    ns.Live:SetHooks({
+      sentinelProbe = function()
+        coldCalls = coldCalls + 1
+        return coldCalls >= 2
+      end,
+    })
+    SLOTS = {
+      [1] = { status = "ok", frame = { type = 2, seq = 0, fin = true, messageId = 10,
+        payload = { kind = "status", gen = 9, ts = EPOCH, state = "ready" } } },
+    }
+    ns.db.nextSlot = 1
+    ns.Live:Init()
+    ADVANCE(1)
+    assert(ns.Live:AppState() == "ready" and coldCalls == 2, "cold sentinel retry must recover into ready")
+    ns.Live:SetHooks({
+      sentinelProbe = function(fontPath)
+        if SENTINEL_BY_GEN then
+          local og = tonumber(fontPath:match("\\\\slots\\\\g(%d+)\\\\sentinel%.ttf$")) or 0
+          return SENTINEL_BY_GEN[og] and true or false
+        end
+        return SENTINEL_OK
+      end,
+    })
 
     -- 2. Fresh login with an old frame (> 11 min old) stays checking, then goes closed after 15 s grace.
     SENTINEL_OK = true
