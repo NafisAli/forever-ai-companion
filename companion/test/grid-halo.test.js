@@ -113,3 +113,15 @@ test('a Rune Halo crop is not mistaken for a legacy strip, even over a bright to
     }
   }
 });
+
+test('painted Beats (test helper) decode through decodeGrid and reassemble to the request', async () => {
+  const { paintRequest } = await import('./halo-image.js');
+  const req = { id: '17630000001234', question: 'Where do I find Linen Cloth? '.repeat(40) };
+  const beats = paintRequest(req);
+  assert.ok(beats.length >= 3, `expected a multi-Beat burst, got ${beats.length}`);
+  const chunks = beats.map((b) => parseBeat(decodeGrid(b.img)).chunk);
+  assert.deepEqual(JSON.parse(parseFrame(Buffer.concat(chunks)).toString('utf8')), req);
+  const one = paintRequest({ id: '1', cancel: true });
+  assert.equal(one.length, 1);
+  assert.deepEqual(JSON.parse(decodeGrid(one[0].img).toString('utf8')), { id: '1', cancel: true });
+});

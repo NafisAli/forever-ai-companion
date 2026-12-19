@@ -19,8 +19,9 @@ const playbackMs = (n) => Math.max(QUIET_MIN_MS, n * PER_BEAT_MS + BASE_MS);
 
 export function createRetransmit({
   now = Date.now,
-  setTimer,
-  clearTimer,
+  // Real timers by default; they never keep the process alive on their own.
+  setTimer = (fn, ms) => { const h = setTimeout(fn, ms); h.unref?.(); return h; },
+  clearTimer = (h) => clearTimeout(h),
   sendControl = () => {},
   onComplete = () => {},
   onFailed = () => {},
@@ -71,7 +72,7 @@ export function createRetransmit({
   const complete = (b) => {
     discard();
     closedBurstId = b.burstId;
-    onComplete(Buffer.concat(b.chunks));
+    onComplete(Buffer.concat(b.chunks), { burstId: b.burstId });
   };
 
   return {
