@@ -5,6 +5,9 @@ import { messagesFor, normalizeLang, runInLang, t } from '../src/i18n.js';
 import { CUE_CODES, ERR_CODES } from '../src/downlink/progress.js';
 import { trayTexts } from '../src/tray.js';
 import { runLua } from './helpers.js';
+import { ADDON_SRC } from '../src/config.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 test('languages: Spanish locales map to es, German to de, everything else to English', () => {
   for (const l of ['es', 'es-CL', 'es_MX', 'esES', 'ES-AR']) assert.equal(normalizeLang(l), 'es', l);
@@ -109,4 +112,27 @@ test('addon Locale.lua and Personas.lua cover all 14 cues and 11 errors for Fizz
   assert.equal(issues, '', `missing or broken cue/error entries: ${issues}`);
   assert.doesNotMatch(allLines, /\b(?:JSON|MCP|ACP|LLM|API|UTF-8|\.ttf)\b/, 'diegetic copy must contain zero dev jargon');
   assert.doesNotMatch(allLines, /\b(?:wot|fer|gonna|wanna|ya'll|dat|dis)\b/i, 'diegetic copy must avoid phonetic slang');
+});
+
+// The Rune Halo replaced the top-edge strip (ADR-0015): what the player reads about a
+// failed send must point at the runes, in every language we ship, not at a screen edge.
+test('unreadable-uplink copy talks about the Uplink runes, not the old top-edge strip', () => {
+  const OLD = /top edge|top-left|top of (your|the) screen|borde superior|esquina superior|oberen? (Rand|Ecke)|strip|franja|Streifen/i;
+  for (const lang of ['en', 'es', 'de']) {
+    const msg = runInLang(lang, () => t('unreadableUplink'));
+    assert.doesNotMatch(msg, OLD, `unreadableUplink (${lang})`);
+    assert.match(msg, /rune|runa|Rune/i, `unreadableUplink (${lang}) names the runes`);
+  }
+  for (const lang of ['es', 'de']) assert.notEqual(messagesFor(lang).unreadableUplink, messagesFor('en').unreadableUplink, `${lang} carries its own text`);
+
+  const locale = fs.readFileSync(path.join(ADDON_SRC, 'core', 'Locale.lua'), 'utf8');
+  const cues = [...locale.matchAll(/unreadable = \{\s*headline = "([^"]*)",\s*recovery = "([^"]*)"/g)];
+  assert.equal(cues.length, 2, 'Fizzi and Rizzik cues');
+  for (const [, headline, recovery] of cues) {
+    assert.doesNotMatch(headline + ' ' + recovery, OLD);
+    assert.match(headline + ' ' + recovery, /rune/i);
+  }
+  for (const key of ['VIA_STRIP', 'CHANNEL_STRIP']) {
+    for (const m of locale.matchAll(new RegExp(`\\b${key} = "([^"]*)"`, 'g'))) assert.doesNotMatch(m[1], OLD, key);
+  }
 });
