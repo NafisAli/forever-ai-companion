@@ -56,7 +56,8 @@ const SETUP = `
       return "sync" .. #SYNCS
     end,
   }
-  ns.Uplink = { busy = false, preparing = false, SetQuietCheck = function() end, AbortBackground = function() return true end }
+  ns.Core.PreemptBackgroundWork = function() return true end
+  ns.Uplink = { busy = false, preparing = false, SetQuietCheck = function() end }
   ns.RuneHalo = { IsMoveMode = function() return false end, OnMoveModeChanged = function() end }
   ns.Personas = { Chosen = function() return true end }
   ns.Live = {

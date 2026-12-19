@@ -321,10 +321,15 @@ function Uplink:PreemptBackground()
   return self:AbortBackground("preempted")
 end
 
--- fn() is true when a background burst should rather give up than replay (the
--- player is busy: see Proactive:Quiet).
+-- fn() is true when a background burst should rather give up than draw (the
+-- player is busy: see Proactive:VisualQuiet). Consulted before a background cast
+-- first plays and before each retransmit replay; a manual cast is never gated.
 function Uplink:SetQuietCheck(fn)
   self.quietCheck = fn
+end
+
+function Uplink:BackgroundMustWait()
+  return (self.quietCheck ~= nil and self.quietCheck()) and true or false
 end
 
 -- Builds every Beat of `frame` (from Uplink.Frame) while it is hidden.
@@ -402,6 +407,12 @@ function Uplink:Reveal(callback)
     return
   end
   cast.revealCb = callback
+  -- Things can turn busy while the Beats are built (or between that and now): a
+  -- background cast then never draws; its owner hears it was aborted.
+  if cast.background and self:BackgroundMustWait() then
+    self:Retire(cast, "quiet")
+    return
+  end
   self:PlayCast(cast, allIndices(cast), "initial")
 end
 
@@ -495,7 +506,7 @@ function Uplink:OnRetransmit(ctrl)
   end
   if #missing == 0 then return false end
   table.sort(missing)
-  if cast.background and self.quietCheck and self.quietCheck() then
+  if cast.background and self:BackgroundMustWait() then
     self:Retire(cast, "quiet")
     return true
   end

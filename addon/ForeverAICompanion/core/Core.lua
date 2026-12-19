@@ -254,6 +254,7 @@ function Core:HasPending()
   local now = time()
   local any = false
   local resend
+  local quietAborts = {}
   local expired = {}
   local cancelTimedOut = {}
   ns.Chats:EachEntry(function(e, c)
@@ -290,10 +291,17 @@ function Core:HasPending()
     any = true
     -- (A tip is re-sent the same way: as a background Rune Halo cast, same id.)
     if e.viaVoice and not e.resent and not e.acked and not e.cancelling and not resend and not self.working and now - (e.resyncRetryAt or e.t or now) > VOICE_TIMEOUT then
-      e.resent = true
-      resend = { entry = e, question = e.shown or e.question, chatId = c.id }
+      if e.proactive and ns.Uplink:BackgroundMustWait() then
+        -- A tip's copy never starts drawing while nothing may be drawn (combat,
+        -- Alt+Z...): it goes back to its queue instead, and is cast again later.
+        quietAborts[#quietAborts + 1] = e
+      else
+        e.resent = true
+        resend = { entry = e, question = e.shown or e.question, chatId = c.id }
+      end
     end
   end)
+  for _, e in ipairs(quietAborts) do self:DropTip(e, "aborted") end
   for _, item in ipairs(cancelTimedOut) do
     local hasPartial = type(item.entry.partial) == "string" and item.entry.partial ~= ""
     self:FinishCancelled(item.entry, item.owner, hasPartial)
@@ -889,6 +897,8 @@ function Core:Sync(reason)
   local charKey = ns.CharKey.Current()
   if not charKey then return nil, "no-key" end
   if self.working or ns.Uplink.busy or ns.Uplink:IsBusy() or self:BackgroundInFlight() then return nil, "busy" end
+  -- It may have turned busy (combat, Alt+Z...) while the check collected: the caller backs off.
+  if ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
   self:AbortCheck()
 
   local id = string.format("%d%04d", time(), math.random(0, 9999))

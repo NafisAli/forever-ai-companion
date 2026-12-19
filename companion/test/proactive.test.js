@@ -273,10 +273,10 @@ const SEND_SETUP = `
     CALLS[#CALLS + 1] = { question = question, key = extra.proactive.key, wire = wire(extra.proactive), opts = opts }
     return "id" .. #ASKED
   end
+  ns.Core.PreemptBackgroundWork = function(_, reason) ABORTS[#ABORTS + 1] = reason return true end
   ns.Uplink = {
     busy = false, preparing = false,
     SetQuietCheck = function(_, fn) QUIET_CHECK = fn end,
-    AbortBackground = function(_, reason) ABORTS[#ABORTS + 1] = reason return true end,
   }
   ns.RuneHalo = {
     IsMoveMode = function() return MOVE end,

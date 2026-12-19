@@ -632,3 +632,146 @@ test('/ai help lists the pause and the ambient switches', () => {
   assert.equal(r.pause, 'true');
   assert.equal(r.ambient, 'true');
 });
+
+// --- 5. review fixes: nothing is drawn while it must not be (AC3, ADR-0016 section 3) ---------------
+
+const INTERRUPTIONS = {
+  combat: 'ns.Proactive:OnEvent("PLAYER_REGEN_DISABLED")',
+  loading: 'ns.Proactive:OnEvent("PLAYER_LEAVING_WORLD")',
+  hidden: 'UIParent:Hide()', // Alt+Z (Proactive:Init hooks UIParent's OnHide)
+  movemode: 'ns.RuneHalo:SetMoveMode(true)',
+};
+
+test('a tip still being COLLECTED (no cast yet) when combat, a loading screen, Alt+Z or Move Mode starts is aborted, never drawn', () => {
+  for (const [why, fire] of Object.entries(INTERRUPTIONS)) {
+    const r = lua(`
+      local fake = REAL({ voice = false })
+      local id = SEND_TIP()
+      PUMP(1)                                         -- collecting: no cast exists yet
+      local r = { collecting = tostring(ns.Core.prep ~= nil and ns.Uplink.cast == nil and ns.Core.working) }
+      ${fire}
+      PUMP()
+      r.plays, r.working, r.entries, r.sent = #fake.plays, tostring(ns.Core.working), #TIPS(), #SENT
+      local item = ns.Proactive.queue[1]
+      r.queued = tostring(item ~= nil) .. "/" .. tostring(item and item.failures) .. "/" .. tostring(item and item.notBefore)
+      SEAMS_DONE(r)
+    `);
+    assert.equal(r.collecting, 'true', why);
+    assert.equal(r.plays, '0', `${why}: nothing is drawn`);
+    assert.equal(r.sent, '0', `${why}: nothing was cast`);
+    assert.equal(r.res, 'tip:aborted', `${why}: reported once`);
+    assert.equal(r.queued, 'true/nil/nil', `${why}: requeued without burning the retry`);
+    assert.equal(r.working, 'false', why);
+    assert.equal(r.entries, '0', why);
+    assert.equal(r.twice, '', why);
+    assert.equal(r.viol, '', why);
+  }
+});
+
+test('a cast that is ready to be drawn gives up when it is no longer quiet, even if no event told Proactive', () => {
+  const r = lua(`
+    local fake = REAL({ voice = false })
+    SEND_TIP()
+    InCombatLockdown = function() return true end    -- (no PLAYER_REGEN_DISABLED reached us)
+    PUMP()
+    local r = { plays = #fake.plays, working = tostring(ns.Core.working), entries = #TIPS(), queued = #ns.Proactive.queue }
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.plays, '0');
+  assert.equal(r.res, 'tip:aborted');
+  assert.equal(r.working, 'false');
+  assert.equal(r.entries, '0');
+  assert.equal(r.queued, '1');
+  assert.equal(r.twice, '');
+});
+
+test('a manual ask is never gated by the quiet check', () => {
+  const r = lua(`
+    local fake = REAL({ voice = false })
+    InCombatLockdown = function() return true end
+    local id = ns.Core:Ask("a real question")
+    PUMP()
+    local r = { plays = #fake.plays, id = tostring(id ~= nil), working = tostring(ns.Core.working) }
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.id, 'true');
+  assert.equal(r.plays, '1');
+  assert.equal(r.res, '');
+});
+
+test('the 8 s voice fallback does not draw a background cast while it is not quiet: "aborted", requeued, no cast', () => {
+  const r = lua(`
+    local fake = REAL({ voice = true })
+    local id = SEND_TIP(); PUMP()
+    ns.Core:HasPending()
+    InCombatLockdown = function() return true end    -- combat starts after the voice copy went (nothing to abort)
+    ADVANCE(9); ns.Core:HasPending(); ADVANCE(1)
+    PUMP()
+    local r = { plays = #fake.plays, sent = #SENT, entries = #TIPS(), queued = #ns.Proactive.queue }
+    local item = ns.Proactive.queue[1]
+    r.failures = tostring(item and item.failures)
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.plays, '0');
+  assert.equal(r.sent, '1', 'only the voice copy was ever sent');
+  assert.equal(r.res, 'tip:aborted');
+  assert.equal(r.entries, '0');
+  assert.equal(r.queued, '1');
+  assert.equal(r.failures, 'nil', 'the retry is not burned');
+  assert.equal(r.twice, '');
+  assert.equal(r.viol, '');
+});
+
+test('Ambient Sync: combat starting while the dirty check collects means no sync is sent, and the trigger stays pending', () => {
+  const r = lua(`
+    local fake = REAL({ voice = false })
+    local am = ns.AmbientSync
+    am.cold, am.coldAt = true, 0
+    am:Check("login", nil, GetTime())                  -- collecting
+    InCombatLockdown = function() return true end
+    PUMP()
+    local r = { syncs = tostring(next(ns.Core.syncs)), inflight = tostring(am.inflight), plays = #fake.plays, sent = #SENT,
+      cold = tostring(am.cold), retry = tostring(am.retryAt ~= nil), working = tostring(ns.Core.working and true or false) }
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.syncs, 'nil');
+  assert.equal(r.inflight, 'nil');
+  assert.equal(r.plays, '0');
+  assert.equal(r.sent, '0');
+  assert.equal(r.cold, 'true', 'the login trigger is still due');
+  assert.equal(r.retry, 'true', 'it backs off before looking again');
+  assert.equal(r.working, 'false');
+});
+
+test('a sync being COLLECTED (no cast yet) when combat starts is aborted once, never drawn', () => {
+  const r = lua(`
+    local fake = REAL({ voice = false })
+    local id = ns.Core:Sync("test")
+    ns.AmbientSync.inflight = { id = id, at = GetTime(), served = {} }
+    PUMP(1)
+    ns.Proactive:OnEvent("PLAYER_REGEN_DISABLED")
+    PUMP()
+    local r = { plays = #fake.plays, working = tostring(ns.Core.working), syncs = tostring(next(ns.Core.syncs)) }
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.plays, '0');
+  assert.equal(r.res, 'sync:aborted');
+  assert.equal(r.working, 'false');
+  assert.equal(r.syncs, 'nil');
+  assert.equal(r.twice, '');
+});
+
+test('a background cast that is replaying a retransmit IS drawing: combat aborts it', () => {
+  const r = lua(`
+    local fake = REAL({ voice = false })
+    local id = SEND_TIP(); PUMP(); fake:Finish(true)
+    ns.Uplink:OnRetransmit({ kind = "retransmit", burstId = ns.Uplink.last.burstId, round = 1, missing = { 0 } })
+    local r = { replaying = tostring(fake.playing) }
+    ns.Proactive:OnEvent("PLAYER_REGEN_DISABLED")
+    r.after = tostring(ns.Uplink:ActiveBurst())
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.replaying, 'true');
+  assert.equal(r.after, 'nil');
+  assert.equal(r.res, 'tip:aborted');
+});

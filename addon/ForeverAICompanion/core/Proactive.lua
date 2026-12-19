@@ -370,9 +370,11 @@ function Proactive:Quiet()
   return ns.Personas:Chosen() and true or false
 end
 
--- Gives up the background cast under way (a tip or a sync): Core reports it as
--- aborted and it goes back to its queue.
+-- Gives up the background work under way (a tip or a sync): Core reports it as
+-- aborted and it goes back to its queue. That covers one still being collected
+-- (no cast yet) and one being drawn.
 function Proactive:AbortCast(reason)
+  if ns.Core:PreemptBackgroundWork(reason) then return end
   if ns.Uplink and ns.Uplink.AbortBackground then ns.Uplink:AbortBackground(reason) end
 end
 
