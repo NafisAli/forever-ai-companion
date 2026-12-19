@@ -250,24 +250,19 @@ test('user knowledge/ enforces 32 KB inline cap and indexes overflow into almana
   assert.match(searchRes.results[0].text, /Scarab Brooch/);
 });
 
-test('built-in wow-forever.md and wow-forever-topics.md are refreshed and deduplicated', () => {
+test('built-in wow-forever.md and wow-forever-topics.md share a header and keep the fork\'s source steering', () => {
   const base = parseGuide(foreverGuide('wow-forever.md'));
   const topics = parseGuide(foreverGuide('wow-forever-topics.md'));
-  assert.equal(base.meta.date, '2026-12-16');
-  assert.equal(base.meta.build, 71346);
-  assert.equal(topics.meta.date, '2026-12-16');
-  assert.equal(topics.meta.build, 71346);
+  // The topics file tracks upstream verbatim; both files are reviewed together.
+  assert.match(base.meta.date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(base.meta.build >= 71346, 'reviewed at or after the raid-launch build');
+  assert.equal(topics.meta.date, base.meta.date);
+  assert.equal(topics.meta.build, base.meta.build);
+  assert.ok(topicSections(topics.body).length > 0);
 
   // Source steering (#31) reflected in base guide.
   assert.match(base.body, /foreverdb\.net/);
   assert.match(base.body, /403 CloudFront/);
   assert.match(base.body, /warcraft\.wiki\.gg/);
   assert.match(base.body, /Live since December 9, 2026/i);
-
-  // Deduplicated sections in topics guide.
-  const titles = topicSections(topics.body).map((s) => s.title);
-  assert.equal(titles.filter((t) => /riding/i.test(t)).length, 1, 'riding sections consolidated into 1');
-  assert.equal(titles.filter((t) => /dual spec|respec|talent system/i.test(t)).length, 1, 'talent/dual-spec/respec consolidated into 1');
-  assert.equal(titles.filter((t) => /ruleset/i.test(t)).length, 1, 'ruleset sections consolidated into 1');
-  assert.equal(titles.filter((t) => /cozy sleeping bag/i.test(t)).length, 1, 'rested/sleeping-bag sections consolidated into 1');
 });
