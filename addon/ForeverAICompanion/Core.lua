@@ -397,10 +397,12 @@ function Core:BuildFrame(req, step, maxBytes, extra)
 end
 
 
--- Per-character data remembered between sessions.
+-- Per-character data remembered between sessions. Until the character key
+-- is known, a scratch table that is not saved.
 function Core:CharData()
   if not ns.db then return nil end
-  local key = (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+  local key = ns.CharKey.Current()
+  if not key then return {} end
   ns.db.chars = ns.db.chars or {}
   ns.db.chars[key] = ns.db.chars[key] or {}
   return ns.db.chars[key]
@@ -530,14 +532,17 @@ function Core:Ask(question, extra, chatId, again, opts)
   -- The question belongs to the open chat (or to the given one, for resends).
   -- A tip only goes by the invisible voice, never the strip on screen.
   if silent and not ns.Voice:Available() then return end
-  local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:FieldNotes(nil, true)) or ns.Chats:Current()
+  local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:FieldNotes(nil, true)) or (not silent and ns.Chats:Current())
+  if not chatData then return end -- a tip before the character key is known
+  local charKey = ns.CharKey.Current() or ns.CharKey.Legacy()
   local id = again and again.id or string.format("%d%04d", time(), math.random(0, 9999))
   local req = {
     v = 2,
     id = id,
     question = question,
     downlink = ns.Live:RequestFields(),
-    charKey = (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?"),
+    charKey = charKey,
+    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey), -- the companion moves its data from it
     assistant = ns.Personas:Current().id,
     lang = L.code,                  -- the app writes its error messages in this language
     history = silent and {} or self:RecentTurns(chatData, HISTORY_TURNS_SENT),
@@ -905,6 +910,16 @@ function Core:ApplyControl(ctrl)
   end
 end
 
+-- The character key is known (see CharKey.lua): data saved under the old
+-- key moves to it, then the chats that belong to this character show.
+function Core:OnCharacterKey(key)
+  if not ns.db then return end
+  ns.CharKey.Migrate(ns.db, key, ns.CharKey.Legacy())
+  ns.Chats:InitCharacter()
+  if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, ns.UI) end
+  if ns.Button and ns.Button.Update then pcall(ns.Button.Update, ns.Button) end
+end
+
 -- Events ------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
@@ -957,6 +972,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ns.Chats:Init()
     if ns.Proactive then ns.Proactive:EnsureSettings() end
   elseif event == "PLAYER_LOGIN" then
+    ns.CharKey:WhenReady(function(key) Core:OnCharacterKey(key) end)
     if ns.Theme then pcall(ns.Theme.Init, ns.Theme) end
     ns.Uplink:Init()
     ns.Live:Init()

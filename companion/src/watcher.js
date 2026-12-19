@@ -14,7 +14,8 @@ import { createDownlink } from './downlink/pool.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from './downlink/progress.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from './prompt.js';
 import { guideFreshness } from './guide.js';
-import { ask, canSearch, cancelActiveTurn, closeProviderSessions } from './providers/index.js';
+import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from './providers/index.js';
+import { migrateCharKey } from './context/charkey.js';
 import { loadContextCache, resolveContext, saveContextCache } from './context-cache.js';
 import { startScreenReader } from './screen-reader.js';
 import { probeReport, startProbeMonitor } from './probe.js';
@@ -45,7 +46,7 @@ export function readRequest(file) {
 export async function handleRequest(req, {
   cfg, downlink, system, log = () => {}, onEvent = () => {},
   contextCache = {}, saveCache = () => {}, probeMonitor = null, almanac = null,
-  askFn = ask, turnControl = null, progressOpts = null,
+  askFn = ask, turnControl = null, progressOpts = null, memory = getCompanionMemory(),
 }) {
   if (turnControl?.cancelled) {
     downlink.markProcessed(req.id);
@@ -56,6 +57,13 @@ export async function handleRequest(req, {
 
   if (req.downlink) {
     downlink.syncCursor(req.downlink);
+  }
+
+  // Data saved under this character's old key moves to the new one (#48).
+  const moved = migrateCharKey(req, { contextCache, memory });
+  if (moved.notes || moved.sections) {
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    log(`Moved ${plural(moved.notes, 'memory note')} and ${plural(moved.sections, 'cached section')} from ${req.legacyCharKey} to ${req.charKey}.`);
   }
 
   // Fill in the sections the addon skipped because they did not change.

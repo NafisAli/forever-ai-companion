@@ -619,6 +619,30 @@ export class CompanionMemory {
     return { cleared, memoryRev: store.memoryRev };
   }
 
+  // Moves the notes of character key `from` to `to` (see the character key
+  // migration in charkey.js). Notes already under `to` all stay; the oldest
+  // inferred ones from `from` go first when both lists exceed the cap.
+  moveCharacter(from, to) {
+    const src = normalizeCharKey(from);
+    const dst = normalizeCharKey(to);
+    if (!src || !dst || src === dst) return { moved: 0, memoryRev: this.getRev() };
+    const store = this._loadStore();
+    const incoming = store.characters[src];
+    if (!Array.isArray(incoming) || incoming.length === 0) return { moved: 0, memoryRev: store.memoryRev };
+    const kept = store.characters[dst] || [];
+    const keptIds = new Set(kept.map((n) => n.id));
+    const extra = incoming.filter((n) => !keptIds.has(n.id));
+    while (kept.length + extra.length > MAX_CHARACTER_NOTES && extra.length > 0) {
+      const idx = findOldestEvictableIndex(extra);
+      extra.splice(idx >= 0 ? idx : 0, 1);
+    }
+    store.characters[dst] = [...kept, ...extra];
+    delete store.characters[src];
+    store.memoryRev += 1;
+    this._saveStore(store);
+    return { moved: extra.length, memoryRev: store.memoryRev };
+  }
+
   applyCompactionDeltas({ add = [], update = [], retire = [] } = {}, { charKey = null, now } = {}) {
     const resolvedCharKey = normalizeCharKey(charKey);
     const nowDate = this._resolveNow(now);

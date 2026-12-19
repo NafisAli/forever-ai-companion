@@ -119,11 +119,12 @@ function formatStatsMap(stats, maxKeys = 8) {
   return entries.slice(0, maxKeys).map(([k, v]) => `${k}:${v}`).join(', ');
 }
 
-function resolveCharKey(context, explicitCharKey) {
+export function resolveCharKey(context, explicitCharKey) {
   if (explicitCharKey) return String(explicitCharKey);
   const name = context?.character?.name;
   if (!name) return null;
-  const realm = context?.character?.realm || 'Forever';
+  // Forever has no realms: the surname tells characters apart (#48).
+  const realm = context?.character?.realm || context?.character?.surname || 'Forever';
   return `${name}-${realm}`;
 }
 

@@ -235,6 +235,7 @@ local function character()
   local c = {}
   put(c, "name", function() return UnitName("player") end)
   put(c, "realm", function() return GetRealmName() end)
+  put(c, "surname", function() return ns.CharKey and ns.CharKey.Surname() end) -- WoW Forever
   put(c, "level", function() return UnitLevel("player") end)
   put(c, "race", function() return UnitRace("player") end)
   put(c, "raceToken", function() return select(2, UnitRace("player")) end)

@@ -192,7 +192,7 @@ function Personas.PortraitName(p)
 end
 
 local function charKey()
-  return (UnitName and UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+  return ns.CharKey.Current()
 end
 
 local function store()
@@ -211,16 +211,19 @@ end
 
 -- Has this character picked an assistant yet?
 function Personas:Chosen()
-  return self.list[store()[charKey()] or ""] ~= nil
+  local key = charKey()
+  return key ~= nil and self.list[store()[key] or ""] ~= nil
 end
 
 function Personas:Current()
-  return self.list[store()[charKey()] or ""] or self:Suggested()
+  local key = charKey()
+  return key and self.list[store()[key] or ""] or self:Suggested()
 end
 
 function Personas:Set(id)
-  if not self.list[id] then return end
-  store()[charKey()] = id
+  local key = charKey()
+  if not self.list[id] or not key then return end
+  store()[key] = id
   if ns.UI and ns.UI.ApplyPersona then ns.UI:ApplyPersona() end
   if ns.Button and ns.Button.ApplyPersona then ns.Button:ApplyPersona() end
 end

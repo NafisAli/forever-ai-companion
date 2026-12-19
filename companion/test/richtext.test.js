@@ -17,7 +17,7 @@ const RICH_UI_FILES = [
   'Voice.lua',
   'transport/DownlinkCodec.lua',
   'transport/Live.lua',
-  'Chats.lua',
+  'CharKey.lua', 'Chats.lua',
   'Personas.lua',
   'ui/Theme.lua',
   'ui/RichText.lua',

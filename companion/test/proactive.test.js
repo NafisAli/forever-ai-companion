@@ -377,7 +377,8 @@ test('a tip\'s new chat never pushes out the chat the player has open', () => {
     ns.Chats:NewProactive("We've hit level 12.")
     local open = ns.Chats:Get("c1") and "kept" or "dropped"
     RESULT = open .. "|" .. #ns.db.chats .. "|" .. (ns.Chats:Get("c2") and "c2" or "-")
-  `, {}, ['Locale.lua', 'Json.lua', 'Chats.lua'], 'GetLocale = function() return "enUS" end; time = os.time');
+  `, {}, ['Locale.lua', 'Json.lua', 'CharKey.lua', 'Chats.lua'],
+  'GetLocale = function() return "enUS" end; time = os.time; UnitName = function() return "Sharp" end; GetRealmName = function() return "Forever" end');
   assert.equal(out, 'kept|60|-', 'the open chat stays; the next oldest one goes');
 });
 

@@ -27,8 +27,9 @@ local function titleFrom(text)
 end
 Chats.TitleFrom = titleFrom
 
+-- The character's key (see CharKey.lua), or nil until it is known.
 function Chats.CharKey()
-  return (UnitName and UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+  return ns.CharKey.Current()
 end
 
 function Chats.MilestoneHeader(entry)
@@ -84,6 +85,7 @@ end
 -- Single pinned per-character Field Notes chat for proactive tips.
 function Chats:FieldNotes(charKey, create)
   local key = charKey or self.CharKey()
+  if not key then return nil end
   local chats = ns.db and ns.db.chats or {}
   for _, chat in ipairs(chats) do
     if chat.fieldNotes and chat.charKey == key then
@@ -172,6 +174,12 @@ function Chats:Init()
     })
   end
   db.history = nil
+end
+
+-- Once the character key is known (see Core:OnCharacterKey): what depends
+-- on which character is playing.
+function Chats:InitCharacter()
+  local db = ns.db
   self:MigrateProactiveChats()
   local cur = self:Get(db.currentChat)
   local curKey = self.CharKey()

@@ -522,7 +522,7 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
 
 const LUA_FILES = [
   'Locale.lua', 'Json.lua', 'Collect.lua', 'Uplink.lua', 'Voice.lua',
-  'transport/DownlinkCodec.lua', 'transport/Live.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
+  'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
 ];
 
 const LUA_HARNESS = `

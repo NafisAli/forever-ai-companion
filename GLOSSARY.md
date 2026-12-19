@@ -136,6 +136,10 @@ _Avoid_: Suggestion button, prompt chip, shortcut
 The single pinned per-character **Chat** that collects proactive tips as dated entries.
 _Avoid_: Proactive chat, tips inbox, notifications
 
+**Character Key**:
+The name per-character data is stored under in the addon and the companion: `First-Surname` on WoW Forever, which has no realms, and `Name-Realm` on a real-realm client.
+_Avoid_: Character id, char name, realm key
+
 **Theme Mode**:
 The player's choice of visual language for all companion surfaces: `auto`, `blizzard`, or `daylight`.
 _Avoid_: Skin, style preset, look

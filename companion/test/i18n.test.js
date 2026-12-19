@@ -100,7 +100,7 @@ test('addon Locale.lua and Personas.lua cover all 14 cues and 11 errors for Fizz
       table.concat(issues, ","),
       table.concat(lines, "\\n"),
     }, "#")
-  `, {}, ['Locale.lua', 'Personas.lua'], 'GetLocale = function() return "enUS" end');
+  `, {}, ['Locale.lua', 'CharKey.lua', 'Personas.lua'], 'GetLocale = function() return "enUS" end');
 
   const [orphans, luaCues, luaErrs, issues, allLines] = out.split('#');
   assert.equal(orphans, '', 'no orphan keys in es or de');

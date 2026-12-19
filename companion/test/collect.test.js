@@ -122,6 +122,23 @@ test('snapshot includes bag contents grouped with counts, and ammo', () => {
   assert.equal(snap.character.race, undefined);
 });
 
+test('the character section carries the WoW Forever surname, never a realm as one (#48)', () => {
+  const forever = `
+    GetRealmName = function() return "" end
+    GetNormalizedRealmName = function() return "" end
+    UnitFullName = function() return "Sharp", "Protocol" end`;
+  const files = ['Json.lua', 'CharKey.lua', 'Collect.lua'];
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, files, FAKE_WOW + forever));
+  assert.equal(snap.character.surname, 'Protocol');
+  const realm = `
+    GetRealmName = function() return "Argent Dawn" end
+    GetNormalizedRealmName = function() return "ArgentDawn" end
+    UnitFullName = function() return "Sharp", "ArgentDawn" end`;
+  const real = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, files, FAKE_WOW + realm));
+  assert.equal(real.character.surname, undefined);
+  assert.equal(real.character.realm, 'Argent Dawn');
+});
+
 test('secret values (Midnight) never drop the character or the pet', () => {
   const secretWow = `${FAKE_WOW}
     SECRET = setmetatable({}, { __tostring = function() return "secret" end })

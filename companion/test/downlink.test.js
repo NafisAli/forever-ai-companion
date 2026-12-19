@@ -473,7 +473,7 @@ test('watcher.js emits CONTROL(ack) immediately inside enqueue() before earlier 
 
 const LIVE_FILES = [
   'Locale.lua', 'Json.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua',
-  'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
+  'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
 ];
 
 const LIVE_PRELUDE = `

@@ -362,8 +362,9 @@ end
 
 function Button:Counts()
   local unread, pending = 0, 0
+  local curKey = ns.Chats and ns.Chats.CharKey and ns.Chats.CharKey()
   for _, chat in ipairs(ns.db and ns.db.chats or {}) do
-    if not chat.fieldNotes or not chat.charKey or chat.charKey == (ns.Chats and ns.Chats.CharKey and ns.Chats.CharKey()) then
+    if not chat.fieldNotes or not chat.charKey or chat.charKey == curKey then
       if chat.unread then unread = unread + 1 end
       for _, m in ipairs(chat.messages or {}) do
         if m.status == "pending" then pending = pending + 1 end
