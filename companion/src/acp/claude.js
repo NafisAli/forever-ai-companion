@@ -423,7 +423,12 @@ function friendlyClaudeError(message) {
 
 export async function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}) {
   const c = cfg.claudeCode;
-  const webSearch = !req?.proactive && cfg.webSearch !== false;
+  // `webSearch`: may THIS turn search (never an automated tip: ADR-0013, enforced
+  // per turn by the permission layer and kept off the legacy CLI fallback).
+  // `sessionWebSearch`: the session's tool list, which must not change between
+  // a tip and a manual follow-up of the same Field Notes chat (contract §6).
+  const sessionWebSearch = cfg.webSearch !== false;
+  const webSearch = !req?.proactive && sessionWebSearch;
   const workDir = opts.cwd || ensureSandboxDir();
   const findAcpFn = opts.findClaudeAcp || findClaudeAcp;
   const foundAcp = findAcpFn(c, opts);
@@ -529,7 +534,7 @@ export async function askClaudeCode(engine, cfg, system, messages, req = {}, opt
       validateInit: verifyClaudeAcpLockdown,
       buildSessionParams: () => claudeAcpSessionParams({
         anchoredPrefix,
-        webSearch,
+        webSearch: sessionWebSearch,
         cwd: workDir,
         mcpServers: opts?.mcpServers || [],
       }),

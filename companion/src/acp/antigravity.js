@@ -918,6 +918,9 @@ export async function askAntigravity(engine, cfg, system, messages, req = {}, op
   }
 
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
+  // Antigravity has no session-level web switch: search is allowed or refused
+  // per turn by the permission layer, so a tip (never searches, ADR-0013) and a
+  // manual follow-up share one session.
   const webSearch = !req?.proactive && cfg.webSearch !== false;
 
   if (req?.context && typeof req.context === 'object' && opts.compactContext !== false) {

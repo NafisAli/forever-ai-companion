@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { proactiveQuestion, withProactiveQuestion } from '../src/context/proactive.js';
+import { PROACTIVE_TURN, buildAcpSystem, buildSystem } from '../src/context/prompt.js';
 
 test('synthesizes an English question for every structured tip kind', () => {
   assert.match(proactiveQuestion({ kind: 'level', key: 'level:18', level: 18 }), /^We've hit level 18\./);
@@ -26,4 +27,24 @@ test('withProactiveQuestion fills only a blank question on a tip', () => {
   assert.match(withProactiveQuestion({ question: '', proactive: { kind: 'level', key: 'level:2', level: 2 } }).question, /level 2/);
   assert.equal(withProactiveQuestion({ question: 'old prose', proactive: { kind: 'level', key: 'level:2' } }).question, 'old prose');
   assert.equal(withProactiveQuestion({ question: 'manual' }).question, 'manual');
+});
+
+test('the legacy system prompt picks Almanac topics from a structured tip even with an empty question', () => {
+  const topics = { meta: { date: '2026-11-15' }, body: [
+    '### The Drowned City', 'keywords: drowned city, dungeons', '- Levels 35-42.',
+    '### Gold making', 'keywords: gold', '- Farm boars.',
+  ].join('\n') };
+  const system = buildSystem('', 'fizzi', {
+    topics, question: '', proactive: { kind: 'dungeon', key: 'dungeon:The Drowned City', instance: 'The Drowned City' },
+  });
+  assert.match(system, /### The Drowned City/);
+  assert.doesNotMatch(system, /### Gold making/);
+  assert.match(system, /## Proactive tip\n/, 'providers without a persistent session keep the tip rules in the system prompt');
+});
+
+test('the tip rules for ACP sessions live in the turn prompt, say what is refused, and never in the prefix', () => {
+  assert.match(PROACTIVE_TURN, /^## Proactive tip \(this turn only\)/);
+  assert.match(PROACTIVE_TURN, /no internet and no Companion Memory writes/);
+  assert.match(PROACTIVE_TURN, /answer normally/);
+  assert.ok(!buildAcpSystem('', 'fizzi', { proactive: { kind: 'level', key: 'level:2' } }).includes('Proactive tip'));
 });

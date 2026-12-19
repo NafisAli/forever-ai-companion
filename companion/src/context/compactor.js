@@ -2,8 +2,9 @@
 // diff/rollback, companion-driven dual-band Handoff Summary Auto-Compaction,
 // and shared hybrid ACP turn orchestration.
 import { ACP_TOPICS_BUDGET, createForeverAlmanac } from './almanac.js';
-import { buildAcpSystem, flattenPrompt, guideSection } from './prompt.js';
-import { extractMcpToolCall, isAllowedMcpTool } from '../acp/rpc.js';
+import { PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from './prompt.js';
+import { proactiveQuestion, proactiveTopicQuery } from './proactive.js';
+import { extractMcpToolCall, isAllowedMcpTool, isWebLookupTool } from '../acp/rpc.js';
 import { WOW_MCP_ALLOWED_TOOLS } from './wow-mcp.js';
 
 export const SOFT_CONTEXT_RATIO = 0.6;
@@ -320,7 +321,7 @@ function formatInventoryIndex(inventory) {
   return map;
 }
 
-function formatManifest({ context, charKey, contextCache, hasMcp, proactive = false }) {
+function formatManifest({ context, charKey, contextCache, hasMcp }) {
   if (!hasMcp) return '';
   const bank = countCachedOrLive('bank', context, charKey, contextCache);
   const recipes = countCachedOrLive('knownRecipes', context, charKey, contextCache);
@@ -355,7 +356,8 @@ function formatManifest({ context, charKey, contextCache, hasMcp, proactive = fa
     'full quests',
   ].filter(Boolean).join(',');
 
-  const memTools = proactive ? 'get_memories' : 'get_memories | save_memory | forget_memory';
+  // Identical on tips and manual turns: a tip's read-only Memory is refused per turn.
+  const memTools = 'get_memories | save_memory | forget_memory';
   return `MCP tools (forever_ai_companion_wow): get_storage(${storageParts}) | get_recipes(${recParts}) | get_abilities(${abilParts}) | get_world_state(${worldParts}) | get_open_window(${context?.screen ? 'open' : 'none'}) | search_forever_guide | ${memTools}`;
 }
 
@@ -364,7 +366,6 @@ export function renderCompactContext(context = {}, {
   charKey = null,
   contextCache = null,
   hasMcp = true,
-  proactive = false,
 } = {}) {
   const ctx = context && typeof context === 'object' ? context : {};
   const resolvedCharKey = resolveCharKey(ctx, charKey);
@@ -507,7 +508,7 @@ export function renderCompactContext(context = {}, {
     sections.inventory = Object.entries(indexed.inventory).map(([k, v]) => `${k}: ${v}`).join('\n');
   }
 
-  const manifest = formatManifest({ context: ctx, charKey: resolvedCharKey, contextCache, hasMcp, proactive });
+  const manifest = formatManifest({ context: ctx, charKey: resolvedCharKey, contextCache, hasMcp });
   if (manifest) sections.manifest = manifest;
 
   const lines = [];
@@ -548,9 +549,8 @@ export function buildContextTurn({
   charKey = null,
   contextCache = null,
   hasMcp = true,
-  proactive = false,
 } = {}) {
-  const next = renderCompactContext(context, { charKey, contextCache, hasMcp, proactive });
+  const next = renderCompactContext(context, { charKey, contextCache, hasMcp });
 
   if (!prevSnapshot) {
     return {
@@ -991,13 +991,25 @@ export async function runHybridAcpTurn({
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
   const charKey = resolveCharKey(req.context, req.charKey);
   const isProactive = req?.proactive !== undefined;
-  const webSearch = !isProactive && cfg.webSearch !== false;
+  // One persistent session per chat (contract §6): the anchored prefix and the
+  // session parameters follow `cfg.webSearch` only, so a Field Notes tip and a
+  // manual follow-up in the same chat never recreate the session. An automated
+  // turn refuses the provider's web tools per turn instead (`turnWebSearch`
+  // feeds the permission layer; `allowedMcpTools` / `allowTool` below).
+  const sessionWebSearch = cfg.webSearch !== false;
+  const turnWebSearch = sessionWebSearch && !isProactive;
   const nowVal = opts.now instanceof Date ? opts.now : new Date();
+  // A structured tip may arrive with a blank question (the watcher normally
+  // fills it, `withProactiveQuestion`): synthesize it rather than ask nothing.
   const lastQuestion = String(
-    req?.question
-    ?? [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content
-    ?? '',
+    (isProactive && !String(req?.question ?? '').trim() ? proactiveQuestion(req.proactive) : '')
+    || req?.question
+    || [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content
+    || '',
   );
+  // What the Forever Almanac is searched with: a tip's kind keywords plus its
+  // zone / instance / profession, not the synthesized prose.
+  const topicQuery = (isProactive && proactiveTopicQuery(req.proactive)) || lastQuestion;
 
   if (compactor && sessionKey) {
     await compactor.preemptBackground({ provider, chatId: sessionKey });
@@ -1006,17 +1018,16 @@ export async function runHybridAcpTurn({
   const uk = alm.getUserKnowledgeInline();
   const baseGuide = alm.getBaseGuide();
   const anchoredPrefix = buildAcpSystem(uk.inline, req?.assistant || 'fizzi', {
-    canSearch: webSearch,
+    canSearch: sessionWebSearch,
     guide: baseGuide,
     client: req?.context?.client || null,
     lang: req?.lang || null,
-    proactive: req?.proactive || null,
     hasMcp: Boolean(wowMcp),
     knowledgeOverflow: uk.truncated,
     providerNote,
   });
 
-  const baseEngineOpts = buildBaseEngineOpts({ anchoredPrefix, webSearch, sessionKey });
+  const baseEngineOpts = buildBaseEngineOpts({ anchoredPrefix, webSearch: sessionWebSearch, sessionKey });
 
   // Pre-turn Hard Band Auto-Compaction check (strictly Chat-scoped).
   if (compactor && sessionKey && !engine.getPendingHandoff?.(provider, sessionKey)) {
@@ -1046,20 +1057,25 @@ export async function runHybridAcpTurn({
   const baseAllowedMcp = wowMcp
     ? [...new Set([...WOW_MCP_ALLOWED_TOOLS, ...extraAllowedMcp])]
     : (opts.allowedMcpTools || null);
-  const allowedMcpTools = wowMcp && isProactive
-    ? (toolCall) => {
-      const extracted = extractMcpToolCall(toolCall);
-      const rawName = String(toolCall?.name || toolCall?.toolName || '').trim().toLowerCase();
-      if (
-        /(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(rawName)
-        || /(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(extracted.toolName || '')
-        || /(?:^|__|[:_/])(?:save_memory|forget_memory)$/.test(extracted.fullName || '')
-      ) {
-        return false;
-      }
-      return isAllowedMcpTool(toolCall, baseAllowedMcp);
-    }
+  // Automated turns (Field Notes tips) are read-only and offline, per turn:
+  // Companion Memory writes and the provider's web search / fetch tools are
+  // refused by the permission layer, whichever way the provider names them
+  // (WebSearch/WebFetch for Claude, search_web/read_url_content for Antigravity).
+  const isMemoryWriteCall = (toolCall) => {
+    const extracted = extractMcpToolCall(toolCall);
+    const rawName = String(toolCall?.name || toolCall?.toolName || '').trim().toLowerCase();
+    const re = /(?:^|__|[:_/])(?:save_memory|forget_memory)$/;
+    return re.test(rawName) || re.test(extracted.toolName || '') || re.test(extracted.fullName || '');
+  };
+  const refusedOnTip = (toolCall) => isMemoryWriteCall(toolCall) || isWebLookupTool(toolCall);
+  const allowedMcpTools = isProactive && baseAllowedMcp
+    ? (toolCall) => !isMemoryWriteCall(toolCall) && isAllowedMcpTool(toolCall, baseAllowedMcp)
     : baseAllowedMcp;
+  // A caller-supplied `allowTool` overrides the web / MCP rules entirely, so
+  // an automated turn narrows it too.
+  const allowTool = isProactive && typeof opts?.allowTool === 'function'
+    ? (toolCall) => !refusedOnTip(toolCall) && Boolean(opts.allowTool(toolCall))
+    : (opts?.allowTool || null);
 
   let activeWorkingState = null;
   const makeMcpTurnCtx = (sessionId = null, extra = {}) => ({
@@ -1115,8 +1131,8 @@ export async function runHybridAcpTurn({
     anchoredPrefix,
     lastTurnId: req?.lastTurnId,
     turnId: req?.id,
-    webSearch,
-    allowTool: opts?.allowTool || null,
+    webSearch: turnWebSearch,
+    allowTool,
     allowedMcpTools,
     onMcpMessage: wowMcp && transport === 'acp'
       ? (params, turnCtx) => wowMcp.handleMcpMessage(params, makeMcpTurnCtx(turnCtx?.sessionId || null, turnCtx))
@@ -1173,9 +1189,9 @@ export async function runHybridAcpTurn({
       // 3. Per-topic-deduped ~6 KB Forever Almanac pre-match (suppressed when stale + webSearch on).
       const sentSet = new Set(Array.isArray(state.sentTopics) ? state.sentTopics : []);
       const pre = alm.selectPreMatch({
-        question: lastQuestion,
+        question: topicQuery,
         context: req.context,
-        webSearch,
+        webSearch: turnWebSearch,
         client: req.context?.client || null,
         now: nowVal,
         sentTopics: sentSet,
@@ -1193,7 +1209,6 @@ export async function runHybridAcpTurn({
         charKey,
         contextCache: opts.contextCache || null,
         hasMcp: Boolean(wowMcp),
-        proactive: isProactive,
       });
       state.compactSnapshot = ctxTurn.snapshot;
 
@@ -1221,7 +1236,8 @@ export async function runHybridAcpTurn({
 
       parts.push(ctxTurn.text);
 
-      // 5. Player's question.
+      // 5. A tip's own instructions (never in the anchored prefix), then the question.
+      if (isProactive) parts.push(PROACTIVE_TURN);
       parts.push(`Question: ${lastQuestion}`);
 
       const userPayload = parts.filter(Boolean).join('\n\n');
