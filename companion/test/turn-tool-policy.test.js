@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAcpEngine, runAcpPrompt } from '../src/acp/engine.js';
+import { env } from '../src/config.js';
 import { WOW_MCP_ALLOWED_TOOLS, WOW_MCP_SERVER_NAME, createWowMcpServer } from '../src/context/wow-mcp.js';
 import { acpPermissionResponse, extractMcpToolCall, isToolCallPermitted } from '../src/acp/rpc.js';
 
@@ -288,4 +289,68 @@ test('AcpEngine hands the WoW MCP server each turn\'s own Turn Tool Policy and r
   [, inTurn] = replies().slice(-2);
   assert.equal(inTurn.reply.isError, true);
   assert.equal(ran.length, 2);
+});
+
+test('Field Notes tips still refuse memory writes on both transports, and the nested envelope carries refusals', async (t) => {
+  const mcp = createWowMcpServer({ onToolRefused: () => {} });
+  t.after(() => mcp.close());
+  const tipCtx = { sessionId: 's-tip', proactive: true, toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } };
+  const writes = [
+    ['save_memory', { scope: 'account', category: 'goal', text: 'Farm Timbermaw rep' }],
+    ['forget_memory', { id: 'm-1' }],
+  ];
+
+  for (const [name, args] of writes) {
+    const viaClaude = await mcp.handleMcpMessage(claudeEnvelope('tools/call', { name, arguments: args }), tipCtx);
+    assert.equal(viaClaude.result.isError, true, name);
+  }
+
+  const binding = await mcp.createHttpBinding('chat-tip');
+  binding.setTurn(tipCtx);
+  for (const [name, args] of writes) {
+    const viaHttp = await (await fetch(binding.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${binding.token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })).json();
+    assert.equal(viaHttp.result.isError, true, name);
+  }
+
+  // Nested `{ serverId, message }` envelope: a policy refusal and an out-of-turn call.
+  const nested = (turnCtx) => mcp.handleMcpMessage({
+    serverId: WOW_MCP_SERVER_NAME,
+    message: { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'get_memories', arguments: {} } },
+  }, turnCtx);
+  assert.equal((await nested({ sessionId: 's-n', toolPolicy: { allowTool: () => false } })).message.result.isError, true);
+  assert.deepEqual((await nested({ sessionId: 's-n', turnActive: false })).message.error, { code: -32000, message: 'No active turn' });
+});
+
+test('a server refusal is written to the denials log with its transport', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-denials-'));
+  const prevDataDir = env.dataDir;
+  const prevTestContext = process.env.NODE_TEST_CONTEXT;
+  const mcp = createWowMcpServer();
+  t.after(() => {
+    env.dataDir = prevDataDir;
+    if (prevTestContext !== undefined) process.env.NODE_TEST_CONTEXT = prevTestContext;
+    mcp.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  env.dataDir = dir;
+  delete process.env.NODE_TEST_CONTEXT; // the writer skips under `node --test`
+  try {
+    await mcp.handleMcpMessage(claudeEnvelope('tools/call', { name: 'get_memories', arguments: { scope: 'account' } }), {
+      sessionId: 's-log',
+      toolPolicy: { allowedMcpTools: ['mcp__other_server__*'] },
+    });
+  } finally {
+    if (prevTestContext !== undefined) process.env.NODE_TEST_CONTEXT = prevTestContext;
+  }
+  const lines = fs.readFileSync(path.join(dir, 'acp-permission-denials.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].via, 'mcp/message');
+  assert.equal(lines[0].sessionId, 's-log');
+  assert.equal(lines[0].toolCall.name, 'mcp__forever_ai_companion_wow__get_memories');
+  assert.deepEqual(lines[0].toolCall.rawInput, { scope: 'account' });
+  assert.deepEqual(lines[0].outcome, { outcome: 'refused', reason: 'policy' });
 });
