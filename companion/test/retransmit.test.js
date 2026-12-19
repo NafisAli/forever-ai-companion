@@ -400,6 +400,42 @@ test('a late duplicate of a completed burst does not disturb a newer active burs
   assert.deepEqual([...h.completed[1]], [0, 1, 2]);
 });
 
+test('late Beats of an older closed burst stay ignored after a newer burst completed too', () => {
+  const h = harness();
+  for (let i = 0; i < 3; i++) h.beat(i, 3, 111);   // burst 111 completes
+  for (let i = 0; i < 3; i++) h.beat(i, 3, 222);   // burst 222 completes
+  assert.equal(h.completed.length, 2);
+  h.beat(0, 3, 111);                                // blind replay of 111 arrives late
+  h.beat(2, 3, 111);
+  h.advance(60000);
+  assert.equal(h.completed.length, 2, 'not completed again');
+  assert.deepEqual(h.controls, [], 'no round-0 burst, so no retransmit');
+  assert.deepEqual(h.failed, []);
+});
+
+test('late Beats of a burst that FAILED never restart it or emit a second failed', () => {
+  const h = harness();
+  h.beat(0, 3);
+  h.advance(60000); // round 1, round 2, then failed
+  assert.equal(h.failed.length, 1);
+  const controls = h.controls.length;
+  h.beat(0, 3); h.beat(2, 3); // the addon's blind replay of the same burst
+  h.advance(60000);
+  assert.equal(h.failed.length, 1, 'exactly one failed for the burst');
+  assert.equal(h.controls.length, controls, 'and no new round');
+  assert.equal(h.timers(), 0);
+});
+
+test('the closed-burst memory is a small ring: the oldest id is forgotten after 8 newer ones', () => {
+  const h = harness();
+  for (let id = 1; id <= 9; id++) for (let i = 0; i < 2; i++) h.beat(i, 2, id);
+  assert.equal(h.completed.length, 9);
+  h.beat(0, 2, 9); h.beat(1, 2, 9);  // still remembered
+  assert.equal(h.completed.length, 9);
+  h.beat(0, 2, 1); h.beat(1, 2, 1);  // forgotten: counts as a new burst (ids wrap after 65535 casts)
+  assert.equal(h.completed.length, 10);
+});
+
 test('after a completion a new burstId starts a fresh burst', () => {
   const h = harness();
   h.beat(0, 2, 111); h.beat(1, 2, 111);

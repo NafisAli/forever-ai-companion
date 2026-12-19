@@ -8,6 +8,7 @@
 // single frame (Cancel included), silently discards a partial burst.
 
 const MAX_ROUNDS = 2;
+const CLOSED_MEMORY = 8; // how many ended bursts keep their id
 const QUIET_MIN_MS = 750;
 const PER_BEAT_MS = 250;
 const BASE_MS = 500;
@@ -30,7 +31,13 @@ export function createRetransmit({
 } = {}) {
   let burst = null; // { burstId, count, chunks: [], got, round, missing, timer }
   let unreadableTimer = null;
-  let closedBurstId = null; // last burst that completed: its late/blind-replayed Beats are ignored
+  // The last few bursts that completed or failed: their late or blind-replayed Beats are
+  // ignored, so they never restart a burst or earn a second failed.
+  const closedBurstIds = [];
+  const close = (burstId) => {
+    closedBurstIds.push(burstId);
+    if (closedBurstIds.length > CLOSED_MEMORY) closedBurstIds.shift();
+  };
 
   const stopTimer = (h) => { if (h != null) clearTimer(h); };
   const cancelUnreadable = () => { stopTimer(unreadableTimer); unreadableTimer = null; };
@@ -47,6 +54,7 @@ export function createRetransmit({
 
   const fail = (b) => {
     discard();
+    close(b.burstId);
     log(`Burst ${b.burstId} unreadable after ${b.round} retransmit round(s): giving up.`);
     onFailed({
       kind: 'failed',
@@ -71,7 +79,7 @@ export function createRetransmit({
 
   const complete = (b) => {
     discard();
-    closedBurstId = b.burstId;
+    close(b.burstId);
     onComplete(Buffer.concat(b.chunks), { burstId: b.burstId });
   };
 
@@ -79,9 +87,9 @@ export function createRetransmit({
     // A decoded Beat: { burstId, index, count, chunk }.
     onBeat({ burstId, index, count, chunk }) {
       cancelUnreadable();
-      // Late duplicate (blind replay) of a burst that already completed: it was
-      // handled, and it must not disturb a newer active burst either.
-      if (burstId === closedBurstId) return;
+      // Late duplicate (blind replay) of a burst that already ended: it was handled,
+      // and it must not disturb a newer active burst either.
+      if (closedBurstIds.includes(burstId)) return;
       if (burst && (burst.burstId !== burstId || burst.count !== count)) discard();
       if (!burst) burst = { burstId, count, chunks: new Array(count), got: 0, round: 0, missing: null, timer: null };
       const b = burst;
