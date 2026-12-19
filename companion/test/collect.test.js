@@ -83,7 +83,7 @@ test('snapshot includes bag contents grouped with counts, and ammo', () => {
   const json = runLua(
     'RESULT = ns.Json.Encode(ns.Collect:Snapshot())',
     {},
-    ['Json.lua', 'Collect.lua'],
+    ['core/Json.lua', 'core/Collect.lua'],
     FAKE_WOW,
   );
   const snap = JSON.parse(json);
@@ -127,7 +127,7 @@ test('the character section carries the WoW Forever surname, never a realm as on
     GetRealmName = function() return "" end
     GetNormalizedRealmName = function() return "" end
     UnitFullName = function() return "Sharp", "Protocol" end`;
-  const files = ['Json.lua', 'CharKey.lua', 'Collect.lua'];
+  const files = ['core/Json.lua', 'core/CharKey.lua', 'core/Collect.lua'];
   const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, files, FAKE_WOW + forever));
   assert.equal(snap.character.surname, 'Protocol');
   const realm = `
@@ -153,7 +153,7 @@ test('secret values (Midnight) never drop the character or the pet', () => {
     UnitRangedAttackPower = function() return 152, 10, 0 end
     GetCritChance = function() error("this API is broken here") end
   `;
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], secretWow));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], secretWow));
   assert.equal(snap.character.name, 'Sharp');
   assert.equal(snap.character.race, 'Enana');
   assert.equal(snap.character.xpPct, 38);
@@ -175,7 +175,7 @@ test('JSON encoder turns values it cannot read into null instead of failing', ()
     local weird = setmetatable({}, { __pairs = function() error("secret table") end })
     issecretvalue = function(v) return v == "SECRET" end
     RESULT = ns.Json.Encode({ a = 1, b = broken, c = "ok", d = weird, e = "SECRET", f = { 1, 2 } })
-  `, {}, ['Json.lua']);
+  `, {}, ['core/Json.lua']);
   // `weird` looks empty to next(), so it is encoded as an empty list: also fine.
   assert.deepEqual(JSON.parse(json), { a: 1, b: null, c: 'ok', d: [], e: null, f: [1, 2] });
 });
@@ -184,7 +184,7 @@ test('a section that fails is reported in diagnostics', () => {
   const broken = `${FAKE_WOW}
     C_Container.GetContainerItemInfo = function() error("boom") end
   `;
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], broken));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], broken));
   assert.equal(snap.inventory, undefined);
   assert.match(snap.diagnostics.inventory, /boom/);
 });
@@ -202,7 +202,7 @@ test('quests carry the game map coordinates; items, race and lockouts are includ
       return "Gnomeregan", 2, 0, 1, false, false, 0, false, 5, "Normal"
     end
   `;
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra));
   const q = snap.quests[0];
   assert.deepEqual(q.where, { mapId: 1426, zone: 'Dun Morogh', x: 51.2, y: 63.3 });
   assert.deepEqual(q.waypoint, { mapId: 1426, zone: 'Dun Morogh', x: 24.4, y: 39.1 });
@@ -218,7 +218,7 @@ test('items linked in the question come with stats and the slots they replace', 
     local q = "Is " .. "|cff1eff00|Hitem:3000::::::::33:::::|h[Repetidora]|h|r" .. " better than "
       .. "|cff1eff00|Hitem:9999::::::::33:::::|h[Leotardos]|h|r" .. "? Or |cff71d5ff|Hspell:3044|h[Disparo arcano]|h|r"
     RESULT = ns.Json.Encode(ns.Collect:Links(q)) .. "#" .. ns.Collect.Clean(q)
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW);
   const [json, clean] = out.split('#');
   const links = JSON.parse(json);
   assert.equal(links.length, 3);
@@ -236,7 +236,7 @@ test('links colored the newer way ("|cnIQ1:") are cleaned too', () => {
     local q = "que es esto? |cnIQ1:|Hitem:4306::::::::33:::::|h[Simple Wood]|h|r"
     local links = ns.Collect:Links(q)
     RESULT = ns.Collect.Clean(q) .. "#" .. links[1].name .. "#" .. tostring(links[1].itemId)
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW);
   assert.equal(out, 'que es esto? [Simple Wood]#Paño de seda#4306');
 });
 
@@ -266,7 +266,7 @@ test('open windows: vendor with prices and repair, quest reward choices; nothing
     ns.Collect.open.merchant = true
     ns.Collect.open.quest = "complete"
     RESULT = closed .. "#" .. ns.Json.Encode(ns.Collect:Snapshot().screen)
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   const [closed, json] = out.split('#');
   assert.equal(closed, '"none"', 'nothing is sent while no window is open');
   const screen = JSON.parse(json);
@@ -320,7 +320,7 @@ const PET_WOW = `
 `;
 
 test('the pet: abilities with rank and autocast, stance, loyalty, training points, diet and stats', () => {
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + PET_WOW));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + PET_WOW));
   assert.deepEqual(snap.pet.abilities, ['Claw (Rank 4) [autocast on]', 'Growl (Rank 3) [autocast off]', 'Great Stamina (Rank 2) [passive]']);
   assert.equal(snap.pet.mode, 'Defensive');
   assert.equal(snap.pet.happiness, 'content');
@@ -359,7 +359,7 @@ test('Beast Training (a trainer window with no NPC in Forever) lists what the pe
     ns.Collect.open.trainer = true
     local screen = ns.Collect:Snapshot().screen
     RESULT = ns.Json.Encode(screen) .. "#" .. tostring(EXPANDED) .. "#" .. ns.Json.Encode(ns.Collect:BeastTraining())
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + PET_WOW + extra);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + PET_WOW + extra);
   const [screenJson, expanded, rememberedJson] = out.split('#');
   const screen = JSON.parse(screenJson);
   assert.equal(expanded, '0', 'the collapsed categories were expanded');
@@ -385,7 +385,7 @@ test('a class trainer still lists only what can be learned', () => {
   const out = runLua(`
     ns.Collect.open.trainer = true
     RESULT = ns.Json.Encode(ns.Collect:Snapshot().screen.trainer)
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + `UnitName = function(u) if u == "npc" then return "Hogger" end return "Sharp" end
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + `UnitName = function(u) if u == "npc" then return "Hogger" end return "Sharp" end
     UnitExists = function(u) return u == "npc" or u == "player" end` + extra);
   assert.deepEqual(JSON.parse(out), {
     npc: 'Hogger', services: [{ name: 'Serpent Sting', rank: 'Rank 3', status: 'available', cost: '0g 12s 0c', level: 18 }],
@@ -405,7 +405,7 @@ test('weapon skills from C_SkillInfo (WoW Forever), and rested XP as points plus
     UnitXPMax = function() return 71600 end
     GetXPExhaustion = function() return 76 end
   `;
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra));
   assert.deepEqual(snap.skills, [
     { name: 'Bows', rank: 150, max: 180, group: 'Weapon Skills' },
     { name: 'Daggers', rank: 1, max: 180, group: 'Weapon Skills' },
@@ -428,7 +428,7 @@ test('the target: npc id, family, reaction, quest relation and tooltip lines', (
       { leftText = "|cffffffffSnapjaw Hides: 3/8|r" }, { leftText = "Skinnable" },
     } } end }
   `;
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra));
   assert.equal(snap.target.npcId, 1150);
   assert.equal(snap.target.family, 'Crocolisk');
   assert.equal(snap.target.reaction, 'hostile');
@@ -452,7 +452,7 @@ test('items carry their Equip/Use effects and weapon speed from the tooltip', ()
   const out = runLua(`
     local q = "|Hitem:3000|h[a]|h y |Hitem:858|h[b]|h"
     RESULT = ns.Json.Encode(ns.Collect:Links(q))
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   const [weapon, potion] = JSON.parse(out);
   assert.equal(weapon.weaponDamage, '45 - 68');
   assert.equal(weapon.weaponSpeed, 2.9);
@@ -482,7 +482,7 @@ test('action bars with keys, and known spells that are on no bar', () => {
     GetMacroInfo = function() return "PetAttack" end
     GetBindingKey = function(b) if b == "ACTIONBUTTON1" then return "1" end if b == "MULTIACTIONBAR1BUTTON1" then return "SHIFT-1" end end
   `;
-  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
+  const snap = JSON.parse(runLua('RESULT = ns.Json.Encode(ns.Collect:Snapshot())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra));
   assert.deepEqual(snap.actionBars, ['Arcane Shot [1]', 'Aspect', 'macro PetAttack [SHIFT-1]']);
   assert.deepEqual(snap.spellsNotOnBars, ['Serpent Sting']);
   assert.deepEqual(snap.spells, [{
@@ -521,7 +521,7 @@ test('recent red error messages and deaths go along for a while', () => {
     FIRE("PLAYER_DEAD")
     NOW = 1000 + 5 * 60
     RESULT = ns.Json.Encode(ns.Collect:Snapshot())
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra));
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra));
   assert.deepEqual(snap.recentErrors, [
     { text: 'Out of range.', minutesAgo: 5 },
     { text: 'Your pet is dead.', minutesAgo: 5 },
@@ -544,7 +544,7 @@ test('the open flight map lists where the player can fly and the cost', () => {
   const out = runLua(`
     ns.Collect.open.taxi = true
     RESULT = ns.Json.Encode(ns.Collect:Snapshot().screen.flightMap)
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   assert.deepEqual(JSON.parse(out), {
     from: 'Stormwind, Elwynn', destinations: [{ name: 'Booty Bay, Stranglethorn', cost: '0g 45s 0c', stops: 3 }],
   });
@@ -576,7 +576,7 @@ test('the open auction house: results, the item searched, my auctions; prices se
     }
     local snap = ns.Collect:Snapshot()
     RESULT = ns.Json.Encode(snap.screen.auction) .. "#" .. ns.Json.Encode(snap.auctionPrices) .. "#" .. ns.Json.Encode(ns.Collect:AuctionPrices())
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   const [auctionJson, pricesJson, seenJson] = out.split('#');
   const auction = JSON.parse(auctionJson);
   assert.deepEqual(auction.results, [
@@ -600,7 +600,7 @@ test('the classic auction house window is read too', () => {
   const out = runLua(`
     ns.Collect.open.auction = true
     RESULT = ns.Json.Encode(ns.Collect:Snapshot().screen.auction) .. "#" .. ns.Json.Encode(ns.Collect:AuctionPrices())
-  `, {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   const [auctionJson, seenJson] = out.split('#');
   assert.deepEqual(JSON.parse(auctionJson).results[1], { name: 'Paño de seda', itemId: 4306, quantity: 10, price: '0g 12s 0c', bid: '0g 5s 0c' });
   assert.deepEqual(JSON.parse(seenJson), [{ itemId: 4306, name: 'Paño de seda', quantity: 10, unit: 1200, bid: 500 }], 'cheapest per item');
@@ -634,7 +634,7 @@ test('modern recipe window: empty child profession info falls back to the base p
       end,
     }
   `;
-  const json = runLua('RESULT = ns.Json.Encode(ns.Collect:Recipes())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  const json = runLua('RESULT = ns.Json.Encode(ns.Collect:Recipes())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   const out = JSON.parse(json);
   assert.equal(out.profession, 'Tailoring');
   assert.equal(out.rank, 15);
@@ -658,7 +658,7 @@ test('recipes of the open profession window, with skill-up color and reagents', 
     GetTradeSkillNumReagents = function(i) return lines[i][4] and #lines[i][4] or 0 end
     GetTradeSkillReagentInfo = function(i, j) local r = lines[i][4][j]; return r[1], 0, r[2] end
   `;
-  const json = runLua('RESULT = ns.Json.Encode(ns.Collect:Recipes())', {}, ['Json.lua', 'Collect.lua'], FAKE_WOW + extra);
+  const json = runLua('RESULT = ns.Json.Encode(ns.Collect:Recipes())', {}, ['core/Json.lua', 'core/Collect.lua'], FAKE_WOW + extra);
   assert.deepEqual(JSON.parse(json), {
     profession: 'Herrería', rank: 75, max: 150,
     recipes: [

@@ -27,7 +27,7 @@ test('addonFiles() recursively collects subfolders, transforms root .toc, preser
   };
 
   write('ForeverAICompanion.toc', '## Title: Old\n## Author: Old\n## Version: 1.13.1\n## SavedVariables: Old_DB\n## AddonCompartmentFunc: Old_Toggle\ntransport\\Live.lua\n');
-  write('Core.lua', 'local _, ns = ...\n');
+  write('core/Core.lua', 'local _, ns = ...\n');
   write('transport/DownlinkCodec.lua', 'local codec = true\n');
   write('transport/Live.lua', 'local live = true\n');
   write('assets/halo.tga', binaryTga);
@@ -41,7 +41,7 @@ test('addonFiles() recursively collects subfolders, transforms root .toc, preser
   const files = addonFiles(dir);
   assert.equal('ForeverAICompanion.toc' in files, false);
   assert.equal(typeof files[`${ADDON_NAME}.toc`], 'string');
-  assert.equal(typeof files['Core.lua'], 'string');
+  assert.equal(typeof files['core/Core.lua'], 'string');
   assert.equal(typeof files['transport/DownlinkCodec.lua'], 'string');
   assert.equal(typeof files['transport/Live.lua'], 'string');
   assert.equal(typeof files['ui/doc.xml'], 'string');

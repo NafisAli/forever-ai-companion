@@ -521,8 +521,8 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
 // --- 3. Fengari Lua tests ----------------------------------------------------
 
 const LUA_FILES = [
-  'Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua',
-  'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
+  'core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua',
+  'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'core/Core.lua',
 ];
 
 const LUA_HARNESS = `

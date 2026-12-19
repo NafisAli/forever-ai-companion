@@ -46,7 +46,7 @@ test('a request spoken in chunks by the addon is reassembled by the app', () => 
     ns.Voice.CHUNK = 1000
     assert(ns.Voice:Send(frame, "v1"))
     RESULT = json .. "\\0" .. table.concat(SPOKEN, "\\0")
-  `, {}, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
+  `, {}, ['core/Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
   const [json, ...spoken] = out.split('\0');
   assert.ok(spoken.length > 1, 'should be split in several messages');
   for (const s of spoken) assert.ok(s.length <= 1000 + 20);
@@ -83,7 +83,7 @@ test('a real-sized question is one phrase, and no phrase reaches the game\'s cut
     end
     -- Sizes seen in the game: 12 800 to 17 800 characters; the largest frame allowed.
     RESULT = ask(17800) .. "," .. ask(23900) .. "," .. ask(ns.Voice.MAX_FRAME_BYTES * 4 / 3)
-  `, {}, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
+  `, {}, ['core/Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
   const [normal, big, max] = out.split(',').map((s) => s.split(':').map(Number));
   assert.equal(normal[0], 1, 'a normal question is a single phrase');
   assert.equal(big[0], 1);
@@ -102,7 +102,7 @@ test('messages wrapped in the game\'s "Start"/"End" bookmarks still reassemble',
     local json = '{"id":"w1","question":"' .. string.rep("¿Gnomeregan? ", 300) .. '"}'
     assert(ns.Voice:Send(ns.Uplink.Frame(json), "w1"))
     RESULT = json .. "\\0" .. table.concat(SPOKEN, "\\0")
-  `, {}, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
+  `, {}, ['core/Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
   const [json, ...spoken] = out.split('\0');
   const asm = createAssembler();
   let payload = null;
@@ -175,7 +175,7 @@ test('the fork voice inbox accepts FAIN frames and ignores upstream FAIC/AZIA fr
   const dir = path.join(root, 'ForeverAICompanionNext', 'tts-inbox');
   const upstreamDir = path.join(root, 'ForeverAICompanion', 'tts-inbox');
   const frameText = (id, json, prefix) => {
-    const b64 = runLua('RESULT = ns.Voice.Base64(ns.Uplink.Frame(J))', { J: json }, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
+    const b64 = runLua('RESULT = ns.Voice.Base64(ns.Uplink.Frame(J))', { J: json }, ['core/Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
     return `${prefix}:${id}:1/1:${b64}`;
   };
   const got = [];

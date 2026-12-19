@@ -33,7 +33,7 @@ import {
 } from '../src/downlink/frame.js';
 import { runLua } from './helpers.js';
 
-const ADDON_FILES = ['Json.lua', 'transport/Uplink.lua', 'transport/DownlinkCodec.lua'];
+const ADDON_FILES = ['core/Json.lua', 'transport/Uplink.lua', 'transport/DownlinkCodec.lua'];
 
 const LUA_HELPERS = `
 local function fromHex(hex)
@@ -1010,7 +1010,7 @@ test('DownlinkCodec:TryLoadFont uses stateless FontString:SetFont at FONT_SIZE=1
     assert(fontStrings[3].hideCalls == 1 and fontStrings[3].clearCalls == 1)
 
     RESULT = "ok"
-  `, { ADVANCES: serializeAdvances(frame.ttf) }, ['Json.lua', 'transport/Uplink.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua']);
+  `, { ADVANCES: serializeAdvances(frame.ttf) }, ['core/Json.lua', 'transport/Uplink.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua']);
 
   assert.equal(out, 'ok');
 });

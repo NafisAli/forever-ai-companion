@@ -14,21 +14,21 @@ import { ADDON_NAME } from '../src/config.js';
 import { runLua } from './helpers.js';
 
 const UI_FILES = [
-  'Locale.lua',
-  'Json.lua',
-  'Collect.lua',
+  'core/Locale.lua',
+  'core/Json.lua',
+  'core/Collect.lua',
   'transport/Uplink.lua',
   'transport/Voice.lua',
   'transport/DownlinkCodec.lua',
   'transport/Live.lua',
-  'CharKey.lua', 'Chats.lua',
-  'Personas.lua',
+  'core/CharKey.lua', 'core/Chats.lua',
+  'core/Personas.lua',
   'ui/Theme.lua',
   'ui/Window.lua',
   'ui/Bubble.lua',
   'ui/Button.lua',
   'transport/Probe.lua',
-  'Core.lua',
+  'core/Core.lua',
   'ui/Options.lua',
 ];
 
@@ -269,7 +269,7 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
       tostring(ns.Theme:IsDaylight()),
       tostring(ns.Theme:ProtectFonts()),
     }, "|")
-  `, {}, ['Locale.lua', 'CharKey.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  `, {}, ['core/Locale.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
   assert.equal(noDui, 'blizzard|false|false|false');
 
   // 2. Unsupported DaylightUI major == 2 -> falls back cleanly to blizzard without calling API.For.
@@ -279,7 +279,7 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
     ns.db = { ui = { theme = "auto" } }
     local mode = ns.Theme:Init(true)
     RESULT = table.concat({ mode, tostring(ns.Theme:HasDaylight()), tostring(forCalls) }, "|")
-  `, {}, ['Locale.lua', 'CharKey.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  `, {}, ['core/Locale.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
   assert.equal(v2, 'blizzard|false|0');
 
   // 3. DaylightUI major == 1 in auto mode: API.For(ADDON_NAME), zero RegisterPlugin, Skins shell, API.Menu.
@@ -342,7 +342,7 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
       tostring(reloadsBeforeClick),
       tostring(RELOADS),
     }, "|")
-  `, {}, ['Locale.lua', 'CharKey.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  `, {}, ['core/Locale.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
   // 1.60.1 refuses ReloadUI() from addon code even in a click (#45): the visible
   // button never calls it (the secure /reload overlay above it takes the click).
   assert.equal(duiAuto, `daylight|${ADDON_NAME}|0|0|DaylightUI.API.Skin|DaylightUI.API.Menu|1|false|true|true|true|0|0`);
@@ -374,7 +374,7 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
       tostring(shell.shellType),
       tostring(#ownFontArgs >= 4),
     }, "|")
-  `, {}, ['Locale.lua', 'CharKey.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  `, {}, ['core/Locale.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
   assert.equal(blizzOver, 'blizzard|true|false|ButtonFrameTemplate|true');
 });
 
@@ -405,7 +405,7 @@ test('Reload buttons use a secure /reload overlay, out of combat only, never Rel
     prompt:Hide()
     local afterHide = tostring(o:IsShown())
     RESULT = table.concat({ tostring(secure), shown, tostring(reloadsAfterClick), inCombat, afterCombat, afterHide }, "|")
-  `, {}, ['Locale.lua', 'CharKey.lua', 'Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
+  `, {}, ['core/Locale.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua'], LUA_PRELUDE);
   assert.equal(out, 'true|true:true|0|false:false|true:true|false');
 });
 

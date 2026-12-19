@@ -472,8 +472,8 @@ test('watcher.js emits CONTROL(ack) immediately inside enqueue() before earlier 
 // --- Live.lua (fengari with injectable slotReader / sentinelProbe / clock) ---
 
 const LIVE_FILES = [
-  'Locale.lua', 'Json.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua',
-  'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'Core.lua',
+  'core/Locale.lua', 'core/Json.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua',
+  'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'core/Core.lua',
 ];
 
 const LIVE_PRELUDE = `

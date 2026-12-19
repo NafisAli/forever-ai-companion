@@ -39,7 +39,7 @@ const realmClient = `
   time = os.time
 `;
 
-const KEY_FILES = ['Locale.lua', 'Json.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua'];
+const KEY_FILES = ['core/Locale.lua', 'core/Json.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua'];
 
 test('character key is first name + surname on Forever and name-realm on a real-realm client', () => {
   assert.equal(runLua('RESULT = ns.CharKey.Current()', {}, KEY_FILES, forever()), 'Packetloss-Protocol');
@@ -62,7 +62,7 @@ test('every per-character store uses the shared key helper', () => {
   {}, KEY_FILES, forever());
   assert.equal(out, 'Packetloss-Protocol|rizzik|Packetloss-Protocol');
   // No inline "UnitName .. '-' .. GetRealmName" copies left outside CharKey.lua.
-  for (const file of ['Chats.lua', 'Core.lua', 'Personas.lua', 'ui/Button.lua']) {
+  for (const file of ['core/Chats.lua', 'core/Core.lua', 'core/Personas.lua', 'ui/Button.lua']) {
     const src = fs.readFileSync(path.join(ADDON_SRC, file), 'utf8');
     assert.doesNotMatch(src, /UnitName\(\s*"player"\s*\)[^\n]*GetRealmName/, `${file} builds its own character key`);
   }
@@ -115,7 +115,7 @@ const LEGACY_DB = `
 
 // Loads the addon files Core needs, with just enough of the game for its
 // ADDON_LOADED and PLAYER_LOGIN handlers.
-const CORE_FILES = [...KEY_FILES, 'Core.lua'];
+const CORE_FILES = [...KEY_FILES, 'core/Core.lua'];
 const CORE_PRELUDE = `
   local function noop() end
   local function stub() return setmetatable({ scripts = {} }, { __index = function(t, k)

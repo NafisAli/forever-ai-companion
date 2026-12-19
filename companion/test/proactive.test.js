@@ -57,7 +57,7 @@ test('an unknown tip is dropped; a known one is answered (the game decides which
 
 // Addon side ----------------------------------------------------------------------
 
-const LUA_FILES = ['Locale.lua', 'ZoneLevels.lua', 'Proactive.lua'];
+const LUA_FILES = ['core/Locale.lua', 'core/ZoneLevels.lua', 'core/Proactive.lua'];
 const LUA_STUBS = `
   NOW = 1000
   GetTime = function() return NOW end
@@ -85,7 +85,7 @@ const SETUP = `
 const lua = (script) => runLua(SETUP + script, {}, LUA_FILES, LUA_STUBS);
 
 test('the options page loads and waits for the addon to finish loading', () => {
-  const out = runLua(`RESULT = "loaded"`, {}, ['Locale.lua', 'Proactive.lua', 'ui/Options.lua'], `
+  const out = runLua(`RESULT = "loaded"`, {}, ['core/Locale.lua', 'core/Proactive.lua', 'ui/Options.lua'], `
     CreateFrame = function()
       return { RegisterEvent = function() end, SetScript = function() end, UnregisterEvent = function() end }
     end
@@ -377,7 +377,7 @@ test('a tip\'s new chat never pushes out the chat the player has open', () => {
     ns.Chats:NewProactive("We've hit level 12.")
     local open = ns.Chats:Get("c1") and "kept" or "dropped"
     RESULT = open .. "|" .. #ns.db.chats .. "|" .. (ns.Chats:Get("c2") and "c2" or "-")
-  `, {}, ['Locale.lua', 'Json.lua', 'CharKey.lua', 'Chats.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/CharKey.lua', 'core/Chats.lua'],
   'GetLocale = function() return "enUS" end; time = os.time; UnitName = function() return "Sharp" end; GetRealmName = function() return "Forever" end');
   assert.equal(out, 'kept|60|-', 'the open chat stays; the next oldest one goes');
 });

@@ -140,7 +140,7 @@ const PRELUDE_DRIVE = `
   end
 `;
 
-const FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'Core.lua'];
+const FILES = ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'core/Core.lua'];
 
 // Renders a DUMP() like the screen would show it (UIParent: 768 units = 1440 px)
 // and decodes it with the companion's decoder.
@@ -264,7 +264,7 @@ test('/ia probar-canales runs every probe, undoes it and reports through the str
     RUN_TIMERS(25)
     UNTIL_STRIP()
     RESULT = start .. "#" .. before .. "#" .. DUMP() .. "#" .. table.concat(CALLS, ",") .. "#" .. tostring(LoggingChat())
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE + probeApis);
   const [startDump, callsBeforeAnswer, dump, calls, loggingAfter] = out.split('#');
   const start = decodeDump(startDump).req;
@@ -296,7 +296,7 @@ test('/ia probe gives up when the app never starts recording', () => {
     ns.Probe:Run()
     for _, t in ipairs(TIMERS) do if t.d == 60 then t.fn() end end
     RESULT = tostring(ns.Probe.running) .. "#" .. STATUS
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [running, status] = out.split('#');
   assert.equal(running, 'false');
@@ -347,7 +347,7 @@ test('chats: each chat keeps its own history, answers land in the right chat', (
     RESULT = migrated.title .. "|" .. #migrated.messages .. "#" .. dumpA1 .. "#" .. dumpB1 .. "#" .. dumpA2
       .. "#" .. a.title .. "|" .. tostring(a.messages[1].answer) .. "|" .. tostring(b.messages[1].answer) .. "|" .. bUnread
       .. "#" .. table.concat(titles, ",")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [migrated, dA1, dB1, dA2, summary, titles] = out.split('#');
   assert.equal(migrated, 'Previous conversation|1');
@@ -408,7 +408,7 @@ test('floating button: opens the chats, new chat, unread badge, drag, hide', () 
     local hidden = tostring(b.shown) .. "," .. tostring(ns.db.button.shown)
 
     RESULT = table.concat({ shownAtStart, openedByClick, closedBySecondClick, newChat, badge, thinking, saved, hidden }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [shownAtStart, opened, closed, newChat, badge, thinking, saved, hidden] = out.split('#');
   assert.equal(shownAtStart, 'true');
@@ -460,7 +460,7 @@ test('window: quick-ask chips (<=3), bubbles, copy, retry, font size and sidebar
     local sidebar = tostring(ui.side.shown) .. "," .. tostring(ns.db.ui.sidebar)
 
     RESULT = table.concat({ welcomeShown, visibleChips, asked, shownBubbles, copyOpen, retried, size, sidebar }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [welcome, chips, asked, bubbles, copyOpen, retried, size, sidebar] = out.split('#');
   assert.equal(welcome, 'true', 'empty chat shows the welcome screen');
@@ -510,7 +510,7 @@ test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes id
 
     RESULT = table.concat({ chooserShown, welcomeHidden, cards, back, suggested, chosen, afterPick,
       accent, hello, pending, reopened, accent2, ns.Personas:Current().id }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI.replace('GetStringHeight" then return function() return 10 end end',
     'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end') + PRELUDE_DRIVE);
   const [chooser, welcomeHidden, cards, back, suggested, chosen, afterPick, accent, hello, pending, reopened, accent2, final] = out.split('#');
@@ -561,7 +561,7 @@ test('every texture of the window is anchored (no invisible backgrounds)', () =>
       if t.parent ~= ns.Uplink.grid and not rawget(t, "anchored") then missing[#missing + 1] = i end
     end
     RESULT = #missing .. "/" .. #TEXTURES
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [missing, total] = out.split('/').map(Number);
   assert.ok(total > 20, `expected many textures, got ${total}`);
@@ -599,7 +599,7 @@ test('notification card: preview, click opens the chat, fades away', () => {
     local after = tostring(card2.shown)
 
     RESULT = table.concat({ shown, hop, badge, opened, before, after }, "#")
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [shown, hop, badge, opened, before, after] = out.split('#');
   assert.equal(shown, 'true', 'a card appears when the answer lands in a chat you are not viewing');
@@ -626,7 +626,7 @@ test('portraits: race icon atlas when the game has it, icon files or the gadget 
     GetFileIDFromPath = function() return nil end
     local c = P.PortraitName(fresh("rizzik"))
     RESULT = a .. "#" .. b .. "#" .. c
-  `, {}, ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'],
+  `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
   FAKE_UI + PRELUDE_DRIVE);
   const [a, b, c] = out.split('#');
   assert.equal(a, 'atlas raceicon128-goblin-male|atlas raceicon128-gnome-female');
@@ -636,7 +636,7 @@ test('portraits: race icon atlas when the game has it, icon files or the gadget 
 
 // --- Languages ---------------------------------------------------------------
 // GetLocale() picks the texts: esES / esMX -> Spanish, anything else -> English.
-const ALL_FILES = ['Locale.lua', 'Json.lua', 'Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'CharKey.lua', 'Chats.lua', 'Personas.lua', 'ui/Theme.lua', 'ui/RichText.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'Core.lua'];
+const ALL_FILES = ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/RichText.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'];
 const RECORD_TEXT = FAKE_UI.replace('GetStringHeight" then return function() return 10 end end',
   'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end');
 const inLocale = (locale) => `LOCALE = ${JSON.stringify(locale)}\n` + RECORD_TEXT + PRELUDE_DRIVE;
@@ -742,7 +742,7 @@ test('Spanish falls back to English for missing keys, with no orphan keys', () =
     ns.L.SEND = nil                       -- a key the Spanish table does not have
     RESULT = table.concat({ ns.L.code, before, ns.L.SEND, ns.L.NO_SUCH_KEY, #ns.L.FIZZI_THINKING,
       table.concat(orphans, ",") }, "#")
-  `, {}, ['Locale.lua'], 'LOCALE = "esES"; GetLocale = function() return LOCALE end');
+  `, {}, ['core/Locale.lua'], 'LOCALE = "esES"; GetLocale = function() return LOCALE end');
   const [code, before, fallback, unknown, thinking, orphans] = out.split('#');
   assert.equal(code, 'es');
   assert.equal(before, 'Enviar');
@@ -764,7 +764,7 @@ test('present German strings match English placeholders, with no orphan keys', (
     end
     table.sort(problems)
     RESULT = table.concat(problems, ",") .. "#" .. de.HELP
-  `, {}, ['Locale.lua'], 'GetLocale = function() return "deDE" end');
+  `, {}, ['core/Locale.lua'], 'GetLocale = function() return "deDE" end');
   const [problems, help] = out.split('#');
   assert.equal(problems, '', 'present German keys match English format specifiers');
   // The German help lists the same commands as the English one.
@@ -1143,7 +1143,7 @@ test('Quick-Ask Chips prioritize open game window suggestions (<=3)', () => {
   assert.equal(welcomeShown, 'false');
 });
 test('a proactive tip goes out silently by the voice to Field Notes, and a tip the app drops leaves no trace', () => {
-  const files = [...ALL_FILES.slice(0, -1), 'ZoneLevels.lua', 'Proactive.lua', 'Core.lua'];
+  const files = [...ALL_FILES.slice(0, -1), 'core/ZoneLevels.lua', 'core/Proactive.lua', 'core/Core.lua'];
   const out = runLua(`
     START()
     ns.Personas:Set("fizzi")

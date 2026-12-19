@@ -11,23 +11,23 @@
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## AddonCompartmentFunc: ForeverAICompanion_Toggle
 
-Locale.lua
-Json.lua
-Collect.lua
+core\Locale.lua
+core\Json.lua
+core\Collect.lua
 transport\Uplink.lua
 transport\Voice.lua
 transport\DownlinkCodec.lua
 transport\Live.lua
-CharKey.lua
-Chats.lua
-Personas.lua
+core\CharKey.lua
+core\Chats.lua
+core\Personas.lua
 ui\Theme.lua
 ui\RichText.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua
 transport\Probe.lua
-ZoneLevels.lua
-Proactive.lua
-Core.lua
+core\ZoneLevels.lua
+core\Proactive.lua
+core\Core.lua
 ui\Options.lua

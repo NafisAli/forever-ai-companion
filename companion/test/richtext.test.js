@@ -10,22 +10,22 @@ import * as promptShim from '../src/prompt.js';
 import { runLua } from './helpers.js';
 
 const RICH_UI_FILES = [
-  'Locale.lua',
-  'Json.lua',
-  'Collect.lua',
+  'core/Locale.lua',
+  'core/Json.lua',
+  'core/Collect.lua',
   'transport/Uplink.lua',
   'transport/Voice.lua',
   'transport/DownlinkCodec.lua',
   'transport/Live.lua',
-  'CharKey.lua', 'Chats.lua',
-  'Personas.lua',
+  'core/CharKey.lua', 'core/Chats.lua',
+  'core/Personas.lua',
   'ui/Theme.lua',
   'ui/RichText.lua',
   'ui/Window.lua',
   'ui/Bubble.lua',
   'ui/Button.lua',
   'transport/Probe.lua',
-  'Core.lua',
+  'core/Core.lua',
 ];
 
 const LUA_PRELUDE = `
@@ -328,7 +328,7 @@ test('JS plainAnswer() and Lua RichText.Plain() match 1:1 across all 7 token kin
     end
     RESULT = ns.Json.Encode(out)
   `;
-  const luaJson = runLua(luaScript, { INPUTS_JSON: JSON.stringify(cases) }, ['Locale.lua', 'Json.lua', 'ui/Theme.lua', 'ui/RichText.lua'], LUA_PRELUDE);
+  const luaJson = runLua(luaScript, { INPUTS_JSON: JSON.stringify(cases) }, ['core/Locale.lua', 'core/Json.lua', 'ui/Theme.lua', 'ui/RichText.lua'], LUA_PRELUDE);
   const luaResults = JSON.parse(luaJson);
   const jsResults = cases.map((c) => plainAnswer(c));
   assert.deepEqual(luaResults, jsResults);
@@ -756,7 +756,7 @@ test('Collect.lua includes mapId on quest spots and spellId on both modern and c
     GetQuestUiMapID = function() return 1429 end
     C_Map = { GetMapInfo = function(id) return id == 1429 and { name = "Elwynn Forest" } or nil end }
     RESULT = ns.Json.Encode(ns.Collect:Snapshot())
-  `, {}, ['Json.lua', 'Collect.lua'], LUA_PRELUDE);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], LUA_PRELUDE);
 
   const modernSnap = JSON.parse(modernOut);
   assert.deepEqual(modernSnap.quests[0].where, { mapId: 1429, zone: 'Elwynn Forest', x: 25, y: 72 });
@@ -784,7 +784,7 @@ test('Collect.lua includes mapId on quest spots and spellId on both modern and c
       return "SPELL", i == 1 and 1978 or 13549
     end
     RESULT = ns.Json.Encode(ns.Collect:Snapshot().spells)
-  `, {}, ['Json.lua', 'Collect.lua'], LUA_PRELUDE);
+  `, {}, ['core/Json.lua', 'core/Collect.lua'], LUA_PRELUDE);
   assert.deepEqual(JSON.parse(classicOut), [{
     tab: 'Beast Mastery',
     spells: [{ name: 'Serpent Sting', rank: 'Rank 2', spellId: 13549 }],
