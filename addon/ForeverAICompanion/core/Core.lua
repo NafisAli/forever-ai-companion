@@ -254,7 +254,6 @@ function Core:HasPending()
   local now = time()
   local any = false
   local resend
-  local quietAborts = {}
   local expired = {}
   local cancelTimedOut = {}
   ns.Chats:EachEntry(function(e, c)
@@ -293,15 +292,15 @@ function Core:HasPending()
     if e.viaVoice and not e.resent and not e.acked and not e.cancelling and not resend and not self.working and now - (e.resyncRetryAt or e.t or now) > VOICE_TIMEOUT then
       if e.proactive and ns.Uplink:BackgroundMustWait() then
         -- A tip's copy never starts drawing while nothing may be drawn (combat,
-        -- Alt+Z...): it goes back to its queue instead, and is cast again later.
-        quietAborts[#quietAborts + 1] = e
+        -- Alt+Z...). It keeps its id and waits for the next quiet poll: a new
+        -- id could get the tip answered twice if the voice copy lands late.
+        -- (The tip's own timeouts still apply while it waits.)
       else
         e.resent = true
         resend = { entry = e, question = e.shown or e.question, chatId = c.id }
       end
     end
   end)
-  for _, e in ipairs(quietAborts) do self:DropTip(e, "aborted") end
   for _, item in ipairs(cancelTimedOut) do
     local hasPartial = type(item.entry.partial) == "string" and item.entry.partial ~= ""
     self:FinishCancelled(item.entry, item.owner, hasPartial)

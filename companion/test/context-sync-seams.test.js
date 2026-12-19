@@ -699,25 +699,29 @@ test('a manual ask is never gated by the quiet check', () => {
   assert.equal(r.res, '');
 });
 
-test('the 8 s voice fallback does not draw a background cast while it is not quiet: "aborted", requeued, no cast', () => {
+test('the 8 s voice fallback waits for a quiet moment, then re-sends the same id as a background cast (no second request id)', () => {
   const r = lua(`
     local fake = REAL({ voice = true })
     local id = SEND_TIP(); PUMP()
     ns.Core:HasPending()
     InCombatLockdown = function() return true end    -- combat starts after the voice copy went (nothing to abort)
-    ADVANCE(9); ns.Core:HasPending(); ADVANCE(1)
+    ADVANCE(9); ns.Core:HasPending(); ADVANCE(1); ns.Core:HasPending()
     PUMP()
-    local r = { plays = #fake.plays, sent = #SENT, entries = #TIPS(), queued = #ns.Proactive.queue }
-    local item = ns.Proactive.queue[1]
-    r.failures = tostring(item and item.failures)
+    local r = { plays = #fake.plays, sent = #SENT, early = #RES, entries = #TIPS(), queued = #ns.Proactive.queue }
+    InCombatLockdown = function() return false end   -- quiet again: the copy goes now
+    ns.Core:HasPending(); ADVANCE(1); PUMP()
+    r.after = #SENT .. "/" .. tostring(SENT[2] and SENT[2].id == id) .. "/" .. tostring(SENT[2] and SENT[2].background)
+    r.drawn = tostring(#fake.plays > 0)
     SEAMS_DONE(r)
   `);
-  assert.equal(r.plays, '0');
-  assert.equal(r.sent, '1', 'only the voice copy was ever sent');
-  assert.equal(r.res, 'tip:aborted');
-  assert.equal(r.entries, '0');
-  assert.equal(r.queued, '1');
-  assert.equal(r.failures, 'nil', 'the retry is not burned');
+  assert.equal(r.plays, '0', 'nothing is drawn while it is not quiet');
+  assert.equal(r.sent, '1', 'only the voice copy went while it was not quiet');
+  assert.equal(r.early, '0', 'the tip is neither aborted nor requeued: it keeps its id and waits');
+  assert.equal(r.entries, '1');
+  assert.equal(r.queued, '0');
+  assert.equal(r.after, '2/true/true', 'once quiet, the same id goes as a background Rune Halo cast');
+  assert.equal(r.drawn, 'true');
+  assert.equal(r.res, '');
   assert.equal(r.twice, '');
   assert.equal(r.viol, '');
 });
