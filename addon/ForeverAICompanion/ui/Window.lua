@@ -2356,9 +2356,10 @@ function Window:RefreshConversation(keepScroll)
   end
 
   for _, e in ipairs(messages) do
-    local isProactive = e.proactive ~= nil or (current and current.fieldNotes == true)
+    -- Only tips (and legacy tips migrated in, see Chats.lua) carry `proactive`. A
+    -- question the player typed into Field Notes is shown like in any chat.
+    local isProactive = e.proactive ~= nil
     if not isProactive then
-      -- Hide synthetic PROACTIVE_Q_* prompts in Field Notes; show user question only on regular chats.
       n = n + 1
       y = y + self:PlaceCard(n, y, {
         kind = "user",

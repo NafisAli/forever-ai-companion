@@ -926,6 +926,31 @@ test('Window.lua: the Field Notes header and the Tinker... menu pause and resume
   assert.equal(out, 'false|true:Pause|true:Resume|Pause Field Notes: On|false:Pause:Pause Field Notes: Off|Pause');
 });
 
+test('Window.lua: Field Notes shows the player\'s own follow-up questions; only tips go without one (#46, M2-29)', () => {
+  const out = runLua(`
+    ns.db = { prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local notes = ns.Chats:FieldNotes(nil, true)
+    ns.Chats:Select(notes.id)
+    ns.Chats:AddMessage(notes, { id = "tip1", question = "", proactive = { kind = "zone", key = "zone:Silverpine Forest" },
+      milestone = "Entered Silverpine Forest", t = 1700000000, status = "done", answer = "Quinn first." })
+    ns.Chats:AddMessage(notes, { id = "ask1", question = "Which of those quests first?", t = 1700000100, status = "done", answer = "Quinn, then Arugal." })
+    ns.Window:RefreshConversation()
+    local shown = {}
+    for _, b in ipairs(ns.Window.bubbles) do
+      if b:IsShown() then shown[#shown + 1] = tostring(b.text:GetText()) end
+    end
+    RESULT = table.concat(shown, "|")
+  `, {}, FIELD_NOTES_FILES, LUA_PRELUDE);
+  const cards = out.split('|');
+  assert.equal(cards.length, 3, out);
+  assert.match(cards[0], /Quinn first/);
+  assert.equal(cards[1], 'Which of those quests first?', 'the follow-up question has its own card');
+  assert.match(cards[2], /Quinn, then Arugal/);
+});
+
 test('Options: Field Notes (off by default) and Ambient Sync (on by default) have their own checkboxes', () => {
   const out = runLua(`
     ns.db = { prefs = {} }
