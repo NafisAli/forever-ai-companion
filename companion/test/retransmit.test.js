@@ -73,6 +73,17 @@ test('a Beat header with count 1 completes immediately', () => {
   assert.deepEqual([...h.completed[0]], [0]);
 });
 
+test('a completed burst reports its Beat count and retransmit rounds (for the app log)', () => {
+  const infos = [];
+  const h = harness({ onComplete: (_, info) => infos.push(info) });
+  h.beat(0, 3); h.beat(1, 3); h.beat(2, 3);
+  h.beat(0, 4, 7); h.beat(1, 4, 7); h.beat(3, 4, 7); h.beat(2, 4, 7);
+  assert.deepEqual(infos, [
+    { burstId: ID, count: 3, rounds: 0 },
+    { burstId: 7, count: 4, rounds: 1 },
+  ]);
+});
+
 test('final expected Beat arriving with a gap fires the NACK immediately (0 ms)', () => {
   const h = harness();
   h.beat(0, 4); h.beat(1, 4);

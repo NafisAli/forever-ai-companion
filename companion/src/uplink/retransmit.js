@@ -80,7 +80,7 @@ export function createRetransmit({
   const complete = (b) => {
     discard();
     close(b.burstId);
-    onComplete(Buffer.concat(b.chunks), { burstId: b.burstId });
+    onComplete(Buffer.concat(b.chunks), { burstId: b.burstId, count: b.count, rounds: b.round });
   };
 
   return {

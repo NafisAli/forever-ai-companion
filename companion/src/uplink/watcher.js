@@ -559,7 +559,9 @@ export function startWatcher({
         log(`Could not send ${ctrl.kind}: ${e.message}`);
       }
     },
-    onComplete: (whole, { burstId }) => {
+    onComplete: (whole, { burstId, count, rounds }) => {
+      // What /ai status calls "last send", so a live test can be read from the log alone.
+      log(`Burst ${burstId}: ${whole.length} bytes in ${count} Beats${rounds ? ` after ${rounds} retransmit round(s)` : ''}.`);
       let payload;
       try {
         payload = parseFrame(whole);
@@ -610,6 +612,7 @@ export function startWatcher({
           return;
         }
         retransmit.onSingleFrame();
+        log(`Single-frame request: ${payload.length} bytes.`);
         submit(payload, 'request');
       },
     })
