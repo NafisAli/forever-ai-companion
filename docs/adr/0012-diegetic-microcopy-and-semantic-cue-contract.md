@@ -14,3 +14,8 @@ On `next`, the addon (`Personas.lua` / `Locale.lua`) owns 100% of persona-voiced
 - **Decoupled wire contract between `companion/` and `addon/`:** Both runtimes share one closed vocabulary of `cue` codes (`storage`, `recipes`, `abilities`, `world`, `window`, `guide`, `memory_read`, `memory_save`, `memory_forget`, `web_search`, `web_read`, `thinking`, `streaming`, `compacting`) and `errCode` values (`rate_limit`, `quota`, `auth`, `overloaded`, `refused`, `timeout`, `unreadable`, `too_big`, `busy_sending`, `slots_exhausted`, `unknown`), with safe fallback on unknown future codes.
 - **System prompt alignment:** `companion/src/prompt.js` continues forbidding dev/tool jargon (`JSON`, `MCP`, `context cache`, `system prompt`, `AI`, `tokens`, `API`) while permitting natural diegetic mentions of checking gear/bags/bank, consulting Forever guides, or jotting/removing notes in workshop notes/ledger when explicitly asked.
 - **Zero raw diagnostics in normal chrome:** Window titles drop `"Forever AI Companion Next"` and version strings in favor of companion name + device subtitle, and all technical troubleshooting details remain exclusively in `/ai status` and the companion desktop app.
+
+## Research
+
+- [DaylightUI compatibility](../research/daylightui-compatibility.md) ([#19](https://github.com/NafisAli/forever-ai-companion/issues/19), 11 Dec 2026 snapshot): the `DaylightUI.API` surface, detection rules, and visual language behind the `daylight` **Theme Mode**.
+- [Rich interactive reply primitives](../research/rich-reply-primitives.md) ([#27](https://github.com/NafisAli/forever-ai-companion/issues/27), 14 Dec 2026 snapshot): hyperlink mechanics, TomTom and native waypoint taint, zone to `uiMapID` lookup, and macro limits behind `ui/RichText.lua`.

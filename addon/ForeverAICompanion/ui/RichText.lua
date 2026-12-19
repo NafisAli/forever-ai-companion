@@ -1,6 +1,7 @@
 -- Unified non-nesting {{kind:...}} reply parser, addon-built hyperlink
 -- renderer, waypoint click router (TomTom -> native UiMapPoint + SuperTrack),
 -- and copy-only macro extractor (ADR-0006, ADR-0010, #27, #42).
+-- Background (dated snapshot): docs/research/rich-reply-primitives.md.
 -- Lua 5.1 compatible (no goto, bit32, or stdlib utf8).
 local ADDON, ns = ...
 local ADDON_ID = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "ForeverAICompanionNext"

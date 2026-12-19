@@ -6,6 +6,7 @@ Single-context layout: `GLOSSARY.md` and `docs/adr/` at the repo root.
 
 - Read `GLOSSARY.md` and any ADRs in `docs/adr/` touching your target area.
 - Proceed silently when absent; `/domain-modeling` creates them lazily once terms or decisions settle.
+- For background, `docs/research/` holds dated research snapshots that ADRs link to. Treat them as history, not current fact: check against the code before relying on them.
 
 ## Vocabulary & ADR Discipline
 

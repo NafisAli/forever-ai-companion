@@ -14,3 +14,7 @@ On `next`, the in-game UI is rebuilt around three **Theme Mode**-aware surfaces 
 - Adding `Theme.lua` to the `.toc` requires a client restart, accepted for the v2 release.
 - Reply length, **Thought Whisper** visibility, and post-turn retention become new request preferences alongside ADR-0009's `req.prefs.thoughts`.
 - `Button.lua` must expose `icon` and keep its badge inside its bounds, and `Notify.lua`'s replacement must anchor via `IsVisible()`, to survive DaylightUI's minimap drawer.
+
+## Research
+
+- [DaylightUI compatibility](../research/daylightui-compatibility.md) ([#19](https://github.com/NafisAli/forever-ai-companion/issues/19), 11 Dec 2026 snapshot): the `DaylightUI.API` surface, detection rules, and visual language behind the `daylight` **Theme Mode**.

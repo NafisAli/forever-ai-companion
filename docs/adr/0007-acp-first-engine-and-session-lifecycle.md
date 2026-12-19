@@ -17,3 +17,7 @@ On `next`, both **Antigravity** (`agy acp`, primary) and **Claude Subscription**
 - **Clean extension seams for smart context, MCP, and streaming:** `AcpEngine` exposes normalized `onUpdate` events (`thought_delta`, `text_delta`, `tool_activity`, `usage_update`, `compaction_update`, `status`), fixed `usage_update` (`{ used, size }`) + Gemini input-token accounting, and fail-closed permission/MCP allowlist hooks for downstream smart-context, auto-compaction, and progressive **Downlink** work without touching legacy non-ACP providers.
 - **Defense-in-depth tool lockdown & safe fallback:** Both ACP providers enforce fail-closed `session/request_permission` gating (public web lookup plus an explicit companion WoW MCP allowlist only), while Claude ACP additionally strips coding tools and `~/.claude` settings and falls back cleanly to `claude.exe -p` if an adapter version cannot enforce lockdown.
 - **First-run Antigravity sign-in in the isolated profile:** Upgrading players sign into Google once inside the companion's automated OAuth flow for `%APPDATA%\ForeverAICompanionNext\agy-profile` (or opt into `useDefaultProfile: true`), and mid-turn Stop requires explicit cancellation before sending another message in the same **Chat**.
+
+## Research
+
+- [`t3code` ACP architecture](../research/t3code-acp-architecture.md) ([#17](https://github.com/NafisAli/forever-ai-companion/issues/17), 11 Dec 2026 snapshot): the ACP v1/v2 and Antigravity-vs-Claude quirk matrix, prompt-cache analysis, and `claude-agent-acp` packaging findings behind this decision.
