@@ -372,6 +372,26 @@ test('TurnProgressEmitter enforces 0.75 s phase floor / 1.75 s steady tick, budg
   proactiveEmitter.onUpdate({ type: 'text_delta', text: 'Tip text' });
   assert.equal(proactiveSent.length, 0);
 
+  // Suppression is per turn: a manual follow-up in the very same Field Notes chat streams normally (contract §6).
+  const fnChat = { id: 'field-notes-Sharp', title: 'Field Notes' };
+  const fnTipSent = [];
+  const fnTip = createTurnProgressEmitter({
+    id: 'fn-tip',
+    downlink: { getBudgetTier: () => 'full', sendControl: (c) => { fnTipSent.push(c); return { ok: true }; } },
+    req: { chat: fnChat, proactive: { kind: 'zone', key: 'zone:Westfall' } },
+  });
+  fnTip.onUpdate({ type: 'text_delta', text: 'Tip text' });
+  assert.equal(fnTipSent.length, 0);
+  const fnManualSent = [];
+  const fnManual = createTurnProgressEmitter({
+    id: 'fn-manual',
+    downlink: { getBudgetTier: () => 'full', sendControl: (c) => { fnManualSent.push(c); return { ok: true }; } },
+    req: { chat: fnChat },
+  });
+  fnManual.onUpdate({ type: 'text_delta', text: 'Follow-up text' });
+  assert.equal(fnManualSent.length, 1);
+  assert.equal(fnManualSent[0].cue, 'streaming');
+
   const bgCompSent = [];
   const bgComp = createTurnProgressEmitter({
     id: 'turn-bg',
