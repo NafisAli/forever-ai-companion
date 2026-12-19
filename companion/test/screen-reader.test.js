@@ -426,6 +426,26 @@ test('Capture pipeline checks legacy strip, then cached ~64x64 ROI, then a strid
   assert.match(all, /hit\.x - kCropLeft \* hit\.cell/, 'crop is anchored on the Capstone origin');
 });
 
+test('idle full-viewport scans run at most every 100 ms (a 200 ms hold still overlaps one); the per-frame ROI check stays', () => {
+  const { all } = captureSource();
+  assert.match(all, /kFullScanInterval = std::chrono::milliseconds\(100\)/);
+  // A hold lasts >= 200 ms and the helper polls at least every 50 ms: at 100 ms a full scan lands inside every hold.
+  const hold = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'rune-halo', 'README.md'), 'utf8');
+  assert.match(hold, /`hold` \| `gap`[\s\S]*0\.20/);
+  const proc = functionBody(all, /void Process\(FrameSource& src[^)]*\)\s*/);
+  assert.match(proc, /if \(cacheValid_\) \{[\s\S]*kSlotRoi/, 'the cached ROI is checked on every poll');
+  assert.match(proc, /!found && \(!fullScanned_ \|\| \(now - lastFullScanAt_\) >= kFullScanInterval\)/, 'only the idle full scan is throttled');
+});
+
+test('the whole-screen GDI fallback blits only the rectangles the pipeline asks for, not the whole screen each poll', () => {
+  const { cpp } = captureSource();
+  assert.match(cpp, /class ScreenBlitSource final : public FrameSource/, 'a FrameSource that blits per Map()');
+  const map = functionBody(cpp, /bool Map\(int, int x, int y, int w, int h, PixelView& out\) override\s*(?=\{[^}]*BitBlt)/);
+  assert.match(map, /BitBlt\(memDC_, x, y, w, h, screenDC_, x, y, SRCCOPY\)/, 'partial BitBlt of exactly the requested rectangle');
+  const session = functionBody(cpp, /GdiOutcome RunGdiSession\([^)]*\)\s*/);
+  assert.doesNotMatch(session, /BitBlt\(memDC, 0, 0, clientW, clientH/, 'no unconditional full-screen BitBlt per poll');
+});
+
 test('READY / FRAME stdout framing is unchanged and the build still statically links the CRT', () => {
   const { cpp } = captureSource();
   assert.match(cpp, /EmitStdoutLine\("READY"\)/);

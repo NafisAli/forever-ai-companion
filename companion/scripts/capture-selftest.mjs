@@ -477,10 +477,11 @@ function main() {
     // Gone: no marker anywhere (ROI miss + full scan miss) -> visibility reset.
     fill(cv);
     poll(cv, 250, (r) => { eq(r.emit, 0, 'C: empty canvas emits nothing'); eq(r.visible, 0, 'C: marker lost'); eq(r.full, 3, 'C: a full scan confirmed it'); });
-    // Reappears elsewhere 10 ms after that full scan: idle full scans are throttled (33 ms).
+    // Reappears elsewhere 10 ms after that full scan: idle full scans are throttled (100 ms).
     script.push(`paste ${cv} ${g.id} 300 500`);
-    poll(cv, 260, (r) => { eq(r.emit, 0, 'C: full scan throttled within 33 ms'); eq(r.full, 3, 'C: ...no scan'); });
-    poll(cv, 290, (r) => { eq(r.emit, 1, 'C: found by the next full scan'); eq(r.full, 4, 'C: scan ran'); eq(r.seq, 2, 'C: marker returned -> new strip'); });
+    poll(cv, 260, (r) => { eq(r.emit, 0, 'C: full scan throttled within 100 ms'); eq(r.full, 3, 'C: ...no scan'); });
+    poll(cv, 340, (r) => { eq(r.emit, 0, 'C: still throttled 90 ms after the last scan'); eq(r.full, 3, 'C: ...still no scan'); });
+    poll(cv, 355, (r) => { eq(r.emit, 1, 'C: found by the next full scan'); eq(r.full, 4, 'C: scan ran'); eq(r.seq, 2, 'C: marker returned -> new strip'); });
     // Negatives: flat bright world and a hostile busy world never look like a Capstone.
     for (const world of ['fill', 'busy']) {
       script.push('reset 160');
@@ -571,7 +572,7 @@ function main() {
       console.log(`  ${b.label.padEnd(30)} full scan: ${ms(b.full_ns)} ms (${b.found === '1' ? 'hit' : 'miss'})${roi}`);
     }
     const slow = bench.filter((b) => Number(b.full_ns) > 1e6 && b.found === '1');
-    if (slow.length) console.log('  NOTE: full-scan hit above the 1 ms target (memory-bandwidth bound; runs at most every 33 ms and only when the ROI misses):', slow.map((b) => b.label).join(', '));
+    if (slow.length) console.log('  NOTE: full-scan hit above the 1 ms target (memory-bandwidth bound; runs at most every 100 ms and only when the ROI misses):', slow.map((b) => b.label).join(', '));
   } finally {
     if (!ARGS.has('--keep')) fs.rmSync(tmp, { recursive: true, force: true });
     else console.log(`kept ${tmp}`);

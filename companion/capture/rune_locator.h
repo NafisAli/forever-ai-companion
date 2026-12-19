@@ -42,7 +42,10 @@ constexpr int kRoiSize = 64;             // cached ROI is ~64x64 px around the l
 constexpr int kRoiBefore = 24;           // ROI starts this far left of / above the cached origin
 constexpr int kFlipThreshold = 24 * 3;   // |dlum| >= 24
 constexpr int kMinFlips = 8;             // >= 8 evenly spaced luminance flips on the ruler row
-constexpr auto kFullScanInterval = std::chrono::milliseconds(33);  // idle full scans are throttled
+// Idle full scans are throttled: each is a whole-viewport GPU->CPU copy (about 33 MB at 4K). A hold
+// lasts >= 200 ms, so at 100 ms every hold still overlaps at least one full scan; the cached-ROI
+// check below still runs on every poll.
+constexpr auto kFullScanInterval = std::chrono::milliseconds(100);
 
 // Tight crop around the Capstone origin (ox, oy) with cell size s:
 //   x in [ox - 60 s, ox + 70 s),  y in [oy - 62 s, oy + 70 s)   (clamped to the frame).

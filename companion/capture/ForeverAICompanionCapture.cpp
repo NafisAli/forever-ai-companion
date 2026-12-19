@@ -814,6 +814,34 @@ class DibFrameSource final : public FrameSource {
   int cropY_;
 };
 
+// Whole-screen fallback: BitBlt copies only the rectangle the pipeline asks for into the DIB at the
+// same place (the DIB is screen-sized, so the pointer arithmetic is unchanged). Polling the legacy
+// marker and the cached ROI then costs a few KB per poll instead of a whole-screen copy.
+// (PrintWindow, used for a single window, cannot render a sub-rectangle.)
+class ScreenBlitSource final : public FrameSource {
+ public:
+  ScreenBlitSource(HDC memDC, HDC screenDC, const uint8_t* bits, size_t pitch)
+      : memDC_(memDC), screenDC_(screenDC), bits_(bits), pitch_(pitch) {}
+
+  bool Map(int, int x, int y, int w, int h, PixelView& out) override {
+    const BOOL blitted = BitBlt(memDC_, x, y, w, h, screenDC_, x, y, SRCCOPY);
+    if (!blitted) return false;
+    out.base = bits_ + static_cast<size_t>(y) * pitch_ + static_cast<size_t>(x) * 4;
+    out.pitch = pitch_;
+    out.bpp = 4;
+    out.w = w;
+    out.h = h;
+    return true;
+  }
+  void Unmap(int) override {}
+
+ private:
+  HDC memDC_;
+  HDC screenDC_;
+  const uint8_t* bits_;
+  size_t pitch_;
+};
+
 GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backendLabel,
                          StripTracker& tracker, CapturePipeline& pipeline) {
   LogStderr("capture backend: " + backendLabel);
@@ -881,13 +909,8 @@ GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backe
     if (opt.wholeScreen) {
       clientW = GetSystemMetrics(SM_CXSCREEN);
       clientH = GetSystemMetrics(SM_CYSCREEN);
-      if (clientW >= kMarkerWidth && clientH >= kMarkerHeight && ensureDib(clientW, clientH)) {
-        HDC src = GetDC(nullptr);
-        if (src) {
-          ok = BitBlt(memDC, 0, 0, clientW, clientH, src, 0, 0, SRCCOPY) != FALSE;
-          ReleaseDC(nullptr, src);
-        }
-      }
+      // The pixels are blitted on demand while the pipeline looks (see ScreenBlitSource).
+      ok = clientW >= kMarkerWidth && clientH >= kMarkerHeight && ensureDib(clientW, clientH);
     } else {
       if (!geo.valid || (now - geo.refreshedAt) >= kGeometryRefreshInterval) {
         RefreshWindowGeometry(hwnd, geo);
@@ -910,9 +933,19 @@ GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backe
     }
 
     if (ok && clientW >= kMarkerWidth && clientH >= kMarkerHeight) {
-      DibFrameSource source(static_cast<const uint8_t*>(dibBits), static_cast<size_t>(dibW) * 4,
-                            cropX, cropY);
-      pipeline.Process(source, sink, clientW, clientH, tracker, now);
+      if (opt.wholeScreen) {
+        HDC screenDC = GetDC(nullptr);
+        if (screenDC) {
+          ScreenBlitSource source(memDC, screenDC, static_cast<const uint8_t*>(dibBits),
+                                  static_cast<size_t>(dibW) * 4);
+          pipeline.Process(source, sink, clientW, clientH, tracker, now);
+          ReleaseDC(nullptr, screenDC);
+        }
+      } else {
+        DibFrameSource source(static_cast<const uint8_t*>(dibBits), static_cast<size_t>(dibW) * 4,
+                              cropX, cropY);
+        pipeline.Process(source, sink, clientW, clientH, tracker, now);
+      }
     }
 
     WaitStoppable(kPrintWindowPollMs);
