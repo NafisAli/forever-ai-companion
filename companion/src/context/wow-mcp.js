@@ -29,6 +29,9 @@ export const WOW_MCP_ALLOWED_TOOLS = [
 ];
 
 const PROTOCOL_VERSION = '2025-03-26';
+const MODERN_MCP_VERSION = '2026-07-28';
+const MCP_META_PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion';
+const MCP_META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
 const MAX_HTTP_BODY_BYTES = 1024 * 1024;
 
 function summarizeFreshness(entries) {
@@ -822,14 +825,54 @@ export function createWowMcpServer({
     throw missing;
   }
 
+  // MCP 2026-07-28 over ACP, as claude-agent-acp 0.117.1 speaks it: each
+  // `mcp/message` envelope carries a `requestId`, and the protocol version and
+  // client capabilities in `params._meta`. There is no `initialize` (clients
+  // open with `server/discover`), results carry `resultType` (and cache hints
+  // on list results), and the reply is an outcome carrier: `{ result }` or
+  // `{ error }`, with inner MCP errors inside it rather than as ACP errors.
+  async function handleModernMcpMessage(envelope, turnCtx) {
+    const method = String(envelope.method || '');
+    const params = envelope.params && typeof envelope.params === 'object' ? envelope.params : {};
+    const version = params._meta?.[MCP_META_PROTOCOL_VERSION];
+    if (version !== MODERN_MCP_VERSION) {
+      return { error: { code: -32022, message: 'Unsupported protocol version', data: { supported: [MODERN_MCP_VERSION], requested: version ?? null } } };
+    }
+    const { _meta: _ignored, ...args } = params;
+    try {
+      let result;
+      if (method === 'server/discover') {
+        result = { supportedVersions: [MODERN_MCP_VERSION], capabilities: { tools: {} }, ttlMs: 0, cacheScope: 'private' };
+      } else if (method === 'initialize' || method.startsWith('notifications/')) {
+        throw Object.assign(new Error(`Method not found: ${method}`), { rpcCode: -32601 });
+      } else {
+        result = await dispatchMcpMethod(method, args, turnCtx);
+        if (method === 'tools/list') result = { ...result, ttlMs: 0, cacheScope: 'private' };
+      }
+      return {
+        result: {
+          ...result,
+          resultType: 'complete',
+          _meta: { ...(result?._meta || {}), [MCP_META_SERVER_INFO]: { name: WOW_MCP_SERVER_NAME, version: '1.13.1' } },
+        },
+      };
+    } catch (e) {
+      return { error: { code: typeof e?.rpcCode === 'number' ? e.rpcCode : -32603, message: e?.message || 'Internal error' } };
+    }
+  }
+
   // In-process ACP `type: "acp"` `mcp/message` handler (Claude ACP).
-  // Supports both flat `{ serverId, method, params }` and nested `{ serverId, message: { jsonrpc, id, method, params } }`.
+  // Supports MCP 2026-07-28 envelopes (`requestId`, see above), and the older
+  // flat `{ serverId, method, params }` and nested `{ serverId, message: { jsonrpc, id, method, params } }`.
   async function handleMcpMessage(params = {}, turnCtx = {}) {
     const serverId = params?.serverId;
     if (serverId !== WOW_MCP_SERVER_NAME) {
       const err = new Error(`Unknown MCP serverId: ${String(serverId || '')}`);
       err.rpcCode = -32602;
       throw err;
+    }
+    if (params?.requestId !== undefined && typeof params?.method === 'string') {
+      return handleModernMcpMessage(params, turnCtx);
     }
     if (params?.message && typeof params.message === 'object') {
       const inner = params.message;

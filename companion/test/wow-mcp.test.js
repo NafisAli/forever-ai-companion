@@ -448,3 +448,45 @@ test('AcpEngine dispatches type: "acp" mcp/message end-to-end, enforces allowlis
     'allow-once',
   );
 });
+
+test('WowMcpServer answers MCP 2026-07-28 envelopes from claude-agent-acp 0.117.1: server/discover, carriers, resultType (#45)', async () => {
+  const cache = {};
+  resolveContext({
+    charKey: 'Packetloss-Protocol',
+    context: { knownRecipes: [{ profession: 'Tailoring', rank: 15, max: 75, seenAt: '2026-12-19 15:00', recipes: [{ name: 'Linen Cloak', difficulty: 'orange', canMake: 14 }] }] },
+    hashes: { knownRecipes: 7 },
+  }, cache);
+  const mcp = createWowMcpServer({ almanac: makeAlmanac(), getContextCache: () => cache });
+  const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
+  let n = 0;
+  // The exact envelope the adapter's McpOverAcpHttpBridge sends as mcp/message.
+  const send = (method, params = {}, version = meta) => mcp.handleMcpMessage(
+    { serverId: WOW_MCP_SERVER_NAME, requestId: `mcp-http:${++n}`, method, params: { ...params, _meta: version }, sessionId: 's-claude', toolCallId: 'toolu_1' },
+    { charKey: 'Packetloss-Protocol', context: { character: { name: 'Packetloss' } }, sessionId: 's-claude' },
+  );
+
+  const discover = await send('server/discover');
+  assert.deepEqual(Object.keys(discover), ['result']);
+  assert.equal(discover.result.resultType, 'complete');
+  assert.deepEqual(discover.result.supportedVersions, ['2026-07-28']);
+  assert.deepEqual(discover.result.capabilities, { tools: {} });
+  assert.equal(discover.result._meta['io.modelcontextprotocol/serverInfo'].name, WOW_MCP_SERVER_NAME);
+
+  const listed = await send('tools/list');
+  assert.equal(listed.result.resultType, 'complete');
+  assert.equal(listed.result.ttlMs, 0);
+  assert.equal(listed.result.cacheScope, 'private');
+  assert.deepEqual(listed.result.tools.map((x) => x.name), WOW_MCP_TOOL_NAMES);
+
+  const called = await send('tools/call', { name: 'get_recipes', arguments: { profession: 'Tailoring' } });
+  assert.equal(called.result.resultType, 'complete');
+  assert.equal(called.result.isError, false);
+  assert.equal(called.result.structuredContent.professions[0].recipes[0].name, 'Linen Cloak');
+
+  // Inner MCP errors travel in the carrier, never as an outer ACP error.
+  assert.equal((await send('initialize')).error.code, -32601);
+  assert.equal((await send('tools/call', { name: 'nope' })).error.code, -32602);
+  const old = await send('tools/list', {}, { ...meta, 'io.modelcontextprotocol/protocolVersion': '2025-06-18' });
+  assert.equal(old.error.code, -32022);
+  assert.deepEqual(old.error.data.supported, ['2026-07-28']);
+});
