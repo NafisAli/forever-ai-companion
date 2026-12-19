@@ -138,9 +138,37 @@ process.stdin.on('data', async (chunk) => {
         const pid = pendingCancel.id;
         pendingCancel = null;
         send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' } } });
-        send({ jsonrpc: '2.0', id: pid, result: { stopReason: 'cancelled' } });
+        if (pid != null) send({ jsonrpc: '2.0', id: pid, result: { stopReason: 'cancelled' } });
       }
     } else if (msg.method === 'session/prompt') {
+      const asyncTurn = process.env.FAKE_CLAUDE_ACP_ASYNC_TURN;
+      if (asyncTurn) {
+        // Real claude-agent-acp 0.117.1 (captured live, #45): session/prompt is
+        // acknowledged at once with only { messageId }; the reply streams after
+        // it and the turn ends with a state_update idle carrying the stopReason.
+        const sid = msg.params.sessionId;
+        const update = (u) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: u } });
+        record({ cmd: 'prompt', params: msg.params, model: activeModel, effort: activeEffort });
+        update({ sessionUpdate: 'user_message', messageId: 'u-1', content: [{ type: 'text', text: 'q' }] });
+        send({ jsonrpc: '2.0', id: msg.id, result: { messageId: 'u-1' } });
+        update({ sessionUpdate: 'state_update', state: 'running', background: [] });
+        if (asyncTurn === 'cancel') {
+          pendingCancel = { id: null, sessionId: sid, timer: null };
+          continue;
+        }
+        setTimeout(() => {
+          update({ sessionUpdate: 'usage_update', used: 930, size: 1000000 });
+          update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello there' } });
+          update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ', nice to meet you!' } });
+          update({
+            sessionUpdate: 'state_update',
+            state: 'idle',
+            stopReason: 'end_turn',
+            usage: { inputTokens: 2, outputTokens: 14, cachedReadTokens: 0, cachedWriteTokens: 914, totalTokens: 930 },
+          });
+        }, 40);
+        continue;
+      }
       if (process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL === '1') {
         pendingCancel = {
           id: msg.id,
@@ -376,6 +404,50 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   const fb2 = await runInLang('en', () => ask(cfg, system, messages, {}));
   assert.equal(fb2.text, 'Legacy claude -p fallback answer.');
   assert.ok(fs.existsSync(legacyLog));
+});
+
+test('Claude ACP 0.117.1 turns end on state_update idle, not on the session/prompt acknowledgement (#45)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-claude-async-'));
+  const prevDataDir = env.dataDir;
+  env.dataDir = path.join(dir, 'data');
+  process.env.FAKE_CLAUDE_ACP_LOG = path.join(dir, 'calls.json');
+  t.after(async () => {
+    await closeProviderSessions();
+    env.dataDir = prevDataDir;
+    delete process.env.FAKE_CLAUDE_ACP_LOG;
+    delete process.env.FAKE_CLAUDE_ACP_ASYNC_TURN;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const entry = claudeAcpEntrypoint(claudeAcpInstallDir(DEFAULT_CLAUDE_ACP_VERSION));
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, FAKE_CLAUDE_ACP_V2);
+  const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'claude-code', model: 'sonnet', effort: 'low', timeoutMs: 20000 });
+  cfg.claudeCode = { ...cfg.claudeCode, bin: path.join(dir, 'no-claude.exe'), model: 'sonnet', effort: 'low', acpVersion: DEFAULT_CLAUDE_ACP_VERSION };
+  const system = 'You are Fizzi.\n\n## Date and version\nToday is December 19, 2026.';
+  process.env.FAKE_CLAUDE_ACP_ASYNC_TURN = '1';
+
+  // Chat turn on a warm session.
+  const res = await runInLang('en', () => ask(cfg, system, [{ role: 'user', content: 'Say hello.' }], { chat: { id: 'async-1' }, id: 'a1' }));
+  assert.equal(res.text, 'Hello there, nice to meet you!');
+  assert.deepEqual(res.usage, { input: 916, cached: 0, output: 14 });
+
+  // The desktop "Save & test" path: a context-carrying request with no chat.
+  const { sampleContext } = await import('../src/assets.js');
+  const probe = await runInLang('en', () => ask(cfg, system, [{ role: 'user', content: 'Hi' }], { id: 'test', context: sampleContext(), history: [] }));
+  assert.equal(probe.text, 'Hello there, nice to meet you!');
+
+  // Stop while the turn runs: the idle state_update carries stopReason cancelled.
+  await closeProviderSessions();
+  process.env.FAKE_CLAUDE_ACP_ASYNC_TURN = 'cancel';
+  const stopped = assert.rejects(
+    ask(cfg, system, [{ role: 'user', content: 'Long one' }], { chat: { id: 'async-2' }, id: 'a2' }),
+    (e) => e?.code === 'ACP_CANCELLED',
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  const cancelRes = await cancelActiveTurn({ provider: 'claude-code', sessionKey: 'async-2' });
+  assert.equal(cancelRes.cancelled, true);
+  await stopped;
 });
 
 test('installClaudeAcp and controller/server endpoints manage on-demand Claude ACP install and status', async (t) => {

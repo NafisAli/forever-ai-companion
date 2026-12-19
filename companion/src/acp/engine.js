@@ -411,6 +411,29 @@ function createTurnCancelledError() {
   return e;
 }
 
+// ACP v2 agents (claude-agent-acp 0.117.1) acknowledge `session/prompt` at
+// once with only `{ messageId }`, stream the reply afterwards, and end the turn
+// with a `state_update` whose state is `idle` and which carries the stopReason.
+// v1 agents answer `session/prompt` with the stopReason itself. Call before
+// sending the prompt; `finish(promptRes)` resolves to a v1-shaped result. An
+// idle seen before this turn ran (a late one from the previous turn) is ignored.
+function trackTurnEnd(turn, protocolGen) {
+  let resolveIdle;
+  const idle = new Promise((resolve) => { resolveIdle = resolve; });
+  let running = false;
+  let acked = false;
+  turn.onState = (u) => {
+    if (u?.state === 'running') running = true;
+    else if (u?.state === 'idle' && (running || acked)) resolveIdle(u);
+  };
+  return async function finish(promptRes, inactivityPromise) {
+    if (promptRes?.stopReason || protocolGen !== 'v2') return promptRes;
+    acked = true;
+    const end = await Promise.race([idle, inactivityPromise]);
+    return { ...(promptRes || {}), stopReason: end?.stopReason || 'end_turn' };
+  };
+}
+
 function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
   if (!u || typeof u !== 'object') return;
   const sessionId = sid || turn?.sessionId || sess?.sessionId || null;
@@ -481,6 +504,7 @@ function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
       const parsed = acpUsage(u.usage, { inputMode: turn?.inputMode || 'auto' });
       if (parsed && turn) turn.lastUsage = u.usage;
     }
+    turn?.onState?.(u);
     onUpdate?.({
       type: 'status',
       sessionId,
@@ -686,6 +710,7 @@ async function runEphemeralPrompt(opts) {
     collecting = true;
     armInactivity();
     const inactivityPromise = new Promise((_, reject) => { rejectInactivity = reject; });
+    const finishTurn = trackTurnEnd(turnState, protocolGen);
     const promptReq = client.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: String(promptText ?? '') }],
@@ -693,6 +718,7 @@ async function runEphemeralPrompt(opts) {
     let promptRes;
     try {
       promptRes = await Promise.race([promptReq, inactivityPromise]);
+      promptRes = await finishTurn(promptRes, inactivityPromise);
     } finally {
       clearInactivity();
       collecting = false;
@@ -1347,6 +1373,7 @@ export function createAcpEngine({
           server.activeTurns.set(entry.sessionId, turnState);
           turnState.armInactivity();
           let promptRes;
+          const finishTurn = trackTurnEnd(turnState, server.protocolGen);
           try {
             const promptReq = server.client.request('session/prompt', {
               sessionId: entry.sessionId,
@@ -1355,6 +1382,7 @@ export function createAcpEngine({
             pendingControl.promptSent = true;
             pendingControl.resolveBarrier();
             promptRes = await Promise.race([promptReq, inactivityPromise]);
+            promptRes = await finishTurn(promptRes, inactivityPromise);
           } finally {
             turnState.settled = true;
             turnState.clearInactivity();
