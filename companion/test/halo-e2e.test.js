@@ -350,6 +350,29 @@ test('a manual ask preempts a background burst that is on screen: no "playing" r
   assert.equal(a.run(`RESULT = ENTRY_STATE(${JSON.stringify(id)})`), 'status=pending;err=nil');
 });
 
+// -------------------------------------------------------------------- Core never sticks on "working"
+
+for (const [what, call] of [
+  ['CONTROL(ack)', (id) => `ns.Core:ApplyControl({ kind = "ack", id = ${id} })`],
+  ['CONTROL(progress)', (id) => `ns.Core:ApplyControl({ kind = "progress", id = ${id}, pseq = 1, cue = "thinking" })`],
+  ['REPLY', (id) => `ns.Core:ApplyReply({ id = ${id}, ok = true, text = "hi" })`],
+  ['Stop', (id) => `ns.Core:CancelPending(${id})`],
+]) {
+  test(`${what} landing while the initial play is on screen clears Core's working flag, and the next ask is accepted`, () => {
+    const a = addon();
+    const id = a.ask(longQuestion(1100));
+    a.capture(0); // mid-burst: Beat 0 has been held, the rest is still to come
+    assert.equal(a.state().working, 'true');
+    assert.equal(a.state().playing, 'true');
+    a.run(`${call(JSON.stringify(id))}; RESULT = "ok"`);
+    a.run_for(1.5); // lets a Stop's cancel go out too
+    const st = a.state();
+    assert.equal(st.working, 'false', 'Core must not stay "working" for good');
+    assert.equal(st.busy, 'false');
+    assert.notEqual(a.run('RESULT = tostring(ns.Core:Ask("is anybody there?"))'), 'nil', 'a second ask is accepted, not WAIT_PREVIOUS');
+  });
+}
+
 // -------------------------------------------------------------------- d. geometry parity
 
 // fengari's Lua integers are 32-bit, so the checksums stay well below 2^31 / 37.
