@@ -969,6 +969,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ForeverAICompanionNext_DB = ForeverAICompanionNext_DB or {}
     ns.db = ForeverAICompanionNext_DB
     if ns.Theme then pcall(ns.Theme.Init, ns.Theme) end
+    if ns.RuneHalo then pcall(ns.RuneHalo.Init, ns.RuneHalo) end -- heals saved moverX/moverY
     ns.Chats:Init()
     if ns.Proactive then ns.Proactive:EnsureSettings() end
   elseif event == "PLAYER_LOGIN" then
@@ -1016,6 +1017,8 @@ local COMMANDS = {
   proactive = "proactive", proactivo = "proactive",
   theme = "theme", tema = "theme",
   hud = "hud",
+  ["move-uplink"] = "moveuplink",
+  ["reset-uplink"] = "resetuplink",
   help = "help", ayuda = "help",
 }
 Core.COMMANDS = COMMANDS
@@ -1060,6 +1063,16 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
       if needsReload then ns.Theme:PromptReload(rest) end
     else
       chat(L.THEME_USAGE)
+    end
+  elseif cmd == "moveuplink" and rest == "" then
+    if ns.RuneHalo then
+      local on, why = ns.RuneHalo:ToggleMoveMode()
+      chat(why == "dui" and L.UPLINK_MOVE_DUI or (on and L.UPLINK_MOVE_ON or L.UPLINK_MOVE_OFF))
+    end
+  elseif cmd == "resetuplink" and rest == "" then
+    if ns.RuneHalo then
+      ns.RuneHalo:Reset()
+      chat(L.UPLINK_RESET)
     end
   elseif cmd == "probe" and rest == "" then
     ns.Probe:Run()
