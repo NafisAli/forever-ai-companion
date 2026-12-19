@@ -40,6 +40,16 @@ const DRIVER = `
     end
     error("the halo never started playing")
   end
+  -- Asks and lets three seconds pass: for casts that are refused or end early.
+  function ASK_AND_WAIT(q)
+    local id = ns.Core:Ask(q)
+    RUN_FOR(3)
+    return id
+  end
+  function ENTRY_STATE(id)
+    local e = ns.Chats:FindEntry(id)
+    return "status=" .. tostring(e and e.status) .. ";err=" .. tostring(e and e.errCode)
+  end
   -- Runs the playing burst to its end (or just past the hold of Beat stopAtJ), returning
   -- one "j<TAB>dump" line per hold.
   function CAPTURE_PLAY(stopAtJ)
@@ -260,6 +270,84 @@ test('Stop mid-burst cancels the partial burst; the companion discards it silent
   assert.equal(st.playing, 'false');
   assert.equal(st.busy, 'false');
   assert.notEqual(a.ask('Is the lock free?'), '', 'a new ask starts after Stop');
+});
+
+// -------------------------------------------------------------------- seams: RuneHalo:Play refusals
+
+test('RuneHalo:Play refusals (empty, movemode, hidden, playing) never call onDone, and the accepted Play calls it once', () => {
+  const a = addon();
+  const out = kv(a.run(`
+    DONE_CALLS = 0
+    local function onDone() DONE_CALLS = DONE_CALLS + 1 end
+    local built = ns.RuneHalo:BuildBeat("x", 0)
+    local r = {}
+    local function try(name, list)
+      local ok, why = ns.RuneHalo:Play(list, { onDone = onDone })
+      r[#r + 1] = name .. "=" .. tostring(ok) .. "/" .. tostring(why)
+    end
+    try("empty", {})
+    ns.RuneHalo:SetMoveMode(true); try("movemode", { built }); ns.RuneHalo:SetMoveMode(false)
+    UIParent:Hide(); try("hidden", { built }); UIParent:Show()
+    try("accepted", { built })
+    try("playing", { built })
+    local refused = DONE_CALLS
+    RUN_FOR(3)
+    RESULT = table.concat(r, ";") .. ";refusedDone=" .. refused .. ";finalDone=" .. DONE_CALLS`));
+  assert.deepEqual(out, {
+    empty: 'false/empty', movemode: 'false/movemode', hidden: 'false/hidden', accepted: 'true/nil', playing: 'false/playing',
+    refusedDone: '0', finalDone: '1',
+  });
+});
+
+for (const [reason, arm, disarm] of [
+  ['movemode', 'ns.RuneHalo:SetMoveMode(true)', 'ns.RuneHalo:SetMoveMode(false)'],
+  ['hidden', 'UIParent:Hide()', 'UIParent:Show()'],
+]) {
+  test(`a manual ask the renderer refuses (${reason}) fails with the unreadable cue at once, frees the lock, and the next ask plays`, () => {
+    const a = addon();
+    a.run(`${arm}; RESULT = "ok"`);
+    a.s.setString('Q', longQuestion(400));
+    const id = a.run('RESULT = ASK_AND_WAIT(Q)');
+    assert.deepEqual(kv(a.run(`RESULT = ENTRY_STATE(${JSON.stringify(id)})`)), { status: 'error', err: 'unreadable' });
+    const st = a.state();
+    assert.equal(st.busy, 'false');
+    assert.equal(st.retained, 'false');
+    assert.equal(st.working, 'false');
+    a.run(`${disarm}; RESULT = "ok"`);
+    assert.ok(a.ask(longQuestion(400)), 'the next ask plays');
+  });
+}
+
+test('a renderer that is busy with something else fails the ask without hijacking or stopping the other playback', () => {
+  const a = addon();
+  a.run(`
+    FOREIGN_DONE = 0
+    ns.RuneHalo:Play({ ns.RuneHalo:BuildBeat("x", 0) }, { onDone = function() FOREIGN_DONE = FOREIGN_DONE + 1 end })
+    RESULT = "ok"`);
+  a.s.setString('Q', longQuestion(400));
+  const id = a.run('RESULT = ASK_AND_WAIT(Q)');
+  assert.deepEqual(kv(a.run(`RESULT = ENTRY_STATE(${JSON.stringify(id)})`)), { status: 'error', err: 'unreadable' });
+  assert.equal(a.state().busy, 'false', 'no wedge');
+  assert.equal(a.run('RESULT = FOREIGN_DONE'), '1', 'the other playback ended on its own, once');
+  assert.ok(a.ask(longQuestion(400)), 'and the next ask plays');
+});
+
+test('a manual ask preempts a background burst that is on screen: no "playing" refusal, one onAbort', () => {
+  const a = addon();
+  a.run('ABORTS = {}; RESULT = "ok"');
+  a.run(`
+    local ok = ns.Uplink:Send(ns.Uplink.Frame('{"id":"bg1","tip":true}'), nil, { id = "bg1", background = true, onAbort = function(why) ABORTS[#ABORTS + 1] = why end })
+    assert(ok)
+    RUN_FOR(0.3)
+    RESULT = "ok"`);
+  assert.equal(a.state().playing, 'true', 'the tip is on screen');
+  const id = a.ask(longQuestion(400));
+  assert.ok(id);
+  assert.equal(a.run('RESULT = table.concat(ABORTS, ",")'), 'preempted');
+  const st = a.state();
+  assert.equal(st.playing, 'true', 'the player\'s own burst is playing');
+  assert.equal(a.run('RESULT = tostring(ns.Uplink:ActiveBurst().background)'), 'false');
+  assert.equal(a.run(`RESULT = ENTRY_STATE(${JSON.stringify(id)})`), 'status=pending;err=nil');
 });
 
 // -------------------------------------------------------------------- d. geometry parity
