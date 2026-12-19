@@ -57,7 +57,7 @@ test('an unknown tip is dropped; a known one is answered (the game decides which
 
 // Addon side ----------------------------------------------------------------------
 
-const LUA_FILES = ['core/Locale.lua', 'core/ZoneLevels.lua', 'core/Proactive.lua'];
+const LUA_FILES = ['core/Locale.lua', 'core/ZoneLevels.lua', 'core/Proactive.lua', 'core/AmbientSync.lua'];
 const LUA_STUBS = `
   NOW = 1000
   GetTime = function() return NOW end
@@ -171,6 +171,10 @@ test('professions: the first scan only takes note, then milestones and new profe
     ns.Proactive:ScanSkills()
     local milestone = queued()
     ns.Proactive.queue = {}
+    ns.Proactive:ScanSkills()
+    local notSeenYet = queued()       -- not acked yet: it is asked again, never lost
+    ns.Proactive.queue = {}
+    ns.db.char.proactive.seen["profession:Mining:150"] = true   -- the app acked it
     -- The same skill again: nothing new.
     ns.Proactive:ScanSkills()
     local again = queued()
@@ -179,12 +183,13 @@ test('professions: the first scan only takes note, then milestones and new profe
     ns.Proactive:ScanSkills()
     local jump = queued()
     ns.Proactive.queue = {}
+    ns.db.char.proactive.seen["profession:Mining:225"] = true
     -- A new profession (Spanish name too); weapon skills never count.
     SKILLS[#SKILLS + 1] = { "Herrería", false, 1 }
     ns.Proactive:ScanSkills()
-    RESULT = table.concat({ first, milestone, again, jump, queued() }, "|")
+    RESULT = table.concat({ first, milestone, notSeenYet, again, jump, queued() }, "|")
   `);
-  assert.equal(out, '|profession:Mining:150||profession:Mining:225|profession:Herrería:new');
+  assert.equal(out, '|profession:Mining:150|profession:Mining:150||profession:Mining:225|profession:Herrería:new');
 });
 
 test('talents: the first point gets a tip, then only points left unspent', () => {
@@ -212,10 +217,10 @@ test('talents: the first point gets a tip, then only points left unspent', () =>
 test('the queue keeps three, dropping old non-level tips first, and sends level-ups first', () => {
   const out = lua(`
     local p = ns.Proactive
-    p:Enqueue("zone", "zone:A", "q")
-    p:Enqueue("profession", "profession:B", "q")
-    p:Enqueue("talents", "talents:1", "q")
-    p:Enqueue("level", "level:4", "q")
+    p:Enqueue("zone", "zone:A", {})
+    p:Enqueue("profession", "profession:B", {})
+    p:Enqueue("talents", "talents:1", {})
+    p:Enqueue("level", "level:4", {})
     RESULT = queued()
   `);
   assert.equal(out, 'profession:B,talents:1,level:4');
@@ -230,16 +235,53 @@ const SEND_STUBS = `
   IsInInstance = function() return false end
   STATE = "ready"
   CHECKS = 0
+  UI_SHOWN, CINEMATIC, MOVIE, AFK, MOVE = true, false, false, false, false
+  UI_HOOKS = {}
+  UIParent = { IsShown = function() return UI_SHOWN end, HookScript = function(_, ev, fn) UI_HOOKS[ev] = fn end }
+  InCinematic = function() return CINEMATIC end
+  MovieFrame = { IsShown = function() return MOVIE end }
+  UnitIsAFK = function() return AFK end
+  CALLS, ABORTS = {}, {}
+  FRAMES = {}
+  CreateFrame = function()
+    local f = { events = {} }
+    f.RegisterEvent = function(self, e) self.events[e] = true end
+    f.SetScript = function(self, name, fn) self[name] = fn end
+    FRAMES[#FRAMES + 1] = f
+    return f
+  end
+  C_Timer.NewTicker = function(_, fn) TICKER = fn end
+  function fire(event, ...)
+    for _, f in ipairs(FRAMES) do
+      if f.events[event] and f.OnEvent then f.OnEvent(f, event, ...) end
+    end
+  end
+  -- A tip as the wire sees it: sorted key=value pairs.
+  function wire(p)
+    local keys = {}
+    for k in pairs(p) do keys[#keys + 1] = k end
+    table.sort(keys)
+    local out = {}
+    for _, k in ipairs(keys) do out[#out + 1] = k .. "=" .. tostring(p[k]) end
+    return table.concat(out, ",")
+  end
 `;
 const SEND_SETUP = `
   ns.Core.working, ns.Core.HasPending = false, function() return false end
   ns.Core.Ask = function(_, question, extra, chatId, again, opts)
     ASKED[#ASKED + 1] = extra.proactive.key .. ":" .. tostring(opts and opts.silent)
+    CALLS[#CALLS + 1] = { question = question, key = extra.proactive.key, wire = wire(extra.proactive), opts = opts }
     return "id" .. #ASKED
   end
-  ns.Uplink = { busy = false }
-  VOICE = true
-  ns.Voice = { Available = function() return VOICE end }
+  ns.Uplink = {
+    busy = false, preparing = false,
+    SetQuietCheck = function(_, fn) QUIET_CHECK = fn end,
+    AbortBackground = function(_, reason) ABORTS[#ABORTS + 1] = reason return true end,
+  }
+  ns.RuneHalo = {
+    IsMoveMode = function() return MOVE end,
+    OnMoveModeChanged = function(_, fn) MOVE_CB = fn end,
+  }
   ns.Personas = { Chosen = function() return true end }
   ns.Live = {
     PollNow = function(_, cb)
@@ -260,26 +302,28 @@ const send = (script) => runLua(SETUP + SEND_SETUP + script, {}, LUA_FILES, LUA_
 test('a queued tip waits for one on-demand probe, goes out silently once, and then for the cooldown', () => {
   const out = send(`
     ASYNC_PROBE = true
-    ns.Proactive:Enqueue("level", "level:12", "q")
+    ns.Proactive:Enqueue("level", "level:12", {})
     tick(1)
     local early = #ASKED                       -- waiting for the single 2-poll probe to finish
     PENDING_PROBE_CB(STATE)                    -- probe finished (~0.1 s later)
     tick(1)
     local sent = ASKED[1]
+    local beforeAck = tostring(ns.db.char.proactive.seen["level:12"])
+    ns.Proactive:OnTipResult("id1", "level:12", "acked")
     ASYNC_PROBE = false
-    ns.Proactive:Enqueue("zone", "zone:Westfall", "q")
+    ns.Proactive:Enqueue("zone", "zone:Westfall", { zone = "Westfall" })
     tick(5)                                    -- 10 s: inside the 3 minute cooldown
     local cooling = #ASKED
     NOW = NOW + 200
     tick(1)
-    RESULT = table.concat({ early, sent, cooling, #ASKED, ASKED[2], tostring(ns.db.char.proactive.seen["level:12"]), CHECKS }, "|")
+    RESULT = table.concat({ early, sent, cooling, #ASKED, ASKED[2], beforeAck, tostring(ns.db.char.proactive.seen["level:12"]), CHECKS }, "|")
   `);
-  assert.equal(out, '0|level:12:true|1|2|zone:Westfall:true|true|2');
+  assert.equal(out, '0|level:12:true|1|2|zone:Westfall:true|nil|true|2', 'a tip is only seen once the app acked it');
 });
 
 test('nothing is sent in combat, dead, on a flight path, in a loading screen or while a question is pending', () => {
   const out = send(`
-    ns.Proactive:Enqueue("level", "level:12", "q")
+    ns.Proactive:Enqueue("level", "level:12", {})
     local blocked = {}
     local function block(name, undo, fn)
       fn(true)
@@ -293,18 +337,20 @@ test('nothing is sent in combat, dead, on a flight path, in a loading screen or 
     block("loading", nil, function(on) ns.Proactive.loading = on end)
     block("pending", nil, function(on) ns.Core.HasPending = function() return on end end)
     block("working", nil, function(on) ns.Core.working = on end)
-    block("novoice", nil, function(on) VOICE = not on end)
+    block("building", nil, function(on) ns.Uplink.preparing = on end)
+    block("sending", nil, function(on) ns.Uplink.busy = on end)
     tick(4)
     RESULT = table.concat(blocked, ",") .. "|" .. #ASKED
   `);
-  assert.equal(out, 'combat=0,dead=0,taxi=0,loading=0,pending=0,working=0,novoice=0|1');
+  assert.equal(out, 'combat=0,dead=0,taxi=0,loading=0,pending=0,working=0,building=0,sending=0|1');
 });
 
 test('in an instance only the dungeon tip goes out', () => {
   const out = send(`
     IsInInstance = function() return true, "party" end
-    ns.Proactive:Enqueue("level", "level:12", "q")
-    ns.Proactive:Enqueue("dungeon", "dungeon:Deadmines", "q")
+    GetInstanceInfo = function() return "The Deadmines" end
+    ns.Proactive:Enqueue("level", "level:12", {})
+    ns.Proactive:Enqueue("dungeon", "dungeon:Deadmines", { instance = "The Deadmines" })
     tick(6)
     local first = ASKED[1]
     NOW = NOW + 300
@@ -317,14 +363,14 @@ test('in an instance only the dungeon tip goes out', () => {
 test('with the app closed the tips are dropped, with the app starting they wait, and old ones expire', () => {
   const out = send(`
     STATE = "checking"
-    ns.Proactive:Enqueue("level", "level:12", "q")
+    ns.Proactive:Enqueue("level", "level:12", {})
     tick(6)
     local waiting = #ASKED .. "/" .. #ns.Proactive.queue
     STATE = "closed"
     tick(3)
     local closed = #ASKED .. "/" .. #ns.Proactive.queue
     STATE = "ready"
-    ns.Proactive:Enqueue("level", "level:14", "q")
+    ns.Proactive:Enqueue("level", "level:14", {})
     NOW = NOW + 700
     tick(1)
     RESULT = table.concat({ waiting, closed, #ASKED .. "/" .. #ns.Proactive.queue }, "|")
@@ -337,11 +383,11 @@ test('/ai proactive reports, and on/off is the same switch as the options page',
     ns.db.proactive = nil
     local none = ns.Proactive:Command("")
     ns.db.proactive = ns.Proactive.Sanitize({ enabled = true, zone = false })
-    ns.Proactive:Enqueue("level", "level:12", "q")
+    ns.Proactive:Enqueue("level", "level:12", {})
     local on = ns.Proactive:Command("")
     local off = ns.Proactive:Command("off")
     local after = ns.Proactive:Command("") .. "/" .. #ns.Proactive.queue .. "/" .. tostring(ns.db.proactive.enabled)
-    ns.Proactive:Enqueue("level", "level:14", "q")
+    ns.Proactive:Enqueue("level", "level:14", {})
     local blocked = #ns.Proactive.queue
     -- Ticking the switch in the options page undoes /ai proactive off.
     ns.db.proactive.enabled = true
@@ -390,4 +436,281 @@ test('the inbox settings are checked before the addon keeps them', () => {
     RESULT = table.concat({ tostring(s.enabled), tostring(s.level), tostring(s.zone), s.cooldownMin, s.levelEvery, tostring(ns.db.proactive == s) }, "|")
   `);
   assert.equal(out, 'true|false|true|60|2|true');
+});
+
+// Track 9: Field Notes over any uplink, send-time checks, session pause, abort and retry budget.
+
+test('Field Notes are opt-in: off by default, and a saved "on" stays on', () => {
+  const out = lua(`
+    ns.db = {}
+    local a = tostring(ns.Proactive:EnsureSettings().enabled)
+    ns.db = { proactive = { enabled = true, zone = false } }
+    ns.Proactive:EnsureSettings()
+    local b = tostring(ns.db.proactive.enabled) .. tostring(ns.db.proactive.zone)
+    ns.db = { proactive = {} }
+    ns.Proactive:EnsureSettings()
+    RESULT = table.concat({ a, b, tostring(ns.db.proactive.enabled), tostring(ns.Proactive.Sanitize({}).enabled), tostring(ns.db.ambientSync and ns.db.ambientSync.enabled) }, "|")
+  `);
+  assert.equal(out, 'false|truefalse|false|false|true');
+});
+
+test('a tip goes out with an empty question and the structured fields of its moment', () => {
+  const out = send(`
+    local out = {}
+    local function go(label)
+      NOW = NOW + 300
+      tick(1)
+      local c = CALLS[#CALLS]
+      out[#out + 1] = label .. "=" .. (c and (c.wire .. "/" .. tostring(c.question == "") .. "/" .. tostring(c.opts.milestone)) or "none")
+      if c then ns.Proactive:OnTipResult("id" .. #CALLS, c.key, "acked") end
+    end
+    ns.Proactive:OnLevelUp(12)
+    go("level")
+    ns.Proactive:CheckZone()
+    go("zone")
+    IsInInstance = function() return true, "party" end
+    GetInstanceInfo = function() return "The Deadmines" end
+    ns.Proactive:CheckInstance()
+    go("dungeon")
+    IsInInstance = function() return false end
+    POINTS = 1
+    GetUnspentTalentPoints = function() return POINTS end
+    ns.Proactive:OnPointsChanged(1)
+    go("talents")
+    SKILLS = { { "Mining", false, 80 } }
+    ns.Proactive:ScanSkills()
+    SKILLS[1][3] = 150
+    ns.Proactive:ScanSkills()
+    go("profession")
+    SKILLS[2] = { "Herrería", false, 1 }
+    ns.Proactive:ScanSkills()
+    go("new")
+    RESULT = table.concat(out, "|")
+  `);
+  assert.deepEqual(out.split('|'), [
+    'level=key=level:12,kind=level,level=12/true/Reached Level 12',
+    'zone=key=zone:Westfall,kind=zone,level=12,zone=Westfall/true/Entered Westfall',
+    'dungeon=instance=The Deadmines,key=dungeon:The Deadmines,kind=dungeon,level=12/true/Entered The Deadmines',
+    'talents=key=talents:12,kind=talents,level=12,points=1/true/1 Unspent Talent Point',
+    'profession=key=profession:Mining:150,kind=profession,level=12,rank=150,skill=Mining/true/Mining Reached 150',
+    'new=isNew=true,key=profession:Herrería:new,kind=profession,level=12,rank=1,skill=Herrería/true/Learned Herrería',
+  ]);
+});
+
+test('a tip that went stale is dropped right before it would be sent, and is not marked as seen', () => {
+  const cases = {
+    'talents spent meanwhile': `
+      POINTS = 1; GetUnspentTalentPoints = function() return POINTS end
+      ns.Proactive:OnPointsChanged(1)
+      POINTS = 0`,
+    'a pile that shrank below the rule': `
+      POINTS = 3; GetUnspentTalentPoints = function() return POINTS end
+      ns.db.char = { proactive = { seen = {}, talentsAsked = true } }
+      ns.Proactive:OnPointsChanged(1)
+      POINTS = 2`,
+    'left the zone': `
+      ns.Proactive:CheckZone()
+      ZONE = "Duskwood"`,
+    'left the dungeon': `
+      IsInInstance = function() return true, "party" end
+      GetInstanceInfo = function() return "The Deadmines" end
+      ns.Proactive:CheckInstance()
+      IsInInstance = function() return false end`,
+    'another dungeon': `
+      IsInInstance = function() return true, "party" end
+      GetInstanceInfo = function() return "The Deadmines" end
+      ns.Proactive:CheckInstance()
+      GetInstanceInfo = function() return "Wailing Caverns" end`,
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const out = send(`
+      ${change}
+      tick(4)
+      local keys = {}
+      for k in pairs(ns.db.char.proactive.seen) do keys[#keys + 1] = k end
+      RESULT = #ASKED .. "/" .. #ns.Proactive.queue .. "/" .. #keys
+    `);
+    assert.equal(out, '0/0/0', name);
+  }
+  const still = send(`
+    POINTS = 3; GetUnspentTalentPoints = function() return POINTS end
+    ns.db.char = { proactive = { seen = {}, talentsAsked = true } }
+    ns.Proactive:OnPointsChanged(1)
+    tick(2)
+    RESULT = #ASKED .. "/" .. CALLS[1].wire
+  `);
+  assert.equal(still, '1/key=talents:12,kind=talents,level=12,points=3', 'a pile that still holds goes out, with the points it has now');
+});
+
+test('the session pause holds tips (and aborts a cast), is not saved and shows in the status', () => {
+  const out = send(`
+    ns.Proactive:Enqueue("level", "level:12", { level = 12 })
+    local before = tostring(ns.Proactive:Paused())
+    local said = ns.Proactive:Command("pause")
+    tick(6)
+    local held = #ASKED .. "/" .. tostring(ns.Proactive:Paused())
+    local status = ns.Proactive:Command("")
+    local saved = {}
+    for k in pairs(ns.db.proactive) do saved[#saved + 1] = k end
+    table.sort(saved)
+    local resumed = ns.Proactive:Command("resume")
+    tick(1)
+    RESULT = table.concat({ before, said, held, status, table.concat(saved, ","), resumed, tostring(ns.Proactive:Paused()), #ASKED, ABORTS[1] }, "|")
+  `);
+  const [before, said, held, status, saved, resumed, after, asked, aborted] = out.split('|');
+  assert.equal(before, 'false');
+  assert.match(said, /paused/i);
+  assert.equal(held, '0/true');
+  assert.match(status, /paused/i);
+  assert.equal(saved, 'cooldownMin,dungeon,enabled,level,levelEvery,profession,talents,zone', 'nothing about the pause is saved');
+  assert.match(resumed, /resumed/i);
+  assert.equal(after, 'false');
+  assert.equal(asked, '1');
+  assert.equal(aborted, 'paused');
+});
+
+test('Quiet and VisualQuiet: every gate, and no voice needed', () => {
+  const out = send(`
+    local out = {}
+    local function row(name, set)
+      if set then set(true) end
+      out[#out + 1] = name .. "=" .. (ns.Proactive:Quiet() and 1 or 0) .. "/" .. (ns.Proactive:VisualQuiet() and 1 or 0)
+      if set then set(false) end
+    end
+    row("base")
+    row("altz", function(on) UI_SHOWN = not on end)
+    row("cinematic", function(on) CINEMATIC = on end)
+    row("movie", function(on) MOVIE = on end)
+    row("afk", function(on) AFK = on end)
+    row("move", function(on) MOVE = on end)
+    row("combat", function(on) InCombatLockdown = function() return on end end)
+    row("aggro", function(on) UnitAffectingCombat = function() return on end end)
+    row("loading", function(on) ns.Proactive.loading = on end)
+    row("dead", function(on) UnitIsDeadOrGhost = function() return on end end)
+    row("taxi", function(on) UnitOnTaxi = function() return on end end)
+    row("building", function(on) ns.Uplink.preparing = on end)
+    row("sending", function(on) ns.Uplink.busy = on end)
+    row("pending", function(on) ns.Core.HasPending = function() return on end end)
+    RESULT = table.concat(out, ",")
+  `);
+  assert.equal(out, [
+    'base=1/1', 'altz=0/0', 'cinematic=0/0', 'movie=0/0', 'afk=0/0', 'move=0/0', 'combat=0/0', 'aggro=0/0', 'loading=0/0',
+    'dead=0/1', 'taxi=0/1', 'building=0/1', 'sending=0/1', 'pending=0/1',
+  ].join(','));
+});
+
+test('Init wires the uplink quiet check and aborts a background cast on every interruption', () => {
+  const out = send(`
+    ns.Proactive:Init()
+    ns.Proactive.readyAt = 0
+    local calm = tostring(QUIET_CHECK())          -- true would mean "give up"
+    AFK = true
+    local afk = tostring(QUIET_CHECK())
+    AFK = false
+    fire("PLAYER_REGEN_DISABLED")
+    fire("PLAYER_LEAVING_WORLD")
+    UI_HOOKS.OnHide()
+    MOVE_CB(true)
+    MOVE_CB(false)
+    RESULT = calm .. "|" .. afk .. "|" .. table.concat(ABORTS, ",")
+  `);
+  assert.equal(out, 'false|true|combat,loading,hidden,movemode');
+});
+
+test('an aborted or skipped tip is requeued with its first enqueue time and without burning the retry', () => {
+  const out = send(`
+    ns.Proactive:Enqueue("level", "level:12", { level = 12 })
+    local r = {}
+    tick(1)                                        -- sent (id1)
+    ns.Proactive:OnTipResult("id1", "level:12", "skipped")
+    r[#r + 1] = queued() .. "@" .. ns.Proactive.queue[1].at .. "/" .. tostring(ns.db.char.proactive.seen["level:12"])
+    tick(1)
+    r[#r + 1] = #ASKED                             -- a skipped tip waits a few seconds
+    tick(2)
+    r[#r + 1] = #ASKED                             -- id2
+    ns.Proactive:OnTipResult("id2", "level:12", "aborted")
+    tick(1)
+    r[#r + 1] = #ASKED                             -- id3: no wait after an abort
+    ns.Proactive:OnTipResult("id3", "level:12", "failed")      -- first real failure
+    NOW = NOW + 16; tick(1)
+    r[#r + 1] = #ASKED                             -- id4: the one retry
+    ns.Proactive:OnTipResult("id4", "level:12", "failed")
+    NOW = NOW + 60; tick(5)
+    r[#r + 1] = #ASKED .. "/" .. #ns.Proactive.queue .. "/" .. tostring(ns.db.char.proactive.seen["level:12"])
+    RESULT = table.concat(r, "|")
+  `);
+  assert.equal(out, 'level:12@1000/nil|1|2|3|4|4/0/true');
+});
+
+test('seen is committed only by an ack; a failure retries once after 15 s, then drops silently', () => {
+  const out = send(`
+    local r = {}
+    ns.Proactive:Enqueue("level", "level:12", { level = 12 })
+    tick(1)                                        -- id1
+    r[#r + 1] = tostring(ns.db.char.proactive.seen["level:12"])
+    ns.Proactive:OnTipResult("id1", "level:12", "failed")
+    r[#r + 1] = queued() .. "/" .. tostring(ns.db.char.proactive.seen["level:12"])
+    tick(3)                                        -- 6 s: too early
+    r[#r + 1] = #ASKED
+    NOW = NOW + 10; tick(1)                        -- past 15 s: cooldown does not hold a retry back
+    r[#r + 1] = #ASKED
+    ns.Proactive:OnTipResult("id2", "level:12", "failed")
+    r[#r + 1] = queued() .. "/" .. tostring(ns.db.char.proactive.seen["level:12"])
+    NOW = NOW + 400; tick(5)
+    r[#r + 1] = #ASKED
+    -- a late or unknown result is ignored
+    ns.Proactive:OnTipResult("id9", "level:12", "acked")
+    ns.Proactive:OnTipResult("id2", "level:12", "failed")
+    RESULT = table.concat(r, "|")
+  `);
+  assert.equal(out, 'nil|level:12/nil|1|2|/true|2');
+});
+
+test('an ack after a retry commits seen; a tip with no result at all is treated as failed', () => {
+  const out = send(`
+    local r = {}
+    ns.Proactive:Enqueue("level", "level:12", { level = 12 })
+    tick(1)
+    ns.Proactive:OnTipResult("id1", "level:12", "failed")
+    NOW = NOW + 20; tick(1)
+    ns.Proactive:OnTipResult("id2", "level:12", "acked")
+    r[#r + 1] = queued() .. "/" .. tostring(ns.db.char.proactive.seen["level:12"])
+    ns.Proactive:Enqueue("zone", "zone:Westfall", { zone = "Westfall" })
+    NOW = NOW + 200; tick(1)                       -- id3, never answered
+    local sent = #ASKED
+    tick(2)                                        -- still in flight: nothing else goes
+    r[#r + 1] = sent .. "/" .. #ASKED
+    NOW = NOW + 250; tick(1)                       -- far too long: failed, queued for its retry
+    r[#r + 1] = queued()
+    RESULT = table.concat(r, "|")
+  `);
+  assert.equal(out, '/true|3/3|zone:Westfall');
+});
+
+test('ZoneLevels agrees with the Forever zone table of the guide (outliers aside)', () => {
+  const md = fs.readFileSync(new URL('../knowledge-builtin/wow-forever-topics.md', import.meta.url), 'utf8');
+  const section = md.split('### Zone level table (all zones)')[1].split('\n### ')[0];
+  const rows = [];
+  for (const line of section.split('\n')) {
+    const m = line.match(/^ {2}- (?:\*\*)?(.+?)(?:\*\*)? \((?:es: )?[^)]*\) \| (\d+)-(\d+)(?: \(outliers\))? \| (\d+) \|/);
+    if (m) rows.push({ name: m[1], whMax: Number(m[3]), wtMin: Number(m[4]) });
+  }
+  assert.ok(rows.length >= 38, `parsed ${rows.length} zone rows`);
+  const OUTLIER_MAX = new Set(['Dun Morogh', 'Dustwallow Marsh', 'Feralas', 'Blasted Lands']);
+  const out = runLua(`
+    local out = {}
+    for _, name in ipairs({ ${rows.map((r) => JSON.stringify(r.name)).join(', ')} }) do
+      local min, max = ns.ZoneLevels:Range(name)
+      out[#out + 1] = name .. ":" .. tostring(min) .. "-" .. tostring(max)
+    end
+    RESULT = table.concat(out, "|")
+  `, {}, ['core/Locale.lua', 'core/ZoneLevels.lua'], 'GetLocale = function() return "enUS" end').split('|');
+  rows.forEach((r, i) => {
+    const [name, range] = out[i].split(/:(?=[^:]*$)/);
+    const [min, max] = range.split('-').map(Number);
+    assert.equal(name, r.name);
+    assert.equal(min, r.wtMin, `${r.name}: lowest quest level`);
+    if (OUTLIER_MAX.has(r.name)) assert.ok(max <= r.whMax, `${r.name}: top (outlier-cut)`);
+    else assert.equal(max, r.whMax, `${r.name}: top of the creature levels`);
+  });
 });

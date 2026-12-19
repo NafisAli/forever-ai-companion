@@ -1,6 +1,7 @@
 -- Game Settings canvas: Esc -> Options -> AddOns -> Forever AI Companion.
 -- Exposes Theme Mode (with hardware-event /reload prompt), Assistant, Reply
--- Length, Thought Whispers, Turn History Retention, Alert Sound, and Proactive Tips.
+-- Length, Thought Whispers, Turn History Retention, Alert Sound, Field Notes
+-- (proactive tips, off by default) and Ambient Sync (on by default).
 local ADDON, ns = ...
 local L = ns.L
 
@@ -23,6 +24,13 @@ local function proTableRef()
   ns.db = ns.db or {}
   ns.db.proactive = ns.db.proactive or {}
   return ns.db.proactive
+end
+
+local function ambientTableRef()
+  if ns.AmbientSync then return ns.AmbientSync:EnsureSettings() end
+  ns.db = ns.db or {}
+  ns.db.ambientSync = ns.db.ambientSync or { enabled = true }
+  return ns.db.ambientSync
 end
 
 local function uiTableRef()
@@ -226,7 +234,7 @@ function Options:BuildPanel()
     set = function(checked) uiTableRef().sound = checked end,
   })
 
-  -- Proactive Tips section
+  -- Field Notes (proactive tips) section
   addHeading(panel, rows, L.OPT_PRO_TITLE, 14)
 
   local function proOn(key, needs)
@@ -268,6 +276,13 @@ function Options:BuildPanel()
     get = function() return proTableRef().cooldownMin end,
     set = function(v) proTableRef().cooldownMin = v end,
     enabled = proOn("cooldownMin"),
+  })
+
+  -- Ambient Sync section: its own switch, apart from Field Notes
+  addHeading(panel, rows, L.OPT_AMBIENT_TITLE, 14)
+  addCheck(panel, rows, L.OPT_AMBIENT, L.OPT_AMBIENT_TIP, 0, {
+    get = function() return ambientTableRef().enabled == true end,
+    set = function(v) ambientTableRef().enabled = v end,
   })
 
   function panel:Layout()
@@ -362,6 +377,7 @@ function Options:Init()
   if self.registered then return self.panel end
   if not ns.db then return nil end
   if ns.Proactive then ns.Proactive:EnsureSettings() end
+  if ns.AmbientSync then ns.AmbientSync:EnsureSettings() end
   local panel = self:BuildPanel()
   if Settings and Settings.RegisterCanvasLayoutCategory then
     local category = Settings.RegisterCanvasLayoutCategory(panel, L.WINDOW_TITLE)

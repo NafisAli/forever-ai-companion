@@ -30,5 +30,6 @@ ui\Button.lua
 transport\Probe.lua
 core\ZoneLevels.lua
 core\Proactive.lua
+core\AmbientSync.lua
 core\Core.lua
 ui\Options.lua
