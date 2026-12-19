@@ -17,6 +17,7 @@ const UI_FILES = [
   'core/Locale.lua',
   'core/Json.lua',
   'core/Collect.lua',
+  'transport/RuneHalo.lua',
   'transport/Uplink.lua',
   'transport/Voice.lua',
   'transport/DownlinkCodec.lua',
@@ -803,6 +804,45 @@ test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, T
     out,
     'true|true|true|true|RICH:Buy {{item:19019|Thunderfury}}|PLAIN:Test|true|true|true|400x118|TOPLEFT|TOPLEFT|false:true|true|true:true:false:420/1000|false|MenuUtil|true',
   );
+});
+
+test('Window.lua Tinker... lists "Move Uplink Runes" and toggles the Rune Halo mover (#43)', () => {
+  const out = runLua(`
+    MenuUtil = {
+      CreateContextMenu = function(owner, builder)
+        local root = { buttons = {} }
+        root.CreateTitle = function() end
+        root.CreateButton = function(_, lbl, fn) root.buttons[#root.buttons + 1] = { lbl = lbl, fn = fn } end
+        builder(owner, root)
+        BUILT_MENU = root
+      end
+    }
+    ns.db = { prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    -- Only the Window wiring is under test here: the mover itself is covered in runehalo.test.js.
+    local moving = false
+    TOGGLES = 0
+    ns.RuneHalo.IsMoveMode = function() return moving end
+    ns.RuneHalo.ToggleMoveMode = function()
+      TOGGLES = TOGGLES + 1
+      moving = not moving
+      return moving
+    end
+    local function findItem()
+      ns.Window:OpenTinker(ns.Window.frame.tinkerBtn)
+      for _, b in ipairs(BUILT_MENU.buttons) do
+        if b.lbl:find("Move Uplink Runes", 1, true) then return b end
+      end
+    end
+    local before = findItem()
+    local beforeLabel = before and before.lbl or "missing"
+    before.fn()
+    local after = findItem()
+    RESULT = beforeLabel .. "|" .. TOGGLES .. "|" .. after.lbl
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'Move Uplink Runes: Off|1|Move Uplink Runes: On');
 });
 
 test('Window.lua Blizzard quick-ask chips keep their question inside the chip (#45)', () => {
