@@ -16,7 +16,7 @@ import { FRAME_MAGIC } from '../src/identity.js';
 
 test('Lua base64 matches the standard encoding', () => {
   for (const s of ['', 'a', 'ab', 'abc', 'hola ñandú {"x":1}', '\u0000ÿ\u0010binario']) {
-    const out = runLua('RESULT = ns.Voice.Base64(S)', { S: s }, ['Voice.lua']);
+    const out = runLua('RESULT = ns.Voice.Base64(S)', { S: s }, ['transport/Voice.lua']);
     assert.equal(out, Buffer.from(s, 'utf8').toString('base64'), JSON.stringify(s));
   }
 });
@@ -46,7 +46,7 @@ test('a request spoken in chunks by the addon is reassembled by the app', () => 
     ns.Voice.CHUNK = 1000
     assert(ns.Voice:Send(frame, "v1"))
     RESULT = json .. "\\0" .. table.concat(SPOKEN, "\\0")
-  `, {}, ['Json.lua', 'Uplink.lua', 'Voice.lua']);
+  `, {}, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
   const [json, ...spoken] = out.split('\0');
   assert.ok(spoken.length > 1, 'should be split in several messages');
   for (const s of spoken) assert.ok(s.length <= 1000 + 20);
@@ -83,7 +83,7 @@ test('a real-sized question is one phrase, and no phrase reaches the game\'s cut
     end
     -- Sizes seen in the game: 12 800 to 17 800 characters; the largest frame allowed.
     RESULT = ask(17800) .. "," .. ask(23900) .. "," .. ask(ns.Voice.MAX_FRAME_BYTES * 4 / 3)
-  `, {}, ['Json.lua', 'Uplink.lua', 'Voice.lua']);
+  `, {}, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
   const [normal, big, max] = out.split(',').map((s) => s.split(':').map(Number));
   assert.equal(normal[0], 1, 'a normal question is a single phrase');
   assert.equal(big[0], 1);
@@ -102,7 +102,7 @@ test('messages wrapped in the game\'s "Start"/"End" bookmarks still reassemble',
     local json = '{"id":"w1","question":"' .. string.rep("¿Gnomeregan? ", 300) .. '"}'
     assert(ns.Voice:Send(ns.Uplink.Frame(json), "w1"))
     RESULT = json .. "\\0" .. table.concat(SPOKEN, "\\0")
-  `, {}, ['Json.lua', 'Uplink.lua', 'Voice.lua']);
+  `, {}, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
   const [json, ...spoken] = out.split('\0');
   const asm = createAssembler();
   let payload = null;
@@ -116,7 +116,7 @@ test('without the silent voice the addon falls back to the strip', () => {
   const out = runLua(`
     C_VoiceChat = { GetTtsVoices = function() return { { voiceID = 0, name = "Microsoft Zira Desktop" } } end }
     RESULT = tostring(ns.Voice:Available())
-  `, {}, ['Voice.lua']);
+  `, {}, ['transport/Voice.lua']);
   assert.equal(out, 'false');
 });
 
@@ -155,7 +155,7 @@ test('the fork voice is isolated as ForeverAICompanionNext and never touches ups
   // The fork addon matches only ForeverAICompanionNext, never upstream or legacy.
   const pick = (names) => runLua(`
     C_VoiceChat = { GetTtsVoices = function() local l = {} for i, n in ipairs(NAMES) do l[i] = { voiceID = i, name = n } end return l end }
-    RESULT = tostring(ns.Voice:Find())`, {}, ['Voice.lua'], `NAMES = { ${names.map((n) => JSON.stringify(n)).join(', ')} }`);
+    RESULT = tostring(ns.Voice:Find())`, {}, ['transport/Voice.lua'], `NAMES = { ${names.map((n) => JSON.stringify(n)).join(', ')} }`);
   assert.equal(pick(['Microsoft Zira', 'ForeverAICompanion - English', 'ForeverAICompanionNext - English']), '3');
   assert.equal(pick(['Microsoft Zira', 'ForeverAICompanion - English', `${LEGACY_VOICE_NAME} - English`]), 'nil');
   assert.equal(pick(['Microsoft Zira']), 'nil');
@@ -175,7 +175,7 @@ test('the fork voice inbox accepts FAIN frames and ignores upstream FAIC/AZIA fr
   const dir = path.join(root, 'ForeverAICompanionNext', 'tts-inbox');
   const upstreamDir = path.join(root, 'ForeverAICompanion', 'tts-inbox');
   const frameText = (id, json, prefix) => {
-    const b64 = runLua('RESULT = ns.Voice.Base64(ns.Uplink.Frame(J))', { J: json }, ['Json.lua', 'Uplink.lua', 'Voice.lua']);
+    const b64 = runLua('RESULT = ns.Voice.Base64(ns.Uplink.Frame(J))', { J: json }, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']);
     return `${prefix}:${id}:1/1:${b64}`;
   };
   const got = [];

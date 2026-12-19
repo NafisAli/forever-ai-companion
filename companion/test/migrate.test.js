@@ -221,7 +221,7 @@ test('the old install folder goes, except the voice DLL while Windows still uses
 });
 
 test('FAIN frames decode cleanly while upstream FAIC grids are silently ignored', () => {
-  const frame = Buffer.from(runLua('RESULT = ns.Voice.Base64(ns.Uplink.Frame(J))', { J: '{"id":"x"}' }, ['Json.lua', 'Uplink.lua', 'Voice.lua']), 'base64');
+  const frame = Buffer.from(runLua('RESULT = ns.Voice.Base64(ns.Uplink.Frame(J))', { J: '{"id":"x"}' }, ['Json.lua', 'transport/Uplink.lua', 'transport/Voice.lua']), 'base64');
   assert.equal(frame.toString('latin1', 0, 4), FRAME_MAGIC);
   assert.equal(parseFrame(frame).toString(), '{"id":"x"}');
   for (const foreign of ['FAIC', 'AZIA', 'XXXX']) {

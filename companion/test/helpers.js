@@ -91,7 +91,7 @@ export function encodeTGA({ width, height, data }) {
 
 // Runs Lua (5.3, via fengari) with the addon files loaded into `ns`.
 // `globals` are injected as Lua strings; returns the global RESULT as a string.
-export function runLua(script, globals = {}, addonFiles = ['Json.lua', 'Uplink.lua'], prelude = '') {
+export function runLua(script, globals = {}, addonFiles = ['Json.lua', 'transport/Uplink.lua'], prelude = '') {
   const { lua, lauxlib, lualib, to_luastring } = require('fengari');
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);

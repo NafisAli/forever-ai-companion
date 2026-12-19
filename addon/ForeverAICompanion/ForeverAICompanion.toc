@@ -14,8 +14,8 @@
 Locale.lua
 Json.lua
 Collect.lua
-Uplink.lua
-Voice.lua
+transport\Uplink.lua
+transport\Voice.lua
 transport\DownlinkCodec.lua
 transport\Live.lua
 CharKey.lua
@@ -26,7 +26,7 @@ ui\RichText.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua
-Probe.lua
+transport\Probe.lua
 ZoneLevels.lua
 Proactive.lua
 Core.lua

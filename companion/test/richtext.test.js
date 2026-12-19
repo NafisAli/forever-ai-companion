@@ -13,8 +13,8 @@ const RICH_UI_FILES = [
   'Locale.lua',
   'Json.lua',
   'Collect.lua',
-  'Uplink.lua',
-  'Voice.lua',
+  'transport/Uplink.lua',
+  'transport/Voice.lua',
   'transport/DownlinkCodec.lua',
   'transport/Live.lua',
   'CharKey.lua', 'Chats.lua',
@@ -24,7 +24,7 @@ const RICH_UI_FILES = [
   'ui/Window.lua',
   'ui/Bubble.lua',
   'ui/Button.lua',
-  'Probe.lua',
+  'transport/Probe.lua',
   'Core.lua',
 ];
 

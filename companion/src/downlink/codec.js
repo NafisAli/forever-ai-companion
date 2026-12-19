@@ -1,4 +1,4 @@
-// Shared binary codecs symmetric with addon/ForeverAICompanion/Uplink.lua
+// Shared binary codecs symmetric with addon/ForeverAICompanion/transport/Uplink.lua
 // and addon/ForeverAICompanion/transport/DownlinkCodec.lua:
 //   - Adler-32 checksum (uint32)
 //   - LZW compression/decompression (9..16-bit codes, 65,536-entry dictionary cap)
