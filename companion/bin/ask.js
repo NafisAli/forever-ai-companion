@@ -1,6 +1,6 @@
 // Test the AI configuration without the game:
 //   npm run ask -- "Which dungeon do you recommend?"
-// Uses sample/sample-context.json as the character.
+// Uses sample/sample-context.en.json as the character.
 import { loadConfig } from '../src/config.js';
 import { sampleContext } from '../src/assets.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge } from '../src/prompt.js';

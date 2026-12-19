@@ -1,0 +1,25 @@
+{
+  "client": { "version": "1.0.0", "interface": 16001, "locale": "enUS" },
+  "character": {
+    "name": "Thoradin", "realm": "Example", "level": 24, "race": "Dwarf", "class": "Paladin",
+    "classToken": "PALADIN", "faction": "Alliance", "xp": 5120, "xpMax": 13600, "restedXp": 2400,
+    "maxHealth": 812, "maxPower": 640, "powerType": "MANA", "money": "4g 37s 12c"
+  },
+  "specialization": { "spec": "Retribution", "role": "DAMAGER" },
+  "stats": { "strength": 61, "agility": 28, "stamina": 55, "intellect": 34, "spirit": 39, "armor": 1104, "attackPower": 152, "critPct": 6.1 },
+  "gear": [
+    { "slot": "head", "name": "Studded Leather Cap", "quality": "uncommon", "itemLevel": 22, "durabilityPct": 64 },
+    { "slot": "chest", "name": "Guard's Chainmail Hauberk", "quality": "uncommon", "itemLevel": 20, "durabilityPct": 58 },
+    { "slot": "mainHand", "name": "Forged Warhammer", "quality": "rare", "itemLevel": 24, "type": "Two-Handed Maces", "durabilityPct": 71 }
+  ],
+  "emptySlots": ["neck", "finger2", "trinket1", "trinket2"],
+  "position": { "zone": "Alterac Mountains", "subzone": "Ruins of Alterac", "mapName": "Alterac Mountains", "x": 38.2, "y": 46.7 },
+  "quests": [
+    { "title": "The Defias Brotherhood", "level": 18, "zone": "Westfall", "group": 5, "objectives": ["[ ] Edwin VanCleef: 0/1"] },
+    { "title": "Syndicate Remnants", "level": 25, "zone": "Alterac Mountains", "objectives": ["[x] Syndicate Thief: 10/10", "[ ] Sealed Letter: 0/1"] }
+  ],
+  "professions": [{ "name": "Blacksmithing", "rank": 112, "max": 150 }, { "name": "Mining", "rank": 120, "max": 150 }],
+  "bags": { "freeSlots": 3, "totalSlots": 50 },
+  "group": { "size": 1 },
+  "localTime": "2026-11-12 21:15"
+}

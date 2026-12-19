@@ -55,7 +55,7 @@ export async function bundleApp(outfile) {
   const embedded = `
 ${serializeEmbeddedAddonFiles(addonFiles())}
 const UI = ${JSON.stringify(uiHtml())};
-const SAMPLE = ${JSON.stringify(sampleContext())};
+const SAMPLES = ${JSON.stringify({ es: sampleContext('es'), en: sampleContext('en') })};
 const KNOWLEDGE = ${JSON.stringify(knowledgeReadme())};
 const TTS = ${JSON.stringify(ttsEngineSource())};
 const ICON = ${JSON.stringify(appIconPng().toString('base64'))};
@@ -70,7 +70,7 @@ const GUIDES = ${JSON.stringify(Object.fromEntries(GUIDE_FILES.map((f) => [f, fo
 export const foreverGuide = (file = 'wow-forever.md') => GUIDES[file] || '';
 export const ttsEngineSource = () => TTS;
 export const uiHtml = () => UI;
-export const sampleContext = () => structuredClone(SAMPLE);
+export const sampleContext = (lang = 'en') => structuredClone(lang === 'es' ? SAMPLES.es : SAMPLES.en);
 export const knowledgeReadme = () => KNOWLEDGE;
 `;
   const assetsPath = path.join(ROOT, 'src', 'assets.js');

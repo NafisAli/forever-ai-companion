@@ -492,7 +492,7 @@ export function createController({
     },
 
     async testAI() {
-      const req = { id: 'test', question: t('testQuestion'), context: sampleContext(), history: [] };
+      const req = { id: 'test', question: t('testQuestion'), context: sampleContext(getAppLang()), history: [] };
       const started = Date.now();
       const baseGuide = almanac.getBaseGuide();
       const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });

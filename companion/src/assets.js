@@ -58,8 +58,11 @@ export function uiHtml() {
   return fs.readFileSync(path.join(ROOT, 'src', 'app', 'ui.html'), 'utf8');
 }
 
-export function sampleContext() {
-  return JSON.parse(fs.readFileSync(path.join(ROOT, 'sample', 'sample-context.json'), 'utf8'));
+// The test character: a Spanish client for Spanish, an English one otherwise,
+// so the AI test answers in the app's language.
+export function sampleContext(lang = 'en') {
+  const file = lang === 'es' ? 'sample-context.json' : 'sample-context.en.json';
+  return JSON.parse(fs.readFileSync(path.join(ROOT, 'sample', file), 'utf8'));
 }
 
 // C# source of the silent voice; compiled on the player's PC with the

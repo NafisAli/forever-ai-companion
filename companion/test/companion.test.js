@@ -264,3 +264,15 @@ test('Failed desktop API calls are logged in English (#45)', async (t) => {
   assert.equal(res.status, 400);
   assert.deepEqual(lines, ['Error in /api/test-ai: Claude Code returned no answer.']);
 });
+
+test('The AI test uses a sample character in the app language, not always the Spanish one (#45)', async () => {
+  const { sampleContext } = await import('../src/assets.js');
+  const en = sampleContext('en');
+  assert.equal(en.client.locale, 'enUS');
+  assert.equal(en.character.class, 'Paladin');
+  assert.doesNotMatch(JSON.stringify(en), /[áéíóúñ]|Montañas|Minas|Herrería/);
+  assert.equal(sampleContext('de').client.locale, 'enUS');
+  assert.equal(sampleContext('es').client.locale, 'esES');
+  // The prompt's language rules follow that locale.
+  assert.match(buildSystem('', 'fizzi', { client: en.client }), /game client is in English/);
+});
