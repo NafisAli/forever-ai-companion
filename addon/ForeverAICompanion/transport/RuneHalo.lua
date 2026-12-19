@@ -1096,10 +1096,22 @@ function RuneHalo:NotifyMoveMode()
   for i = 1, #ls do ls[i](on) end
 end
 
+-- The preview must look like the halo but never read as one: a real Capstone on
+-- screen would be picked up by the capture helper, fail to parse and could fail a
+-- pending ask as unreadable. The three signature cells every reader checks
+-- ((9,1)=2, (10,1)=3, (10,2)=1) are painted dark instead.
+local function breakSignature(built)
+  for i = 1, #built.key do
+    local k = built.key[i]
+    if (k[1] == 9 and k[2] == 1) or (k[1] == 10 and (k[2] == 1 or k[2] == 2)) then k[3] = "D" end
+  end
+  return built
+end
+
 -- A frozen hold of an empty Beat so the player sees exactly where the halo sits.
 function RuneHalo:ShowPreview()
   self:EnsureFrames()
-  self.previewBuilt = self.previewBuilt or self:BuildBeat("", 0)
+  self.previewBuilt = self.previewBuilt or breakSignature(self:BuildBeat("", 0))
   local built = self.previewBuilt
   local opts = { cellPx = self:CellPx() }
   local function draw()

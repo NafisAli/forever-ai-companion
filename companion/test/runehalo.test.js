@@ -23,7 +23,7 @@ import { addonFiles } from '../src/assets.js';
 import { writeAddonFiles } from '../src/install.js';
 import { serializeEmbeddedAddonFiles } from '../scripts/bundle.js';
 import { decodeTGA } from '../src/uplink/image.js';
-import { parseFrame } from '../src/uplink/grid.js';
+import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
 import { HALO_LAYOUT, PALETTES, TIMINGS, beatLayout, capacityBytes, decodeRuneHalo, runeBounds, runeCells } from '../src/uplink/rune-halo.js';
 import { encodeTGA, luaSyntaxError } from './helpers.js';
 import { DAYLIGHT_MOCK, HEX_LUA, LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
@@ -790,6 +790,32 @@ test('toc loads RuneHalo.lua right before Uplink.lua and the texture path uses t
   assert.doesNotMatch(src, /Interface\\\\AddOns\\\\ForeverAICompanion(Next)?\\\\/, 'folder name is never hard-coded in a path');
   const s = session();
   assert.equal(s.run('RESULT = ns.RuneHalo.GLOW_TEX'), GLOW_PATH);
+});
+
+// The Move Mode preview is a frozen hold with an empty Beat. It must look like a halo to the
+// player but never to the reader: a Capstone-shaped preview would be read, fail parseFrame and
+// make the companion report an "unreadable" failure that could fail a real pending ask.
+for (const persona of ['fizzi', 'rizzik']) {
+  test(`the Move Mode preview is not readable as a Rune Halo (${persona}): no decode, no throw`, () => {
+    const s = session();
+    s.run(`SET_PERSONA(${luaStr(persona)}); ns.db = {}; ns.RuneHalo:SetMoveMode(true)`);
+    const rects = parseRects(s.run('RESULT = DUMP_HALO()'));
+    assert.ok(rects.length > 0, 'the preview is on screen');
+    assert.ok(Number(s.run('RESULT = VISIBLE_COUNT("OVERLAY")')) >= KEY_CELLS, 'with its opaque read cells');
+    const img = decodeTGA(encodeTGA(compositeRects(rects, 1920, 1080)));
+    assert.equal(decodeRuneHalo(img), null, 'no Capstone signature');
+    assert.equal(decodeGrid(img), null, 'decodeGrid neither throws nor reads it as a legacy strip');
+  });
+}
+
+test('the Capstone signature the preview must break is the one every reader checks: (9,1)=2, (10,1)=3, (10,2)=1', () => {
+  // The JS reader (isCapstone) is behavioural, covered above. The C++ locator is not built here:
+  // pin the cells and values it compares so a change to either side shows up in this suite.
+  const locator = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'capture', 'rune_locator.h'), 'utf8');
+  assert.match(locator, /CellDigit\(v, x0, y0, s, cal, 9, 1\) == 2\s*&&\s*CellDigit\(v, x0, y0, s, cal, 10, 1\) == 3\s*&&\s*CellDigit\(v, x0, y0, s, cal, 10, 2\) == 1/);
+  assert.match(fs.readFileSync(path.join(FIXTURES, 'README.md'), 'utf8'), /`\(9,1\) = 2`, `\(10,1\) = 3`, `\(10,2\) = 1`/);
+  const lua = fs.readFileSync(RUNE_HALO_LUA, 'utf8');
+  assert.match(lua, /\{ 9, 1, 2 \}[^\n]*\n\s*key\[#key \+ 1\] = \{ 10, 1, 3 \}[^\n]*\n\s*key\[#key \+ 1\] = \{ 10, 2, 1 \}/);
 });
 
 test('RuneHalo.lua and every addon file touched here compile, and stay inside the Lua 5.1 sandbox', () => {
