@@ -800,3 +800,27 @@ test('a background cast that is replaying a retransmit IS drawing: combat aborts
   assert.equal(r.after, 'nil');
   assert.equal(r.res, 'tip:aborted');
 });
+
+test('a dirty check whose collector errors calls back aborted, so it is not read as "nothing changed" (no sync on a cold login)', () => {
+  const r = lua(`
+    REAL({ voice = true })
+    GATHER_ERROR = "boom"
+    local r = {}
+    ns.Core:CheckDirty(nil, function(dirty, ackedEmpty, aborted)
+      r.cb = #dirty .. "/" .. tostring(ackedEmpty) .. "/" .. tostring(aborted)
+    end)
+    PUMP()
+    -- And through the scheduler: a cold login (nothing acked) must not send a sync for it.
+    local am = ns.AmbientSync
+    am.cold, am.coldAt = true, 0
+    am:Check("login", nil, GetTime())
+    PUMP()
+    r.syncs, r.inflight, r.cold, r.retry = tostring(next(ns.Core.syncs)), tostring(am.inflight), tostring(am.cold), tostring(am.retryAt ~= nil)
+    SEAMS_DONE(r)
+  `);
+  assert.equal(r.cb, '0/true/true', 'told it ended early, not that nothing changed');
+  assert.equal(r.syncs, 'nil');
+  assert.equal(r.inflight, 'nil');
+  assert.equal(r.cold, 'true', 'the login trigger stays pending');
+  assert.equal(r.retry, 'true');
+});

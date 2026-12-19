@@ -471,6 +471,8 @@ end
 function Core.SyncToken(skipped)
   local names = {}
   for name in pairs(skipped) do names[#names + 1] = name end
+  -- (table.sort compares with strcoll, which in WoW's C locale is byte order, the
+  -- companion's byte-wise sort too; section names are ASCII identifiers.)
   table.sort(names)
   local parts = {}
   for i, name in ipairs(names) do
@@ -1009,7 +1011,8 @@ function Core:CheckDirty(names, cb)
     Core.deadline = now() + Core.BUDGET_MS
     local resumed, result = coroutine.resume(co)
     if coroutine.status(co) ~= "dead" then return end
-    finish(resumed and result or {})
+    -- A collector that errored found nothing out: it is told so, not as "nothing changed".
+    finish(resumed and result or {}, not resumed)
   end)
   return true
 end
