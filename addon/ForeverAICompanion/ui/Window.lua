@@ -708,6 +708,23 @@ function Window:Build()
   deleteChat:SetScript("OnClick", function(btn) Window:ConfirmDelete(btn, ns.db.currentChat) end)
   self.deleteButton = deleteChat
 
+  -- Field Notes have no Delete: the same spot holds the session pause (tips and
+  -- Ambient Sync hold until resumed; never saved).
+  local pauseNotes = T:CreateButton(main, L.FIELD_NOTES_PAUSE, 84, 22, false)
+  pauseNotes:SetPoint("TOPRIGHT", -8, -8)
+  pauseNotes:SetScript("OnClick", function()
+    if ns.Proactive then ns.Proactive:SetPaused(not ns.Proactive:Paused()) end
+  end)
+  pauseNotes:SetScript("OnEnter", function(owner)
+    if not GameTooltip or not ns.Proactive then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine(ns.Proactive:Paused() and L.FIELD_NOTES_RESUME_TIP or L.FIELD_NOTES_PAUSE_TIP, 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  pauseNotes:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  pauseNotes:Hide()
+  self.pauseButton = pauseNotes
+
   local headerRule = main:CreateTexture(nil, "BORDER")
   headerRule:SetPoint("TOPLEFT", 6, -38)
   headerRule:SetPoint("TOPRIGHT", -6, -38)
@@ -1465,6 +1482,9 @@ function Window:TinkerItems()
   if ns.RuneHalo then
     items[#items + 1] = { key = "moveUplink", label = L.TINKER_MOVE_UPLINK .. ": " .. (ns.RuneHalo:IsMoveMode() and L.ON or L.OFF) }
   end
+  if ns.Proactive then
+    items[#items + 1] = { key = "pauseNotes", label = L.TINKER_PAUSE_NOTES .. ": " .. (ns.Proactive:Paused() and L.ON or L.OFF) }
+  end
   if ns.Options and ns.Options.Open then
     items[#items + 1] = { key = "options", label = L.TINKER_OPTIONS }
   end
@@ -1514,6 +1534,8 @@ function Window:HandleTinker(key)
   elseif key == "moveUplink" then
     local _, why = ns.RuneHalo:ToggleMoveMode()
     if why == "dui" then print(L.UPLINK_MOVE_DUI) end
+  elseif key == "pauseNotes" then
+    if ns.Proactive then ns.Proactive:SetPaused(not ns.Proactive:Paused()) end
   elseif key == "options" then
     if ns.Options and ns.Options.Open then ns.Options:Open() end
   end
@@ -2304,6 +2326,7 @@ function Window:RefreshConversation(keepScroll)
   if self.choosing or (ns.Personas and not ns.Personas:Chosen()) then
     if self.title then self.title:SetText(L.YOUR_ASSISTANT) end
     if self.deleteButton then self.deleteButton:Hide() end
+    if self.pauseButton then self.pauseButton:Hide() end
     if self.welcome then self.welcome:Hide() end
     for i = 1, #self.bubbles do self.bubbles[i]:Hide() end
     self.content:SetHeight(max(10, self:LayoutChooser()))
@@ -2316,6 +2339,11 @@ function Window:RefreshConversation(keepScroll)
   if self.title then self.title:SetText(escape(current and current.title or ns.Chats.DEFAULT_TITLE)) end
   if self.deleteButton then
     self.deleteButton:SetShown(current ~= nil and not current.fieldNotes and #current.messages > 0)
+  end
+  if self.pauseButton then
+    local show = ns.Proactive ~= nil and current ~= nil and current.fieldNotes == true
+    self.pauseButton:SetShown(show)
+    if show then self.pauseButton:SetText(ns.Proactive:Paused() and L.FIELD_NOTES_RESUME or L.FIELD_NOTES_PAUSE) end
   end
 
   local messages = current and current.messages or {}
