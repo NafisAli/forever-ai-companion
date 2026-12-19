@@ -7,6 +7,19 @@ Building on ADR-0005, ADR-0008, ADR-0009, ADR-0010, ADR-0011, ADR-0012, ADR-0013
 3. **Trigger set, quiet/abort safety, preemption, and Field Notes continuity:** `Proactive.lua` retains the 5 high-signal triggers (`level` every 2 levels, `dungeon` first party/raid entry, `talents` first point + `>= 3` piled up, `zone` level-suited after `20 s` stay with refreshed Forever `ZoneLevels.lua`, `profession` new + `75/150/225/300`; `3 min` cooldown, `MAX_QUEUE = 3`, `10 min` expiry, priority `level > dungeon > talents > zone > profession`) with send-time re-validation (dropping stale `talents`/`zone`/`dungeon` tips before casting) and a lightweight session-only pause (`/ai proactive pause` + **Field Notes** header / **Tinker…** toggle). `Proactive:Quiet()` adds visual-safety deferral gates (`not UIParent:IsShown()` / `Alt+Z`, `InCinematic()` / `MovieFrame:IsShown()`, `UnitIsAFK("player")`, **Rune Halo** Move Mode unlocked, `Uplink.preparing`), aborts and requeues mid-cast immediately on combat (`PLAYER_REGEN_DISABLED`), `Alt+Z`, loading, Move Mode, or a manual ask without burning retries, lets companion-side manual asks preempt in-flight proactive turns immediately, commits `seen[key]` only on `CONTROL(ack)` / `REPLY` (capped at 1 retry after `15 s` backoff on `CONTROL(failed)` or timeout, never writing errors into **Field Notes** or error **Companion Bubbles**), and runs **Field Notes** on a single persistent per-character **ACP Session** (`(fieldNotesChatId, provider)`) where players may type manual follow-ups (manual follow-ups behave as normal turns; automated proactive turns keep ADR-0009 no-streaming, ADR-0011 read-only **Companion Memory**, and ADR-0013 zero-web-search guardrails).
 4. **Default-ON zero-LLM Ambient Sync:** A dedicated lightweight **Ambient Sync** Uplink packet (`op = "sync"`, zero LLM call, zero **Field Notes** entry, zero **Companion Bubble**, returning only a `1`-**Slot** `CONTROL(ack)` to advance `acked` and the **Context Sync Token**) is **ON by default** via its own separate Options checkbox (and respected by session pause), firing under the same quiet/abort gates on: (a) cold login warm-up once after settle when `acked` is empty/dirty, (b) ephemeral Tier-3 window updates (`bank`, `knownRecipes`, `auctionPrices`, `stable`, `knownFlightPaths`, `beastTraining`, debounced `3 s` after close/update), and (c) dirty-delta changes (`gear`, `quests`, `inventory`, `specialization`, `professions`) after `>= 5 min` since the last Uplink of any kind — automatically pausing on `APP_DOWN` or when the **Downlink** budget tier reaches `"final-only"` (`<= 10%` **Slots** remaining; the addon derives `"final-only"` locally from its **Downlink Cursor** `>= 90%` of ADR-0014's pool size as immediate default and lets an optional `tier` field on `CONTROL(status)`/`CONTROL(ack)` override it when present).
 
+## Wire contract
+
+The exact shapes live in [`companion/test/fixtures/context-sync/README.md`](../../companion/test/fixtures/context-sync/README.md). It covers:
+
+- the **Context Sync Token** canonical string and hash, and `gone`
+- the `CONTROL(resync)` and `CONTROL(resync_retry)` rules and their loop guards
+- the `op = "sync"` request and its ack
+- the structured `req.proactive` fields and the retry budget
+- the Field Notes **ACP Session** rules
+- the addon and companion module seams
+
+Its token vectors (`vectors.json`) are checked by both the addon and the companion.
+
 ## Considered Options
 
 - **Keep proactive tips strictly Voice-Uplink-only:** Avoided flashing the legacy top-edge pixel strip, but locked zero-DLL **Rune Halo** players out of **Field Notes** altogether even after ADR-0015 made **Visual Uplink** aesthetic, compact, and movable.

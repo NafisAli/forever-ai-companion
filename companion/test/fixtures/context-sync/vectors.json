@@ -1,0 +1,44 @@
+{
+ "rule": "sync = adler32(canonical) as %04x(b)%04x(a); canonical = sorted name=decimalHash; pairs",
+ "tokens": [
+  {
+   "skipped": {},
+   "canonical": "",
+   "sync": "00000001"
+  },
+  {
+   "skipped": {
+    "character": 1234567890
+   },
+   "canonical": "character=1234567890;",
+   "sync": "4e8e0633"
+  },
+  {
+   "skipped": {
+    "gear": 4022337811,
+    "character": 1234567890,
+    "quests": 87623451
+   },
+   "canonical": "character=1234567890;gear=4022337811;quests=87623451;",
+   "sync": "ad400f0a"
+  },
+  {
+   "skipped": {
+    "bank": 4294967295,
+    "auctionPrices": 1,
+    "zone": 3141592653
+   },
+   "canonical": "auctionPrices=1;bank=4294967295;zone=3141592653;",
+   "sync": "8b900e6b"
+  },
+  {
+   "skipped": {
+    "knownRecipes": 2147483648,
+    "stable": 65520,
+    "beastTraining": 2147483647
+   },
+   "canonical": "beastTraining=2147483647;knownRecipes=2147483648;stable=65520;",
+   "sync": "842a1346"
+  }
+ ]
+}
