@@ -1283,8 +1283,11 @@ function RuneHalo:Reset()
   if ns.db then ns.db.moverX, ns.db.moverY = nil, nil end
   local nx, ny = self.DEFAULT_X, self.DEFAULT_Y
   if self.duiAnchor then
-    if ns.Theme then ns.Theme:ResetMover("uplink") end
+    local reset = ns.Theme and ns.Theme:ResetMover("uplink")
     self:PlaceCenter(self.duiAnchor, nx, ny)
+    -- No ResetMover in this DaylightUI: save the default position ourselves, or the
+    -- old one comes back after a /reload.
+    if ns.Theme and not reset then ns.Theme:SaveMover("uplink") end
   end
   if self.handle and self.moveMode then self:PlaceCenter(self.handle, nx, ny) end
   return nx, ny

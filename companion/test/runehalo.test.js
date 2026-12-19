@@ -539,6 +539,21 @@ test('DaylightUI Reset puts the anchor back at the default and asks DaylightUI t
   assert.ok(Math.abs(nx - 0.5) < 1e-6 && Math.abs(ny - 0.24) < 1e-6, `anchor back at (0.50, 0.24): ${nx},${ny}`);
 });
 
+test('DaylightUI Reset without ResetMover saves the default position instead, so /reload does not bring the old one back', () => {
+  const s = session({ dui: true });
+  s.run(`
+    ns.db = { moverX = 0.2, moverY = 0.8 }
+    ns.RuneHalo:InitDaylightMover()
+    ns.Theme.me.ResetMover = nil -- an older DaylightUI without it
+    local a = ns.RuneHalo.duiAnchor
+    a:ClearAllPoints()
+    a:SetPoint("CENTER", UIParent, "TOPLEFT", 100, -100)
+    ns.RuneHalo:Reset()`);
+  assert.equal(s.run('RESULT = #DUI.resetCalls .. "|" .. #DUI.saveCalls .. "|" .. tostring(DUI.saveCalls[1])'), '0|1|uplink');
+  const [nx, ny] = s.run('local nx, ny = ns.RuneHalo:ReadNorm(ns.RuneHalo.duiAnchor); RESULT = nx .. "," .. ny').split(',').map(Number);
+  assert.ok(Math.abs(nx - 0.5) < 1e-6 && Math.abs(ny - 0.24) < 1e-6, 'the anchor was at the default when it was saved');
+});
+
 test('Theme seams: OnUnlockChanged / IsUnlocked / SetMoverScale / ResetMover, and RegisterMover accepts a void return', () => {
   // No DaylightUI: every seam says no and does nothing.
   const none = session();
