@@ -1,6 +1,7 @@
 import { t } from '../i18n.js';
 import { adler32, lzwDecompress } from '../downlink/codec.js';
 import { FRAME_MAGIC, OTHER_EDITION_MAGICS } from '../identity.js';
+import { RuneHaloReadError, decodeRuneHalo } from './rune-halo.js';
 export { adler32, lzwDecompress };
 // Decodes the cell grid the addon draws before taking a screenshot.
 // Layout documented in addon/ForeverAICompanion/Uplink.lua.
@@ -85,9 +86,10 @@ function pitchFrom(bounds, count) {
   return k > 0 ? bounds[k - 1] / k : null;
 }
 
-// Returns the payload Buffer if the image contains one of the addon's grids,
-// null if it does not look like one, and throws if it does but is corrupt.
-export function decodeGrid(img) {
+// Legacy Obsidian top-edge strip (quarantined: unchanged). Returns the payload
+// Buffer if the image contains one, null if it does not look like one, and
+// throws if it does but is corrupt.
+function decodeLegacyStrip(img) {
   const rd = makeReader(img);
   const { width, height } = rd;
   if (width < 40 || height < 9) return null;
@@ -183,3 +185,37 @@ export function decodeGrid(img) {
 }
 
 export class GridUnreadableError extends Error {}
+
+// Rune Halo (Track 8): a crop holding a Capstone. Returns the frame payload
+// (a single frame's JSON, or a multi-Beat payload starting 0x1E 0x42, handed back
+// as-is), null when there is no Capstone, and throws GridUnreadableError when
+// there is one but it cannot be read.
+function decodeHalo(img) {
+  let dec;
+  try {
+    dec = decodeRuneHalo(img);
+  } catch (e) {
+    if (e instanceof RuneHaloReadError) throw new GridUnreadableError(t('unreadableUplink'));
+    throw e;
+  }
+  if (!dec) return null;
+  const mark = dec.bytes.length >= 4 ? dec.bytes.toString('latin1', 0, 4) : '';
+  if (mark !== MAGIC && IGNORED_MAGICS.has(mark)) return null;
+  try {
+    return parseFrame(dec.bytes);
+  } catch {
+    throw new GridUnreadableError(t('unreadableUplink'));
+  }
+}
+
+// Returns the payload Buffer if the image contains one of the addon's grids (a
+// Rune Halo crop or a legacy Obsidian strip), null if it does not look like
+// one, and throws GridUnreadableError if it does but is corrupt.
+//
+// The Halo goes first: it is only claimed on a full Capstone signature, which a
+// legacy strip never satisfies, whereas the legacy reader starts from whatever
+// bright pixel sits at the image's top-left and, over a halo crop's world
+// pixels, could throw "covered" on a perfectly good halo.
+export function decodeGrid(img) {
+  return decodeHalo(img) ?? decodeLegacyStrip(img);
+}

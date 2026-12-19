@@ -3,13 +3,16 @@
 //
 // Requests arrive via:
 //  - the silent voice (voice-inbox.js)
-//  - the Pixel Strip read straight from the screen (screen-reader.js)
+//  - the Rune Halo (or the older Pixel Strip) read straight from the screen (screen-reader.js);
+//    multi-Beat bursts are reassembled and repaired by retransmit.js
 //  - screenshots in WoW's Screenshots folder (older addon versions)
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROACTIVE_KINDS, wowPaths } from '../config.js';
 import { decodeImage } from './image.js';
-import { GridUnreadableError, decodeGrid } from './grid.js';
+import { GridUnreadableError, decodeGrid, parseFrame } from './grid.js';
+import { parseBeat } from './rune-halo.js';
+import { createRetransmit } from './retransmit.js';
 import { createDownlink } from '../downlink/pool.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../prompt.js';
@@ -236,6 +239,7 @@ export function startWatcher({
   cfg, wowDir, downlink: injectedDownlink = null, log = () => {}, onEvent = () => {},
   screenReader = true, voiceInbox = true, guides = null,
   askFn = ask, cancelTurnFn = cancelActiveTurn, progressOpts = null,
+  startScreenReaderFn = startScreenReader, retransmitOpts = null,
 }) {
   const paths = wowPaths(wowDir);
   fs.mkdirSync(paths.screenshots, { recursive: true });
@@ -401,21 +405,65 @@ export function startWatcher({
   };
 
   // A request we saw but could not read: tell the addon so the question
-  // shows an error instead of "thinking..." forever.
-  const reportFailure = (message, errCode = 'unreadable') => {
-    const failedAt = Math.floor(Date.now() / 1000);
+  // shows an error instead of "thinking..." forever. `burstId` scopes it to one
+  // multi-Beat burst (absent when no Beat header was ever decoded).
+  const reportFailure = (message, errCode = 'unreadable', { burstId, failedAt = Math.floor(Date.now() / 1000) } = {}) => {
     try {
-      downlink.sendControl({ kind: 'failed', errCode, failedAt, message });
+      downlink.sendControl({
+        kind: 'failed',
+        ...(burstId ? { burstId } : {}),
+        errCode,
+        failedAt,
+        message,
+      });
     } catch (e) {
       log(`Could not report read failure: ${e.message}`);
     }
     onEvent({ type: 'problem', errCode, message });
   };
 
-  // Strip read from the screen.
+  const submit = (payload, what) => {
+    try {
+      enqueue(parseRequest(payload));
+    } catch (e) {
+      log(`Invalid ${what}: ${e.message}`);
+    }
+  };
+
+  // Multi-Beat Rune Halo bursts: reassembly, selective retransmit and the
+  // single-active-burst rule live in retransmit.js (ADR-0017).
+  const retransmit = createRetransmit({
+    sendControl: (ctrl) => {
+      try {
+        downlink.sendControl(ctrl);
+      } catch (e) {
+        log(`Could not send ${ctrl.kind}: ${e.message}`);
+      }
+    },
+    onComplete: (whole, { burstId }) => {
+      let payload;
+      try {
+        payload = parseFrame(whole);
+      } catch (e) {
+        log(`Invalid request: reassembled burst ${burstId} is corrupt (${e.message})`);
+        reportFailure(t('unreadableUplink'), 'unreadable', { burstId });
+        return;
+      }
+      submit(payload, 'request');
+    },
+    onFailed: (info) => {
+      log(`Unreadable Uplink${info.burstId ? ` (burst ${info.burstId})` : ''}: giving up.`);
+      reportFailure(info.message, info.errCode, { burstId: info.burstId, failedAt: info.failedAt });
+    },
+    failMessage: () => t('unreadableUplink'),
+    log,
+    ...(retransmitOpts || {}),
+  });
+
+  // Rune Halo (or legacy strip) read from the screen.
   const doneSeqs = new Set();
   const reader = screenReader
-    ? startScreenReader({
+    ? startScreenReaderFn({
       log,
       onFrame: (img) => {
         if (doneSeqs.has(img.seq)) return;
@@ -425,18 +473,25 @@ export function startWatcher({
         } catch (e) {
           if (e instanceof GridUnreadableError && img.attempt >= 3) {
             doneSeqs.add(img.seq);
-            log(`Unreadable pixel strip: ${e.message}`);
-            reportFailure(t('unreadableScreen'));
+            log(`Unreadable Uplink frame: ${e.message}`);
+            retransmit.onUnreadable();
           }
           return;
         }
         if (!payload) return;
         doneSeqs.add(img.seq);
-        try {
-          enqueue(parseRequest(payload));
-        } catch (e) {
-          log(`Invalid request: ${e.message}`);
+        const beat = parseBeat(payload);
+        if (beat) {
+          retransmit.onBeat(beat);
+          return;
         }
+        if (payload[0] === 0x1e) {
+          // JSON never starts with 0x1E: a malformed Beat header. It says nothing about the active burst.
+          log('Ignored a Beat with a malformed header.');
+          return;
+        }
+        retransmit.onSingleFrame();
+        submit(payload, 'request');
       },
     })
     : null;
@@ -499,6 +554,7 @@ export function startWatcher({
     enqueue,
     stop: () => {
       clearInterval(timer);
+      retransmit.dispose();
       if (reader) reader.stop();
       probeMonitor.stop();
       if (voice) voice.stop();
