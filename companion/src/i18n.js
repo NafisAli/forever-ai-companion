@@ -180,8 +180,8 @@ const MESSAGES = {
     memoryIdRequired: 'A memory note ID is required.',
     memoryNotFound: 'Memory note "{id}" was not found.',
     memoryProactiveLocked: 'Memory writes are disabled on proactive Field Notes turns.',
-    mcpToolRefused: 'The {tool} tool is not allowed on this turn.',
     memoryWrongCharacter: 'Character-scoped memory operations are bound to the active character ({charKey}).',
+    mcpToolRefused: 'The {tool} tool is not allowed on this turn.',
   },
   es: {
     needGameFolder: 'Primero elige la carpeta del juego.',
