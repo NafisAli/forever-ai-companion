@@ -492,7 +492,16 @@ const captureRunning = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${CAPTURE_
 if (!captureRunning.includes(CAPTURE_EXE_NAME)) fail(`${CAPTURE_EXE_NAME} is not running`);
 ok(`${CAPTURE_EXE_NAME} extracted in installDir, running, 0 dynamic CRT imports, log reports "Screen reader active."`);
 
-const captureChecks = await verifyOccludedCapture(captureExe, root).catch((e) => fail(`occluded capture check: ${e.message}`));
+// GitHub's hosted Windows runners offer no Windows Graphics Capture, the only backend that
+// reads a covered window, so there the occluded check can't pass; a desktop PC must run it.
+const noWgcRunner = (e) => process.env.GITHUB_ACTIONS === 'true' && /wgc unavailable/.test(e.message);
+let captureSkip = '';
+const captureChecks = await verifyOccludedCapture(captureExe, root).catch((e) => {
+  if (!noWgcRunner(e)) fail(`occluded capture check: ${e.message}`);
+  captureSkip = e.message;
+  return [];
+});
+if (captureSkip) skipped(`(no Windows Graphics Capture on this CI runner): occluded Rune Halo capture not checked; run this smoke test on a desktop PC to cover it [${captureSkip}]`);
 for (const r of captureChecks) ok(`${r.what} (${r.backend})`);
 
 // 3. Invisible sending, end to end ----------------------------------------------
