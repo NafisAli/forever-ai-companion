@@ -127,6 +127,7 @@ test('WowMcpServer serves all 6 read-only tools with honest live/cached/not-yet-
       context: ctx,
       client: { version: '1.60.1', build: 71346 },
       sessionId: 's-1',
+      toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS },
     });
     assert.equal(res.isError, false);
     return res.structuredContent;
@@ -208,6 +209,7 @@ test('WowMcpServer HTTP /mcp enforces Host + per-session bearer auth, executes t
     context: { character: { name: 'Kael' }, bags: { freeSlots: 5, totalSlots: 20 } },
     onUpdate: (ev) => turnEvents.push(ev),
     sessionId: 'http-sess-1',
+    toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS },
   });
 
   // Unauthenticated request rejected with 401.
@@ -271,7 +273,7 @@ test('WowMcpServer HTTP /mcp enforces Host + per-session bearer auth, executes t
   assert.ok(betweenTurnsList.result.tools.some((x) => x.name === 'get_storage'));
   const betweenTurnsCall = await rpc(32, 'tools/call', { name: 'get_memories', arguments: {} });
   assert.equal(betweenTurnsCall.error.code, -32000);
-  binding.setTurn({ charKey: 'Kael-Forever', context: { character: { name: 'Kael' } }, sessionId: 'http-sess-2' });
+  binding.setTurn({ charKey: 'Kael-Forever', context: { character: { name: 'Kael' } }, sessionId: 'http-sess-2', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } });
   const restoredCall = await rpc(33, 'tools/call', { name: 'get_memories', arguments: {} });
   assert.equal(restoredCall.result.isError, false);
 
@@ -462,7 +464,7 @@ test('WowMcpServer answers MCP 2026-07-28 envelopes from claude-agent-acp 0.117.
   // The exact envelope the adapter's McpOverAcpHttpBridge sends as mcp/message.
   const send = (method, params = {}, version = meta) => mcp.handleMcpMessage(
     { serverId: WOW_MCP_SERVER_NAME, requestId: `mcp-http:${++n}`, method, params: { ...params, _meta: version }, sessionId: 's-claude', toolCallId: 'toolu_1' },
-    { charKey: 'Packetloss-Protocol', context: { character: { name: 'Packetloss' } }, sessionId: 's-claude' },
+    { charKey: 'Packetloss-Protocol', context: { character: { name: 'Packetloss' } }, sessionId: 's-claude', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } },
   );
 
   const discover = await send('server/discover');

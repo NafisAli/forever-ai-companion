@@ -7,6 +7,10 @@ import http from 'node:http';
 import { readContextSection } from './cache.js';
 import { ACCOUNT_CATEGORIES, ALL_CATEGORIES, CHARACTER_CATEGORIES, MAX_NOTE_CHARS } from './memory.js';
 import { err } from '../i18n.js';
+import { recordToolDenial } from '../acp/denials.js';
+// Cyclic with rpc.js, which re-exports this module's constants: safe because
+// isToolCallPermitted is only called at request time, never at module load.
+import { isToolCallPermitted } from '../acp/rpc.js';
 
 export const WOW_MCP_SERVER_NAME = 'forever_ai_companion_wow';
 export const WOW_MCP_WRITE_TOOL_NAMES = Object.freeze(['save_memory', 'forget_memory']);
@@ -73,6 +77,7 @@ export function createWowMcpServer({
   getMemory = null,
   getContextCache = () => ({}),
   onToolActivity = null,
+  onToolRefused = recordToolDenial,
   now = () => new Date(),
 } = {}) {
   const tools = new Map();
@@ -744,7 +749,10 @@ export function createWowMcpServer({
     try { onToolActivity?.(payload); } catch { /* ignore */ }
   }
 
-  async function dispatchMcpMethod(method, params = {}, turnCtx = {}) {
+  // `turnCtx` is the active turn's context: `null` or `turnActive: false`
+  // means no turn, and `toolPolicy` is its Turn Tool Policy. `via` names the
+  // transport (`mcp/message` or `http`) for the denials log.
+  async function dispatchMcpMethod(method, params = {}, turnCtx = {}, via = null) {
     if (method === 'initialize') {
       return {
         protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
@@ -762,6 +770,11 @@ export function createWowMcpServer({
       return { tools: listTools() };
     }
     if (method === 'tools/call') {
+      if (!turnCtx || turnCtx.turnActive === false) {
+        const noTurn = new Error('No active turn');
+        noTurn.rpcCode = -32000;
+        throw noTurn;
+      }
       const requestedName = String(params?.name || '').trim();
       const shortName = requestedName.replace(new RegExp(`^mcp__${WOW_MCP_SERVER_NAME}__`, 'i'), '');
       const tool = tools.get(requestedName) || tools.get(shortName);
@@ -769,6 +782,25 @@ export function createWowMcpServer({
         const err = new Error(`Unknown MCP tool: ${requestedName}`);
         err.rpcCode = -32602;
         throw err;
+      }
+      // Turn Tool Policy (#51): checked here for every provider, because Claude
+      // ACP never sends `session/request_permission` for MCP tools. The check
+      // sees the canonical name only; each tool validates its own arguments.
+      // A turn context without a policy fails closed.
+      const toolCall = { name: `mcp__${WOW_MCP_SERVER_NAME}__${tool.name}`, kind: 'other' };
+      if (!turnCtx.toolPolicy || !isToolCallPermitted(toolCall, turnCtx.toolPolicy)) {
+        try {
+          onToolRefused?.({
+            via,
+            sessionId: turnCtx.sessionId || null,
+            toolCall: { ...toolCall, rawInput: params?.arguments ?? null },
+            outcome: { outcome: 'refused', reason: turnCtx.toolPolicy ? 'policy' : 'no-policy' },
+          });
+        } catch { /* diagnostics only */ }
+        return {
+          content: [{ type: 'text', text: err('mcpToolRefused', { tool: tool.name }).message }],
+          isError: true,
+        };
       }
       if (tool.writeMemory && turnCtx?.proactive) {
         return {
@@ -849,7 +881,7 @@ export function createWowMcpServer({
       } else if (method === 'initialize' || method.startsWith('notifications/')) {
         throw Object.assign(new Error(`Method not found: ${method}`), { rpcCode: -32601 });
       } else {
-        result = await dispatchMcpMethod(method, args, turnCtx);
+        result = await dispatchMcpMethod(method, args, turnCtx, 'mcp/message');
         if (method === 'tools/list') result = { ...result, ttlMs: 0, cacheScope: 'private' };
       }
       return {
@@ -880,7 +912,7 @@ export function createWowMcpServer({
     if (params?.message && typeof params.message === 'object') {
       const inner = params.message;
       try {
-        const result = await dispatchMcpMethod(inner.method, inner.params || {}, turnCtx);
+        const result = await dispatchMcpMethod(inner.method, inner.params || {}, turnCtx, 'mcp/message');
         return { message: { jsonrpc: '2.0', id: inner.id ?? null, result } };
       } catch (e) {
         return {
@@ -892,7 +924,7 @@ export function createWowMcpServer({
         };
       }
     }
-    return dispatchMcpMethod(params?.method, params?.params || {}, turnCtx);
+    return dispatchMcpMethod(params?.method, params?.params || {}, turnCtx, 'mcp/message');
   }
 
   function acpServerConfig() {
@@ -983,22 +1015,9 @@ export function createWowMcpServer({
         }
 
         const isNotification = msg.id === undefined || msg.id === null;
-        if (msg.method === 'tools/call' && !binding.turnCtx) {
-          if (isNotification) {
-            res.writeHead(202).end();
-            return;
-          }
-          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(
-            JSON.stringify({
-              jsonrpc: '2.0',
-              id: msg.id,
-              error: { code: -32000, message: 'No active turn' },
-            }),
-          );
-          return;
-        }
         try {
-          const result = await dispatchMcpMethod(msg.method, msg.params || {}, binding.turnCtx || {});
+          // Between turns `binding.turnCtx` is null, so `tools/call` answers "No active turn".
+          const result = await dispatchMcpMethod(msg.method, msg.params || {}, binding.turnCtx, 'http');
           if (isNotification) {
             res.writeHead(202).end();
             return;

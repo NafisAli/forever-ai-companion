@@ -454,13 +454,22 @@ export function isAllowedMcpTool(toolCall, allowedMcpTools) {
   return false;
 }
 
+// The Turn Tool Policy decision (#51), shared by every place a turn's tool call
+// is checked: `session/request_permission` (providers that send it) and the WoW
+// MCP server's `tools/call` dispatch (every provider). A caller-supplied
+// `allowTool` overrides the web / MCP rules entirely. It must accept both the
+// provider's own tool-call shape (e.g. Antigravity's `call_mcp_tool` wrapper)
+// and the canonical `{ name: "mcp__<server>__<tool>", kind: "other" }` shape the
+// WoW MCP server checks; `extractMcpToolCall` reads both.
+export function isToolCallPermitted(toolCall, { allowWeb = false, allowTool = null, allowedMcpTools = null } = {}) {
+  if (typeof allowTool === 'function') return Boolean(allowTool(toolCall));
+  return Boolean((allowWeb && isWebLookupTool(toolCall)) || isAllowedMcpTool(toolCall, allowedMcpTools));
+}
+
 // Builds a RequestPermissionResponse selecting allow_once or reject_once safely.
-export function acpPermissionResponse(params, { allowWeb = false, allowTool = null, allowedMcpTools = null } = {}) {
+export function acpPermissionResponse(params, policy = {}) {
   const options = Array.isArray(params?.options) ? params.options : [];
-  const toolCall = params?.toolCall;
-  const permitted = typeof allowTool === 'function'
-    ? Boolean(allowTool(toolCall))
-    : Boolean((allowWeb && isWebLookupTool(toolCall)) || isAllowedMcpTool(toolCall, allowedMcpTools));
+  const permitted = isToolCallPermitted(params?.toolCall, policy || {});
 
   const pick = (primaryKind, secondaryKind, idPattern) => (
     options.find((o) => o && o.kind === primaryKind && typeof o.optionId === 'string')

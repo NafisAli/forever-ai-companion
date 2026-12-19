@@ -10,6 +10,7 @@ import path from 'node:path';
 import { env } from '../config.js';
 import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
+import { recordToolDenial } from './denials.js';
 import {
   acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, createAcpClient,
   extractChunkText, findConfigOption, flattenConfigOptions, pickFallbackEffort,
@@ -22,30 +23,20 @@ const EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
 
 export const acpSessionsFile = () => path.join(env.dataDir, 'acp-sessions.json');
 
-// Denied tool permissions, one JSON line each, so a live refusal can be traced
-// to the exact toolCall shape the agent sent (#45). Best-effort, capped at ~256 KB.
-const PERMISSION_DENIALS_FILE = 'acp-permission-denials.log';
+// Checks a `session/request_permission` against the Turn Tool Policy and logs
+// a refusal to the shared denials log.
 function decidePermission(params, toolCall, policy) {
   const response = acpPermissionResponse({ ...params, toolCall }, policy);
-  try {
-    const optionId = response?.outcome?.optionId;
-    const option = (params?.options || []).find((o) => o?.optionId === optionId);
-    if (option && !/^reject/i.test(String(option.kind || ''))) return response;
-    if (process.env.NODE_TEST_CONTEXT) return response; // keep `node --test` out of the real data dir
-    const clip = (v) => (typeof v === 'string' && v.length > 300 ? `${v.slice(0, 300)}…` : v);
-    const rawInput = toolCall?.rawInput && typeof toolCall.rawInput === 'object'
-      ? Object.fromEntries(Object.entries(toolCall.rawInput).map(([k, v]) => [k, clip(typeof v === 'string' ? v : JSON.stringify(v))]))
-      : toolCall?.rawInput ?? null;
-    const file = path.join(env.dataDir, PERMISSION_DENIALS_FILE);
-    if (fs.existsSync(file) && fs.statSync(file).size > 256_000) fs.renameSync(file, `${file}.old`);
-    fs.appendFileSync(file, `${JSON.stringify({
-      at: new Date().toISOString(),
-      sessionId: params?.sessionId || null,
-      toolCall: { toolCallId: toolCall?.toolCallId, name: toolCall?.name, title: clip(toolCall?.title), kind: toolCall?.kind, rawInput },
-      options: (params?.options || []).map((o) => o?.kind || o?.optionId),
-      outcome: response?.outcome || null,
-    })}\n`);
-  } catch { /* diagnostics only */ }
+  const optionId = response?.outcome?.optionId;
+  const option = (params?.options || []).find((o) => o?.optionId === optionId);
+  if (option && !/^reject/i.test(String(option.kind || ''))) return response;
+  recordToolDenial({
+    via: 'session/request_permission',
+    sessionId: params?.sessionId || null,
+    toolCall,
+    options: (params?.options || []).map((o) => o?.kind || o?.optionId),
+    outcome: response?.outcome || null,
+  });
   return response;
 }
 
@@ -636,7 +627,14 @@ async function runEphemeralPrompt(opts) {
         inPermission++;
         clearInactivity();
         try {
-          return await onMcpMessage(params, { sessionId: params?.sessionId || sessionId, onUpdate });
+          return await onMcpMessage(params, {
+            sessionId: params?.sessionId || sessionId,
+            onUpdate,
+            // The turn runs only while the prompt is in flight; its Turn Tool
+            // Policy is checked where the MCP call lands (#51).
+            turnActive: collecting,
+            toolPolicy: { allowWeb: webSearch, allowTool, allowedMcpTools },
+          });
         } finally {
           inPermission = Math.max(0, inPermission - 1);
           armInactivity();
@@ -1007,6 +1005,13 @@ export function createAcpEngine({
               return await handler(params, {
                 sessionId: params?.sessionId || turn?.sessionId || null,
                 onUpdate: turn?.onUpdate || null,
+                // Outside a turn (e.g. discovery during session/new) the
+                // fallback handler answers, but `tools/call` is refused; inside
+                // one, the turn's own Turn Tool Policy is checked (#51).
+                turnActive: Boolean(turn),
+                toolPolicy: turn
+                  ? { allowWeb: Boolean(turn.webSearch), allowTool: turn.allowTool || null, allowedMcpTools: turn.allowedMcpTools || null }
+                  : null,
               });
             } finally {
               turn?.resumeInactivity?.();

@@ -283,10 +283,10 @@ test('WowMcpServer exposes 9 tools, enforces schema & charKey binding, locks wri
   const tipSave = await mcp.dispatchMcpMethod('tools/call', {
     name: 'save_memory',
     arguments: { scope: 'character', category: 'goal', text: 'Saving for a mount' },
-  }, { proactive: true, charKey: 'Sharp-Forever' });
+  }, { proactive: true, charKey: 'Sharp-Forever', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } });
   assert.equal(tipSave.isError, true, 'a tip still cannot write memory');
 
-  const sharpCtx = { charKey: 'Sharp-Forever', context: { character: { name: 'Sharp' } }, sessionId: 's-mem' };
+  const sharpCtx = { charKey: 'Sharp-Forever', context: { character: { name: 'Sharp' } }, sessionId: 's-mem', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } };
 
   // Save character & account notes.
   const saveRes = await mcp.dispatchMcpMethod('tools/call', {

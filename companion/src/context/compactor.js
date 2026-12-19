@@ -1077,9 +1077,16 @@ export async function runHybridAcpTurn({
     ? (toolCall) => !refusedOnTip(toolCall) && Boolean(opts.allowTool(toolCall))
     : (opts?.allowTool || null);
 
+  // This turn's Turn Tool Policy (#51), the same values the permission layer
+  // gets. The WoW MCP server checks it at `tools/call`: on `mcp/message`
+  // (Claude) the engine supplies the active turn's own policy in `extra`, on
+  // HTTP `/mcp` (Antigravity) the binding carries this one.
+  const turnToolPolicy = { allowWeb: turnWebSearch, allowTool, allowedMcpTools };
+
   let activeWorkingState = null;
   const makeMcpTurnCtx = (sessionId = null, extra = {}) => ({
     ...extra,
+    toolPolicy: extra && 'toolPolicy' in extra ? extra.toolPolicy : turnToolPolicy,
     charKey,
     context: req.context,
     same: req.same || null,
