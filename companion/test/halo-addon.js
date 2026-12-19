@@ -66,19 +66,21 @@ export const DRIVER = `
     }, ";")
   end
   -- Hands a CONTROL payload (JSON) to the addon through the Downlink slot reader.
-  function QUEUE_CONTROL(json)
+  function QUEUE_FRAME(frameType, json)
     local payload = ns.Json.Decode(json)
     payload.ts = time()
-    SLOT_QUEUE[#SLOT_QUEUE + 1] = { type = 2, seq = 0, fin = true, messageId = 1, payload = payload }
+    SLOT_QUEUE[#SLOT_QUEUE + 1] = { type = frameType, seq = 0, fin = true, messageId = 1, payload = payload }
   end
+  function QUEUE_CONTROL(json) QUEUE_FRAME(2, json) end
 `;
 
 export function kv(out) {
   return Object.fromEntries(out.split(';').map((p) => { const i = p.indexOf('='); return [p.slice(0, i), p.slice(i + 1)]; }));
 }
 
-export function addon() {
-  const s = new LuaSession(tocFiles(), `${wowMock({ physW: PHYS_W, physH: PHYS_H })}\n${CORE_MOCK}\n${DRIVER}`);
+// `extraLua`: more driver code for one test file.
+export function addon(extraLua = '') {
+  const s = new LuaSession(tocFiles(), `${wowMock({ physW: PHYS_W, physH: PHYS_H })}\n${CORE_MOCK}\n${DRIVER}\n${extraLua}`);
   s.run(`BOOT(${JSON.stringify(ADDON_NAME)}); RESULT = "ok"`);
   return {
     s,
@@ -100,6 +102,12 @@ export function addon() {
     },
     waitPlay: (sec) => s.run(`RESULT = tostring(WAIT_PLAY(${sec}))`) === 'true',
     run_for: (sec) => s.run(`RUN_FOR(${sec}); RESULT = "ok"`),
+    // Delivers any Downlink frame (REPLY = 1, CONTROL = 2) the way Live reads the Downlink.
+    deliverFrame(frameType, payload, settleSec = 1) {
+      s.setString('CTL', JSON.stringify(payload));
+      s.run(`QUEUE_FRAME(${frameType}, CTL); RESULT = "ok"`);
+      s.run(`RUN_FOR(${settleSec}); RESULT = "ok"`);
+    },
     // Delivers a CONTROL payload the way Live reads the Downlink, then lets the poll loop run.
     deliver(payload, settleSec = 1) {
       s.setString('CTL', JSON.stringify(payload));
