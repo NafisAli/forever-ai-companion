@@ -321,3 +321,117 @@ export const DAYLIGHT_MOCK = `
     },
   }
 `;
+
+// ---------------------------------------------------------------------------------------
+// Whole-addon mock (halo-e2e.test.js): everything Core:Ask -> Collect -> Uplink ->
+// RuneHalo -> Live needs on top of wowMock(), so the REAL addon files (in toc order) run
+// without a fake renderer. Append it right after wowMock().
+//
+//  - frames/textures keep wowMock's hierarchical model (so the halo composites) and get
+//    a permissive fallback for the UI widgets' many cosmetic methods (private `_x`
+//    fields excluded, so the model itself is never shadowed);
+//  - C_Timer.After is a real timer queue on the fake clock NOW; STEP(dt) is one rendered
+//    frame (OnUpdate of every visible frame, then the due timers), RUN_FOR(sec) many;
+//  - `time()` follows NOW, so Core/Live timestamps and CONTROL ts agree with the game;
+//  - the game APIs Collect reads (30 quests, a hunter...) so a plain question already
+//    needs several Beats.
+export const CORE_MOCK = `
+  local function noop() end
+  local FALLBACK = { __index = function(_, k)
+    if type(k) == "string" and k:sub(1, 1) ~= "_" then return noop end
+  end }
+  local rawCreateFrame = CreateFrame
+  CreateFrame = function(...)
+    local f = rawCreateFrame(...)
+    local rawTexture = f.CreateTexture
+    function f:CreateTexture(...) return setmetatable(rawTexture(self, ...), FALLBACK) end
+    local rawFont = f.CreateFontString
+    function f:CreateFontString(...) return setmetatable(rawFont(self, ...), FALLBACK) end
+    return setmetatable(f, FALLBACK)
+  end
+  setmetatable(UIParent, FALLBACK)
+  CreateFont = function() return setmetatable({}, FALLBACK) end
+  UISpecialFrames = {}
+  tinsert = table.insert
+  date = os.date
+  GetLocale = function() return "enUS" end
+  GetAddOnMetadata = function() return "1.13.1" end
+  InCombatLockdown = function() return false end
+  UnitAffectingCombat = function() return false end
+  UnitName = function() return "Sharp" end
+  UnitLevel = function() return 33 end
+  UnitClass = function() return "Hunter", "HUNTER" end
+  UnitRace = function() return "Dwarf" end
+  UnitFactionGroup = function() return "Alliance" end
+  UnitExists = function(u) return u == "player" end
+  GetRealmName = function() return "Forever" end
+  GetInventoryItemLink = function() return nil end
+  PlaySoundFile = function() return false end
+  C_QuestLog = {
+    GetNumQuestLogEntries = function() return 30 end,
+    GetInfo = function(i) return { title = "Quest " .. i .. " with a fairly long name", level = 30, questID = 1000 + i } end,
+    GetQuestObjectives = function() return { { text = "Something: 3/10", finished = false } } end,
+  }
+  GetQuestLogQuestText = function() return "d", "Kill 10 things and return to the scout at the camp." end
+  -- Fake profiler clock: every call costs 0.5 ms, so Core's 4 ms budget is ~8 steps.
+  local fakeMs = 0
+  debugprofilestop = function() fakeMs = fakeMs + 0.5; return fakeMs end
+
+  -- Timers on the fake clock.
+  TIMED = {}
+  C_Timer = {
+    After = function(d, fn) TIMED[#TIMED + 1] = { at = NOW + d, fn = fn } end,
+    NewTicker = function() end,
+  }
+  function FIRE_DUE()
+    while true do
+      local bestIdx, bestAt
+      for i, t in ipairs(TIMED) do
+        if t.at <= NOW + 1e-9 and (not bestAt or t.at < bestAt) then bestIdx, bestAt = i, t.at end
+      end
+      if not bestIdx then return end
+      table.remove(TIMED, bestIdx).fn()
+    end
+  end
+  time = function() return math.floor(1700000000 + (NOW - 1000)) end
+  function STEP(dt) TICK(dt or 1 / 60); FIRE_DUE() end
+  function RUN_FOR(sec, dt)
+    dt = dt or 1 / 60
+    for _ = 1, math.ceil(sec / dt - 1e-9) do STEP(dt) end
+  end
+
+  function FIRE_EVENT(event, ...)
+    for _, f in ipairs(ALL_FRAMES) do
+      local fn = f._scripts.OnEvent
+      if fn then fn(f, event, ...) end
+    end
+  end
+
+  -- Starts the addon like the client does; the Downlink reads nothing until DELIVER().
+  SLOT_QUEUE = {}
+  function BOOT(addonName)
+    ns.Live:SetHooks({
+      sentinelProbe = function() return true end,
+      slotReader = function(_, cb)
+        local f = table.remove(SLOT_QUEUE, 1)
+        if f then cb({ status = "ok", frame = f }) else cb({ status = "empty" }) end
+      end,
+    })
+    FIRE_EVENT("ADDON_LOADED", addonName)
+    FIRE_EVENT("PLAYER_LOGIN")
+    ns.Live:SetAppState("ready")
+    RUN_FOR(5)
+  end
+  -- A CONTROL frame as the Downlink decoder hands it to Live (no font slots in this test:
+  -- the companion's own Downlink encoding is covered by downlink.test.js).
+  function DELIVER(payload)
+    payload.ts = time()
+    ns.Live:DispatchFrame({ type = 2, seq = 0, fin = true, messageId = 1, payload = payload })
+  end
+`;
+
+// The addon files in the order the .toc loads them.
+export function tocFiles() {
+  return fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8')
+    .split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/\\/g, '/'));
+}
