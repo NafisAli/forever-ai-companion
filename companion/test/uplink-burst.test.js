@@ -918,6 +918,33 @@ test('the first playback aborted by Move Mode fails fast and tells the send call
   assert.deepEqual(kv(out), { busy: 'false', code: 'unreadable', got: 'false/movemode', status: 'error' });
 });
 
+// --- Releasing a cast that is still on screen ---------------------------------------------------
+
+test('releasing a cast mid-playback still tells its send callback, so Core never stays "working"', () => {
+  const out = run(`
+    SETUP()
+    ENTRY("w1")
+    local got = {}
+    CAST("w1", 1200, { reveal = function(ok, reason) got[#got + 1] = tostring(ok) .. "/" .. tostring(reason) end })
+    ns.Uplink:Release("w1", "cancelled")
+    RESULT = KV({ got = table.concat(got, ","), busy = tostring(ns.Uplink.busy), stops = JS(FAKE.stops) })
+  `);
+  assert.deepEqual(kv(out), { busy: 'false', got: 'false/cancelled', stops: 'cancelled' });
+});
+
+test('an ack that lands while the last Beat is still fading out tells the send callback exactly once', () => {
+  const out = run(`
+    SETUP()
+    ENTRY("w2")
+    local got = {}
+    CAST("w2", 1200, { reveal = function(ok, reason) got[#got + 1] = tostring(ok) .. "/" .. tostring(reason) end })
+    ns.Core:ApplyControl({ kind = "ack", id = "w2" })
+    FAKE:Finish(true) -- the renderer has nothing left to report
+    RESULT = KV({ got = table.concat(got, ","), busy = tostring(ns.Uplink.busy) })
+  `);
+  assert.deepEqual(kv(out), { busy: 'false', got: 'false/ack' });
+});
+
 // --- Stop / Cancel ------------------------------------------------------------------------------
 
 test('Stop mid-playback releases the lock, drops the retention and still sends the cancel', () => {

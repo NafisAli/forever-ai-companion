@@ -253,7 +253,9 @@ function Uplink:Arm(cast, delay, fn)
   end)
 end
 
--- Ends a cast: stops it if it is playing, drops its Beats and its lock.
+-- Ends a cast: stops it if it is playing, drops its Beats and its lock. Whoever is
+-- waiting for the first playback to end (Reveal's callback) hears it did not
+-- finish, or Core would stay "working" for good after a Stop or an early ack.
 function Uplink:Drop(cast, reason)
   if cast.dead then return end
   cast.dead = true
@@ -261,10 +263,13 @@ function Uplink:Drop(cast, reason)
     self.cast = nil
     self.busy = false
   end
+  local callback = cast.revealCb
+  cast.revealCb = nil
   if cast.playing then
     cast.playing = false
     ns.RuneHalo:Stop(reason or "stopped")
   end
+  if callback then callback(false, reason or "stopped") end
 end
 
 -- Reasons that are good news: nobody needs to hear the cast stopped.
