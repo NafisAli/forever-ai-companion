@@ -1411,17 +1411,17 @@ function Window:ConfirmDelete(btn, chatId)
   if cur and cur.fieldNotes then return end
   if btn.confirmFor == chatId then
     btn.confirmFor = nil
-    btn:SetText(L.DELETE_CHAT)
+    ns.Theme:SetButtonText(btn, L.DELETE_CHAT)
     ns.Chats:Delete(chatId)
     self:Refresh()
     return
   end
   btn.confirmFor = chatId
-  btn:SetText(L.CONFIRM_DELETE)
+  ns.Theme:SetButtonText(btn, L.CONFIRM_DELETE)
   C_Timer.After(3, function()
     if btn.confirmFor == chatId then
       btn.confirmFor = nil
-      btn:SetText(L.DELETE_CHAT)
+      ns.Theme:SetButtonText(btn, L.DELETE_CHAT)
     end
   end)
 end
@@ -2019,8 +2019,8 @@ function Window:PlaceCard(i, y, opts)
         if not btn then
           btn = T:CreateButton(b.box, btnLabel, 130, 20, false)
           b.macroBtns[idx] = btn
-        elseif btn.SetText then
-          btn:SetText(btnLabel)
+        else
+          T:SetButtonText(btn, btnLabel)
         end
         local fs = type(btn.GetFontString) == "function" and btn:GetFontString() or nil
         local tw = (type(fs) == "table" and type(fs.GetStringWidth) == "function" and fs:GetStringWidth()) or (#btnLabel * 6)
@@ -2343,7 +2343,7 @@ function Window:RefreshConversation(keepScroll)
   if self.pauseButton then
     local show = ns.Proactive ~= nil and current ~= nil and current.fieldNotes == true
     self.pauseButton:SetShown(show)
-    if show then self.pauseButton:SetText(ns.Proactive:Paused() and L.FIELD_NOTES_RESUME or L.FIELD_NOTES_PAUSE) end
+    if show then ns.Theme:SetButtonText(self.pauseButton, ns.Proactive:Paused() and L.FIELD_NOTES_RESUME or L.FIELD_NOTES_PAUSE) end
   end
 
   local messages = current and current.messages or {}

@@ -545,6 +545,17 @@ function Theme:CreateButton(parent, label, w, h, primary)
   return b
 end
 
+-- Changes a CreateButton label. A DaylightUI button draws its label in its own
+-- FontString (b.text), so the frame's SetText would change nothing on screen.
+function Theme:SetButtonText(b, text)
+  if not b then return end
+  if type(b.text) == "table" and b.text.SetText then
+    b.text:SetText(text)
+  elseif b.SetText then
+    b:SetText(text)
+  end
+end
+
 function Theme:CreateCloseButton(parent, onClick)
   if not self.initialized then self:Init() end
   local b

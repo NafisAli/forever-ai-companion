@@ -308,7 +308,8 @@ test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard
         Skin = function(f) f.skinned = true end,
         PaintAccent = function() end,
         Text = function(p) return p:CreateFontString() end,
-        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b:SetText(lbl); return b end,
+        -- Like DaylightUI's W.DressButton: the label is its own FontString, b.text.
+        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b.text = b:CreateFontString(); b.text:SetText(lbl); return b end,
         Close = function(p, fn) local b = CreateFrame("Button", nil, p); if fn then b:SetScript("OnClick", fn) end return b end,
         Menu = function() MENU_CALLS = MENU_CALLS + 1 end,
         Rule = function(p) return p:CreateTexture() end,
@@ -574,7 +575,8 @@ const DUI_WINDOW_MOCK = `
         Skin = function(f) f.skinned = true end,
         PaintAccent = function() end,
         Text = function(p) return p:CreateFontString() end,
-        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b:SetText(lbl); return b end,
+        -- Like DaylightUI's W.DressButton: the label is its own FontString, b.text.
+        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b.text = b:CreateFontString(); b.text:SetText(lbl); return b end,
         Close = function(p, fn) local b = CreateFrame("Button", nil, p); if fn then b:SetScript("OnClick", fn) end return b end,
         Menu = function() end,
         Rule = function(p) return p:CreateTexture() end,
@@ -949,6 +951,29 @@ test('Window.lua: Field Notes shows the player\'s own follow-up questions; only 
   assert.match(cards[0], /Quinn first/);
   assert.equal(cards[1], 'Which of those quests first?', 'the follow-up question has its own card');
   assert.match(cards[2], /Quinn, then Arugal/);
+});
+
+test('Window.lua on DaylightUI: the Field Notes Pause/Resume and Delete/Confirm labels change the visible text (#46, M2-33)', () => {
+  const out = runLua(DUI_WINDOW_MOCK + `
+    ns.db = { ui = { theme = "auto" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local r = {}
+    local notes = ns.Chats:FieldNotes(nil, true)
+    ns.Chats:Select(notes.id)
+    ns.Window:Refresh()
+    r[#r + 1] = tostring(ns.Window.pauseButton.text:GetText())
+    ns.Proactive:SetPaused(true)
+    r[#r + 1] = tostring(ns.Window.pauseButton.text:GetText())
+    ns.Proactive:SetPaused(false)
+    r[#r + 1] = tostring(ns.Window.pauseButton.text:GetText())
+    local chat = ns.Chats:New()
+    ns.Window:ConfirmDelete(ns.Window.deleteButton, chat.id)
+    r[#r + 1] = tostring(ns.Window.deleteButton.text:GetText())
+    RESULT = table.concat(r, "|")
+  `, {}, FIELD_NOTES_FILES, LUA_PRELUDE);
+  assert.equal(out, 'Pause|Resume|Pause|Sure?');
 });
 
 test('Options: Field Notes (off by default) and Ambient Sync (on by default) have their own checkboxes', () => {
