@@ -51,6 +51,34 @@ test('the token is written without %d / %08x (Lua 5.1 safe)', () => {
   assert.doesNotMatch(fn, /%08x|%d/);
 });
 
+// WoW's Lua 5.1 on Windows refuses string.format("%d", n) for n >= 2^31 (32-bit
+// long); fengari does not, so the prelude makes it refuse too. Live, Json.Encode
+// turned every such section hash in req.hashes into null, the companion stored
+// null, and every warm request after a full one came back "Context out of sync".
+const WOW_INT32_FORMAT = `
+  local realFormat = string.format
+  string.format = function(fmt, ...)
+    local args = { ... }
+    local i = 0
+    for spec in fmt:gmatch("%%[-+ #0]*%d*%.?%d*(%a)") do
+      i = i + 1
+      local v = args[i]
+      if (spec == "d" or spec == "i") and type(v) == "number" and (v >= 2147483648 or v < -2147483648) then
+        error("bad argument #" .. (i + 1) .. " to 'format' (number has no integer representation)")
+      end
+    end
+    return realFormat(fmt, ...)
+  end
+`;
+
+test('Json.Encode writes integers >= 2^31 in full under WoW\'s 32-bit %d (section hashes reach the companion)', () => {
+  const out = runLua(
+    'RESULT = ns.Json.Encode({ big = 4123456789, edge = 2147483648, small = 1682148254, neg = -2147483649, money = 81 })',
+    {}, ['core/Json.lua'], WOW_INT32_FORMAT,
+  );
+  assert.deepEqual(JSON.parse(out), { big: 4123456789, edge: 2147483648, small: 1682148254, neg: -2147483649, money: 81 });
+});
+
 // --- 2. sync / gone on the wire, `same` gone ----------------------------------------------
 
 test('a turn sends sync (8 hex) and gone, never same; the token covers exactly the skipped sections', () => {

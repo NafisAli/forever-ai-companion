@@ -21,7 +21,12 @@ end
 
 local function encodeNumber(n)
   if n ~= n or n == math.huge or n == -math.huge then return "null" end
-  if n % 1 == 0 and n > -1e15 and n < 1e15 then return string.format("%d", n) end
+  if n % 1 == 0 and n > -1e15 and n < 1e15 then
+    -- WoW's Lua 5.1 on Windows refuses %d past 32 bits (section hashes reach
+    -- 2^32): %.0f writes those whole numbers exactly.
+    if n >= -2147483648 and n < 2147483648 then return string.format("%d", n) end
+    return string.format("%.0f", n)
+  end
   local s = string.format("%.2f", n)
   s = s:gsub("0+$", "")
   s = s:gsub("%.$", "")
