@@ -250,3 +250,17 @@ test('answers never carry links or source lists (the game cannot open them)', ()
   assert.equal(out, 'La entrada está en Tuercespina (21, 28), según Warcraft Tavern.');
   assert.equal(cleanAnswer('Mira https://wowhead.com/quest=70 para más.'), 'Mira  para más.'.replace('  ', ' '));
 });
+test('Failed desktop API calls are logged in English (#45)', async (t) => {
+  const { createServer } = await import('../src/app/server.js');
+  const lines = [];
+  const server = createServer({ testAI: async () => { throw new Error('Claude Code returned no answer.'); } }, { log: (s) => lines.push(s) });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/test-ai`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forever-ai-companion': '1' },
+    body: '{}',
+  });
+  assert.equal(res.status, 400);
+  assert.deepEqual(lines, ['Error in /api/test-ai: Claude Code returned no answer.']);
+});
