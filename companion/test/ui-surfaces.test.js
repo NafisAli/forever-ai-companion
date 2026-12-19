@@ -119,6 +119,7 @@ const LUA_PRELUDE = `
       GetText = function(self) return self.textValue or "" end,
       SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
       SetJustifyV = function(self, v) self.justifyV = v end,
+      SetWordWrap = function(self, v) self.wordWrap = v end,
       SetColorTexture = function(self, r, g, b, a) self.color = { r, g, b, a } end,
       SetVertexColor = function(self, r, g, b, a) self.vertexColor = { r, g, b, a } end,
       SetTexture = function(self, tex) self.texture = tex end,
@@ -801,4 +802,40 @@ test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, T
     out,
     'true|true|true|true|RICH:Buy {{item:19019|Thunderfury}}|PLAIN:Test|true|true|true|400x118|TOPLEFT|TOPLEFT|false:true|true|true:true:false:420/1000|false|MenuUtil|true',
   );
+});
+
+test('Window.lua Blizzard quick-ask chips keep their question inside the chip (#45)', () => {
+  // Live 1.60.1, Blizzard mode: chips were capped at 210 px but their text had no
+  // right edge, so "Check my gear: what should I upgrade first?" ran into the next chip.
+  const out = runLua(`
+    ns.db = { ui = { theme = "blizzard" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local function check(rowW)
+      ns.Window.chipsRow:SetWidth(rowW)
+      ns.Window:RefreshContextArea()
+      local rows, prevRight = {}, nil
+      for _, chip in ipairs(ns.Window.chips or {}) do
+        if chip:IsShown() then
+          local fs = chip.text
+          local tw = fs:GetUnboundedStringWidth()
+          local whole = chip:GetWidth() >= tw + 28
+          local clipped = false
+          for _, pt in ipairs(fs.points) do
+            if pt.p == "RIGHT" and pt.rel == chip and fs.wordWrap == false then clipped = true end
+          end
+          local _, _, _, x = chip:GetPoint(1)
+          local apart = prevRight == nil or x >= prevRight
+          prevRight = x + chip:GetWidth()
+          rows[#rows + 1] = tostring((whole or clipped) and apart)
+        end
+      end
+      return table.concat(rows, ",")
+    end
+    RESULT = check(1000) .. "|" .. check(560)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  const [wide, narrow] = out.split('|');
+  assert.equal(wide, 'true,true,true', out);
+  assert.match(narrow, /^true(,true)*$/, out);
 });

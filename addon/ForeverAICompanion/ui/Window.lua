@@ -429,6 +429,9 @@ function Window:RefreshContextArea()
     local x = 0
     local maxW = (chipsRow.GetWidth and chipsRow:GetWidth() or 480)
     if maxW <= 0 then maxW = 480 end
+    -- Blizzard chips: as wide as their question, up to an equal share of the
+    -- row (never under 210 px); a longer question is cut with "..." in the chip.
+    local capW = math.max(210, floor((maxW - 6 * math.max(0, count - 1)) / math.max(1, count)))
     for i = 1, count do
       local q = questions[i]
       local chip = self.chips[i]
@@ -445,9 +448,12 @@ function Window:RefreshContextArea()
         cw = chip:GetWidth()
       else
         local fs = (type(chip.text) == "table" and chip.text) or (type(chip.label) == "table" and chip.label) or nil
-        local tw = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+        -- Unbounded: the text is clipped to the chip, so its bounded width
+        -- would only echo the chip's previous size.
+        local measure = fs and (fs.GetUnboundedStringWidth or fs.GetStringWidth)
+        local tw = measure and measure(fs) or 0
         if tw <= 0 then tw = #q * 6 end
-        cw = min(210, tw + 28)
+        cw = min(capW, math.ceil(tw + 28))
         chip:SetWidth(cw)
       end
       chip:SetHeight(22)

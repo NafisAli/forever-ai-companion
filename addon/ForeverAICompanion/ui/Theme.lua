@@ -1006,8 +1006,23 @@ function Theme:CreateChip(parent, label, onClick)
     icon:SetPoint("LEFT", 5, 0)
     chip.icon = icon
     local fs = self:CreateText(chip, "small", self.tokens.title)
+    -- Bounded on both sides and on one line: a question longer than the chip
+    -- ends in "..." instead of running into the next chip (full text on hover).
     fs:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+    fs:SetPoint("RIGHT", chip, "RIGHT", -6, 0)
+    if fs.SetJustifyH then fs:SetJustifyH("LEFT") end
+    if fs.SetWordWrap then fs:SetWordWrap(false) end
     chip.text = fs
+    chip:SetScript("OnEnter", function(s)
+      local q = s.question
+      local full = s.text.GetUnboundedStringWidth and s.text:GetUnboundedStringWidth() or 0
+      if type(q) == "string" and full > (s.text:GetWidth() or 0) + 1 and GameTooltip then
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:SetText(q, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+      end
+    end)
+    chip:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     local hl = chip:CreateTexture(nil, "HIGHLIGHT")
     hl:SetTexture(self.ROW_HIGHLIGHT)
     if hl.SetBlendMode then hl:SetBlendMode("ADD") end
