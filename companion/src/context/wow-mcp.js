@@ -749,7 +749,7 @@ export function createWowMcpServer({
       return {
         protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: WOW_MCP_SERVER_NAME, version: '1.13.1' },
+        serverInfo: { name: WOW_MCP_SERVER_NAME, version: '2.0.0' },
       };
     }
     if (method === 'notifications/initialized' || method === 'ping') {
@@ -856,7 +856,7 @@ export function createWowMcpServer({
         result: {
           ...result,
           resultType: 'complete',
-          _meta: { ...(result?._meta || {}), [MCP_META_SERVER_INFO]: { name: WOW_MCP_SERVER_NAME, version: '1.13.1' } },
+          _meta: { ...(result?._meta || {}), [MCP_META_SERVER_INFO]: { name: WOW_MCP_SERVER_NAME, version: '2.0.0' } },
         },
       };
     } catch (e) {

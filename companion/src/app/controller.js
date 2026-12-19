@@ -44,7 +44,7 @@ import { err, getAppLang, setAppLang, t } from '../i18n.js';
 import { createForeverAlmanac } from '../context/almanac.js';
 import { createUpdater } from '../updater.js';
 
-export const VERSION = '1.13.1';
+export const VERSION = '2.0.0';
 
 // Where the silent voice's DLL lives (it is loaded by the game while in use).
 // Only programs running as the player load this copy (per-user registration);

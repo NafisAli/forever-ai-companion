@@ -1008,7 +1008,9 @@ test('Live.lua 10x1000 nested paths, overflowGen /reload rollover, WoW-restart f
 test('ForeverAICompanion.toc loads ui/*, transport/DownlinkCodec.lua and transport/Live.lua cleanly in exact .toc order', () => {
   const tocText = fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8');
   assert.match(tocText, /^## OptionalDeps:\s*DaylightUI$/m);
-  assert.match(tocText, /^## Version:\s*1\.13\.1$/m);
+  // The addon and the app release together: the .toc carries the app's version.
+  const appVersion = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  assert.equal(tocText.match(/^## Version:\s*(\S+)\s*$/m)?.[1], appVersion);
   const tocFiles = tocText
     .split(/\r?\n/)
     .map((line) => line.trim())

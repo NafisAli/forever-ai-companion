@@ -21,7 +21,7 @@ const isMac = process.platform === 'darwin';
 
 export const DEFAULT_CLAUDE_ACP_VERSION = '0.117.1';
 export const CLAUDE_ACP_PACKAGE = '@agentclientprotocol/claude-agent-acp';
-const CLIENT_INFO = { name: 'forever-ai-companion', version: '1.13.1' };
+const CLIENT_INFO = { name: 'forever-ai-companion', version: '2.0.0' };
 
 function ensureSandboxDir() {
   const dir = path.join(os.tmpdir(), 'forever-ai-companion-cli');

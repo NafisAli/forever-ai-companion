@@ -17,7 +17,7 @@ import { err, t } from '../i18n.js';
 
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
-const CLIENT_INFO = { name: 'forever-ai-companion', version: '1.13.1' };
+const CLIENT_INFO = { name: 'forever-ai-companion', version: '2.0.0' };
 
 function ensureSandboxDir() {
   const dir = path.join(os.tmpdir(), 'forever-ai-companion-cli');
