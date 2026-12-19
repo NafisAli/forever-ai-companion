@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LEGACY_NAME, env } from '../src/config.js';
-import { probeReport, startProbeMonitor } from '../src/probe.js';
+import { probeReport, startProbeMonitor } from '../src/uplink/probe.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -121,7 +121,7 @@ test('the addon\'s "start recording" request turns the monitor on and is answere
   const { loadConfig } = await import('../src/config.js');
   const { createDownlink } = await import('../src/downlink/pool.js');
   const { install } = await import('../src/install.js');
-  const { handleRequest } = await import('../src/watcher.js');
+  const { handleRequest } = await import('../src/uplink/watcher.js');
   const wow = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-wow-'));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-data-'));
   fs.mkdirSync(path.join(wow, 'Interface', 'AddOns'), { recursive: true });

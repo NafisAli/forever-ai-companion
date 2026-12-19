@@ -13,12 +13,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { APP_ID, LEGACY_NAME } from './config.js';
+import { APP_ID, LEGACY_NAME } from '../config.js';
 import {
   LEGACY_MIGRATION_ENABLED, VOICE_ENGINE_ASSEMBLY, VOICE_ENGINE_CLASS, VOICE_ENGINE_CLSID,
   VOICE_ENGINE_DLL, VOICE_NAME as IDENTITY_VOICE_NAME, VOICE_VENDOR,
-} from './identity.js';
-import { err, err as i18nErr } from './i18n.js';
+} from '../identity.js';
+import { err, err as i18nErr } from '../i18n.js';
 
 export const VOICE_NAME = IDENTITY_VOICE_NAME;
 export const LEGACY_VOICE_NAME = LEGACY_NAME;

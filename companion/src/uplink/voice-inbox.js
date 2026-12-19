@@ -11,8 +11,8 @@
 // still accepted.
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ID, LEGACY_NAME, roamingDir } from './config.js';
-import { FRAME_MAGIC, LEGACY_MIGRATION_ENABLED } from './identity.js';
+import { APP_ID, LEGACY_NAME, roamingDir } from '../config.js';
+import { FRAME_MAGIC, LEGACY_MIGRATION_ENABLED } from '../identity.js';
 import { parseFrame } from './grid.js';
 
 export const voiceInboxDir = () => path.join(roamingDir(), APP_ID, 'tts-inbox');

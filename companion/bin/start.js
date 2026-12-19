@@ -3,7 +3,7 @@ import { loadConfig, resolveWowDir } from '../src/config.js';
 import { startBeacon } from '../src/downlink/beacon.js';
 import { createDownlink } from '../src/downlink/pool.js';
 import { ensureAddon, isAddonInstalled } from '../src/install.js';
-import { startWatcher } from '../src/watcher.js';
+import { startWatcher } from '../src/uplink/watcher.js';
 import { loadKnowledge } from '../src/prompt.js';
 
 const log = (...a) => console.log(`[${new Date().toLocaleTimeString()}]`, ...a);

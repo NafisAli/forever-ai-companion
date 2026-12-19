@@ -5,9 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runLua, encodePNG } from './helpers.js';
 import { ADDON_NAME } from '../src/config.js';
-import { decodeImage } from '../src/image.js';
-import { decodeGrid } from '../src/grid.js';
-import { createAssembler } from '../src/voice-inbox.js';
+import { decodeImage } from '../src/uplink/image.js';
+import { decodeGrid } from '../src/uplink/grid.js';
+import { createAssembler } from '../src/uplink/voice-inbox.js';
 
 const FAKE_UI = `
   local function noop() end

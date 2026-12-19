@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ADDON_SRC } from '../src/config.js';
-import { decodeImage } from '../src/image.js';
-import { GridUnreadableError, decodeGrid } from '../src/grid.js';
+import { decodeImage } from '../src/uplink/image.js';
+import { GridUnreadableError, decodeGrid } from '../src/uplink/grid.js';
 
 // Optional: a real in-game screenshot to check against (not committed).
 const REAL_SHOT = process.env.FAIC_REAL_SHOT || '';

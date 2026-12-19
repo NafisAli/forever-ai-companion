@@ -23,7 +23,7 @@ import {
 } from '../src/downlink/pool.js';
 import { FRAME_TYPE } from '../src/downlink/frame.js';
 import { loadState, normalizeStateKey, saveState, writeAtomic } from '../src/downlink/state.js';
-import { startWatcher } from '../src/watcher.js';
+import { startWatcher } from '../src/uplink/watcher.js';
 import { runLua } from './helpers.js';
 
 const tmp = (prefix = 'faic-dl-') => fs.mkdtempSync(path.join(os.tmpdir(), prefix));

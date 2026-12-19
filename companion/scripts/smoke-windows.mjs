@@ -26,8 +26,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { adler32 } from '../src/downlink/codec.js';
 import { decodeSlotFont } from '../src/downlink/pool.js';
 import { FRAME_TYPE } from '../src/downlink/frame.js';
-import { decodeGrid } from '../src/grid.js';
-import { CAPTURE_EXE_NAME, parseHelperLine } from '../src/screen-reader.js';
+import { decodeGrid } from '../src/uplink/grid.js';
+import { CAPTURE_EXE_NAME, parseHelperLine } from '../src/uplink/screen-reader.js';
 import { findForbiddenCrtImports, readPeImports } from './build-capture.mjs';
 
 const exe = path.resolve(process.argv[2] || 'dist/ForeverAICompanion.exe');

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adler32, lzwCompress, lzwDecompress } from '../src/downlink/codec.js';
-import { adler32 as gridAdler32, lzwDecompress as gridLzwDecompress } from '../src/grid.js';
+import { adler32 as gridAdler32, lzwDecompress as gridLzwDecompress } from '../src/uplink/grid.js';
 import {
   CP_CAL_0,
   CP_CAL_255,

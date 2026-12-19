@@ -20,7 +20,7 @@ import { knowledgeReadme, sampleContext } from '../assets.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
 import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
-import { startWatcher } from '../watcher.js';
+import { startWatcher } from '../uplink/watcher.js';
 import { authStatus, findClaudeCode, openInstall, openLogin } from '../claude-code.js';
 import { claudeAcpStatus, installClaudeAcp } from '../acp/claude.js';
 import {
@@ -34,7 +34,7 @@ import { ttsEngineSource } from '../assets.js';
 import {
   ENGINE_DLL, compileEngine, installVoiceMachineWide, isLegacyEngineRegistered, isLegacyVoiceVisible, isVoiceVisible,
   machineEngineState, uninstallVoiceMachineWide,
-} from '../tts-voice.js';
+} from '../uplink/tts-voice.js';
 import { removeLegacyInstallDir } from '../migrate.js';
 import { disableMacVoice, enableMacVoice, macVoiceStatus, removeMacVoice, requestScreenAccess } from '../platform/macos/mac-voice.js';
 import { installMacUpdate } from '../platform/macos/mac-update.js';

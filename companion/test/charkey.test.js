@@ -13,7 +13,7 @@ import { CompanionMemory } from '../src/context/memory.js';
 import { migrateCharKey } from '../src/context/charkey.js';
 import { resolveCharKey } from '../src/context/compactor.js';
 import { createDownlink } from '../src/downlink/pool.js';
-import { handleRequest } from '../src/watcher.js';
+import { handleRequest } from '../src/uplink/watcher.js';
 import { runLua } from './helpers.js';
 
 // --- Addon --------------------------------------------------------------------

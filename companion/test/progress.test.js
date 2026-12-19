@@ -29,9 +29,9 @@ import {
   pickPriorityCue,
   scrubThoughtWhisper,
 } from '../src/downlink/progress.js';
-import { decodeGrid } from '../src/grid.js';
-import { createAssembler } from '../src/voice-inbox.js';
-import { parseRequest, startWatcher } from '../src/watcher.js';
+import { decodeGrid } from '../src/uplink/grid.js';
+import { createAssembler } from '../src/uplink/voice-inbox.js';
+import { parseRequest, startWatcher } from '../src/uplink/watcher.js';
 import { runLua } from './helpers.js';
 
 const tmp = (prefix = 'faic-prog-') => fs.mkdtempSync(path.join(os.tmpdir(), prefix));

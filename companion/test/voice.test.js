@@ -6,12 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runLua } from './helpers.js';
-import { createAssembler, startVoiceInbox } from '../src/voice-inbox.js';
+import { createAssembler, startVoiceInbox } from '../src/uplink/voice-inbox.js';
 import { ttsEngineSource } from '../src/assets.js';
 import {
   ENGINE_CLASS, ENGINE_CLSID, ENGINE_DLL, LEGACY_ENGINE_CLASS, LEGACY_ENGINE_DLL, LEGACY_VOICE_NAME, VOICE_NAME,
   elevatedBootstrap, elevatedScript, isLegacyEngine, machineDll, machineEngineVerdict, machineRegFile, machineUnregFile, psQuote,
-} from '../src/tts-voice.js';
+} from '../src/uplink/tts-voice.js';
 import { FRAME_MAGIC } from '../src/identity.js';
 
 test('Lua base64 matches the standard encoding', () => {

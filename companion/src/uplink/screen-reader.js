@@ -22,9 +22,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
-import { captureHelperExe, captureHelperSha256 } from './assets.js';
-import { ROOT } from './config.js';
-import { installDir, isPackaged, nativeHelper } from './app/system.js';
+import { captureHelperExe, captureHelperSha256 } from '../assets.js';
+import { ROOT } from '../config.js';
+import { installDir, isPackaged, nativeHelper } from '../app/system.js';
 
 export const CAPTURE_HEIGHT = 160; // px from the top of the window
 export const CAPTURE_EXE_NAME = 'ForeverAICompanionCapture.exe';

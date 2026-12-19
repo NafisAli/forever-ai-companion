@@ -20,7 +20,7 @@ import {
   removeLegacyInstallDir, tidyLegacyDataDir,
 } from '../src/migrate.js';
 import { addonFiles } from '../src/assets.js';
-import { decodeGrid, parseFrame } from '../src/grid.js';
+import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
 import { renderGrid, runLua } from './helpers.js';
 
 const OLD_DB = `${LEGACY_NAME}_DB`;

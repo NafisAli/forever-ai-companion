@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP_ID, roamingDir } from '../../config.js';
-import { VOICE_NAME } from '../../tts-voice.js';
+import { VOICE_NAME } from '../../uplink/tts-voice.js';
 import { bundlePath, exec, nativeHelper, runNative } from '../../app/system.js';
 
 export const VOICE_EXTENSION_ID = 'io.github.lucasmenares.ForeverAICompanion.Voice';

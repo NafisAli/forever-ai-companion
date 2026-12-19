@@ -14,7 +14,7 @@ import {
   ensureCaptureHelper,
   parseHelperLine,
   startScreenReader,
-} from '../src/screen-reader.js';
+} from '../src/uplink/screen-reader.js';
 import { findForbiddenCrtImports } from '../scripts/build-capture.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

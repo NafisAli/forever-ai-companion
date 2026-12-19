@@ -7,20 +7,20 @@
 //  - screenshots in WoW's Screenshots folder (older addon versions)
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROACTIVE_KINDS, wowPaths } from './config.js';
+import { PROACTIVE_KINDS, wowPaths } from '../config.js';
 import { decodeImage } from './image.js';
 import { GridUnreadableError, decodeGrid } from './grid.js';
-import { createDownlink } from './downlink/pool.js';
-import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from './downlink/progress.js';
-import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from './prompt.js';
-import { guideFreshness } from './guide.js';
-import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from './providers/index.js';
-import { migrateCharKey } from './context/charkey.js';
-import { loadContextCache, resolveContext, saveContextCache } from './context-cache.js';
+import { createDownlink } from '../downlink/pool.js';
+import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
+import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../prompt.js';
+import { guideFreshness } from '../guide.js';
+import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
+import { migrateCharKey } from '../context/charkey.js';
+import { loadContextCache, resolveContext, saveContextCache } from '../context-cache.js';
 import { startScreenReader } from './screen-reader.js';
 import { probeReport, startProbeMonitor } from './probe.js';
 import { startVoiceInbox } from './voice-inbox.js';
-import { runInLang, t } from './i18n.js';
+import { runInLang, t } from '../i18n.js';
 
 const SCREENSHOT_RE = /^WoWScrnShot_.*\.(png|tga|jpe?g)$/i;
 

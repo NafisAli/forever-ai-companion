@@ -10,7 +10,7 @@ import { ADDON_COMPARTMENT_FUNC, ADDON_SAVED_VARS, DISPLAY_NAME } from '../src/i
 import { POOL_SIZE, createDownlink, decodeSlotFont } from '../src/downlink/pool.js';
 import { FRAME_TYPE } from '../src/downlink/frame.js';
 import { install } from '../src/install.js';
-import { handleRequest, readRequest } from '../src/watcher.js';
+import { handleRequest, readRequest } from '../src/uplink/watcher.js';
 import { cleanAnswer, buildSystem, flattenPrompt } from '../src/prompt.js';
 import { anthropicWebTools, ask, canSearch, openaiUsage } from '../src/providers/index.js';
 import { claudeCodeArgs } from '../src/providers/index.js';

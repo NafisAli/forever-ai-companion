@@ -29,7 +29,7 @@ import { startShellChannel } from '../platform/macos/mac-shell.js';
 import { fixMacPath } from '../platform/macos/mac-path.js';
 import { err, t } from '../i18n.js';
 import { migrateDataDir, removeLegacyInstallDir, tidyLegacyDataDir } from '../migrate.js';
-import { isLegacyEngineRegistered, isLegacyVoiceVisible } from '../tts-voice.js';
+import { isLegacyEngineRegistered, isLegacyVoiceVisible } from '../uplink/tts-voice.js';
 
 const args = process.argv.slice(2);
 // --background: started with Windows, no window. --no-window: for testing.

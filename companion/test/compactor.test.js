@@ -23,7 +23,7 @@ import {
   evaluateCompaction, isContextOverflowError, renderCompactContext,
 } from '../src/context/compactor.js';
 import { ask, closeProviderSessions, setCompactionSummaryHook } from '../src/providers/index.js';
-import { handleRequest } from '../src/watcher.js';
+import { handleRequest } from '../src/uplink/watcher.js';
 import { runInLang } from '../src/i18n.js';
 
 function heavyLevel60Context() {
