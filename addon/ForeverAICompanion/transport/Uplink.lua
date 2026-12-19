@@ -321,6 +321,17 @@ function Uplink:PreemptBackground()
   return self:AbortBackground("preempted")
 end
 
+-- A background cast that is being built or drawn gives up (a tip or sync that
+-- must not be on screen now: combat, Alt+Z...). One that has finished playing
+-- draws nothing: its Beats just wait for the companion's ack, retransmit or the
+-- timeout, and aborting it would only get the tip asked (and answered) twice.
+function Uplink:AbortBackgroundDrawing(reason)
+  local cast = self.cast
+  if not cast or not cast.background or not (self.preparing or cast.playing) then return false end
+  self:Retire(cast, reason)
+  return true
+end
+
 -- fn() is true when a background burst should rather give up than draw (the
 -- player is busy: see Proactive:VisualQuiet). Consulted before a background cast
 -- first plays and before each retransmit replay; a manual cast is never gated.

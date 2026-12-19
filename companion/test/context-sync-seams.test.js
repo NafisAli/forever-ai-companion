@@ -761,6 +761,31 @@ test('a sync being COLLECTED (no cast yet) when combat starts is aborted once, n
   assert.equal(r.twice, '');
 });
 
+test('a background cast that has finished playing draws nothing, so combat and Alt+Z leave it to its ack (no second answer)', () => {
+  for (const [why, fire] of Object.entries({ combat: INTERRUPTIONS.combat, hidden: INTERRUPTIONS.hidden })) {
+    const r = lua(`
+      local fake = REAL({ voice = false })
+      local id = SEND_TIP(); PUMP(); fake:Finish(true)  -- played: waiting for the companion
+      local r = { held = tostring(ns.Uplink:ActiveBurst() ~= nil), working = tostring(ns.Core.working) }
+      ${fire}
+      r.afterHeld = tostring(ns.Uplink:ActiveBurst() ~= nil)
+      r.resBefore, r.queued, r.entries = #RES, #ns.Proactive.queue, #TIPS()
+      ns.Core:ApplyControl({ kind = "ack", id = id })
+      ns.Core:ApplyReply({ id = id, ok = true, text = "Well done." })
+      r.seen = tostring(ns.Proactive:Store().seen["level:12"])
+      SEAMS_DONE(r)
+    `);
+    assert.equal(r.held, 'true', why);
+    assert.equal(r.afterHeld, 'true', `${why}: the held cast is not aborted`);
+    assert.equal(r.resBefore, '0', `${why}: nothing was reported`);
+    assert.equal(r.queued, '0', `${why}: not requeued (the companion probably has it)`);
+    assert.equal(r.entries, '1', why);
+    assert.equal(r.res, 'tip:acked', `${why}: it ends with its one ack`);
+    assert.equal(r.seen, 'true', why);
+    assert.equal(r.twice, '', why);
+  }
+});
+
 test('a background cast that is replaying a retransmit IS drawing: combat aborts it', () => {
   const r = lua(`
     local fake = REAL({ voice = false })

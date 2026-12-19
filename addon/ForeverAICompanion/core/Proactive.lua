@@ -372,10 +372,11 @@ end
 
 -- Gives up the background work under way (a tip or a sync): Core reports it as
 -- aborted and it goes back to its queue. That covers one still being collected
--- (no cast yet) and one being drawn.
+-- (no cast yet) and one being drawn; a cast that already finished playing draws
+-- nothing and is left to its ack (see Uplink:AbortBackgroundDrawing).
 function Proactive:AbortCast(reason)
   if ns.Core:PreemptBackgroundWork(reason) then return end
-  if ns.Uplink and ns.Uplink.AbortBackground then ns.Uplink:AbortBackground(reason) end
+  if ns.Uplink and ns.Uplink.AbortBackgroundDrawing then ns.Uplink:AbortBackgroundDrawing(reason) end
 end
 
 -- Whether the app is open and ready, via one on-demand 2-poll drain (since
