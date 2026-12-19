@@ -77,6 +77,7 @@ function Core:ApplyRetention(entry)
   entry.cueArg = nil
   entry.cancelling = nil
   entry.cancelRequestedAt = nil
+  entry.burstId = nil -- the burst is over: no need to keep its id in SavedVariables
   local mode = self:RetentionMode()
   if mode == "minimal" then
     entry.sources = nil
@@ -581,6 +582,13 @@ function Core:Ask(question, extra, chatId, again, opts)
   local function fail(msg, errCode)
     Core.working = false
     ns.Uplink:CancelPrepare()
+    if entry.cancelling then
+      -- Stop released the burst while it was being prepared: the cancel is on its
+      -- way and the entry ends as cancelled, not as a preparation error.
+      status("")
+      ns.UI:Refresh()
+      return
+    end
     entry.status = "error"
     entry.phase = "error"
     if errCode then entry.errCode = errCode end
@@ -953,7 +961,9 @@ function Core:ApplyControl(ctrl)
       local failedAt = tonumber(ctrl.failedAt)
       if failedAt then
         ns.Chats:EachEntry(function(e)
-          if e.status == "pending" and not e.acked and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
+          -- (A question that only went through the voice was never drawn: not its failure.)
+          local drawn = not e.viaVoice or e.burstId ~= nil
+          if e.status == "pending" and not e.acked and drawn and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
             failEntry(self, e, ctrl.errCode, ctrl.message)
             failed = failed + 1
           end

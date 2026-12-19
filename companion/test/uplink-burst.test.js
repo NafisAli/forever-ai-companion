@@ -876,21 +876,44 @@ test('a manual retransmit that cannot start (UI hidden) fails with unreadable', 
   assert.deepEqual(kv(out), { busy: 'false', code: 'unreadable', status: 'error' });
 });
 
-test('a retransmit replay that ends well waits 4.0 s for the answer, then fails fast', () => {
+test('a retransmit replay that ends well leaves recovery to the companion: no 4.0 s fail-fast, the lock stays held', () => {
   const out = run(`
     SETUP()
     local e = ENTRY("k1")
     local ab = CAST("k1", 1200)
+    e.burstId = ab.burstId
     FAKE:Finish(true)
     ADVANCE(1)
     ns.Uplink:OnRetransmit({ kind = "retransmit", burstId = ab.burstId, round = 1, missing = { 1 } })
     FAKE:Finish(true)
+    ADVANCE(30)
+    local r = { status = e.status, fails = #FAIL, busy = tostring(ns.Uplink.busy), plays = #FAKE.plays }
+    -- Round 2 still replays, and a CONTROL(failed) from the companion still ends it.
+    ns.Uplink:OnRetransmit({ kind = "retransmit", burstId = ab.burstId, round = 2, missing = { 1 } })
+    FAKE:Finish(true)
+    ADVANCE(30)
+    r.round2 = #FAKE.plays .. "/" .. e.status
+    ns.Core:ApplyControl({ kind = "failed", burstId = ab.burstId, errCode = "unreadable", failedAt = EPOCH })
+    r.failed = e.status .. "/" .. tostring(ns.Uplink.busy)
+    RESULT = KV(r)
+  `);
+  assert.deepEqual(kv(out), { busy: 'true', failed: 'error/false', fails: '0', plays: '2', round2: '3/pending', status: 'pending' });
+});
+
+test('the 4.0 s fail-fast still follows a BLIND replay', () => {
+  const out = run(`
+    SETUP()
+    local e = ENTRY("k2")
+    CAST("k2", 1200)
+    FAKE:Finish(true)
+    ADVANCE(3.1)
+    FAKE:Finish(true)
     ADVANCE(3.9)
     local before = e.status
     ADVANCE(0.2)
-    RESULT = KV({ before = before, after = e.status, plays = #FAKE.plays })
+    RESULT = KV({ before = before, after = e.status })
   `);
-  assert.deepEqual(kv(out), { after: 'error', before: 'pending', plays: '2' });
+  assert.deepEqual(kv(out), { after: 'error', before: 'pending' });
 });
 
 test('a background burst aborted by Alt+Z fires onAbort with the reason, no unreadable', () => {
@@ -943,6 +966,157 @@ test('an ack that lands while the last Beat is still fading out tells the send c
     RESULT = KV({ got = table.concat(got, ","), busy = tostring(ns.Uplink.busy) })
   `);
   assert.deepEqual(kv(out), { busy: 'false', got: 'false/ack' });
+});
+
+// --- Review follow-ups (#43) ----------------------------------------------------------------------
+
+test('a manual cast preempts a background cast that is still preparing: onAbort, no stuck flags, the old coroutine stays out', () => {
+  const out = run(`
+    SETUP()
+    local aborted, r = {}, {}
+    local bgResult
+    local co = coroutine.create(function()
+      bgResult = { ns.Uplink:Prepare(ns.Uplink.Frame(PAYLOAD(1200)), coroutine.yield, { id = "bg", background = true, onAbort = function(why) aborted[#aborted + 1] = why end }) }
+    end)
+    coroutine.resume(co)
+    r.preparing = tostring(ns.Uplink.preparing)
+    ENTRY("m1")
+    local ok, err = ns.Uplink:Prepare(ns.Uplink.Frame(PAYLOAD(100)), nil, { id = "m1", onFail = function() end })
+    r.manual = tostring(ok) .. "/" .. tostring(err)
+    r.aborted = JS(aborted)
+    local burstId = ns.Uplink:ActiveBurst().burstId
+    -- the background preparation wakes up and finds its cast gone
+    while coroutine.status(co) ~= "dead" do coroutine.resume(co) end
+    r.bg = tostring(bgResult[1])
+    r.after = ns.Uplink:ActiveBurst().id .. "/" .. tostring(ns.Uplink.preparing) .. "/" .. tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Uplink.last.burstId == burstId)
+    RESULT = KV(r)
+  `);
+  assert.deepEqual(kv(out), { aborted: 'preempted', after: 'm1/false/true/true', bg: 'false', manual: 'true/nil', preparing: 'true' });
+});
+
+test('Core:Ask preempts a background cast that is preparing (it used to answer "sending in progress")', () => {
+  const out = run(`
+    SETUP()
+    local aborted = {}
+    local co = coroutine.create(function()
+      ns.Uplink:Prepare(ns.Uplink.Frame(PAYLOAD(1200)), coroutine.yield, { id = "bg", background = true, onAbort = function(why) aborted[#aborted + 1] = why end })
+    end)
+    coroutine.resume(co)
+    local id = ns.Core:Ask("what now")
+    local guard = 0
+    while ns.Core.driver.scripts.OnUpdate and guard < 400 do
+      guard = guard + 1
+      ns.Core.driver.scripts.OnUpdate(ns.Core.driver)
+    end
+    local e = ns.Chats:FindEntry(id)
+    RESULT = KV({ aborted = JS(aborted), status = e.status, active = tostring(ns.Uplink:ActiveBurst() and ns.Uplink:ActiveBurst().id == id) })
+  `);
+  assert.deepEqual(kv(out), { aborted: 'preempted', active: 'true', status: 'pending' });
+});
+
+test('a background cast is refused while a manual burst is held or retained, and never retires it', () => {
+  const out = run(`
+    SETUP()
+    local r = {}
+    ENTRY("m1")
+    local m = CAST("m1", 1200)
+    FAKE:Finish(true)
+    local ok = ns.Uplink:Prepare(ns.Uplink.Frame(PAYLOAD(100)), nil, { id = "bg", background = true, onAbort = function() end })
+    r.held = tostring(ok) .. "/" .. tostring(ns.Uplink:ActiveBurst().id)
+    -- The app is not listening: the lock is let go, the Beats stay for a late retransmit.
+    ns.Live:SetAppState("closed")
+    ADVANCE(3.1)
+    r.lock = tostring(ns.Uplink.busy)
+    ok = ns.Uplink:Prepare(ns.Uplink.Frame(PAYLOAD(100)), nil, { id = "bg2", background = true, onAbort = function() end })
+    r.retained = tostring(ok) .. "/" .. tostring(ns.Uplink:ActiveBurst().id)
+    local plays = #FAKE.plays
+    ns.Live:SetAppState("ready")
+    ns.Uplink:OnRetransmit({ kind = "retransmit", burstId = m.burstId, round = 1, missing = { 0 } })
+    r.lateRetransmit = tostring(#FAKE.plays == plays + 1)
+    RESULT = KV(r)
+  `);
+  assert.deepEqual(kv(out), { held: 'false/m1', lateRetransmit: 'true', lock: 'false', retained: 'false/m1' });
+});
+
+test('the legacy failedAt fallback never fails a voice-only entry (one that was not cast through the halo)', () => {
+  const out = run(`
+    SETUP()
+    local voice, halo, resent = ENTRY("v1"), ENTRY("h1"), ENTRY("r1")
+    voice.viaVoice = true
+    halo.burstId = 4242
+    resent.viaVoice, resent.resent, resent.burstId = true, true, 4343 -- resent through the halo
+    ns.Core:ApplyControl({ kind = "failed", errCode = "unreadable", failedAt = EPOCH })
+    RESULT = KV({ voice = voice.status, halo = halo.status, resent = resent.status })
+  `);
+  assert.deepEqual(kv(out), { halo: 'error', resent: 'error', voice: 'pending' });
+});
+
+test('a stale CONTROL(retransmit) is ignored like a stale ack, a fresh one still replays', () => {
+  const out = run(`
+    SETUP()
+    ENTRY("q1")
+    local ab = CAST("q1", 1200)
+    FAKE:Finish(true)
+    local r = { plays = #FAKE.plays }
+    local stale = CONTROL({ kind = "retransmit", id = "q1", burstId = ab.burstId, round = 1, missing = { 0 } })
+    stale.payload.ts = EPOCH - ns.Live.STALE - 10
+    ns.Live:DispatchFrame(stale)
+    ns.Live:ApplySweep()
+    r.stale = tostring(#FAKE.plays == r.plays)
+    ns.Live:DispatchFrame(CONTROL({ kind = "retransmit", id = "q1", burstId = ab.burstId, round = 1, missing = { 0 } }))
+    ns.Live:ApplySweep()
+    r.fresh = tostring(#FAKE.plays == r.plays + 1)
+    RESULT = KV(r)
+  `);
+  assert.deepEqual(kv(out), { fresh: 'true', plays: '1', stale: 'true' });
+});
+
+test('an entry no longer carries its burstId once it is answered, failed, cancelled or timed out', () => {
+  const out = run(`
+    SETUP()
+    local r = {}
+    local function pending(id) local e = ENTRY(id); e.burstId = 4242; return e end
+    local a = pending("a")
+    ns.Core:ApplyReply({ id = "a", ok = true, text = "hi" })
+    r.reply = tostring(a.burstId)
+    local b = pending("b")
+    ns.Core:ApplyControl({ kind = "failed", burstId = 4242, errCode = "unreadable", failedAt = EPOCH })
+    r.failed = tostring(b.burstId)
+    local c = pending("c")
+    ns.Core:FinishCancelled(c, nil, false)
+    r.cancelled = tostring(c.burstId)
+    local d = pending("d")
+    ns.Core:FailUnreadable("d")
+    r.unreadable = tostring(d.burstId)
+    RESULT = KV(r)
+  `);
+  assert.deepEqual(kv(out), { cancelled: 'nil', failed: 'nil', reply: 'nil', unreadable: 'nil' });
+});
+
+test('Stop while the question is still being prepared sends the cancel at once and ends the preparation quietly', () => {
+  const out = run(`
+    SETUP()
+    local ms = 0
+    debugprofilestop = function() ms = ms + 0.5; return ms end
+    ns.Core.BUDGET_MS = 0 -- yield at every step
+    local id = ns.Core:Ask("a question that takes a few frames to prepare")
+    local frames = 0
+    while not ns.Uplink.preparing and frames < 50 do frames = frames + 1; ns.Core.driver.scripts.OnUpdate(ns.Core.driver) end
+    local r = { preparing = tostring(ns.Uplink.preparing) }
+    ns.Core:CancelPending(id)
+    r.cancelPlays = #FAKE.plays
+    r.cancelBeats = FAKE.plays[#FAKE.plays] and #FAKE.plays[#FAKE.plays].list or 0
+    FAKE:Finish(true)
+    -- the abandoned preparation wakes up: it must not play, fail the entry or leave Core stuck
+    for _ = 1, 200 do if ns.Core.working then ns.Core.driver.scripts.OnUpdate(ns.Core.driver) end end
+    local e = ns.Chats:FindEntry(id)
+    r.working = tostring(ns.Core.working)
+    r.status = e.status .. "/" .. tostring(e.cancelling)
+    r.plays = #FAKE.plays
+    r.busy = tostring(ns.Uplink.busy)
+    RESULT = KV(r)
+  `);
+  assert.deepEqual(kv(out), { busy: 'false', cancelBeats: '1', cancelPlays: '1', plays: '1', preparing: 'true', status: 'pending/true', working: 'false' });
 });
 
 // --- Stop / Cancel ------------------------------------------------------------------------------

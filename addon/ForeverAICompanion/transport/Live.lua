@@ -399,7 +399,7 @@ function Live:DispatchFrame(frame)
         self.app.tier = payload.tier
       end
     elseif kind == "retransmit" then
-      self:NoteRetransmit(payload)
+      if isFresh then self:NoteRetransmit(payload) end
     elseif kind == "ack" then
       self:NoteTerminal(payload)
       if isFresh then

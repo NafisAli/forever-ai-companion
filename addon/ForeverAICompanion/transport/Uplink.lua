@@ -262,6 +262,7 @@ function Uplink:Drop(cast, reason)
   if self.cast == cast then
     self.cast = nil
     self.busy = false
+    self.preparing = false -- a cast that is gone is not being built any more
   end
   local callback = cast.revealCb
   cast.revealCb = nil
@@ -333,9 +334,18 @@ end
 function Uplink:Prepare(frame, step, opts)
   opts = opts or {}
   local background = opts.background and true or false
-  if self.preparing then return false, ns.L.SEND_IN_PROGRESS end
+  if self.preparing then
+    -- The player's question beats a tip that is still being built; nothing else
+    -- may start while a cast is being built.
+    local building = self.cast
+    if background or not (building and building.background) then return false, ns.L.SEND_IN_PROGRESS end
+    self:CancelPrepare("preempted")
+  end
   if not background then self:PreemptBackground() end
   if self.busy then return false, ns.L.SEND_IN_PROGRESS end
+  -- A tip never retires a manual burst, even one whose lock was let go but whose
+  -- Beats are kept for a late retransmit.
+  if background and self.cast and not self.cast.background then return false, ns.L.SEND_IN_PROGRESS end
   local sizes = self:Plan(#frame)
   if not sizes then return false, ns.L.DOESNT_FIT end
 
@@ -353,17 +363,20 @@ function Uplink:Prepare(frame, step, opts)
   local rh = ns.RuneHalo
   for j = 1, #beats do
     cast.built[j] = rh:BuildBeat(beats[j], j - 1, step)
+    -- Released while the work was paused between frames (Stop, a manual ask): the
+    -- cast is gone and so are the flags it held; leave them to whoever owns them now.
+    if cast.dead then return false, "released" end
   end
   self.preparing = false
   self.last = { bytes = #frame, beats = #beats, burstId = burstId }
   return true
 end
 
--- Preparation failed half way (see Core): let go of the half built cast.
-function Uplink:CancelPrepare()
+-- Preparation failed half way (see Core) or was preempted: let go of the half built cast.
+function Uplink:CancelPrepare(reason)
   if not self.preparing then return end
   self.preparing = false
-  if self.cast then self:Retire(self.cast, "failed") end
+  if self.cast then self:Retire(self.cast, reason or "failed") end
 end
 
 -- Draws the Beats at `indices` (0-based) of the cast.
@@ -436,10 +449,12 @@ function Uplink:OnPlayDone(cast, playId, kind, ok, reason)
     self:Retire(cast, "done")
   elseif not cast.background then
     -- Nothing answers a burst the companion could not see: replay it once
-    -- after 3.0 s, give up 4.0 s after that.
+    -- after 3.0 s, give up 4.0 s after that. After a retransmit replay the
+    -- companion owns recovery (another round, or CONTROL(failed)); only the
+    -- 150 s pending timeout backs it up.
     if kind == "initial" then
       self:Arm(cast, self.BLIND_REPLAY_DELAY, function() self:BlindReplay(cast) end)
-    else
+    elseif kind == "blind" then
       self:Arm(cast, self.FAIL_FAST_DELAY, function() self:FailManual(cast, "timeout") end)
     end
   end
