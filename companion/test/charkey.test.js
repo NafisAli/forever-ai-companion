@@ -139,7 +139,7 @@ const CORE_PRELUDE = `
     end
   end
   function STUB_GAME()
-    ns.Uplink = { busy = false, Init = noop, Warmup = noop }
+    ns.Uplink = { busy = false, Init = noop, Warmup = noop, PreemptBackground = noop, Release = noop, ReleaseBurst = noop, CancelPrepare = noop }
     ns.Live = { Init = noop, RequestFields = function() return {} end }
     ns.Voice = { Available = function() return false end }
     ns.UI = stub()

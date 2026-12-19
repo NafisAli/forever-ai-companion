@@ -242,9 +242,8 @@ local EN = {
   NOT_INSTALLED = "not installed",
   STATUS_PREP_FAILED = " · preparation failed: ",
   STATUS_PREP = " · preparation: trim %d, %d bytes, data %s ms + encoding %s ms in %s frames",
-  STATUS_CELLS = " · cells created: %d",
   STATUS_SCREEN = " · screen %dx%d",
-  STATUS_LAST = " · last send: %d bytes, %dx%d cells, visible %s frames",
+  STATUS_BURST = " · last send: %d bytes in %d beats (burst %d)",
   PORTRAIT_FILE = "file ",
 
   -- Channel probe
@@ -759,9 +758,7 @@ local ES = {
   NOT_INSTALLED = "no instalada",
   STATUS_PREP_FAILED = " · preparación fallida: ",
   STATUS_PREP = " · preparación: recorte %d, %d bytes, datos %s ms + codificación %s ms en %s fotogramas",
-  STATUS_CELLS = " · cuadritos creados: %d",
   STATUS_SCREEN = " · pantalla %dx%d",
-  STATUS_LAST = " · último envío: %d bytes, %dx%d celdas, visible %s fotogramas",
   PORTRAIT_FILE = "archivo ",
 
   -- Prueba de canales
@@ -1000,9 +997,7 @@ local DE = {
   NOT_INSTALLED = "nicht installiert",
   STATUS_PREP_FAILED = " · Vorbereitung fehlgeschlagen: ",
   STATUS_PREP = " · Vorbereitung: Kürzung %d, %d Bytes, Daten %s ms + Kodierung %s ms in %s Frames",
-  STATUS_CELLS = " · Zellen erstellt: %d",
   STATUS_SCREEN = " · Bildschirm %dx%d",
-  STATUS_LAST = " · letzter Versand: %d Bytes, %dx%d Zellen, sichtbar %s Frames",
   PORTRAIT_FILE = "Datei ",
 
   -- Kanaltest

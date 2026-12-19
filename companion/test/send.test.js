@@ -4,9 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runLua, encodePNG } from './helpers.js';
+import { FAKE_RUNEHALO } from './fake-runehalo.js';
 import { ADDON_NAME } from '../src/config.js';
 import { decodeImage } from '../src/uplink/image.js';
-import { decodeGrid } from '../src/uplink/grid.js';
+import { parseFrame } from '../src/uplink/grid.js';
 import { createAssembler } from '../src/uplink/voice-inbox.js';
 
 const FAKE_UI = `
@@ -93,8 +94,9 @@ const FAKE_UI = `
 `;
 
 // Lua helpers: start the addon, ask, and dump what is on screen right away.
-const PRELUDE_DRIVE = `
+const PRELUDE_DRIVE = FAKE_RUNEHALO + `
   function START()
+    INSTALL_FAKE_RUNEHALO({ autoFrames = 3 })
     for _, f in ipairs(FRAMES) do
       if f.scripts.OnEvent then
         f.scripts.OnEvent(f, "ADDON_LOADED", "${ADDON_NAME}")
@@ -118,75 +120,60 @@ const PRELUDE_DRIVE = `
       if f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
     end
   end
-  -- Asks and runs frames until the strip appears. Returns the dump and frame count.
+  -- Asks and runs frames until the Rune Halo starts playing. Returns the dump and frame count.
   function ASK(q)
+    local before = #ns.RuneHalo.plays
     ns.Core:Ask(q)
     for i = 1, 2000 do
-      if ns.Uplink.grid and ns.Uplink.grid.shown then return DUMP(), i - 1 end
+      if #ns.RuneHalo.plays > before then return DUMP(), i - 1 end
       RUN_FRAMES(1)
     end
     return DUMP(), -1
   end
+  -- What the companion would read: the single frame the latest burst carries.
   function DUMP()
-    local grid = ns.Uplink.grid
-    local out = {}
-    for _, t in ipairs(TEXTURES) do
-      if t.parent == grid and t.shown and rawget(t, "color") and rawget(t, "x") then
-        out[#out + 1] = string.format("%.4f,%.4f,%.4f,%d,%d,%d", t.x, -t.y, t.w,
-          math.floor(t.color[1] * 255 + 0.5), math.floor(t.color[2] * 255 + 0.5), math.floor(t.color[3] * 255 + 0.5))
-      end
-    end
-    return tostring(grid.shown) .. ";" .. grid.w .. "," .. grid.h .. ";" .. table.concat(out, "|")
+    local frame = ns.RuneHalo.Reassemble(ns.RuneHalo.burst)
+    return tostring(#ns.RuneHalo.plays > 0) .. ";" .. (frame:gsub(".", function(c) return string.format("%02x", c:byte()) end))
   end
 `;
 
 const FILES = ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'core/Core.lua'];
 
-// Renders a DUMP() like the screen would show it (UIParent: 768 units = 1440 px)
-// and decodes it with the companion's decoder.
+// Decodes a DUMP(): the single frame the burst carries, as the companion's
+// parseFrame reads it (the Rune Halo itself is the fake renderer's job).
 function decodeDump(dump) {
-  const [shown, size, texList] = dump.split(';');
-  assert.equal(shown, 'true', 'strip should be visible right after asking');
-  const scale = 1440 / 768;
-  const [gw, gh] = size.split(',').map(Number);
-  const width = 2560, height = 160;
-  assert.ok(gh * scale <= height, `strip too tall: ${gh * scale}px`);
-  const data = Buffer.alloc(width * height * 3, 200); // bright game scene behind
-  for (const t of texList.split('|')) {
-    const [x, y, w, r, g, b] = t.split(',').map(Number);
-    const x0 = Math.round(x * scale), y0 = Math.round(y * scale);
-    const x1 = Math.round((x + w) * scale), y1 = Math.round((y + w) * scale);
-    for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) {
-      const i = (yy * width + xx) * 3;
-      data[i] = r; data[i + 1] = g; data[i + 2] = b;
-    }
-  }
-  const payload = decodeGrid({ width, height, channels: 3, data });
-  assert.ok(payload, 'strip not found');
-  return { req: JSON.parse(payload.toString('utf8')), stripPx: Math.round(gh * scale) };
+  const [shown, hex] = dump.split(';');
+  assert.equal(shown, 'true', 'the Rune Halo should be playing right after asking');
+  const payload = parseFrame(Buffer.from(hex, 'hex'));
+  return { req: JSON.parse(payload.toString('utf8')) };
 }
 
-test('asking shows a thin strip (no screenshot, UI untouched) that decodes', () => {
+test('asking plays a Rune Halo burst (no screenshot, UI untouched) that decodes, and holds the send lock until ack', () => {
   const out = runLua(`
     START()
     local first, frames = ASK("test")
+    local beats = ns.Uplink.last.beats
     RUN_FRAMES(40)
-    RESULT = first .. "#" .. frames .. ";" .. SHOTS .. ";" .. tostring(ns.Uplink.grid.shown) .. ";" .. tostring(ns.Uplink.busy) .. ";" .. UIParent.alpha
+    local id = ns.Chats:Current().messages[1].id
+    local entry = ns.Chats:Current().messages[1]
+    local held = tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Core.working) .. "/" .. tostring(entry.burstId == ns.Uplink:ActiveBurst().burstId)
+    ns.Core:ApplyControl({ kind = "ack", id = id })
+    RESULT = first .. "#" .. frames .. ";" .. SHOTS .. ";" .. held .. ";" .. tostring(ns.Uplink.busy) .. ";" .. UIParent.alpha .. ";" .. beats
   `, {}, FILES, FAKE_UI + PRELUDE_DRIVE);
   const [dump, after] = out.split('#');
-  const [frames, shots, shownAfter, busy, alpha] = after.split(';');
+  const [frames, shots, held, busyAfterAck, alpha, beats] = after.split(';');
   assert.ok(Number(frames) > 1, `preparation should be spread over several frames (took ${frames})`);
   assert.equal(shots, '0', 'no Screenshot() any more');
   assert.equal(alpha, '1', 'UI must not be hidden');
-  assert.equal(shownAfter, 'false', 'strip disappears afterwards');
-  assert.equal(busy, 'false');
-  const { req, stripPx } = decodeDump(dump);
+  assert.equal(held, 'true/false/true', 'the lock is held after playback, the entry knows its burst');
+  assert.equal(busyAfterAck, 'false', 'CONTROL(ack) releases it');
+  assert.ok(Number(beats) >= 1 && Number(beats) <= 255, `beats ${beats}`);
+  const { req } = decodeDump(dump);
   assert.equal(req.question, 'test');
   assert.equal(req.context.quests.length, 30);
   assert.equal(req.prefs.thoughts, true, 'outgoing Uplink request defaults prefs.thoughts = true');
   assert.equal(req.prefs.replyLength, 'balanced', 'outgoing Uplink request defaults prefs.replyLength = balanced');
   assert.equal(req.prefs.retention, 'sources', 'outgoing Uplink request defaults prefs.retention = sources');
-  assert.ok(stripPx <= 60, `strip is ${stripPx}px tall`);
 });
 
 test('second question only sends what changed (after the first was answered)', () => {
@@ -226,15 +213,16 @@ test('/ia probar-canales runs every probe, undoes it and reports through the str
       local list = TIMERS; TIMERS = {}
       for _, t in ipairs(list) do if t.d <= max then t.fn() else TIMERS[#TIMERS + 1] = t end end
     end
+    PLAYS_SEEN = 0
     function UNTIL_STRIP()
       for i = 1, 2000 do
-        if ns.Uplink.grid and ns.Uplink.grid.shown then return end
+        if #ns.RuneHalo.plays > PLAYS_SEEN then PLAYS_SEEN = #ns.RuneHalo.plays; return end
         RUN_FRAMES(1)
       end
     end
     function UNTIL_SENT()
       for i = 1, 4000 do
-        if not ns.Uplink.busy and not ns.Core.working then return end
+        if not ns.Core.working then return end
         RUN_FRAMES(1)
       end
     end
@@ -558,7 +546,7 @@ test('every texture of the window is anchored (no invisible backgrounds)', () =>
     ns.Button:Update()
     local missing = {}
     for i, t in ipairs(TEXTURES) do
-      if t.parent ~= ns.Uplink.grid and not rawget(t, "anchored") then missing[#missing + 1] = i end
+      if not rawget(t, "anchored") then missing[#missing + 1] = i end
     end
     RESULT = #missing .. "/" .. #TEXTURES
   `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/Collect.lua', 'transport/Uplink.lua', 'transport/Voice.lua', 'transport/DownlinkCodec.lua', 'transport/Live.lua', 'core/CharKey.lua', 'core/Chats.lua', 'core/Personas.lua', 'ui/Theme.lua', 'ui/Window.lua', 'ui/Bubble.lua', 'ui/Button.lua', 'transport/Probe.lua', 'core/Core.lua'],
@@ -837,7 +825,7 @@ const VOICE_ON = RECORD_TEXT + PRELUDE_DRIVE + `
   C_Timer.After = function(_, fn) fn() end
   function UNTIL_IDLE()
     for i = 1, 6000 do
-      if not ns.Core.working and not ns.Uplink.busy then return end
+      if not ns.Core.working then return end
       RUN_FRAMES(1)
     end
   end
@@ -1163,7 +1151,7 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     -- Without the voice the tip waits: it never flashes the strip on screen.
     HAS_VOICE = false
     for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
-    local waited = #SPOKEN .. "/" .. #ns.Proactive.queue .. "/" .. tostring(ns.Uplink.grid and ns.Uplink.grid.shown)
+    local waited = #SPOKEN .. "/" .. #ns.Proactive.queue .. "/" .. #ns.RuneHalo.plays
     HAS_VOICE = true
     for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
     UNTIL_IDLE()
@@ -1182,7 +1170,7 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     RESULT = table.concat({
       settings, tostring(ns.UI:IsShown()), ns.db.currentChat == mine.id and "mine" or "other", #tips.messages, tips.title,
       tostring(tip.proactive.kind), #mine.messages, table.concat(SPOKEN, "\\1"), tip.id, fieldNotesCount, afterSecond,
-      waited, tostring(ns.Uplink.grid and ns.Uplink.grid.shown), tostring(tips.pinned),
+      waited, #ns.RuneHalo.plays, tostring(tips.pinned),
     }, "#")
     -- The app turned it down: the tip disappears without an error or a card, while Field Notes stays pinned.
     ns.Core.working, ns.Uplink.busy = false, false
@@ -1194,8 +1182,8 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     C_VoiceChat.GetTtsVoices = function() return HAS_VOICE and { { voiceID = 7, name = "${ADDON_NAME}" } } or {} end
   `);
   const [settings, shown, current, tipCount, title, kind, myCount, spoken, , fieldNotesCount, afterSecond, waited, strip, pinned, after, unread] = out.split('#');
-  assert.match(waited, /^0\/1\/(nil|false)$/, 'no voice: the tip waits in the queue and the strip stays hidden');
-  assert.notEqual(strip, 'true', 'the strip never shows for a tip');
+  assert.equal(waited, '0/1/0', 'no voice: the tip waits in the queue and nothing is drawn');
+  assert.equal(strip, '0', 'the Rune Halo never plays for a tip');
   assert.equal(settings, 'truefalse');
   assert.notEqual(shown, 'true', 'the window stays closed');
   assert.equal(current, 'mine', 'the open chat is not changed');
@@ -1216,4 +1204,68 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
   assert.match(req.question, /level 12/);
   assert.equal(after, '0');
   assert.equal(unread, 'nil');
+});
+
+// --- Rune Halo burst recovery through the real Core:Ask (ADR-0017) ---------------------
+
+const CLOCK = `
+  TIMERS = {}
+  C_Timer.After = function(d, fn) TIMERS[#TIMERS + 1] = { at = NOW + d, fn = fn } end
+  -- Moves the fake clock, firing the timers that fall due in order.
+  function TICK(dt)
+    local target = NOW + dt
+    while true do
+      local best
+      for i, t in ipairs(TIMERS) do if t.at <= target and (not best or t.at < TIMERS[best].at) then best = i end end
+      if not best then break end
+      local job = table.remove(TIMERS, best)
+      NOW = math.max(NOW, job.at)
+      job.fn()
+    end
+    NOW = target
+  end
+`;
+
+test('an ask nobody confirms: blind replay at 3 s, fail-fast as unreadable 4 s later, a late answer still lands', () => {
+  const out = runLua(`
+    ns.Live:SetHooks({ sentinelProbe = function() return true end, slotReader = function(_, cb) cb({ status = "empty" }) end })
+    START()
+    ns.Live:SetAppState("ready")
+    local r = {}
+    ASK("hola")
+    repeat RUN_FRAMES(1) until not ns.RuneHalo.playing -- the fake Rune Halo finishes its three frames
+    local entry = ns.Chats:Current().messages[1]
+    r.played = #ns.RuneHalo.plays
+    TICK(2.9)
+    r.early = #ns.RuneHalo.plays
+    TICK(0.2)
+    r.replay = #ns.RuneHalo.plays .. "/" .. tostring(ns.Uplink.busy)
+    repeat RUN_FRAMES(1) until not ns.RuneHalo.playing -- the replay ends
+    TICK(3.9)
+    r.before = entry.status
+    TICK(0.2)
+    r.after = entry.status .. "/" .. tostring(entry.errCode) .. "/" .. tostring(entry.timedOut) .. "/" .. tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Core.working)
+    TICK(30)
+    r.plays = #ns.RuneHalo.plays
+    ns.Core:ApplyReply({ id = entry.id, ok = true, text = "Aqui estoy." })
+    r.healed = entry.status .. "/" .. tostring(entry.answer)
+    RESULT = table.concat({ r.played, r.early, r.replay, r.before, r.after, r.plays, r.healed }, "#")
+  `, {}, FILES, FAKE_UI + PRELUDE_DRIVE + CLOCK);
+  assert.equal(out, '1#1#2/true#pending#error/unreadable/true/false/false#2#done/Aqui estoy.');
+});
+
+test('Stop during an ask releases the send lock at once and still sends the cancel', () => {
+  const out = runLua(`
+    START()
+    ASK("hola")
+    local entry = ns.Chats:Current().messages[1]
+    local lockedBefore = tostring(ns.Uplink.busy)
+    local plays = #ns.RuneHalo.plays
+    ns.Core:CancelPending(entry.id)
+    local r = { lockedBefore, tostring(ns.Uplink.busy and ns.Uplink.cast.oneshot), #ns.RuneHalo.plays - plays, tostring(ns.Uplink:ActiveBurst()) }
+    RUN_FRAMES(20)
+    r[#r + 1] = tostring(ns.Uplink.busy)
+    RESULT = table.concat(r, "#")
+  `, {}, FILES, FAKE_UI + PRELUDE_DRIVE);
+  assert.equal(out, 'true#true#1#nil#false', 'the lock is let go, the one-shot cancel plays, then nothing is held');
 });
