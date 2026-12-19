@@ -113,6 +113,41 @@ export function writeAddonFiles(wowDir, files = addonFiles()) {
   }
 }
 
+// Deletes .lua/.xml files in the installed addon folder that the bundle no longer
+// ships (e.g. root copies left behind when files moved into core/ or transport/),
+// then removes folders that ended up empty. Never enters slots/ (any case), never
+// follows links, never touches other file types or anything outside the addon
+// folder. Returns the removed file paths.
+export function pruneStaleAddonFiles(wowDir, files = addonFiles()) {
+  const addonRoot = path.resolve(wowPaths(wowDir).addonDir);
+  const bundled = new Set(Object.keys(files).map((rel) => rel.replace(/\\/g, '/').toLowerCase()));
+  const removed = [];
+  const walk = (dir, relDir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.toLowerCase() === 'slots') continue;
+        walk(full, rel);
+        try { fs.rmdirSync(full); } catch { /* not empty (or in use): keep it */ }
+      } else if (entry.isFile() && /\.(lua|xml)$/i.test(entry.name) && !bundled.has(rel.toLowerCase())) {
+        try { fs.rmSync(full); removed.push(full); } catch { /* locked: try again next update */ }
+      }
+    }
+  };
+  walk(addonRoot, '');
+  return removed;
+}
+
+// Only a full bundle (it carries the toc) may prune; a partial map would look like
+// "everything else is stale".
+const pruneIfFullBundle = (wowDir, files) => {
+  if (files && TOC_NAME in files) pruneStaleAddonFiles(wowDir, files);
+};
+
 export function install(cfg, {
   wowDir = cfg.wowDir,
   files = addonFiles(),
@@ -127,6 +162,7 @@ export function install(cfg, {
   fs.mkdirSync(p.screenshots, { recursive: true });
 
   writeAddonFiles(wowDir, files);
+  pruneIfFullBundle(wowDir, files);
 
   const running = wowRunning ?? isWowRunning({ unknown: true });
   const hadPool = isPoolReady(wowDir, { poolSize });
@@ -166,6 +202,7 @@ export function ensureAddon(cfg, {
   }
   if (installedAddonVersion(wowDir) !== bundled) {
     writeAddonFiles(wowDir, files);
+    pruneIfFullBundle(wowDir, files);
     log(`Addon updated to ${bundled}`);
   }
   finishLegacyMigration(wowDir, { wowRunning: running, log });

@@ -1,6 +1,6 @@
 // Tests for recursive, binary-safe addon bundling and installation:
 //   - companion/src/assets.js (`addonFiles`)
-//   - companion/src/install.js (`writeAddonFiles`)
+//   - companion/src/install.js (`writeAddonFiles`, `pruneStaleAddonFiles`)
 //   - companion/scripts/bundle.js (`serializeEmbeddedAddonFiles`)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { ADDON_NAME, wowPaths } from '../src/config.js';
+import { ADDON_NAME, loadConfig, wowPaths } from '../src/config.js';
 import { addonFiles } from '../src/assets.js';
-import { writeAddonFiles } from '../src/install.js';
+import { ensureAddon, install, pruneStaleAddonFiles, writeAddonFiles } from '../src/install.js';
 import { serializeEmbeddedAddonFiles } from '../scripts/bundle.js';
 
 const tmp = (prefix = 'faic-bundle-') => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -87,6 +87,117 @@ test('writeAddonFiles() preserves subfolders and exact binary bytes while exclud
   assert.equal(fs.existsSync(p.sentinelFont), false);
   assert.equal(fs.existsSync(p.downlinkSlot(1, 2)), false);
   assert.equal(fs.existsSync(path.join(p.addons, 'escape.txt')), false);
+});
+
+// Seeds an installed addon folder the way a pre-reorganisation install looked:
+// stale root copies of files that now live in core/ and transport/.
+function seedStaleInstall(p) {
+  const w = (rel, content) => {
+    const dest = path.join(p.addonDir, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content);
+  };
+  w('Core.lua', 'stale');
+  w('Uplink.lua', 'stale');
+  w('ui/Old.xml', '<Ui/>');
+  w('ui/Window.lua', 'still bundled');
+  w('retired/Gone.lua', 'stale');
+  w('retired/deeper/Gone.xml', '<Ui/>');
+  w('assets/keep.tga', 'binary-ish');
+  w('NOTES.txt', 'not lua or xml');
+  w('slots/stale.lua', 'live slot content');
+  w('Slots/0/0001.ttf', 'live slot content');
+  w('slots/keep/Odd.xml', '<Ui/>');
+}
+
+const BUNDLE = {
+  [`${ADDON_NAME}.toc`]: '## Version: 2.0.0\ncore\\Core.lua\n',
+  'core/Core.lua': 'new core\n',
+  'transport/Uplink.lua': 'new uplink\n',
+  'ui/Window.lua': 'window\n',
+};
+
+test('pruneStaleAddonFiles() removes stale .lua/.xml and empty folders but never slots/, non-lua files, or the bundle', (t) => {
+  const root = tmp('faic-prune-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wowDir = path.join(root, '_forever_');
+  const p = wowPaths(wowDir);
+  seedStaleInstall(p);
+  writeAddonFiles(wowDir, BUNDLE);
+  const outside = path.join(root, 'outside.lua');
+  fs.writeFileSync(outside, 'not in addon folder');
+
+  const removed = pruneStaleAddonFiles(wowDir, BUNDLE);
+
+  const at = (...parts) => path.join(p.addonDir, ...parts);
+  assert.equal(fs.existsSync(at('Core.lua')), false, 'stale root Core.lua removed');
+  assert.equal(fs.existsSync(at('Uplink.lua')), false, 'stale root Uplink.lua removed');
+  assert.equal(fs.existsSync(at('ui', 'Old.xml')), false);
+  assert.equal(fs.existsSync(at('retired')), false, 'directories left empty are removed');
+  assert.equal(removed.length, 5);
+  assert.equal(fs.readFileSync(at('core', 'Core.lua'), 'utf8'), 'new core\n', 'bundled files survive');
+  assert.equal(fs.readFileSync(at('ui', 'Window.lua'), 'utf8'), 'window\n');
+  assert.equal(fs.existsSync(at(`${ADDON_NAME}.toc`)), true);
+  assert.equal(fs.readFileSync(at('NOTES.txt'), 'utf8'), 'not lua or xml', 'non-lua/xml file survives');
+  assert.equal(fs.readFileSync(at('assets', 'keep.tga'), 'utf8'), 'binary-ish');
+  assert.equal(fs.readFileSync(at('slots', 'stale.lua'), 'utf8'), 'live slot content', 'slots/ untouched');
+  assert.equal(fs.existsSync(at('slots', 'keep', 'Odd.xml')), true);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'not in addon folder', 'nothing outside the addon folder is touched');
+
+  assert.deepEqual(pruneStaleAddonFiles(wowDir, BUNDLE), [], 'a second run finds nothing to remove');
+});
+
+test('pruneStaleAddonFiles() never follows symlinks out of the addon folder', (t) => {
+  const root = tmp('faic-prune-link-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wowDir = path.join(root, '_forever_');
+  const p = wowPaths(wowDir);
+  const elsewhere = path.join(root, 'elsewhere');
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.writeFileSync(path.join(elsewhere, 'Victim.lua'), 'keep me');
+  fs.mkdirSync(p.addonDir, { recursive: true });
+  try {
+    fs.symlinkSync(elsewhere, path.join(p.addonDir, 'link'), 'junction');
+  } catch {
+    t.skip('cannot create a directory link on this machine');
+    return;
+  }
+
+  pruneStaleAddonFiles(wowDir, BUNDLE);
+
+  assert.equal(fs.readFileSync(path.join(elsewhere, 'Victim.lua'), 'utf8'), 'keep me');
+});
+
+test('install() and the ensureAddon() update branch prune stale root files left by older layouts', (t) => {
+  const root = tmp('faic-prune-install-');
+  const dataDir = tmp('faic-prune-state-');
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const wowDir = path.join(root, '_forever_');
+  const p = wowPaths(wowDir);
+  const stateFile = path.join(dataDir, 'state.json');
+  const cfg = { ...loadConfig(path.join(os.tmpdir(), 'no-config.json')), wowDir };
+  const opts = { wowDir, wowRunning: false, poolSize: 10, stateFile, log: () => {} };
+  seedStaleInstall(p);
+
+  install(cfg, { ...opts, files: BUNDLE });
+  assert.equal(fs.existsSync(path.join(p.addonDir, 'Core.lua')), false, 'install() prunes');
+  assert.equal(fs.existsSync(path.join(p.addonDir, 'core', 'Core.lua')), true);
+  assert.equal(fs.readFileSync(path.join(p.addonDir, 'slots', 'stale.lua'), 'utf8'), 'live slot content');
+
+  // A newer bundle updates in place and prunes what the previous layout left behind.
+  fs.writeFileSync(path.join(p.addonDir, 'Uplink.lua'), 'stale again');
+  const newer = { ...BUNDLE, [`${ADDON_NAME}.toc`]: '## Version: 2.0.1\n' };
+  assert.equal(ensureAddon(cfg, { ...opts, files: newer }), true);
+  assert.equal(fs.existsSync(path.join(p.addonDir, 'Uplink.lua')), false, 'ensureAddon() update prunes');
+  assert.equal(fs.existsSync(path.join(p.addonDir, 'transport', 'Uplink.lua')), true);
+
+  // A partial file map (no toc) is never treated as the full bundle.
+  fs.writeFileSync(path.join(p.addonDir, 'Core.lua'), 'must survive a partial install');
+  install(cfg, { ...opts, files: { 'ui/Window.lua': 'x\n' } });
+  assert.equal(fs.existsSync(path.join(p.addonDir, 'Core.lua')), true, 'partial maps do not prune');
 });
 
 test('bundle.js serializeEmbeddedAddonFiles() round-trips binary Buffers via base64 and strips slots/', () => {
