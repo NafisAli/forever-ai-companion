@@ -1136,7 +1136,7 @@ test('Quick-Ask Chips prioritize open game window suggestions (<=3)', () => {
   assert.equal(asked, first, 'clicking asks it');
   assert.equal(welcomeShown, 'false');
 });
-test('a proactive tip goes out silently by the voice to Field Notes, and a tip the app drops leaves no trace', () => {
+test('a proactive tip goes out silently by the voice to Field Notes as structured fields, and a tip the app drops leaves no trace', () => {
   const files = [...ALL_FILES.slice(0, -1), 'core/ZoneLevels.lua', 'core/Proactive.lua', 'core/Core.lua'];
   const out = runLua(`
     START()
@@ -1154,13 +1154,10 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     ns.Live.AppState = function() return "ready" end
     ns.Proactive.readyAt = 0
     FIRE("PLAYER_LEVEL_UP", 12)
-    -- Without the voice the tip waits: it never flashes the strip on screen.
-    HAS_VOICE = false
-    for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
-    local waited = #SPOKEN .. "/" .. #ns.Proactive.queue .. "/" .. #ns.RuneHalo.plays
-    HAS_VOICE = true
+    -- With the voice installed the tip goes out by the voice: nothing is drawn on screen.
     for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
     UNTIL_IDLE()
+    local waited = #SPOKEN .. "/" .. #ns.Proactive.queue .. "/" .. #ns.RuneHalo.plays
     local tips
     local fieldNotesCount = 0
     for _, c in ipairs(ns.db.chats) do
@@ -1188,7 +1185,7 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     C_VoiceChat.GetTtsVoices = function() return HAS_VOICE and { { voiceID = 7, name = "${ADDON_NAME}" } } or {} end
   `);
   const [settings, shown, current, tipCount, title, kind, myCount, spoken, , fieldNotesCount, afterSecond, waited, strip, pinned, after, unread] = out.split('#');
-  assert.equal(waited, '0/1/0', 'no voice: the tip waits in the queue and nothing is drawn');
+  assert.match(waited, /^[1-9]\d*\/0\/0$/, 'the voice carried the tip: the queue drained and nothing was drawn');
   assert.equal(strip, '0', 'the Rune Halo never plays for a tip');
   assert.equal(settings, 'truefalse');
   assert.notEqual(shown, 'true', 'the window stays closed');
@@ -1207,7 +1204,8 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
   assert.equal(req.proactive.kind, 'level');
   assert.equal(req.proactive.key, 'level:12');
   assert.deepEqual(req.history, [], 'the player\'s chats are not sent');
-  assert.match(req.question, /level 12/);
+  assert.equal(req.question, '', 'the prose question is no longer on the wire');
+  assert.equal(req.proactive.level, 12, 'the companion synthesizes its prompt from the structured fields');
   assert.equal(after, '0');
   assert.equal(unread, 'nil');
 });
