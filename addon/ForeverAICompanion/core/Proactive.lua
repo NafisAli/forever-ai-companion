@@ -1,25 +1,37 @@
--- Proactive tips: the assistant speaks up on its own at key moments (an even
--- level, a new zone, a dungeon, a profession milestone, unspent talent points)
--- with a short, actionable tip.
+-- Proactive tips (Field Notes): the assistant speaks up on its own at key
+-- moments (an even level, a new zone, a dungeon, a profession milestone,
+-- unspent talent points) with a short, actionable tip.
 --
 -- The switches live in the game (Esc → Options → AddOns → Forever AI
--- Companion) and are saved in ns.db.proactive. Nothing is sent while they
--- say "off". The game detects the moment, builds a question and sends it
--- like any other one (Core:Ask with silent = true): each tip starts its own
--- chat and shows as a notification card.
+-- Companion) and are saved in ns.db.proactive: Field Notes are opt-in (off
+-- until the player turns them on). The game detects the moment and sends it
+-- like any other turn (Core:Ask with silent = true, an empty question and the
+-- structured moment in extra.proactive: the app words the question): the tip
+-- lands in the character's Field Notes chat as a notification card. It goes
+-- out over whichever uplink is configured (Voice, or a background Rune Halo
+-- cast), see Core.
 --
 -- Safety rules, so a tip never gets in the way:
---   * each moment is asked once per character (the `seen` keys below);
---   * nothing in combat, dead, on a flight path or on a loading screen: the
---     tip waits in a short queue and goes out when things are quiet;
+--   * each moment is asked once per character (the `seen` keys below, kept
+--     only once the app acked the tip: a lost tip is retried once);
+--   * nothing in combat, dead, on a flight path, on a loading screen, with
+--     the UI hidden (Alt+Z), in a cinematic, AFK or while the uplink runes
+--     are being moved: the tip waits in a short queue and goes out when
+--     things are quiet, and a cast under way is aborted and requeued;
+--   * a tip that went stale (talent points spent, left the zone or the
+--     dungeon) is dropped right before it would be sent;
 --   * a cooldown between tips (set in the options), level-ups first;
 --   * never while the player's own question is pending, and only while the
---     app is open and ready (a tip that waited too long is dropped).
+--     app is open and ready (a tip that waited too long is dropped);
+--   * a session pause (not saved): /ai proactive pause, the Field Notes
+--     header or the Tinker... menu. Ambient Sync respects it too.
 local _, ns = ...
 local L = ns.L
 
 local Proactive = {}
 ns.Proactive = Proactive
+Proactive.inflight = {}   -- request id -> { item, at, prevSent }: tips on their way
+Proactive.paused = false  -- the session pause (never saved)
 
 local TICK = 2          -- seconds between checks of the queue
 local SETTLE = 3        -- seconds after a loading screen before anything is sent
@@ -28,6 +40,9 @@ local MAX_QUEUE = 3
 local EXPIRE = 600      -- a tip that waited this long (seconds) is no longer relevant
 local DEFAULT_COOLDOWN_MIN = 3
 local DEFAULT_MAX_LEVEL = 60
+local RETRY_DELAY = 15    -- seconds before the one retry of a tip that failed
+local SKIP_DELAY = 5      -- seconds before a tip the app skipped (cache resync) goes again
+local INFLIGHT_MAX = 240  -- a tip with no result at all for this long counts as failed
 
 local KINDS = { "level", "zone", "dungeon", "profession", "talents" }
 -- Lower goes first.
@@ -84,9 +99,12 @@ end
 
 -- Settings ---------------------------------------------------------------------
 
--- Fills ns.db.proactive in place (the options panel holds that table).
+-- Fills ns.db.proactive in place (the options panel holds that table). Field
+-- Notes are opt-in: without saved settings they are off. Ambient Sync keeps
+-- its own switch (see AmbientSync.lua), prepared here too.
 function Proactive:EnsureSettings()
   if not ns.db then return nil end
+  if ns.AmbientSync and ns.AmbientSync.EnsureSettings then ns.AmbientSync:EnsureSettings() end
   local current = ns.db.proactive
   local clean = self.Sanitize(type(current) == "table" and current or { enabled = false })
   -- 1.13.0 kept `/ai proactive off` apart from the options' master switch, so
@@ -135,18 +153,35 @@ function Proactive:Store()
   return data.proactive
 end
 
+-- The session pause: tips (and Ambient Sync) hold until it is lifted or the
+-- game is closed. Never saved.
+function Proactive:Paused()
+  return self.paused == true
+end
+
+function Proactive:SetPaused(on)
+  on = on and true or false
+  if on == self.paused then return end
+  self.paused = on
+  -- A cast under way would still draw on screen: stop it (the tip goes back to the queue).
+  if on then self:AbortCast("paused") end
+  if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, ns.UI) end
+end
+
+-- Whether a moment is waiting in the queue or already on its way.
 function Proactive:Queued(key)
   for _, item in ipairs(self.queue or {}) do
     if item.key == key then return true end
   end
+  for _, flight in pairs(self.inflight) do
+    if flight.item.key == key then return true end
+  end
   return false
 end
 
-function Proactive:Enqueue(kind, key, question, milestone)
-  if not self:Enabled(kind) or self:Store().seen[key] or self:Queued(key) then return false end
+-- Too many: the oldest tip that is not a level-up goes first.
+function Proactive:Trim()
   local queue = self.queue
-  queue[#queue + 1] = { kind = kind, key = key, question = question, milestone = milestone, at = GetTime() }
-  -- Too many: the oldest tip that is not a level-up goes first.
   while #queue > MAX_QUEUE do
     local victim = 1
     for i, item in ipairs(queue) do
@@ -154,6 +189,17 @@ function Proactive:Enqueue(kind, key, question, milestone)
     end
     table.remove(queue, victim)
   end
+end
+
+-- `fields` are the moment's own fields of the wire request (extra.proactive,
+-- besides kind, key and the player's level), `milestone` the Field Notes header
+-- (built here, in the player's language) and `flags` stay in the game.
+function Proactive:Enqueue(kind, key, fields, milestone, flags)
+  if not self:Enabled(kind) or self:Store().seen[key] or self:Queued(key) then return false end
+  local item = { kind = kind, key = key, fields = fields or {}, milestone = milestone, at = GetTime() }
+  for k, v in pairs(flags or {}) do item[k] = v end
+  self.queue[#self.queue + 1] = item
+  self:Trim()
   return true
 end
 
@@ -172,12 +218,15 @@ local function zoneName()
   return name ~= "" and name or nil
 end
 
+local function instanceName()
+  return (GetInstanceInfo and (GetInstanceInfo())) or zoneName()
+end
+
 function Proactive:OnLevelUp(level)
   level = tonumber(level) or playerLevel()
   local s = ns.db.proactive
   if not self:Enabled("level") or not self.LevelDue(level, s.levelEvery, maxLevel()) then return end
-  self:Enqueue("level", "level:" .. level, string.format(L.PROACTIVE_Q_LEVEL, level),
-    string.format(L.MILESTONE_LEVEL, level))
+  self:Enqueue("level", "level:" .. level, { level = level }, string.format(L.MILESTONE_LEVEL, level))
 end
 
 -- A new zone that suits the character's level, once they stay in it.
@@ -192,8 +241,7 @@ function Proactive:CheckZone()
   C_Timer.After(ZONE_STAY, function()
     Proactive.verifying[key] = nil
     if zoneName() == name and not (UnitOnTaxi and UnitOnTaxi("player")) then
-      Proactive:Enqueue("zone", key, string.format(L.PROACTIVE_Q_ZONE, name, playerLevel()),
-        string.format(L.MILESTONE_ZONE, name))
+      Proactive:Enqueue("zone", key, { zone = name }, string.format(L.MILESTONE_ZONE, name))
     end
   end)
 end
@@ -202,10 +250,9 @@ function Proactive:CheckInstance()
   local inInstance, kind = false, nil
   if IsInInstance then inInstance, kind = IsInInstance() end
   if not inInstance or (kind ~= "party" and kind ~= "raid") or not self:Enabled("dungeon") then return end
-  local name = (GetInstanceInfo and (GetInstanceInfo())) or zoneName()
+  local name = instanceName()
   if not name or name == "" then return end
-  self:Enqueue("dungeon", "dungeon:" .. name, string.format(L.PROACTIVE_Q_DUNGEON, name, playerLevel()),
-    string.format(L.MILESTONE_DUNGEON, name))
+  self:Enqueue("dungeon", "dungeon:" .. name, { instance = name }, string.format(L.MILESTONE_DUNGEON, name))
 end
 
 local function unspentPoints()
@@ -230,7 +277,8 @@ function Proactive:OnPointsChanged(change)
     local store = Proactive:Store()
     if points > 0 and (not store.talentsAsked or points >= PILE_UP) then
       local milestone = points == 1 and L.MILESTONE_TALENTS_ONE or string.format(L.MILESTONE_TALENTS_MANY, points)
-      if Proactive:Enqueue("talents", "talents:" .. level, string.format(L.PROACTIVE_Q_TALENTS, points, level), milestone) then
+      local first = not store.talentsAsked
+      if Proactive:Enqueue("talents", "talents:" .. level, { points = points }, milestone, { firstPoint = first }) then
         store.talentsAsked = true
       end
     end
@@ -277,16 +325,19 @@ function Proactive:ScanSkills()
       for _, m in ipairs(MILESTONES) do
         local key = "profession:" .. name .. ":" .. m
         if top and m <= top and not store.seen[key] then
-          -- Skills are read again on every skill-up, so a milestone is noted
-          -- as soon as it is queued: a tip that expires is not asked later.
-          if first or m < top or self:Enqueue("profession", key, string.format(L.PROACTIVE_Q_PROFESSION, name, rank), string.format(L.MILESTONE_PROFESSION, name, rank)) then
-            store.seen[key] = true
+          if first or m < top then
+            store.seen[key] = true -- already behind us: noted, never a tip
+          else
+            -- Skills are read again on every skill-up: a moment that is queued
+            -- or on its way is not queued twice, and one the app did not take
+            -- is asked again. It is marked as seen once the app acked it.
+            self:Enqueue("profession", key, { skill = name, rank = rank }, string.format(L.MILESTONE_PROFESSION, name, rank))
           end
         end
       end
     else
       local key = "profession:" .. name .. ":new"
-      if self:Enqueue("profession", key, string.format(L.PROACTIVE_Q_PROFESSION_NEW, name), string.format(L.MILESTONE_PROFESSION_NEW, name)) then store.seen[key] = true end
+      self:Enqueue("profession", key, { skill = name, rank = rank, isNew = true }, string.format(L.MILESTONE_PROFESSION_NEW, name))
     end
     store.known[name] = true
   end
@@ -294,18 +345,35 @@ end
 
 -- Sending -------------------------------------------------------------------------
 
--- Nothing is sent in combat, while dead, flying, loading or typing a question.
-function Proactive:Quiet()
+-- Nothing may be drawn on screen now: combat, a loading screen, the UI hidden
+-- (Alt+Z), a cinematic or movie, AFK, or the uplink runes being moved. A tip
+-- or sync that is being cast gives up (and is requeued) when this turns false.
+function Proactive:VisualQuiet()
   if self.loading or GetTime() < (self.readyAt or 0) then return false end
   if InCombatLockdown and InCombatLockdown() then return false end
   if UnitAffectingCombat and UnitAffectingCombat("player") then return false end
+  if UIParent and not UIParent:IsShown() then return false end
+  if InCinematic and InCinematic() then return false end
+  if MovieFrame and MovieFrame:IsShown() then return false end
+  if UnitIsAFK and UnitIsAFK("player") then return false end
+  if ns.RuneHalo and ns.RuneHalo:IsMoveMode() then return false end
+  return true
+end
+
+-- A tip or a sync may start now: nothing forbids drawing, the player is alive
+-- and on the ground, and no cast or question of their own is under way.
+function Proactive:Quiet()
+  if not self:VisualQuiet() then return false end
   if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
   if UnitOnTaxi and UnitOnTaxi("player") then return false end
-  if ns.Core.working or ns.Uplink.busy or ns.Core:HasPending() then return false end
-  -- Tips only go by the invisible voice: the strip would flash on screen
-  -- while the player is playing (they wait in the queue until it is back).
-  if not (ns.Voice and ns.Voice:Available()) then return false end
+  if ns.Core.working or ns.Uplink.busy or ns.Uplink.preparing or ns.Core:HasPending() then return false end
   return ns.Personas:Chosen() and true or false
+end
+
+-- Gives up the background cast under way (a tip or a sync): Core reports it as
+-- aborted and it goes back to its queue.
+function Proactive:AbortCast(reason)
+  if ns.Uplink and ns.Uplink.AbortBackground then ns.Uplink:AbortBackground(reason) end
 end
 
 -- Whether the app is open and ready, via one on-demand 2-poll drain (since
@@ -336,14 +404,77 @@ function Proactive:AppReady()
   return nil
 end
 
+-- Whether a queued tip no longer fits the moment (checked right before it is sent).
+function Proactive:Stale(item)
+  if item.kind == "talents" then
+    local points = unspentPoints()
+    return not (points > 0 and (item.firstPoint or points >= PILE_UP))
+  elseif item.kind == "zone" then
+    return zoneName() ~= item.fields.zone
+  elseif item.kind == "dungeon" then
+    return not (IsInInstance and IsInInstance()) or instanceName() ~= item.fields.instance
+  end
+  return false
+end
+
+-- The request's `proactive` table (see the Context Sync contract): the kind,
+-- the key, the player's level and the moment's own fields, up to date.
+local function wire(item)
+  local p = { kind = item.kind, key = item.key, level = playerLevel() }
+  for k, v in pairs(item.fields) do p[k] = v end
+  if item.kind == "talents" then p.points = unspentPoints() end
+  return p
+end
+
+-- Puts a tip that did not get through back in the queue, with its first
+-- enqueue time (so it still expires on time).
+function Proactive:Requeue(item, delay)
+  if not self:Enabled(item.kind) or self:Store().seen[item.key] then return end
+  item.notBefore = delay and GetTime() + delay or nil
+  self.queue[#self.queue + 1] = item
+  self:Trim()
+end
+
+-- What happened to a tip Core sent (see Core): "acked", "failed", "skipped" or
+-- "aborted". Called at most once per request.
+function Proactive:OnTipResult(id, key, result)
+  local flight = self.inflight[id]
+  if not flight then return end
+  self.inflight[id] = nil
+  local item = flight.item
+  if result == "acked" then
+    self:Store().seen[item.key] = true -- the app has it: never asked again
+    return
+  end
+  -- Nothing was delivered: the cooldown does not start.
+  self.lastSent = flight.prevSent
+  if result == "failed" then
+    item.failures = (item.failures or 0) + 1
+    if item.failures > 1 then
+      self:Store().seen[item.key] = true -- tried twice: given up, quietly, and not looped on
+    else
+      self:Requeue(item, RETRY_DELAY)
+    end
+  elseif result == "skipped" then
+    self:Requeue(item, SKIP_DELAY)
+  else
+    self:Requeue(item) -- aborted: it was never taken
+  end
+end
+
 function Proactive:Tick()
   local queue = self.queue
   local now = GetTime()
   for i = #queue, 1, -1 do
     if now - queue[i].at > EXPIRE or not self:Enabled(queue[i].kind) then table.remove(queue, i) end
   end
+  -- A tip the app never answered counts as failed (so it cannot block the rest).
+  for id, flight in pairs(self.inflight) do
+    if now - flight.at > INFLIGHT_MAX then self:OnTipResult(id, flight.item.key, "failed") end
+  end
   local cooldown = (ns.db.proactive and ns.db.proactive.cooldownMin or DEFAULT_COOLDOWN_MIN) * 60
-  if #queue == 0 or (self.lastSent and now - self.lastSent < cooldown) or not self:Quiet() then
+  if #queue == 0 or self.paused or next(self.inflight)
+    or (self.lastSent and now - self.lastSent < cooldown) or not self:Quiet() then
     self.appProbed = nil
     return
   end
@@ -352,7 +483,7 @@ function Proactive:Tick()
   local inInstance = IsInInstance and IsInInstance()
   local best
   for _, item in ipairs(queue) do
-    if (item.kind == "dungeon" or not inInstance)
+    if (item.kind == "dungeon" or not inInstance) and (item.notBefore or 0) <= now
       and (not best or PRIORITY[item.kind] < PRIORITY[best.kind]) then
       best = item
     end
@@ -365,12 +496,20 @@ function Proactive:Tick()
     return
   end
   if not ready then return end
-  local id = ns.Core:Ask(best.question, { proactive = { kind = best.kind, key = best.key } }, nil, nil, { silent = true, milestone = best.milestone })
+  -- Right before it goes: a moment that has passed is dropped (not marked as seen).
+  if self:Stale(best) then
+    for i, item in ipairs(queue) do
+      if item == best then table.remove(queue, i) break end
+    end
+    self.appProbed = nil
+    return
+  end
+  local id = ns.Core:Ask("", { proactive = wire(best) }, nil, nil, { silent = true, milestone = best.milestone })
   if not id then return end
   for i, item in ipairs(queue) do
     if item == best then table.remove(queue, i) break end
   end
-  self:Store().seen[best.key] = true
+  self.inflight[id] = { item = best, at = now, prevSent = self.lastSent }
   self.lastSent = now
   self.appProbed = nil
 end
@@ -379,12 +518,17 @@ end
 
 local EVENTS = {
   "PLAYER_LEAVING_WORLD", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_LEVEL_UP",
-  "SKILL_LINES_CHANGED", "CHARACTER_POINTS_CHANGED",
+  "SKILL_LINES_CHANGED", "CHARACTER_POINTS_CHANGED", "PLAYER_REGEN_DISABLED",
 }
 
 function Proactive:OnEvent(event, arg1)
+  if event == "PLAYER_REGEN_DISABLED" then
+    self:AbortCast("combat")
+    return
+  end
   if event == "PLAYER_LEAVING_WORLD" then
     self.loading = true
+    self:AbortCast("loading")
     return
   end
   if event == "PLAYER_ENTERING_WORLD" then
@@ -418,6 +562,7 @@ function Proactive:ScanSkillsSoon()
 end
 
 function Proactive:Init()
+  if ns.AmbientSync and ns.AmbientSync.Init then pcall(ns.AmbientSync.Init, ns.AmbientSync) end
   if self.frame then return end
   self.queue, self.verifying = {}, {}
   self.readyAt = GetTime() + SETTLE
@@ -428,11 +573,30 @@ function Proactive:Init()
   end)
   C_Timer.NewTicker(TICK, function() pcall(Proactive.Tick, Proactive) end)
   self:EnsureSettings()
+  -- A background burst gives up instead of replaying while nothing may be drawn.
+  if ns.Uplink and ns.Uplink.SetQuietCheck then
+    ns.Uplink:SetQuietCheck(function() return not Proactive:VisualQuiet() end)
+  end
+  -- Alt+Z and the uplink runes being moved cut a cast short too.
+  if UIParent and UIParent.HookScript then
+    UIParent:HookScript("OnHide", function() Proactive:AbortCast("hidden") end)
+  end
+  if ns.RuneHalo and ns.RuneHalo.OnMoveModeChanged then
+    ns.RuneHalo:OnMoveModeChanged(function(on)
+      if on then Proactive:AbortCast("movemode") end
+    end)
+  end
 end
 
--- /ai proactive [on|off] (or /ia): what is going on, or the master switch of
--- the options page (the same one, so either can undo the other).
+-- /ai proactive [on|off|pause|resume] (or /ia): what is going on, the master
+-- switch of the options page (the same one, so either can undo the other) or
+-- the session pause.
 function Proactive:Command(arg)
+  arg = type(arg) == "string" and arg:lower():match("^%s*(%S*)") or ""
+  if arg == "pause" or arg == "resume" then
+    self:SetPaused(arg == "pause")
+    return arg == "pause" and L.PROACTIVE_NOW_PAUSED or L.PROACTIVE_NOW_RESUMED
+  end
   if arg == "off" or arg == "on" then
     local s = self:EnsureSettings()
     s.enabled = arg == "on"
@@ -450,5 +614,6 @@ function Proactive:Command(arg)
     end
     text = text .. " " .. string.format(L.PROACTIVE_STATUS_KINDS, #on > 0 and table.concat(on, ", ") or "-")
   end
+  if self.paused then text = text .. " " .. L.PROACTIVE_PAUSED end
   return text
 end
