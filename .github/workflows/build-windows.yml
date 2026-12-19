@@ -1,4 +1,4 @@
-# Builds ForeverAICompanion.exe on a Windows machine, after running every test
+# Builds ForeverAICompanionNext.exe on a Windows machine, after running every test
 # there (the Windows-only ones included), runs the built exe like a player
 # would (scripts/smoke-windows.mjs), and attaches it to a release.
 #
@@ -45,7 +45,7 @@ jobs:
       # end, update, uninstall (scripts/smoke-windows.mjs). A failing exe is
       # never attached to the release.
       - name: Smoke test of the exe
-        run: node scripts/smoke-windows.mjs dist/ForeverAICompanion.exe smoke-out
+        run: node scripts/smoke-windows.mjs dist/ForeverAICompanionNext.exe smoke-out
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -56,8 +56,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ForeverAICompanion.exe
-          path: companion/dist/ForeverAICompanion.exe
+          name: ForeverAICompanionNext.exe
+          path: companion/dist/ForeverAICompanionNext.exe
           if-no-files-found: error
 
       - name: Attach to the release
@@ -66,4 +66,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
-        run: gh release upload "$RELEASE" dist/ForeverAICompanion.exe --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$RELEASE" dist/ForeverAICompanionNext.exe --clobber --repo "$GITHUB_REPOSITORY"
