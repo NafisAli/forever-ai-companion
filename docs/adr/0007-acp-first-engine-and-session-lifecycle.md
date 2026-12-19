@@ -18,6 +18,14 @@ On `next`, both **Antigravity** (`agy acp`, primary) and **Claude Subscription**
 - **Defense-in-depth tool lockdown & safe fallback:** Both ACP providers enforce fail-closed `session/request_permission` gating (public web lookup plus an explicit companion WoW MCP allowlist only), while Claude ACP additionally strips coding tools and `~/.claude` settings and falls back cleanly to `claude.exe -p` if an adapter version cannot enforce lockdown.
 - **First-run Antigravity sign-in in the isolated profile:** Upgrading players sign into Google once inside the companion's automated OAuth flow for `%APPDATA%\ForeverAICompanionNext\agy-profile` (or opt into `useDefaultProfile: true`), and mid-turn Stop requires explicit cancellation before sending another message in the same **Chat**.
 
+## Amendment (#51, 20 Dec 2026): The Turn Tool Policy Is Checked Where the MCP Call Lands
+
+The #45 playtest showed that the "Defense-in-depth tool lockdown" consequence above was only half true. `claude-agent-acp` v2 calls the companion's WoW MCP tools over ACP `mcp/message` without ever sending `session/request_permission`, so on Claude the MCP allowlist was never consulted. Antigravity does send the permission request, so the gating held there.
+
+**Decision:** every provider has the **Turn Tool Policy** (public web lookup plus the companion's WoW MCP tools, narrowed on **Field Notes** turns) checked at the WoW MCP server's `tools/call` dispatch, whichever transport the call arrives by: `mcp/message` for Claude, HTTP `/mcp` for Antigravity. Antigravity is also still checked at `session/request_permission`. Both places use one decision function. The server sees each call by its canonical name (`mcp__forever_ai_companion_wow__<tool>`), with no arguments. A turn context without a policy is refused, and so is a `tools/call` outside a turn: on `mcp/message` that now gets the same `-32000` "No active turn" error the HTTP path already gave. Refusals are written to `acp-permission-denials.log` with the transport they came through.
+
+Claude's lockdown (only the companion's MCP server, no coding tools, no `~/.claude` settings) remains the outer boundary. The policy check is the second line of defense this ADR promised. Filtering `tools/list` per turn was rejected: Claude lists tools once per session, and one session spans Field Notes tips and manual follow-ups.
+
 ## Research
 
 - [`t3code` ACP architecture](../research/t3code-acp-architecture.md) ([#17](https://github.com/NafisAli/forever-ai-companion/issues/17), 11 Dec 2026 snapshot): the ACP v1/v2 and Antigravity-vs-Claude quirk matrix, prompt-cache analysis, and `claude-agent-acp` packaging findings behind this decision.

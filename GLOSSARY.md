@@ -80,6 +80,10 @@ _Avoid_: Thread, conversation, session
 A persistent agent-side conversation bound 1:1 to a (**Chat**, provider) pair, resumed across companion restarts and process recycles and quarantined if corrupted.
 _Avoid_: Native thread, agent thread, session key
 
+**Turn Tool Policy**:
+The set of tools one **ACP Session** turn may call: public web lookup and the companion's WoW MCP tools, narrowed on **Field Notes** turns (no web, no **Companion Memory** writes). Every provider has it checked where a tool call lands at the WoW MCP server; providers that send `session/request_permission` have it checked there too.
+_Avoid_: Allowlist, tool lockdown, permission policy
+
 **Context Delta**:
 The compact set of character-state changes sent on a follow-up turn inside an **ACP Session** relative to the last committed turn, omitting unchanged sections.
 _Avoid_: State diff, incremental payload, context patch
