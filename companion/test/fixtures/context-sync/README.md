@@ -132,7 +132,7 @@ Ambient Sync pauses while `Live:BudgetTier() == "final-only"` or `Live:AppState(
 - **One session per chat:** Field Notes keep one persistent ACP Session per `(fieldNotesChatId, provider)`. The chat id is the Field Notes chat's `req.chat.id`.
 - **Automated proactive turns** (`req.proactive` present) run in that session with:
   - **No streaming** (ADR-0009): only the final REPLY. No `progress` beyond what ADR-0009 allows for automated turns.
-  - **Read-only Companion Memory** (ADR-0011): memory write tools are unavailable.
+  - **Read-only Companion Memory** (ADR-0011): memory write calls are refused, by the per-turn permission and by `tools/call`. `tools/list` still names them: clients list once per session and keep that list, and a Field Notes session starts on a tip, so a tip-only list would hide the write tools from every manual follow-up (#46, M2-29).
   - **No web search** (ADR-0013).
 - **Manual follow-ups** typed into the Field Notes chat (no `proactive`) are normal turns in the **same** session: streaming, Memory writes and web search behave as in any other chat.
 - **The session survives a switch between automated and manual turns.** Switching between an automated tip and a manual follow-up must not recreate the session. Today the anchored system prefix and the session's web-search setting are derived from `req.proactive`, so either one can recreate the session at the switch. Keep the prefix and session parameters identical for both kinds of turn in a Field Notes chat. Enforce the automated-turn guardrails **per turn** instead: the proactive instructions go in the turn's own prompt, web search and memory writes are refused by the per-turn tool permission, and streaming is suppressed per turn.

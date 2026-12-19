@@ -272,14 +272,19 @@ test('WowMcpServer exposes 9 tools, enforces schema & charKey binding, locks wri
     onToolActivity: (ev) => activities.push(ev),
   });
 
-  // Normal turn lists all 9 tools; proactive Field Notes turn lists 7 read-only tools.
+  // Every turn lists all 9 tools, a tip too: MCP clients (claude-agent-acp) list
+  // once per session and keep it, and a Field Notes session starts on a tip, so a
+  // tip-only list hid save_memory from every manual follow-up there (#46, M2-29).
+  // A tip is refused memory writes at the call instead (below and tools/call).
   assert.deepEqual((await mcp.dispatchMcpMethod('tools/list', {}, { proactive: false })).tools.map((x) => x.name), WOW_MCP_TOOL_NAMES);
   assert.equal(WOW_MCP_TOOL_NAMES.length, 9);
   const proactiveList = (await mcp.dispatchMcpMethod('tools/list', {}, { proactive: true })).tools.map((x) => x.name);
-  assert.equal(proactiveList.length, 7);
-  assert.equal(proactiveList.includes('get_memories'), true);
-  assert.equal(proactiveList.includes('save_memory'), false);
-  assert.equal(proactiveList.includes('forget_memory'), false);
+  assert.deepEqual(proactiveList, WOW_MCP_TOOL_NAMES);
+  const tipSave = await mcp.dispatchMcpMethod('tools/call', {
+    name: 'save_memory',
+    arguments: { scope: 'character', category: 'goal', text: 'Saving for a mount' },
+  }, { proactive: true, charKey: 'Sharp-Forever' });
+  assert.equal(tipSave.isError, true, 'a tip still cannot write memory');
 
   const sharpCtx = { charKey: 'Sharp-Forever', context: { character: { name: 'Sharp' } }, sessionId: 's-mem' };
 
@@ -734,7 +739,8 @@ test('AcpEngine & runHybridAcpTurn inject Turn-1 outside _meta, gate on lastMemo
   const ep3 = JSON.parse(fs.readFileSync(logFile, 'utf8')).filter((c) => c.cmd === 'prompt').at(-1);
   assert.match(ep3.text, /no saved notes remain/);
 
-  // Proactive Field Notes turn: permission gate + tools/list + tools/call all reject save_memory while allowing get_memories!
+  // Proactive Field Notes turn: the permission gate and tools/call reject save_memory while allowing get_memories;
+  // tools/list stays complete, because the session that a tip opens serves the manual follow-ups too.
   fs.writeFileSync(modeFile, JSON.stringify({ tryProactiveSave: true }));
   const proAns = await runHybridAcpTurn(turnOpts({
     id: 't-pro-1',
@@ -747,8 +753,8 @@ test('AcpEngine & runHybridAcpTurn inject Turn-1 outside _meta, gate on lastMemo
   const proCheck = JSON.parse(proAns.text);
   assert.equal(proCheck.perm, 'reject-once', 'ACP permission layer blocks save_memory on Field Notes');
   assert.equal(proCheck.tools.includes('get_memories'), true);
-  assert.equal(proCheck.tools.includes('save_memory'), false);
-  assert.equal(proCheck.tools.includes('forget_memory'), false);
+  assert.equal(proCheck.tools.includes('save_memory'), true);
+  assert.equal(proCheck.tools.includes('forget_memory'), true);
   assert.equal(proCheck.readOk, true);
   assert.equal(proCheck.saveErr, true);
 });

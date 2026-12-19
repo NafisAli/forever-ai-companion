@@ -198,7 +198,9 @@ test('tip → manual → tip in one Field Notes chat reuses ONE ACP session, wit
     assert.equal(tip.probes.webFetch, 'reject-once');
     assert.equal(tip.probes.saveMemoryPerm, 'reject-once');
     assert.equal(tip.probes.readMemoryPerm, 'allow-once');
-    assert.equal(tip.probes.toolsHaveSave, false);
+    // The list stays complete (a real client lists once, on the tip that opens the
+    // session, and keeps it for the follow-ups); the call itself is refused.
+    assert.equal(tip.probes.toolsHaveSave, true);
     assert.equal(tip.probes.saveBlocked, true);
     assert.equal(tip.sent.length, 0, 'ADR-0009: nothing streamed for a tip');
   }

@@ -756,7 +756,10 @@ export function createWowMcpServer({
       return {};
     }
     if (method === 'tools/list') {
-      return { tools: listTools({ readOnly: Boolean(turnCtx?.proactive) }) };
+      // Always the full list, tips included: clients list once per session and
+      // keep it, and a Field Notes session starts on a tip. A tip's memory writes
+      // are refused at the call (below) and by the permission layer instead.
+      return { tools: listTools() };
     }
     if (method === 'tools/call') {
       const requestedName = String(params?.name || '').trim();
