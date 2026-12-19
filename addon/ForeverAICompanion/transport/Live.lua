@@ -438,7 +438,9 @@ function Live:DispatchFrame(frame)
         self:SetAppState("ready", nil)
       end
       if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
-    elseif kind == "resync" then
+    elseif kind == "resync" or kind == "resync_retry" then
+      -- With an id it answers one request: no retransmit round is owed for it any more.
+      if payload.id ~= nil then self:NoteTerminal(payload) end
       if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
     end
     -- Unknown Control Frame kinds are safely ignored while keeping lastFrameTs & nextSlot updated.

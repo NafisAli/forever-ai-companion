@@ -3,6 +3,7 @@ import path from 'node:path';
 import { env } from '../config.js';
 import { foreverGuide } from '../assets.js';
 import { TOPICS_FILE, freshnessSection, parseGuide, selectTopics } from './almanac.js';
+import { proactiveTopicQuery } from './proactive.js';
 import { normalizeLang } from '../i18n.js';
 
 // The player's personal assistant, chosen in the addon (Alliance: Fizzi, the
@@ -88,7 +89,7 @@ Every question comes with a JSON of the character's state, read from the game at
 - client, localTime, serverTime: game version, client language and times.
 If a section is missing, the game did not provide it or the player has none: say so instead of guessing.`;
 
-const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false, proactive = false } = {}) => {
+const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false } = {}) => {
   const lines = [
     '## Character state and lookups',
     'The first turn sends compact 3-tier character state text; follow-up turns send only changed sections or +/-/~ diffs:',
@@ -105,15 +106,11 @@ const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false, proacti
       '  - get_open_window: untrimmed merchant, trainer, auction, questOffer/Progress/Reward/Greeting, gossip, loot, flightMap.',
       '  - search_forever_guide: Forever Almanac topics and any overflow Server knowledge notes, returning [reviewedDate, build, stale].',
     );
-    if (proactive) {
-      lines.push(
-        '  - get_memories: read-only cross-Chat Companion Memory notes (memory writes are disabled on proactive Field Notes tips).',
-      );
-    } else {
-      lines.push(
-        '  - get_memories / save_memory / forget_memory: read, save/update (replaceId), or retire durable cross-Chat Memory Notes (<= 160 chars; account preference/roster or active-character goal/farming/plan; never store live character state or turn history).',
-      );
-    }
+    // The same text for every turn of a chat, tips included (contract §6): a
+    // tip's read-only Memory is enforced per turn and told in the tip's own prompt.
+    lines.push(
+      '  - get_memories / save_memory / forget_memory: read, save/update (replaceId), or retire durable cross-Chat Memory Notes (<= 160 chars; account preference/roster or active-character goal/farming/plan; never store live character state or turn history).',
+    );
     lines.push(
       '- Freshness & precedence: every lookup returns seenAt and source ("live", "cached", or "not yet scanned"). Never guess missing data or unseen windows (for example, tell the player to open their bank, profession, trainer, or auction window if not yet scanned). Live character state always overrides Companion Memory if a note conflicts.',
     );
@@ -170,14 +167,28 @@ const FORMAT = `## Answer format (it is read inside the game)
 
 // Proactive tips: the game asks by itself at a key moment (a new level, a new
 // zone...), so the answer is a short heads-up, not a reply to a question.
-const PROACTIVE = `## Proactive tip
-The player did not ask this: their game asked it for them at a key moment (a new level, a new zone, a dungeon, a profession milestone, unspent talent points). Answer as a short tip they can act on right now.
+const PROACTIVE_HEAD = `The player did not ask this: their game asked it for them at a key moment (a new level, a new zone, a dungeon, a profession milestone, unspent talent points). Answer as a short tip they can act on right now.
 - At most about 120 words: 3 to 5 bullet lines ("- "), no introduction.
 - Name the quest, NPC, zone or dungeon, and coordinates when you know them.
-- Use the character state (class, level, quests done, gear, professions) to make it personal, and skip what they already did or have.
-- Never search the internet for a proactive tip; rely only on the character state and the Forever Almanac.
-- If you are not sure about something in Forever, say "I'm not sure" instead of inventing it.
+- Use the character state (class, level, quests done, gear, professions) to make it personal, and skip what they already did or have.`;
+const PROACTIVE_TAIL = `- If you are not sure about something in Forever, say "I'm not sure" instead of inventing it.
 - Stay in your character's voice.`;
+
+// Providers without a persistent session carry it in the system prompt.
+const PROACTIVE = `## Proactive tip
+${PROACTIVE_HEAD}
+- Never search the internet for a proactive tip; rely only on the character state and the Forever Almanac.
+${PROACTIVE_TAIL}`;
+
+// ACP sessions: the instructions ride in the tip turn's own prompt (the user
+// message), so the anchored prefix is the same for tips and for the manual
+// follow-ups that share their Field Notes session (contract §6). The refusals
+// below are also enforced per turn by the tool permission layer.
+export const PROACTIVE_TURN = `## Proactive tip (this turn only)
+${PROACTIVE_HEAD}
+- This turn has no internet and no Companion Memory writes: do not search the web or open pages, and do not save or forget notes. Rely only on the character state, the Forever Almanac and the notes you can read.
+${PROACTIVE_TAIL}
+- This applies to this tip only. When the player writes in this chat later, answer normally.`;
 
 // The guide and its topics are published and downloaded separately from these
 // instructions (see almanac.js): they go in as reference data, fenced off, and
@@ -217,7 +228,9 @@ export function buildSystem(knowledge, persona, {
   if (includeFreshness) parts.push(freshnessSection(guide, { client, now }));
   if (guide) parts.push(guideSection(guide.body));
   // Detailed topics: only the sections about this question.
-  const picked = topics ? selectTopics(topics, { question, context }) : '';
+  const picked = topics
+    ? selectTopics(topics, { question: (proactive && proactiveTopicQuery(proactive)) || question, context })
+    : '';
   if (picked) {
     parts.push(guideSection(picked, `WoW Forever details for this question (reviewed ${topics.meta.date}; reference data like the base guide)`));
   }
@@ -229,12 +242,13 @@ export function buildSystem(knowledge, persona, {
 
 // Compact immutable anchored-prefix builder for ACP Sessions (omits the 7.6 KB
 // legacy JSON DATA schema, keeps dynamic freshness + topics out of the prefix).
+// It never depends on whether the turn is a proactive tip: tips and manual
+// follow-ups share one session per chat (see PROACTIVE_TURN).
 export function buildAcpSystem(knowledge, persona, {
   canSearch = false,
   guide = builtinGuide,
   client = null,
   lang = null,
-  proactive = null,
   hasMcp = true,
   knowledgeOverflow = false,
   providerNote = '',
@@ -244,15 +258,14 @@ export function buildAcpSystem(knowledge, persona, {
     personaIntro(persona, l),
     GAME,
     LANGUAGE[l],
-    buildAcpDataSection({ hasMcp, knowledgeOverflow, proactive: Boolean(proactive) }),
+    buildAcpDataSection({ hasMcp, knowledgeOverflow }),
     METHOD,
-    canSearch && !proactive ? SEARCH_ON : SEARCH_OFF,
+    canSearch ? SEARCH_ON : SEARCH_OFF,
     FORMAT,
   ];
   if (guide) parts.push(guideSection(guide.body));
   if (knowledge) parts.push(`## Server knowledge\n\n${knowledge}`);
   if (providerNote) parts.push(String(providerNote).trim());
-  if (proactive) parts.push(PROACTIVE);
   return parts.join('\n\n');
 }
 

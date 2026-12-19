@@ -19,7 +19,8 @@ import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, pl
 import { guideFreshness } from '../guide.js';
 import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
 import { migrateCharKey } from '../context/charkey.js';
-import { loadContextCache, resolveContext, saveContextCache } from '../context-cache.js';
+import { loadContextCache, resolveContext, resolveSync, saveContextCache } from '../context-cache.js';
+import { withProactiveQuestion } from '../context/proactive.js';
 import { startScreenReader } from './screen-reader.js';
 import { probeReport, startProbeMonitor } from './probe.js';
 import { startVoiceInbox } from './voice-inbox.js';
@@ -34,9 +35,68 @@ export function parseRequest(payload) {
   }
   if (req.cancel === true) return req;
   if (typeof req.question !== 'string') {
-    throw new Error('Request without id or question');
+    // A structured tip carries its subject in `proactive`; an Ambient Sync has no question at all.
+    if (req.proactive === undefined && req.op !== 'sync') throw new Error('Request without id or question');
+    req.question = '';
   }
-  return req;
+  return withProactiveQuestion(req);
+}
+
+// Context Sync (contract §1-§2): a request with a Context Sync Token is
+// resolved before it is acked or queued. The sections it sent are noted first,
+// because resolving fills `req.context` from the cache.
+const sentSections = new WeakMap();
+const syncResolved = new WeakSet();
+const RESYNC_RETRY_IDS_MAX = 256;
+
+// Returns true when the turn may go on. A mismatched request is not acked,
+// queued or marked processed: the addon is asked to resend (the same id for a
+// manual ask), and the resend must not be deduplicated.
+function resolveSyncRequest(req, { contextCache, downlink, log, saveCache, retryIds }) {
+  if (typeof req.sync !== 'string' || syncResolved.has(req)) return true;
+  sentSections.set(req, Object.keys(req.context || {}));
+  const { matched } = resolveSync(req, contextCache);
+  saveCache(contextCache);
+  if (matched) {
+    syncResolved.add(req);
+    return true;
+  }
+  if (req.resyncRetry === true) {
+    // Loop guard: never ask twice. Answer with the context we have.
+    log(`Warning: the context of ${req.id} still does not match after a full resend. Answering with what the request carried.`);
+    syncResolved.add(req);
+    return true;
+  }
+  const manual = req.op !== 'sync' && req.proactive === undefined;
+  const resync = Math.floor(Date.now() / 1000);
+  if (manual) {
+    // The Voice copy and the Rune Halo copy of one request may both arrive.
+    if (retryIds.has(req.id)) return false;
+    retryIds.add(req.id);
+    if (retryIds.size > RESYNC_RETRY_IDS_MAX) retryIds.delete(retryIds.values().next().value);
+  }
+  const control = manual
+    ? { kind: 'resync_retry', id: req.id, resync }
+    : req.op === 'sync'
+      ? { kind: 'resync', resync, id: req.id }
+      : { kind: 'resync', resync, id: req.id, skipped: true };
+  log(`Context out of sync for ${req.id}${req.op ? ` (${req.op})` : req.proactive !== undefined ? ' (tip)' : ''}. Asking the addon to resend everything.`);
+  try {
+    downlink.sendControl(control);
+  } catch (e) {
+    log(`Could not send ${control.kind}: ${e.message}`);
+  }
+  return false;
+}
+
+// Data saved under this character's old key moves to the new one (#48).
+function moveLegacyCharKey(req, { contextCache, memory, log }) {
+  const moved = migrateCharKey(req, { contextCache, memory });
+  if (moved.notes || moved.sections) {
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    log(`Moved ${plural(moved.notes, 'memory note')} and ${plural(moved.sections, 'cached section')} from ${req.legacyCharKey} to ${req.charKey}.`);
+  }
+  return moved;
 }
 
 // Reads one screenshot. Returns the parsed request or null if it is a normal screenshot.
@@ -50,32 +110,46 @@ export async function handleRequest(req, {
   cfg, downlink, system, log = () => {}, onEvent = () => {},
   contextCache = {}, saveCache = () => {}, probeMonitor = null, almanac = null,
   askFn = ask, turnControl = null, progressOpts = null, memory = getCompanionMemory(),
+  retryIds = new Set(),
 }) {
   if (turnControl?.cancelled) {
     downlink.markProcessed(req.id);
     return { id: req.id, ok: false, cancelled: true };
   }
   if (downlink.isProcessed(req.id)) return null;
-  downlink.markProcessed(req.id);
 
   if (req.downlink) {
     downlink.syncCursor(req.downlink);
   }
 
-  // Data saved under this character's old key moves to the new one (#48).
-  const moved = migrateCharKey(req, { contextCache, memory });
-  if (moved.notes || moved.sections) {
-    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    log(`Moved ${plural(moved.notes, 'memory note')} and ${plural(moved.sections, 'cached section')} from ${req.legacyCharKey} to ${req.charKey}.`);
-  }
+  const moved = moveLegacyCharKey(req, { contextCache, memory, log });
+  // A Context Sync request is normally resolved at enqueue, before the ack.
+  // One handed straight here is resolved now; a mismatch is not marked processed.
+  if (!resolveSyncRequest(req, { contextCache, downlink, log, saveCache, retryIds })) return null;
+  downlink.markProcessed(req.id);
+  withProactiveQuestion(req);
 
   // Fill in the sections the addon skipped because they did not change.
-  const sentNow = Object.keys(req.context || {});
-  const missing = resolveContext(req, contextCache);
-  saveCache(contextCache);
+  const sentNow = sentSections.get(req) || Object.keys(req.context || {});
+  const resolvedBySync = syncResolved.has(req);
+  const missing = resolvedBySync ? [] : resolveContext(req, contextCache);
+  if (!resolvedBySync || moved.sections) saveCache(contextCache);
   if (missing.length) {
     log(`Missing from the cache: ${missing.join(', ')}. Asking the addon to resend everything.`);
-    downlink.sendControl({ kind: 'resync', resync: Math.floor(Date.now() / 1000) });
+    downlink.sendControl({ kind: 'resync', resync: Math.floor(Date.now() / 1000), ...(req.op === 'sync' ? { id: req.id } : {}) });
+  }
+
+  // Ambient Sync: the context is stored and nothing is asked (contract §3).
+  if (req.op === 'sync') {
+    if (missing.length) return null;
+    try {
+      downlink.sendControl({ kind: 'ack', id: req.id, op: 'sync' });
+    } catch (e) {
+      log(`Could not send ack: ${e.message}`);
+    }
+    log(`Ambient Sync stored: ${sentNow.filter((k) => k !== 'diagnostics').join(', ') || '(nothing new)'}` +
+      ` · unchanged: ${Object.keys(req.same || {}).join(', ') || '(none)'}`);
+    return { id: req.id, ok: true, sync: true };
   }
 
   const lang = playerLang({ lang: req.lang, client: req.context?.client });
@@ -269,6 +343,49 @@ export function startWatcher({
   const queuedIds = new Set();
   const pendingTurns = new Map();
   const cancelledIds = new Set();
+  const retryIds = new Set(); // ids already sent one resync_retry
+  const turnDeps = (turnControl) => ({
+    cfg,
+    downlink,
+    system,
+    log,
+    onEvent,
+    contextCache,
+    saveCache: saveContextCache,
+    probeMonitor,
+    almanac: guides?.almanac || null,
+    askFn,
+    turnControl,
+    progressOpts,
+    retryIds,
+  });
+
+  // A manual ask preempts every proactive tip on the companion (contract §6):
+  // a queued one is dropped, an in-flight one is cancelled, and each is
+  // answered skipped so the addon removes its pending Field Notes entry
+  // silently. A preempted tip is never answered afterwards.
+  const preemptProactive = () => {
+    for (const rec of pendingTurns.values()) {
+      if (!rec.proactive || rec.cancelled || rec.state === 'done') continue;
+      rec.cancelled = true;
+      rec.cancelledEmitted = true; // the tip is skipped, not shown as cancelled
+      rec.preempted = true;
+      downlink.markProcessed(rec.id);
+      if (rec.state === 'active') {
+        try { rec.emitter?.cancel(); } catch (e) { log(`Could not stop the tip's progress: ${e.message}`); }
+        Promise.resolve()
+          .then(() => cancelTurnFn(rec.chatId ? { sessionKey: rec.chatId } : {}))
+          .catch((e) => log(`Could not cancel active turn: ${e.message}`));
+        rec.controller.abort(Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' }));
+      }
+      log(`Tip ${rec.id} skipped: a manual question came in.`);
+      try {
+        downlink.sendReply({ id: rec.id, ok: false, text: '', skipped: true }, { lang: rec.lang });
+      } catch (e) {
+        log(`Could not send skipped reply: ${e.message}`);
+      }
+    }
+  };
 
   const enqueue = (req) => {
     if (req.downlink) downlink.syncCursor(req.downlink);
@@ -279,6 +396,7 @@ export function startWatcher({
       }
       cancelledIds.add(req.id);
       const rec = pendingTurns.get(req.id);
+      if (rec?.preempted) return Promise.resolve({ id: req.id, cancelled: true, duplicate: true });
       if (rec && rec.state === 'queued') {
         rec.cancelled = true;
         rec.cancelledEmitted = true;
@@ -331,7 +449,18 @@ export function startWatcher({
     }
 
     let rec = pendingTurns.get(req.id);
-    if (!downlink.isProcessed(req.id) && !queuedIds.has(req.id)) {
+    const fresh = !downlink.isProcessed(req.id) && !queuedIds.has(req.id);
+    if (req.op === 'sync' && !fresh) return Promise.resolve(null);
+    if (fresh && typeof req.sync === 'string') {
+      // Resolve the Context Sync Token before the ack and the queue (contract §2).
+      moveLegacyCharKey(req, { contextCache, memory: getCompanionMemory(), log });
+      if (!resolveSyncRequest(req, { contextCache, downlink, log, saveCache: saveContextCache, retryIds })) {
+        return Promise.resolve(null);
+      }
+    }
+    // Ambient Sync: no turn at all, just the stored context and one ack.
+    if (fresh && req.op === 'sync') return handleRequest(req, turnDeps(null));
+    if (fresh) {
       queuedIds.add(req.id);
       const { ctx, delta } = deriveAckContext(req, contextCache);
       const isAcp = cfg?.provider === 'antigravity' || cfg?.provider === 'claude-code';
@@ -354,8 +483,11 @@ export function startWatcher({
         cancelledEmitted: false,
         controller: new AbortController(),
         emitter: null,
+        proactive: req.proactive !== undefined,
+        lang: playerLang({ lang: req.lang, client: req.context?.client }),
       };
       pendingTurns.set(req.id, rec);
+      if (req.proactive === undefined) preemptProactive();
     }
 
     const turnControl = rec
@@ -381,20 +513,7 @@ export function startWatcher({
           downlink.markProcessed(req.id);
           return null;
         }
-        return handleRequest(req, {
-          cfg,
-          downlink,
-          system,
-          log,
-          onEvent,
-          contextCache,
-          saveCache: saveContextCache,
-          probeMonitor,
-          almanac: guides?.almanac || null,
-          askFn,
-          turnControl,
-          progressOpts,
-        });
+        return handleRequest(req, turnDeps(turnControl));
       })
       .catch((e) => log(`Error: ${e.message}`))
       .finally(() => {

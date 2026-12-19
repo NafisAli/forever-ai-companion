@@ -880,3 +880,83 @@ test('Window.lua Blizzard quick-ask chips keep their question inside the chip (#
   assert.equal(wide, 'true,true,true', out);
   assert.match(narrow, /^true(,true)*$/, out);
 });
+
+const FIELD_NOTES_FILES = [...UI_FILES.slice(0, UI_FILES.indexOf('core/Core.lua')), 'core/ZoneLevels.lua', 'core/Proactive.lua', 'core/AmbientSync.lua', ...UI_FILES.slice(UI_FILES.indexOf('core/Core.lua'))];
+
+test('Window.lua: the Field Notes header and the Tinker... menu pause and resume Field Notes (Track 9)', () => {
+  const out = runLua(`
+    MenuUtil = {
+      CreateContextMenu = function(owner, builder)
+        local root = { buttons = {} }
+        root.CreateTitle = function() end
+        root.CreateButton = function(_, lbl, fn) root.buttons[#root.buttons + 1] = { lbl = lbl, fn = fn } end
+        builder(owner, root)
+        BUILT_MENU = root
+      end
+    }
+    ns.db = { prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local function tinker()
+      ns.Window:OpenTinker(ns.Window.frame.tinkerBtn)
+      for _, b in ipairs(BUILT_MENU.buttons) do
+        if b.lbl:find("Pause Field Notes", 1, true) then return b end
+      end
+    end
+    local r = {}
+    -- A regular chat: no pause button there (it has Delete once it has messages).
+    ns.Window:Refresh()
+    r[#r + 1] = tostring(ns.Window.pauseButton:IsShown())
+    -- The Field Notes chat: the pause button is there.
+    local notes = ns.Chats:FieldNotes(nil, true)
+    ns.Chats:Select(notes.id)
+    ns.Window:Refresh()
+    r[#r + 1] = tostring(ns.Window.pauseButton:IsShown()) .. ":" .. ns.Window.pauseButton.textValue
+    ns.Window.pauseButton.scripts.OnClick(ns.Window.pauseButton)
+    r[#r + 1] = tostring(ns.Proactive:Paused()) .. ":" .. ns.Window.pauseButton.textValue
+    local item = tinker()
+    r[#r + 1] = item.lbl
+    item.fn()
+    r[#r + 1] = tostring(ns.Proactive:Paused()) .. ":" .. ns.Window.pauseButton.textValue .. ":" .. tinker().lbl
+    ns.Proactive:Command("resume")                 -- /ai proactive resume updates the button too
+    r[#r + 1] = ns.Window.pauseButton.textValue
+    RESULT = table.concat(r, "|")
+  `, {}, FIELD_NOTES_FILES, LUA_PRELUDE);
+  assert.equal(out, 'false|true:Pause|true:Resume|Pause Field Notes: On|false:Pause:Pause Field Notes: Off|Pause');
+});
+
+test('Options: Field Notes (off by default) and Ambient Sync (on by default) have their own checkboxes', () => {
+  const out = runLua(`
+    ns.db = { prefs = {} }
+    ns.Proactive:EnsureSettings()
+    local create = CreateFrame
+    CreateFrame = function(...)                       -- the mock has no frame names
+      local f = create(...)
+      if f then
+        rawset(f, "GetName", function() return nil end)
+        rawset(f, "SetChecked", function(self, v) self.checkedValue = v end)
+        rawset(f, "GetChecked", function(self) return self.checkedValue end)
+      end
+      return f
+    end
+    local panel = ns.Options:BuildPanel()
+    local function row(label)
+      for _, r in ipairs(panel.rows) do
+        if r.kind == "check" and r.text.textValue == label then return r end
+      end
+    end
+    local notes, ambient = row(ns.L.OPT_PRO_MASTER), row(ns.L.OPT_AMBIENT)
+    local r = {}
+    r[#r + 1] = tostring(notes ~= nil) .. tostring(ambient ~= nil) .. tostring(notes ~= ambient)
+    r[#r + 1] = tostring(notes.get()) .. "/" .. tostring(ambient.get())
+    ambient.cb:SetChecked(false)
+    ambient.cb.scripts.OnClick(ambient.cb)
+    r[#r + 1] = tostring(ns.db.ambientSync.enabled) .. "/" .. tostring(ns.db.proactive.enabled)
+    notes.cb:SetChecked(true)
+    notes.cb.scripts.OnClick(notes.cb)
+    r[#r + 1] = tostring(ns.db.ambientSync.enabled) .. "/" .. tostring(ns.db.proactive.enabled)
+    RESULT = table.concat(r, "|")
+  `, {}, FIELD_NOTES_FILES, LUA_PRELUDE);
+  assert.equal(out, 'truetruetrue|false/true|false/false|false/true');
+});

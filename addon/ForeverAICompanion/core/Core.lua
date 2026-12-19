@@ -78,6 +78,8 @@ function Core:ApplyRetention(entry)
   entry.cancelling = nil
   entry.cancelRequestedAt = nil
   entry.burstId = nil -- the burst is over: no need to keep its id in SavedVariables
+  entry.resyncRetried = nil
+  entry.resyncRetryAt = nil
   local mode = self:RetentionMode()
   if mode == "minimal" then
     entry.sources = nil
@@ -133,8 +135,107 @@ end
 -- when no answer comes back at all (PENDING_TIMEOUT).
 local VOICE_TIMEOUT = 8
 
+-- Tips and Ambient Syncs (Track 9, ADR-0016) ---------------------------------------
+-- They are automatic: whatever goes wrong with them is silent (no error text in
+-- Field Notes, no bubble, no status line). Their owners are told once per
+-- request id how it ended (see the contract, section 7).
+local SYNC_TIMEOUT = 45 -- seconds an Ambient Sync may wait for its ack (contract: at most 60)
+Core.SYNC_TIMEOUT = SYNC_TIMEOUT
+Core.syncs = {}         -- id -> { id, t, sent, gone, burstId } while the sync awaits its ack
+
+-- Two generations of reported ids: a result is delivered at most once per id.
+local reportedNow, reportedOld, reportedCount = {}, {}, 0
+local function isReported(id)
+  return reportedNow[id] or reportedOld[id] or false
+end
+local function claimReport(id)
+  if isReported(id) then return false end
+  if reportedCount >= 256 then reportedOld, reportedNow, reportedCount = reportedNow, {}, 0 end
+  reportedNow[id] = true
+  reportedCount = reportedCount + 1
+  return true
+end
+
+local function safeCall(fn, ...)
+  local ok, err = pcall(fn, ...)
+  if not ok and geterrorhandler then geterrorhandler()(err) end
+end
+
+local function fireTip(id, key, result)
+  if ns.Proactive and ns.Proactive.OnTipResult then safeCall(ns.Proactive.OnTipResult, ns.Proactive, id, key, result) end
+end
+
+local function fireSync(id, result)
+  if ns.AmbientSync and ns.AmbientSync.OnSyncResult then safeCall(ns.AmbientSync.OnSyncResult, ns.AmbientSync, id, result) end
+end
+
+-- Reports a tip's result unless it already had one.
+local function tipResult(id, key, result)
+  if not claimReport("tip:" .. tostring(id)) then return false end
+  fireTip(id, key, result)
+  return true
+end
+
+-- Merges what a request sent into the character's acked sections once the
+-- companion has it (CONTROL(ack) or REPLY), and forgets the sections it said
+-- are gone. Idempotent: the record is spent afterwards.
+local function mergeAcked(data, rec)
+  if type(rec) ~= "table" or (rec.sent == nil and rec.gone == nil) then return end
+  data.acked = data.acked or {}
+  for k, h in pairs(rec.sent or {}) do data.acked[k] = h end
+  for _, k in ipairs(rec.gone or {}) do data.acked[k] = nil end
+  rec.sent, rec.gone = nil, nil
+end
+
+-- A tip that did not make it leaves without a trace: its pending Field Notes entry
+-- is removed, nothing is written or shown, and its owner hears how it ended.
+function Core:DropTip(entry, result)
+  if type(entry) ~= "table" then return false end
+  local id = entry.id
+  local key = entry.proactive and entry.proactive.key
+  local first = claimReport("tip:" .. tostring(id))
+  ns.Uplink:Release(id, "dropped") -- (the claim above keeps its onAbort quiet)
+  ns.Chats:RemoveEntry(id)
+  if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
+  if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+  if first then fireTip(id, key, result) end
+  return true
+end
+
+-- The background cast of a tip was aborted or preempted before the companion had it.
+function Core:TipAborted(entry)
+  if isReported("tip:" .. tostring(entry.id)) then return end
+  self:DropTip(entry, "aborted")
+end
+
+-- An Ambient Sync ended: forget its record and tell its owner (once).
+function Core:FinishSync(id, result)
+  local rec = self.syncs[id]
+  if not rec then return false end
+  self.syncs[id] = nil
+  if result == "acked" then mergeAcked(self:CharData(), rec) end
+  ns.Uplink:Release(id, result == "acked" and "ack" or "dropped")
+  if claimReport("sync:" .. tostring(id)) then fireSync(id, result) end
+  return true
+end
+
+-- Another automatic send still on its way (an unacked tip or sync): a new one
+-- waits, so it never replaces a cast the companion may still ask Beats of.
+function Core:BackgroundInFlight(exceptId)
+  for id in pairs(self.syncs) do
+    if id ~= exceptId then return true end
+  end
+  local found = false
+  ns.Chats:EachEntry(function(e)
+    if e.proactive and e.status == "pending" and not e.acked and e.id ~= exceptId then found = true end
+  end)
+  if found then return true end
+  local active = ns.Uplink:ActiveBurst()
+  return (active and active.background and active.id ~= exceptId) and true or false
+end
+
 function Core:HasUnackedPending()
-  local unacked = false
+  local unacked = next(self.syncs) ~= nil
   ns.Chats:EachEntry(function(e)
     if e.status == "pending" and not e.acked then unacked = true end
   end)
@@ -166,12 +267,11 @@ function Core:HasPending()
     local baseTs = isActiveAcp and (e.lastActivityAt or e.t or now) or (e.t or now)
     if now - baseTs > timeout then
       -- A tip nobody answered is not worth an error in the chat: it is removed.
-      -- It does not give up the voice either: unlike the player's own
-      -- questions, a tip never gets the strip as a second chance, so one lost
-      -- tip says nothing about the voice (and giving it up can leave a Mac
-      -- without Screen Recording with no answers until /reload).
+      -- It does not give up the voice either: a lost tip says nothing about the
+      -- voice (and giving it up can leave a Mac without Screen Recording with no
+      -- answers until /reload).
       if e.proactive then
-        expired[#expired + 1] = e.id
+        expired[#expired + 1] = e
         return
       end
       e.status = "error"
@@ -188,22 +288,37 @@ function Core:HasPending()
       return
     end
     any = true
-    if e.viaVoice and not e.proactive and not e.resent and not e.acked and not e.cancelling and not resend and not self.working and now - (e.t or now) > VOICE_TIMEOUT then
-      e.resent = true
-      resend = { entry = e, question = e.shown or e.question, chatId = c.id }
+    -- (A tip is re-sent the same way: as a background Rune Halo cast, same id.)
+    if e.viaVoice and not e.resent and not e.acked and not e.cancelling and not resend and not self.working and now - (e.resyncRetryAt or e.t or now) > VOICE_TIMEOUT then
+      if e.proactive and ns.Uplink:BackgroundMustWait() then
+        -- A tip's copy never starts drawing while nothing may be drawn (combat,
+        -- Alt+Z...). It keeps its id and waits for the next quiet poll: a new
+        -- id could get the tip answered twice if the voice copy lands late.
+        -- (The tip's own timeouts still apply while it waits.)
+      else
+        e.resent = true
+        resend = { entry = e, question = e.shown or e.question, chatId = c.id }
+      end
     end
   end)
   for _, item in ipairs(cancelTimedOut) do
     local hasPartial = type(item.entry.partial) == "string" and item.entry.partial ~= ""
     self:FinishCancelled(item.entry, item.owner, hasPartial)
   end
-  for _, id in ipairs(expired) do
-    ns.Uplink:Release(id, "timeout")
-    ns.Chats:RemoveEntry(id)
+  for _, e in ipairs(expired) do
+    self:DropTip(e, "failed")
   end
-  if #expired > 0 then ns.UI:Refresh() end
+  -- An Ambient Sync nobody acked is not worth waiting for.
+  local lostSyncs = {}
+  for id, rec in pairs(self.syncs) do
+    if now - (rec.t or now) > SYNC_TIMEOUT then lostSyncs[#lostSyncs + 1] = id else any = true end
+  end
+  for _, id in ipairs(lostSyncs) do self:FinishSync(id, "failed") end
   if resend then
-    C_Timer.After(0, function() Core:Ask(resend.question, nil, resend.chatId, resend.entry) end)
+    local tip = resend.entry.proactive
+    C_Timer.After(0, function()
+      Core:Ask(resend.question, tip and { proactive = tip } or nil, resend.chatId, resend.entry, tip and { silent = true } or nil)
+    end)
   end
   return any
 end
@@ -348,10 +463,35 @@ local function assemble(req, ctx, encoded, step)
   return head:sub(1, -2) .. ',"context":{' .. table.concat(parts, ",") .. "}}"
 end
 
+-- The Context Sync Token (contract section 1) over the sections a request skips
+-- (name -> hash): the Adler-32 of "name=hash;" for each name in byte order, as 8
+-- lowercase hex digits. Hashes can pass 2^31, so they are written with %.0f
+-- and the result in two 16-bit halves: %d and %08x are unsafe in WoW's Lua 5.1.
+function Core.SyncToken(skipped)
+  local names = {}
+  for name in pairs(skipped) do names[#names + 1] = name end
+  -- (table.sort compares with strcoll, which in WoW's C locale is byte order, the
+  -- companion's byte-wise sort too; section names are ASCII identifiers.)
+  table.sort(names)
+  local parts = {}
+  for i, name in ipairs(names) do
+    parts[i] = name .. "=" .. string.format("%.0f", skipped[name]) .. ";"
+  end
+  local text = table.concat(parts)
+  local a, b = 1, 0 -- Adler-32, kept as its two 16-bit halves
+  for i = 1, #text do
+    a = (a + text:byte(i)) % 65521
+    b = (b + a) % 65521
+  end
+  return string.format("%04x%04x", b, a)
+end
+
 -- Gathers the character data and turns it into the bytes to draw.
 -- Only what changed is sent: sections whose hash the companion already
--- confirmed (it answered a request that carried them) go as { name = hash }
--- in `same`, and the companion fills them in from its cache.
+-- confirmed (it answered a request that carried them) are not sent, and the
+-- companion fills them in from its cache. The request says which ones it
+-- skipped with a token over their hashes (req.sync), and which sections it no
+-- longer has (req.gone), so the companion can check its cache still matches.
 -- maxBytes: size limit for channels without the screen's limits (voice).
 -- extra: more context for this question only (e.g. the items linked in it).
 function Core:BuildFrame(req, step, maxBytes, extra)
@@ -362,18 +502,30 @@ function Core:BuildFrame(req, step, maxBytes, extra)
   for k, v in pairs(extra or {}) do snap[k] = v end
   local t1 = now()
   local acked = self:CharData().acked or {}
-  local ctx, encoded, hashes, same = {}, {}, {}, {}
+  local ctx, encoded, hashes, skipped = {}, {}, {}, {}
   for k, v in pairs(snap) do
     local m = meta[k]
     if m and not ALWAYS_SEND[k] and acked[k] == m.hash then
-      same[k] = m.hash
+      skipped[k] = m.hash
     else
       ctx[k] = v
       if m then encoded[k], hashes[k] = m.json, m.hash end
     end
   end
   if next(errors) then ctx.diagnostics = errors end
-  req.hashes, req.same = hashes, same
+  req.hashes, req.sync = hashes, Core.SyncToken(skipped)
+
+  -- Acked sections this request neither skips nor sends with a hash (no longer
+  -- collected, or trimmed below): the companion must not count on them.
+  local function setGone()
+    local gone = {}
+    for k in pairs(acked) do
+      if not skipped[k] and not hashes[k] then gone[#gone + 1] = k end
+    end
+    table.sort(gone)
+    req.gone = #gone > 0 and gone or nil
+  end
+  setGone()
 
   local frame, json
   for level = 0, #TRIMS do
@@ -385,6 +537,7 @@ function Core:BuildFrame(req, step, maxBytes, extra)
       for k, v in pairs(before) do
         if ctx[k] ~= v then encoded[k], hashes[k] = nil, nil end
       end
+      setGone()
     end
     json = assemble(req, ctx, encoded, step)
     frame = ns.Uplink.Frame(json, step)
@@ -501,44 +654,108 @@ function Core:RememberTurnIn(questID)
   while #data.turnedIn > 10 do table.remove(data.turnedIn) end
 end
 
+-- Runs `co` (a preparation coroutine, see Core.step) a few milliseconds per
+-- frame. onDone(resumed, ok, err, frames) runs once it has finished; onAbort is
+-- what a manual ask calls to give up a background preparation (see
+-- Core:PreemptBackgroundWork).
+function Core:RunPrep(co, onDone, onAbort)
+  local prep = { co = co, onAbort = onAbort }
+  self.prep = prep
+  self.driver = self.driver or CreateFrame("Frame")
+  local frames = 0
+  self.driver:SetScript("OnUpdate", function(f)
+    if Core.prep ~= prep then f:SetScript("OnUpdate", nil) return end
+    frames = frames + 1
+    Core.deadline = now() + Core.BUDGET_MS
+    local resumed, ok, err = coroutine.resume(co)
+    if coroutine.status(co) ~= "dead" then return end
+    f:SetScript("OnUpdate", nil)
+    Core.prep = nil
+    onDone(resumed, ok, err, frames)
+  end)
+end
+
+-- A manual ask beats a tip or an Ambient Sync at every stage (ADR-0017): one that is
+-- still being prepared is dropped (its coroutine is never resumed), one that is
+-- being drawn is stopped. Either way its owner hears "aborted".
+function Core:PreemptBackgroundWork(reason)
+  if not (self.working and self.bgWork) then return false end
+  local prep = self.prep
+  self.prep = nil
+  self.working, self.bgWork = false, false
+  if prep then
+    if self.driver then self.driver:SetScript("OnUpdate", nil) end
+    if ns.Uplink.preparing then ns.Uplink:CancelPrepare(reason) end -- the half built cast
+    if prep.onAbort then prep.onAbort(reason) end
+  else
+    ns.Uplink:AbortBackground(reason) -- playing: its Reveal callback lets go
+  end
+  return true
+end
+
+-- A check of what changed ends early when a turn is prepared: they share the collector.
+function Core:AbortCheck()
+  local check = self.check
+  if not check then return end
+  self.check = nil
+  if self.checkDriver then self.checkDriver:SetScript("OnUpdate", nil) end
+  check.finish({}, true) -- (empty, and told so: it is not a finding that nothing changed)
+end
+
 -- `extra`: additional request fields (used by the channel probe).
 -- `chatId`: chat the question belongs to (default: the open one).
 -- Returns the request id, or nil when nothing was sent.
--- again: a question already asked (its chat entry), sent once more through
--- the strip with the same id (see VOICE_TIMEOUT).
--- opts.silent: a proactive tip (see Proactive.lua): the window stays closed,
--- the question starts its own chat with no history, and nothing is said in
--- the window's status line.
+-- again: a question already asked (its chat entry), sent once more with the same
+-- id (see VOICE_TIMEOUT, and opts.resyncRetry below).
+-- opts.silent: a proactive tip (see Proactive.lua): the window stays closed, the
+-- question starts its own chat with no history, nothing is said in the window's
+-- status line, and it goes by the invisible voice, or else as a background
+-- Rune Halo cast that never holds the send lock and gives way to the player.
+-- A tip may have no question at all: extra.proactive says what it is about.
+-- opts.resyncRetry: the companion could not match this question's Context Sync
+-- Token (CONTROL(resync_retry)): it is sent once more, as it was (same id, same
+-- channel), with the full context, and the player is told nothing.
 function Core:Ask(question, extra, chatId, again, opts)
   local silent = opts and opts.silent
+  local retry = opts and opts.resyncRetry
+  local quiet = silent or retry
   -- Items (and spells, quests...) linked with shift-click go along with their
   -- full description; the question itself keeps just their "[Name]".
+  question = question or ""
   local linked = ns.Collect:Links(question)
   local shown = linked and strtrim(question) or nil -- with the links, for the chat bubble
-  question = strtrim(ns.Collect.Clean(question or "") or "")
-  if question == "" then return end
+  question = strtrim(ns.Collect.Clean(question) or "")
+  if question == "" and not (silent and extra and extra.proactive) then return end
   -- Asking in combat is allowed: the window then warns the player to keep an
   -- eye on the game (see Combat.lua).
-  if not silent then ns.UI:Show() end
+  if not quiet then ns.UI:Show() end
+  -- The player's question gives way to nothing, but a tip or sync still being
+  -- prepared (or drawn) gives way to it.
+  if not silent then
+    self:AbortCheck()
+    self:PreemptBackgroundWork("preempted")
+  end
   if self.working or ns.Uplink.busy then
-    if not silent then ns.UI:SetStatus(L.WAIT_PREVIOUS) end
+    if not quiet then ns.UI:SetStatus(L.WAIT_PREVIOUS) end
     return
+  end
+  if silent then
+    self:AbortCheck()
+    if self:BackgroundInFlight(again and again.id) then return end
   end
   -- A tip drawn on screen (or waiting for its answer) gives way to the player.
   if not silent then ns.Uplink:PreemptBackground() end
   local function status(msg)
-    if not silent then ns.UI:SetStatus(msg) end
+    if not quiet then ns.UI:SetStatus(msg) end
   end
 
   -- Asking before choosing an assistant: keep the one of the character's faction.
-  if not silent then
+  if not quiet then
     if not ns.Personas:Chosen() then ns.Personas:Set(ns.Personas:Suggested().id) end
     ns.UI.choosing = false
   end
 
   -- The question belongs to the open chat (or to the given one, for resends).
-  -- A tip only goes by the invisible voice, never the strip on screen.
-  if silent and not ns.Voice:Available() then return end
   local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:FieldNotes(nil, true)) or (not silent and ns.Chats:Current())
   if not chatData then return end -- a tip before the character key is known
   local charKey = ns.CharKey.Current() or ns.CharKey.Legacy()
@@ -580,7 +797,13 @@ function Core:Ask(question, extra, chatId, again, opts)
   req.chat = { id = chatData.id, title = chatData.title }
 
   local function fail(msg, errCode)
-    Core.working = false
+    Core.working, Core.bgWork = false, false
+    -- A tip that could not be prepared is dropped, not shown as an error.
+    if entry.proactive then
+      Core:DropTip(entry, "failed")
+      ns.Uplink:CancelPrepare()
+      return
+    end
     ns.Uplink:CancelPrepare()
     if entry.cancelling then
       -- Stop released the burst while it was being prepared: the cancel is on its
@@ -594,44 +817,38 @@ function Core:Ask(question, extra, chatId, again, opts)
     if errCode then entry.errCode = errCode end
     entry.answer = msg
     status("")
-    -- A tip that could not be prepared is dropped, not shown as an error.
-    if entry.proactive then ns.Chats:RemoveEntry(entry.id) end
     ns.UI:Refresh()
   end
 
   ns.UI:Refresh()
   status(L.PREPARING)
   self.working = true
+  self.bgWork = silent and true or false
 
   -- The preparation runs a few milliseconds per frame (see Core.step).
-  -- Invisible voice channel when available; otherwise the strip on screen.
+  -- Invisible voice channel when available; otherwise the Rune Halo on screen.
+  -- A tip that cannot use the voice goes as a background cast instead.
   local context = linked and { linkedItems = linked } or nil
   local co = coroutine.create(function()
-    if not again and ns.Voice:Available() then
+    if (not again or (retry and again.viaVoice)) and ns.Voice:Available() then
       local frame = Core:BuildFrame(req, Core.step, ns.Voice.MAX_FRAME_BYTES, context)
       if frame and ns.Voice:Send(frame, req.id, Core.step) then
         Core.lastChannel = "voice"
         return true, "voice"
       end
     end
-    if silent then return false, "no voice" end
     Core.lastChannel = "strip"
     local frame, why = Core:BuildFrame(req, Core.step, nil, context)
     if not frame then return false, why end
     return ns.Uplink:Prepare(frame, Core.step, {
       id = id,
+      background = silent and true or false,
+      onAbort = silent and function() Core:TipAborted(entry) end or nil,
       -- The companion never confirmed the burst (ADR-0017): fail like CONTROL(failed).
-      onFail = function() Core:FailUnreadable(id) end,
+      onFail = (not silent) and function() Core:FailUnreadable(id) end or nil,
     })
   end)
-  self.driver = self.driver or CreateFrame("Frame")
-  local frames = 0
-  self.driver:SetScript("OnUpdate", function(f)
-    frames = frames + 1
-    Core.deadline = now() + Core.BUDGET_MS
-    local resumed, ok, err = coroutine.resume(co)
-    if coroutine.status(co) ~= "dead" then return end
-    f:SetScript("OnUpdate", nil)
+  self:RunPrep(co, function(resumed, ok, err, frames)
     if not resumed then
       fail(string.format(L.PREP_ERROR, tostring(ok)))
       return
@@ -643,10 +860,11 @@ function Core:Ask(question, extra, chatId, again, opts)
       return
     end
     if Core.lastEncode then Core.lastEncode.frames = frames end
-    entry.sent = req.hashes
+    entry.sent, entry.gone = req.hashes, req.gone
     if err == "voice" then
       entry.viaVoice = true
-      Core.working = false
+      Core.working, Core.bgWork = false, false
+      Core.lastUplinkAt = GetTime()
       status(string.format(L.SENT_TO, ns.Personas:Current().name))
       ns.Live:OnSent()
       return
@@ -654,23 +872,161 @@ function Core:Ask(question, extra, chatId, again, opts)
     entry.burstId = ns.Uplink.last.burstId -- CONTROL(failed) names the burst (see ApplyControl)
     status(string.format(L.SENDING, ns.Uplink.last.bytes / 1024))
     ns.Uplink:Reveal(function(ok)
-      Core.working = false
+      Core.working, Core.bgWork = false, false
       if not ok then
         status("") -- stopped or aborted: whoever did it says what happened
         return
       end
+      Core.lastUplinkAt = GetTime()
       status(string.format(L.SENT_TO, ns.Personas:Current().name))
       ns.Live:OnSent()
     end)
+  end, function()
+    if silent then Core:TipAborted(entry) end
   end)
   return id
+end
+
+-- Ambient Sync (contract section 3): tells the companion which sections changed
+-- so it keeps its cache current while the player does nothing, at the cost of one
+-- Downlink Slot and no AI call. It has no chat entry and no UI. Goes like a tip:
+-- by the voice, or else as a background Rune Halo cast. The result reaches
+-- ns.AmbientSync:OnSyncResult(id, "acked" | "failed" | "resync" | "aborted") once.
+-- Returns the request id, or nil and why.
+function Core:Sync(reason)
+  if not ns.db then return nil, "no-db" end
+  local charKey = ns.CharKey.Current()
+  if not charKey then return nil, "no-key" end
+  if self.working or ns.Uplink.busy or ns.Uplink:IsBusy() or self:BackgroundInFlight() then return nil, "busy" end
+  -- It may have turned busy (combat, Alt+Z...) while the check collected: the caller backs off.
+  if ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
+  self:AbortCheck()
+
+  local id = string.format("%d%04d", time(), math.random(0, 9999))
+  local req = {
+    v = 2,
+    id = id,
+    op = "sync",
+    charKey = charKey,
+    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey),
+    downlink = ns.Live:RequestFields(),
+    lang = L.code,
+  }
+  local rec = { id = id, t = time(), reason = reason }
+  self.syncs[id] = rec
+  self.working, self.bgWork = true, true
+
+  local co = coroutine.create(function()
+    if ns.Voice:Available() then
+      local frame = Core:BuildFrame(req, Core.step, ns.Voice.MAX_FRAME_BYTES)
+      if frame and ns.Voice:Send(frame, id, Core.step) then
+        Core.lastChannel = "voice"
+        return true, "voice"
+      end
+    end
+    Core.lastChannel = "strip"
+    local frame, why = Core:BuildFrame(req, Core.step)
+    if not frame then return false, why end
+    return ns.Uplink:Prepare(frame, Core.step, {
+      id = id,
+      background = true,
+      onAbort = function() Core:FinishSync(id, "aborted") end,
+    })
+  end)
+  self:RunPrep(co, function(resumed, ok, err, frames)
+    if not (resumed and ok) then
+      Core.working, Core.bgWork = false, false
+      Core:FinishSync(id, "failed") -- silently: nobody asked for a sync
+      ns.Uplink:CancelPrepare()
+      return
+    end
+    if Core.lastEncode then Core.lastEncode.frames = frames end
+    rec.sent, rec.gone = req.hashes, req.gone
+    if err == "voice" then
+      Core.working, Core.bgWork = false, false
+      Core.lastUplinkAt = GetTime()
+      ns.Live:OnSent()
+      return
+    end
+    rec.burstId = ns.Uplink.last.burstId
+    ns.Uplink:Reveal(function(played)
+      Core.working, Core.bgWork = false, false
+      if not played then return end -- aborted: onAbort told the owner
+      Core.lastUplinkAt = GetTime()
+      ns.Live:OnSent()
+    end)
+  end, function()
+    Core:FinishSync(id, "aborted")
+  end)
+  return id
+end
+
+-- Which of the character's sections changed since the companion last confirmed
+-- them (or every one except the always-sent ones when `names` is nil), read within
+-- the per-frame budget. cb(dirtyNames, ackedEmpty, aborted) runs once, in a later
+-- frame. It runs early, with an empty list and aborted = true, when an ask starts
+-- (they share the collector): that says nothing about what changed.
+-- Returns false, "busy" (and never calls back) while a turn is being prepared or
+-- another check runs: the caller tries again later.
+function Core:CheckDirty(names, cb)
+  if type(cb) ~= "function" then return false, "no-callback" end
+  if self.working or self.check then return false, "busy" end
+  local want
+  if names then
+    want = {}
+    for _, name in ipairs(names) do want[name] = true end
+  end
+  local finished = false
+  local function ackedEmpty()
+    local data = Core:CharData()
+    return next(data and data.acked or {}) == nil
+  end
+  local check = {}
+  local function finish(dirty, aborted)
+    if finished then return end
+    finished = true
+    if Core.check == check then Core.check = nil end
+    if Core.checkDriver then Core.checkDriver:SetScript("OnUpdate", nil) end
+    cb(dirty, ackedEmpty(), aborted and true or nil)
+  end
+  check.finish = finish
+  self.check = check
+  local co = coroutine.create(function()
+    local snap, meta = ns.Collect:Gather(Core.step)
+    local acked = Core:CharData().acked or {}
+    local dirty = {}
+    for k in pairs(snap) do
+      local m = meta[k]
+      if m and not ALWAYS_SEND[k] and (not want or want[k]) and acked[k] ~= m.hash then
+        dirty[#dirty + 1] = k
+      end
+    end
+    table.sort(dirty)
+    return dirty
+  end)
+  self.checkDriver = self.checkDriver or CreateFrame("Frame")
+  self.checkDriver:SetScript("OnUpdate", function(f)
+    if Core.check ~= check then f:SetScript("OnUpdate", nil) return end
+    Core.deadline = now() + Core.BUDGET_MS
+    local resumed, result = coroutine.resume(co)
+    if coroutine.status(co) ~= "dead" then return end
+    -- A collector that errored found nothing out: it is told so, not as "nothing changed".
+    finish(resumed and result or {}, not resumed)
+  end)
+  return true
 end
 
 
 function Core:OnAck(id, ctrl)
   if not id then return end
   ns.Uplink:Release(id, "ack") -- the companion has the burst: no more replays, the lock is free
+  if self.syncs[id] then self:FinishSync(id, "acked") end
   local entry = self:FindEntry(id)
+  if entry and (entry.status == "pending" or entry.timedOut) then
+    -- The companion has the sections this request sent (and forgot the gone ones).
+    mergeAcked(self:CharData(), entry)
+    if entry.proactive then tipResult(id, entry.proactive.key, "acked") end
+  end
   if entry and entry.status == "pending" then
     entry.acked = true
     entry.lastActivityAt = time()
@@ -768,6 +1124,7 @@ end
 -- A question the companion could not read: the same entry error whether it
 -- told us (CONTROL(failed)) or we gave up waiting for it.
 local function failEntry(self, e, errCode, message)
+  if e.proactive then return self:DropTip(e, "failed") end -- (callers route tips; this keeps one from ever writing an error)
   e.status = "error"
   e.phase = "error"
   e.errCode = (type(errCode) == "string" and errCode ~= "") and errCode or "unreadable"
@@ -783,6 +1140,7 @@ end
 function Core:FailUnreadable(id)
   local e = self:FindEntry(id)
   if not e or e.status ~= "pending" then return false end
+  if e.proactive then return self:DropTip(e, "failed") end
   failEntry(self, e, "unreadable")
   e.timedOut = true
   ns.Live:OnAnswer()
@@ -851,12 +1209,18 @@ function Core:ApplyReply(reply)
   ns.Uplink:Release(reply.id, "reply") -- an answer is the best ack there is
   local data = self:CharData()
   if reply.resync then applyResync(data, reply.resync) end
+  if self.syncs[reply.id] then self:FinishSync(reply.id, "acked") end
 
   local entry, owner = self:FindEntry(reply.id)
   -- Pending, or given up waiting: an answer that arrives late is still shown.
   if not entry or (entry.status ~= "pending" and not entry.timedOut) then
     return
   end
+
+  -- The companion has now cached these sections: next time, skip them (and drop
+  -- the ones it was told are gone). The ack may have done it already.
+  mergeAcked(data, entry)
+  if entry.proactive then tipResult(entry.id, entry.proactive.key, "acked") end
 
   entry.timedOut = nil
   entry.acked = true
@@ -887,11 +1251,6 @@ function Core:ApplyReply(reply)
       o = tonumber(reply.tokens.o) or 0,
     }
   end
-
-  -- The companion has now cached these sections: next time, skip them.
-  data.acked = data.acked or {}
-  for k, h in pairs(entry.sent or {}) do data.acked[k] = h end
-  entry.sent = nil
 
   if entry.proactive and (reply.skipped or not reply.ok) then
     -- The app turned the tip down or the AI failed: nothing to show.
@@ -943,19 +1302,30 @@ function Core:ApplyControl(ctrl)
     end
     return false
   elseif ctrl.kind == "failed" then
-    -- The companion saw our burst but could not read it.
+    -- The companion saw our burst but could not read it. A tip or an Ambient Sync
+    -- it could not read just ends, silently (no error text, no status line).
     local failed = 0
+    local tips, syncs, seenTip = {}, {}, {}
+    local function failTip(e)
+      if not seenTip[e.id] then seenTip[e.id] = true; tips[#tips + 1] = e end
+    end
     local burstId = tonumber(ctrl.burstId)
     if burstId then
       -- A multi-Beat burst names itself: only the entry sent as that burst
       -- fails. A stale or background failure never fails an unrelated entry.
       ns.Chats:EachEntry(function(e)
         if e.status == "pending" and e.burstId == burstId then
-          failEntry(self, e, ctrl.errCode, ctrl.message)
-          failed = failed + 1
+          if e.proactive then
+            failTip(e)
+          else
+            failEntry(self, e, ctrl.errCode, ctrl.message)
+            failed = failed + 1
+          end
         end
       end)
-      ns.Uplink:ReleaseBurst(burstId, "failed")
+      for id, rec in pairs(self.syncs) do
+        if rec.burstId == burstId then syncs[#syncs + 1] = id end
+      end
     else
       -- Unacknowledged pending questions sent shortly before it fail.
       local failedAt = tonumber(ctrl.failedAt)
@@ -964,19 +1334,79 @@ function Core:ApplyControl(ctrl)
           -- (A question that only went through the voice was never drawn: not its failure.)
           local drawn = not e.viaVoice or e.burstId ~= nil
           if e.status == "pending" and not e.acked and drawn and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
-            failEntry(self, e, ctrl.errCode, ctrl.message)
-            failed = failed + 1
+            if e.proactive then
+              failTip(e)
+            else
+              failEntry(self, e, ctrl.errCode, ctrl.message)
+              failed = failed + 1
+            end
           end
         end)
+        for id, rec in pairs(self.syncs) do
+          if rec.burstId and rec.t and rec.t <= failedAt and rec.t >= failedAt - 300 then syncs[#syncs + 1] = id end
+        end
       end
     end
+    -- It may also name the request.
+    if ctrl.id then
+      local e = self:FindEntry(ctrl.id)
+      if e and e.proactive and e.status == "pending" then failTip(e) end
+      if self.syncs[ctrl.id] then syncs[#syncs + 1] = ctrl.id end
+    end
+    -- (Before the cast is released: releasing it would report a tip or sync as aborted.)
+    for _, e in ipairs(tips) do self:DropTip(e, "failed") end
+    for _, id in ipairs(syncs) do self:FinishSync(id, "failed") end
+    if burstId then ns.Uplink:ReleaseBurst(burstId, "failed") end
     if failed > 0 then
       ns.Live:OnAnswer()
       ns.UI:SetStatus("")
       ns.UI:Refresh()
       if ns.Button then ns.Button:Update() end
     end
+  elseif ctrl.kind == "resync" then
+    -- (The clearing of acked is done above.) With an id, it answers a tip or a sync.
+    if ctrl.id then
+      local e = self:FindEntry(ctrl.id)
+      if e and e.proactive and ctrl.skipped and e.status == "pending" then
+        self:DropTip(e, "skipped")
+      elseif self.syncs[ctrl.id] then
+        self:FinishSync(ctrl.id, "resync")
+      end
+    end
+    return true
+  elseif ctrl.kind == "resync_retry" then
+    return self:ResyncRetry(ctrl)
   end
+end
+
+-- CONTROL(resync_retry): the companion could not match the Context Sync Token of
+-- a question. Its cache is out of step, so acked is cleared and the same entry goes
+-- once more with the same id and the full context, through the channel it first
+-- used. The player is told nothing. A second one for the same entry is ignored
+-- (the companion never sends it twice for a retried request either).
+function Core:ResyncRetry(ctrl)
+  if not ctrl.id then return false end
+  local entry, owner = self:FindEntry(ctrl.id)
+  if not entry or entry.status ~= "pending" or entry.acked or entry.proactive or entry.cancelling or entry.resyncRetried then
+    return false
+  end
+  entry.resyncRetried = true
+  entry.resyncRetryAt = time()
+  -- This resend must carry everything, whatever the clock of the control says.
+  self:CharData().acked = nil
+  ns.Uplink:Release(entry.id, "resync_retry") -- a halo burst of the first send gives its lock back
+  local text = entry.shown or entry.question
+  local chatId = owner and owner.id
+  local function resend(attempt)
+    local current = self:FindEntry(entry.id)
+    if current ~= entry or entry.status ~= "pending" or entry.acked then return end
+    if not self:Ask(text, { resyncRetry = true }, chatId, entry, { resyncRetry = true }) and attempt < 4 then
+      -- Something else was being prepared: try again in a moment.
+      C_Timer.After(1, function() resend(attempt + 1) end)
+    end
+  end
+  resend(1)
+  return true
 end
 
 -- The character key is known (see CharKey.lua): data saved under the old
@@ -985,8 +1415,17 @@ function Core:OnCharacterKey(key)
   if not ns.db then return end
   ns.CharKey.Migrate(ns.db, key, ns.CharKey.Legacy())
   ns.Chats:InitCharacter()
+  self.characterReady = true -- keyed data is where it belongs now (see CharacterReady)
   if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, ns.UI) end
   if ns.Button and ns.Button.Update then pcall(ns.Button.Update, ns.Button) end
+end
+
+-- Whether Core:OnCharacterKey has run: the character's data was migrated to its
+-- key, so what is read from and written to CharData() is the real thing. The key
+-- can show up a moment before that (CharKey:WhenReady polls), and work that reads
+-- `acked` (Ambient Sync) must not start in between.
+function Core:CharacterReady()
+  return self.characterReady == true
 end
 
 -- Events ------------------------------------------------------------------
@@ -1084,6 +1523,7 @@ local COMMANDS = {
   sound = "sound", sonido = "sound",
   assistant = "assistant", asistente = "assistant",
   proactive = "proactive", proactivo = "proactive",
+  ambient = "ambient", ambiente = "ambient",
   theme = "theme", tema = "theme",
   hud = "hud",
   ["move-uplink"] = "moveuplink",
@@ -1168,8 +1608,16 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
   elseif cmd == "assistant" and (rest == "fizzi" or rest == "rizzik") then
     ns.Personas:Set(rest)
     chat(string.format(L.NOW_YOUR_ASSISTANT, ns.Personas:Current().name))
-  elseif cmd == "proactive" and (rest == "" or rest == "on" or rest == "off") then
-    chat(ns.Proactive:Command(rest))
+  elseif cmd == "proactive" and (rest == "" or rest == "on" or rest == "off" or rest == "pause" or rest == "resume") then
+    if ns.Proactive and ns.Proactive.Command then
+      local reply = ns.Proactive:Command(rest)
+      if reply and reply ~= "" then chat(reply) end
+    end
+  elseif cmd == "ambient" and (rest == "" or rest == "on" or rest == "off" or rest == "now") then
+    if ns.AmbientSync and ns.AmbientSync.Command then
+      local reply = ns.AmbientSync:Command(rest)
+      if reply and reply ~= "" then chat(reply) end
+    end
   elseif cmd == "help" and rest == "" then
     chat(L.HELP)
   else

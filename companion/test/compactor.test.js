@@ -718,3 +718,17 @@ test('Antigravity HTTP /mcp and Claude ACP type: "acp" run full hybrid turns end
   assert.equal(ccCalls[1].profs[0].profession, 'Alchemy');
   assert.equal(ccCalls[1].profs[0].recipes[0].name, 'Elixir of the Mongoose');
 });
+
+test('Field Notes: the manifest and anchored prefix are the same for tips and manual turns (contract §6)', () => {
+  const ctx = heavyLevel60Context();
+  const manual = renderCompactContext(ctx, { charKey: 'Sharp-Forever', hasMcp: true });
+  const tip = renderCompactContext(ctx, { charKey: 'Sharp-Forever', hasMcp: true, proactive: true });
+  assert.equal(tip.text, manual.text, 'the character-state text never depends on proactive');
+  assert.match(manual.text, /get_memories \| save_memory \| forget_memory/);
+  assert.equal(buildContextTurn({ prevSnapshot: manual, context: ctx, charKey: 'Sharp-Forever', proactive: true }).text, '[Character state unchanged since last turn.]',
+    'a tip after a manual turn adds no spurious delta');
+  const prefix = buildAcpSystem('', 'fizzi', { canSearch: true });
+  assert.equal(buildAcpSystem('', 'fizzi', { canSearch: true, proactive: { kind: 'level', key: 'level:2' } }), prefix);
+  assert.match(prefix, /get_memories \/ save_memory \/ forget_memory/);
+  assert.doesNotMatch(prefix, /## Proactive tip/);
+});

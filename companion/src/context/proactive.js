@@ -49,6 +49,40 @@ export function proactiveQuestion(p) {
   }
 }
 
+// The Forever Almanac query for a tip (`selectTopics` / `selectPreMatch`): the
+// kind's own keywords plus the zone, instance or profession names, never the
+// English prose of `proactiveQuestion`, whose generic words ("important",
+// "quests", "level") would pull in unrelated topics. Keywords come from the
+// topics guide's own keyword lines ("dungeons", "level range", "leveling route",
+// "<skill> changes", "talents"...).
+export function proactiveTopicQuery(p) {
+  if (!p || typeof p !== 'object') return '';
+  const words = [];
+  switch (p.kind) {
+    case 'level':
+      words.push('leveling route', 'dungeons');
+      break;
+    case 'zone':
+      words.push(text(p.zone) || fromKey(p.key), 'zone levels');
+      break;
+    case 'dungeon':
+      words.push(text(p.instance) || fromKey(p.key), 'dungeons');
+      break;
+    case 'profession': {
+      const skill = text(p.skill) || fromKey(p.key).split(':')[0];
+      words.push(skill, `${skill} changes`, 'professions');
+      if (p.isNew !== true && (int(p.rank) ?? 0) >= 150) words.push('artisan trainer', 'expert trainer');
+      break;
+    }
+    case 'talents':
+      words.push('talents', 'talent points', 'respec', 'dual spec');
+      break;
+    default:
+      return '';
+  }
+  return words.filter(Boolean).join(' ');
+}
+
 export function withProactiveQuestion(req) {
   if (req && req.proactive !== undefined && !text(req.question)) {
     req.question = proactiveQuestion(req.proactive);

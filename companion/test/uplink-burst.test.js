@@ -709,6 +709,8 @@ test('Track 9 hooks: ActiveBurst, AbortBackground, quiet check, background never
     local plays = #FAKE.plays
     ns.Uplink:OnRetransmit({ kind = "retransmit", burstId = bg.burstId, round = 2, missing = { 1 } })
     r.quiet = tostring(#FAKE.plays == plays) .. "/" .. JS(aborted) .. "/" .. tostring(ns.Uplink:ActiveBurst() == nil)
+    -- (a background cast that is about to play gives up under quiet too: see the seams tests)
+    ns.Uplink:SetQuietCheck(function() return false end)
     -- AbortBackground
     CAST("bg2", 1200, { background = true, onAbort = function(reason) aborted[#aborted + 1] = reason end })
     FAKE:Finish(true)

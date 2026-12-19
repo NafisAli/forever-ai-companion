@@ -197,7 +197,12 @@ test('second question only sends what changed (after the first was answered)', (
   const first = decodeDump(d1).req;
   const second = decodeDump(d2);
   assert.ok(first.hashes.character && first.hashes.quests);
-  assert.deepEqual(Object.keys(second.req.same).sort(), Object.keys(first.hashes).filter((k) => k !== 'quests').sort());
+  // Context Sync Token (Track 9): no `same` map any more; the sections the companion confirmed are
+  // simply not sent, and `sync` is a token over their hashes.
+  assert.equal(second.req.same, undefined, 'req.same is no longer sent');
+  assert.match(second.req.sync, /^[0-9a-f]{8}$/);
+  assert.deepEqual(Object.keys(second.req.hashes), ['quests'], 'only the changed section goes, with its hash');
+  assert.deepEqual(Object.keys(second.req.context).filter((k) => k in first.hashes), ['quests']);
   assert.ok(second.req.context.quests, 'changed section is sent');
   assert.equal(second.req.context.character, undefined, 'unchanged section is not sent');
   assert.ok(JSON.stringify(second.req).length < JSON.stringify(first).length);
@@ -888,7 +893,7 @@ test('no answer at all through the voice: the question fails and the voice is gi
   assert.equal(out, 'error#true#done#Hola, aventurera.#nil');
 });
 
-test('a proactive tip lost through the voice is removed and does not give the voice up', () => {
+test('a proactive tip lost through the voice is re-sent as a background cast, then removed, and does not give the voice up', () => {
   const out = runLua(`
     ns.Live:SetHooks({ sentinelProbe = function() return false end })
     START()
@@ -898,7 +903,8 @@ test('a proactive tip lost through the voice is removed and does not give the vo
     local tip
     for _, c in ipairs(ns.db.chats) do if c.fieldNotes then tip = c.messages[1] end end
     local via = tostring(tip.viaVoice)
-    -- No strip resend for a tip, and no answer ever comes back.
+    -- Nobody acks it within 8 s: it is also sent as a background Rune Halo cast with the same id
+    -- (Track 9, AC1: tips may use the Halo), and no answer ever comes back.
     tip.t = time() - 9; ns.Core:HasPending(); UNTIL_IDLE()
     local resent = tostring(tip.resent)
     tip.t = time() - 151; ns.Core:HasPending()
@@ -906,7 +912,7 @@ test('a proactive tip lost through the voice is removed and does not give the vo
     for _, c in ipairs(ns.db.chats) do if c.fieldNotes then left = left + #c.messages end end
     RESULT = table.concat({ via, resent, left, tostring(ns.Voice.broken) }, "#")
   `, {}, ALL_FILES, VOICE_ON);
-  assert.equal(out, 'true#nil#0#nil', 'sent by voice, not resent, removed, and the voice is still trusted');
+  assert.equal(out, 'true#true#0#nil', 'sent by voice, resent once as a background cast, removed, and the voice is still trusted');
 });
 
 // --- Asking in combat ----------------------------------------------------------------
@@ -1130,7 +1136,7 @@ test('Quick-Ask Chips prioritize open game window suggestions (<=3)', () => {
   assert.equal(asked, first, 'clicking asks it');
   assert.equal(welcomeShown, 'false');
 });
-test('a proactive tip goes out silently by the voice to Field Notes, and a tip the app drops leaves no trace', () => {
+test('a proactive tip goes out silently by the voice to Field Notes as structured fields, and a tip the app drops leaves no trace', () => {
   const files = [...ALL_FILES.slice(0, -1), 'core/ZoneLevels.lua', 'core/Proactive.lua', 'core/Core.lua'];
   const out = runLua(`
     START()
@@ -1148,13 +1154,10 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     ns.Live.AppState = function() return "ready" end
     ns.Proactive.readyAt = 0
     FIRE("PLAYER_LEVEL_UP", 12)
-    -- Without the voice the tip waits: it never flashes the strip on screen.
-    HAS_VOICE = false
-    for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
-    local waited = #SPOKEN .. "/" .. #ns.Proactive.queue .. "/" .. #ns.RuneHalo.plays
-    HAS_VOICE = true
+    -- With the voice installed the tip goes out by the voice: nothing is drawn on screen.
     for i = 1, 4 do NOW = NOW + 2; ns.Proactive:Tick() end
     UNTIL_IDLE()
+    local waited = #SPOKEN .. "/" .. #ns.Proactive.queue .. "/" .. #ns.RuneHalo.plays
     local tips
     local fieldNotesCount = 0
     for _, c in ipairs(ns.db.chats) do
@@ -1182,7 +1185,7 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
     C_VoiceChat.GetTtsVoices = function() return HAS_VOICE and { { voiceID = 7, name = "${ADDON_NAME}" } } or {} end
   `);
   const [settings, shown, current, tipCount, title, kind, myCount, spoken, , fieldNotesCount, afterSecond, waited, strip, pinned, after, unread] = out.split('#');
-  assert.equal(waited, '0/1/0', 'no voice: the tip waits in the queue and nothing is drawn');
+  assert.match(waited, /^[1-9]\d*\/0\/0$/, 'the voice carried the tip: the queue drained and nothing was drawn');
   assert.equal(strip, '0', 'the Rune Halo never plays for a tip');
   assert.equal(settings, 'truefalse');
   assert.notEqual(shown, 'true', 'the window stays closed');
@@ -1201,7 +1204,8 @@ test('a proactive tip goes out silently by the voice to Field Notes, and a tip t
   assert.equal(req.proactive.kind, 'level');
   assert.equal(req.proactive.key, 'level:12');
   assert.deepEqual(req.history, [], 'the player\'s chats are not sent');
-  assert.match(req.question, /level 12/);
+  assert.equal(req.question, '', 'the prose question is no longer on the wire');
+  assert.equal(req.proactive.level, 12, 'the companion synthesizes its prompt from the structured fields');
   assert.equal(after, '0');
   assert.equal(unread, 'nil');
 });
