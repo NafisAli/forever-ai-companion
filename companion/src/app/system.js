@@ -158,7 +158,9 @@ export async function createShortcuts(target) {
 }
 
 export async function removeShortcuts() {
-  if (isMac) return;
+  // Mirrors createShortcuts: a test run that never made shortcuts must not
+  // delete the player's real ones on uninstall.
+  if (envVar('NO_SHORTCUTS') || isMac) return;
   await powershell(`
 foreach ($f in 'Programs','Desktop') {
   $names = @($env:FAIC_NAME + '.lnk')
