@@ -87,6 +87,27 @@ test('gone entries are marked unsynced and left out of the candidates', () => {
   assert.deepEqual(req.same, { character: 11 });
 });
 
+test('gone is every acked section the request neither skips nor hashes: a trimmed one and one no longer collected stay consistent', () => {
+  const cache = {};
+  resolveSync({ charKey: A, context: { character: { n: 1 }, gear: { g: 1 }, quests: [1], bank: { b: 1 } }, hashes: { character: 11, gear: 22, quests: 33, bank: 44 }, sync: '00000001' }, cache);
+  // The addon trimmed quests to fit (sent without a hash, so the cache cannot trust it), bank is not collected
+  // any more, character and gear are skipped.
+  const req = {
+    charKey: A, context: { quests: ['trimmed'] }, hashes: {}, gone: ['bank', 'quests'],
+    sync: contextSyncToken({ character: 11, gear: 22 }),
+  };
+  assert.equal(resolveSync(req, cache).matched, true);
+  assert.deepEqual(req.context.quests, ['trimmed'], 'what was sent is used as it came');
+  assert.deepEqual(cache[A].quests.value, [1], 'but never stored as the section the addon acked');
+  assert.equal(cache[A].quests.synced, false);
+  assert.equal(cache[A].bank.synced, false);
+  assert.deepEqual(req.same, { character: 11, gear: 22 });
+  // After the ack the addon forgot both: the next request skips only the two that are left.
+  const next = { charKey: A, context: {}, sync: contextSyncToken({ character: 11, gear: 22 }) };
+  assert.equal(resolveSync(next, cache).matched, true);
+  assert.equal(next.context.quests, undefined, 'a section the addon no longer vouches for is not filled in');
+});
+
 test('entries without a synced flag count as synced (upgrade path)', () => {
   const cache = { [A]: { character: { hash: 11, value: { n: 1 }, seenAt: 't' } } };
   const req = { charKey: A, context: {}, sync: contextSyncToken({ character: 11 }) };

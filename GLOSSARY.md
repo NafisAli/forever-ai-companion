@@ -85,11 +85,11 @@ The compact set of character-state changes sent on a follow-up turn inside an **
 _Avoid_: State diff, incremental payload, context patch
 
 **Context Sync Token**:
-A compact digest representing the set of unchanged character-state sections the companion app already holds for a character, replacing per-section hash maps on **Uplink** requests.
+An 8-hex digest over the unchanged character-state sections a request leaves out because the companion app already acked them, sent with `gone` (the acked sections it neither skips nor resends). The companion recomputes it from its own cache: a match fills the skipped sections in, a mismatch asks the addon to resend instead of answering from stale data.
 _Avoid_: Same map, cache hash, sync key, state checksum
 
 **Ambient Sync**:
-A background, zero-AI **Uplink** refresh that keeps the companion app's cached character state and **Context Sync Token** warm after login, ephemeral window updates, or periodic state changes without creating a **Field Notes** entry or **Companion Bubble**.
+A background, zero-AI **Uplink** refresh (on by default, one **Downlink Slot** for its ack) that keeps the companion app's cached character state and **Context Sync Token** warm after login, ephemeral window updates, or periodic state changes without creating a **Field Notes** entry or **Companion Bubble**. It goes by the **Voice Uplink** or as a background **Rune Halo** cast, and waits while the player is busy, **Field Notes** are paused or the **Downlink** budget is spent.
 _Avoid_: Background ping, pre-warm cast, silent heartbeat, cache push
 
 **Auto-Compaction**:
@@ -133,7 +133,7 @@ A one-click suggested question offered for the player's current situation, such 
 _Avoid_: Suggestion button, prompt chip, shortcut
 
 **Field Notes**:
-The single pinned per-character **Chat** that collects proactive tips as dated entries.
+The single pinned per-character **Chat** that collects proactive tips as dated entries (opt-in). Tips go out silently over whichever **Uplink** is configured, and the chat keeps one **ACP Session**, so the player can type a follow-up like in any other chat.
 _Avoid_: Proactive chat, tips inbox, notifications
 
 **Character Key**:

@@ -18,7 +18,7 @@ Every v2 turn carries both fields: manual, proactive (`req.proactive`) and Ambie
   - A section hash is the number `Json.Hash(sectionJson)`: Adler-32, `b*65536 + a`, as today.
 - **`S`** = the sections collected for this turn, with their hashes.
 - **Skipped** = `{ k ∈ S : A[k] == hash_k and not ALWAYS_SEND[k] }`. Skipped sections are not sent. That is today's `same` set.
-- **`gone`** = `A`'s keys that are not in `S`, sorted. It is omitted when empty.
+- **`gone`** = every key of `A` that this request **neither skips nor sends with a hash**, sorted. It is omitted when empty. That is wider than "not collected any more": it also holds a section that was collected but sent **trimmed**. The addon drops a trimmed section's hash (the copy on the wire is not what it hashed), so the companion must not treat it as acked. Each `gone` key leaves `A` on ack.
 - **`sync`** = token over the skipped set:
   - Canonical string: for each skipped section, sorted by name in byte-wise ASCII order, concatenate `name .. "=" .. hash .. ";"`.
     - `hash` is the decimal integer, with no exponent and no `.0`.
@@ -38,7 +38,7 @@ Every v2 turn carries both fields: manual, proactive (`req.proactive`) and Ambie
   - `synced` is sync bookkeeping only. `value`/`seenAt` stay readable by WoW MCP, `readContextSection`, whatever `synced` says.
 - **Resolving a request that has `sync`:**
   1. Store every section sent **with a hash** in `req.hashes` as `{ hash, value, seenAt, synced: true }`.
-  2. For each name in `req.gone`, set `synced = false`.
+  2. For each name in `req.gone`, set `synced = false`. A `gone` name that is also in `req.context` (trimmed) is used for this turn as it came, but its stored value stays the one the addon acked earlier: it has no hash to store.
   3. **Candidates** = store entries with `synced == true` whose names are neither in `req.context` (sent this turn) nor in `gone`.
   4. Compute the token over the candidates, using their stored hashes and the canonical rule above.
   5. **Match:** copy the candidates' values into `req.context`. The request is complete.
@@ -59,7 +59,9 @@ Resolve sync **before** acking or queuing a turn. A mismatched request is not ac
 
 **Loop guard:**
 - **Addon:** at most one `resync_retry` resend per entry. A second `resync_retry` for an entry that was already resent is ignored, and the entry keeps waiting or times out normally.
-- **Companion:** a request carrying `resyncRetry: true` never triggers another `resync_retry`. On a mismatch it still sets `synced = false`, then answers with the context it has and logs a warning.
+- **Companion:**
+  - A request carrying `resyncRetry: true` never triggers another `resync_retry`. On a mismatch it still sets `synced = false`, then answers with the context **the request itself carried** (nothing is filled in) and logs a warning.
+  - It sends at most one `resync_retry` per request `id` (it remembers the last 256), because the Voice copy and the Rune Halo copy of one ask can both arrive. The second copy is dropped: not acked, not queued.
 
 ## 3. Ambient Sync (`op = "sync"`)
 
@@ -79,6 +81,7 @@ There is no `question`, no `chat` and no `history`.
   - No Field Notes entry, no Companion Bubble, no ACP session touched.
   - Mark the request processed.
 - **Ack:** `{ kind: "ack", id, op: "sync" }`. The Downlink adds `tier` automatically, as for every `ack`/`status`.
+- **Parsing:** `parseRequest` accepts an `op: "sync"` request without `question` (and a tip with an empty one). `enqueue` resolves it and short-circuits to the ack before any turn bookkeeping, so it never needs `chat`, `assistant` or `prefs`.
 - **One Slot:** exactly one Downlink Slot is spent.
 
 ### Addon
@@ -114,6 +117,8 @@ There is no `question`, no `chat` and no `history`.
 
 - `seen[key]` is committed only on `CONTROL(ack)` or `REPLY` for the tip's `id`.
 - On `CONTROL(failed)` or a timeout, retry **once** after 15 s, then drop it silently.
+  - A tip's timeout is Core's own 150 s pending timeout (90 s of inactivity once the companion acked an ACP turn). Proactive keeps a **240 s** fallback for a tip it never hears a result about at all.
+  - `CONTROL(failed)` comes from the retransmit machinery and names the burst: `burstId` when a Beat header was read, otherwise only `failedAt`. The addon matches a tip or sync by `burstId`, by `id` if one is present, or by the `failedAt` window.
 - A `resync ... skipped: true` or a mid-cast abort/requeue does **not** burn that retry.
 
 ## 5. Budget tier
@@ -131,6 +136,7 @@ Ambient Sync pauses while `Live:BudgetTier() == "final-only"` or `Live:AppState(
   - **No web search** (ADR-0013).
 - **Manual follow-ups** typed into the Field Notes chat (no `proactive`) are normal turns in the **same** session: streaming, Memory writes and web search behave as in any other chat.
 - **The session survives a switch between automated and manual turns.** Switching between an automated tip and a manual follow-up must not recreate the session. Today the anchored system prefix and the session's web-search setting are derived from `req.proactive`, so either one can recreate the session at the switch. Keep the prefix and session parameters identical for both kinds of turn in a Field Notes chat. Enforce the automated-turn guardrails **per turn** instead: the proactive instructions go in the turn's own prompt, web search and memory writes are refused by the per-turn tool permission, and streaming is suppressed per turn.
+- **Tip instructions live in the turn:** the proactive instructions (`PROACTIVE_TURN` in `context/prompt.js`) are part of the tip turn's own prompt. They are not in the anchored system prefix, so the prefix is identical for tips and manual follow-ups. (A provider without a session, which gets no `req.context`, still builds its prefix from `req.proactive`; a tip always carries context.)
 - **Manual preemption:** a manual ask immediately preempts queued and in-flight proactive turns on the companion. A queued proactive turn is dropped, and an in-flight one is cancelled. Either way the companion answers it with `REPLY { id, ok: false, text: "", skipped: true }`, so the addon removes the pending Field Notes entry silently. It is never answered after the manual ask. Its `seen[key]` was already committed by the ack (§4), so it is not retried.
 - **Deduplication:** a proactive tip re-sent through the Rune Halo after the 8 s `VOICE_TIMEOUT` reuses the same `req.id`. The companion dedups it through the existing `req.id` processing.
 
@@ -146,11 +152,15 @@ Track 9 splits the addon work between `core/Core.lua` (wire, transport, controls
   - The 8 s `VOICE_TIMEOUT` fallback applies to tips too: the same `id`, re-sent as a background cast.
   - Returns the id, or nil.
 - **`Core:Sync(reason)`** sends an Ambient Sync request (§3), with the same transport policy as a tip. Returns `id` or `nil, why`.
-- **`Core:CheckDirty(names, cb)`** collects the named sections, or every section except `ALWAYS_SEND` when `names` is nil, within the per-frame budget. It then calls `cb(dirty, ackedEmpty)` once:
+- **`Core:CheckDirty(names, cb)`** collects the named sections, or every section except `ALWAYS_SEND` when `names` is nil, within the per-frame budget. It then calls `cb(dirty, ackedEmpty, aborted)` once:
   - `dirty` is the array of names whose hash differs from `acked` or is missing from it.
   - `ackedEmpty` is true when the character's `acked` is empty.
+  - `aborted` is true (otherwise nil) when the check ended early because an ask started and took the collector. `dirty` is then `{}` and says nothing about what changed: the caller sends nothing and looks again later.
+  - **Busy:** while a turn is being prepared or another check is running it returns `false, "busy"` and **never calls back**. The caller must not wait for a callback after a false return: it tries again later (AmbientSync after 15 s).
 - **`Core.lastUplinkAt`:** the `GetTime()` of the last request of any kind actually sent (manual, tip or sync).
-- **Result callbacks.** Each fires at most once per request id:
+- **`Core:Sync` refusals:** it returns nil (and `"busy"`) while a manual turn is being prepared or drawn, or while another tip or sync is unacked or still cast in the background. The caller backs off and retries. Core gives an Ambient Sync **45 s** (`SYNC_TIMEOUT`) to be acked; AmbientSync keeps a **180 s** fallback for a sync it never hears a result about at all.
+- **`Core:CharacterReady()`:** true once `Core:OnCharacterKey` has run (the character's saved data is migrated to its key). The Character Key can be known a moment before that, so AmbientSync does nothing before it.
+- **Result callbacks.** Each fires at most once per request id, and never from inside the `Core:Ask` / `Core:Sync` call that created it (the caller only has the id once that call returns):
   - `ns.Proactive:OnTipResult(id, key, result)`, where `result` is one of:
     - `"acked"`: `CONTROL(ack)` or a `REPLY`. This commits `seen[key]`.
     - `"failed"`: `CONTROL(failed)`, a timeout, or a send that could not be prepared. This uses the one retry after 15 s.
@@ -181,7 +191,7 @@ Track 9 splits the addon work between `core/Core.lua` (wire, transport, controls
 
 ### `ns.AmbientSync` provides (new file `core/AmbientSync.lua`)
 
-- **Settings:** `ns.db.ambientSync = { enabled = true }`, created with that default when missing.
+- **Settings:** `ns.db.ambientSync = { enabled = true }`, created with that default when missing, by `Proactive:EnsureSettings` (on `ADDON_LOADED`) and again by `AmbientSync:Init`. `Proactive:Init` (on `PLAYER_LOGIN`) starts `AmbientSync:Init`.
 - **Scheduling** (§3, AC4): the scheduler gates on `Proactive:Quiet()`, `Proactive:Paused()`, `Live:AppState()` and `Live:BudgetTier()`.
 - **`AmbientSync:OnSyncResult(id, result)`** and **`AmbientSync:Command(arg)`**.
 
