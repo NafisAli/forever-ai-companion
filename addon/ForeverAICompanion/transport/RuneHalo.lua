@@ -774,6 +774,23 @@ function RuneHalo:DrawBeat(built, pal, opts, anim)
   local drAngle = (anim and anim.drAngle) or 0
   local rScale = (anim and anim.rScale) or 1
   local showKey = opaqueHold
+  -- A held Beat does not move: its read cells and outlines (about 1.4k textures each) are
+  -- placed on the first hold frame and left alone while the Beat, the origin, the cell size,
+  -- the scale and the palette stay the same; only glows and motes animate. Anything that is
+  -- not an opaque hold (pre/gap/post) restyles the cells, so it forgets the placement.
+  local cs = self.cellSig
+  local placed = false
+  if opaqueHold then
+    placed = cs ~= nil and cs.built == built and cs.kx == kx and cs.ky == ky and cs.cellPx == cellPx
+      and cs.pal == pal and cs.pxToUi == pxToUi
+    if not placed then
+      cs = cs or {}
+      cs.built, cs.kx, cs.ky, cs.cellPx, cs.pal, cs.pxToUi = built, kx, ky, cellPx, pal, pxToUi
+      self.cellSig = cs
+    end
+  else
+    self.cellSig = nil
+  end
   local tNow = (anim and anim.tNow) or (GetTime and GetTime() or 0)
 
   local function placeRect(tex, px, py, wPx, hPx, r, g, b, a)
@@ -873,43 +890,47 @@ function RuneHalo:DrawBeat(built, pal, opts, anim)
     end
   end
 
-  -- 2. Capstone: full engraved dark backing behind the lintel and arch pillars
-  -- (BORDER), then its opaque cells (OVERLAY, integer pixels, alpha 1).
-  if showKey then
-    local lintel; lintel, uO = acquire(self.outlinePool, uO, outlineTex)
-    placeRect(lintel, kx - cellPx, ky - cellPx, (KEY_CORE_W + 2) * cellPx, 4 * cellPx, dR, dG, dB, 0.92)
-    for i = 1, #built.key do
-      local kc = built.key[i]
-      if kc[2] >= 2 then
-        local ob; ob, uO = acquire(self.outlinePool, uO, outlineTex)
-        placeRect(ob, kx + (kc[1] - 1) * cellPx, ky + (kc[2] - 1) * cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.84)
+  if placed then
+    uS, uO = prevStrokes, prevOutlines -- still in place from the last frame
+  else
+    -- 2. Capstone: full engraved dark backing behind the lintel and arch pillars
+    -- (BORDER), then its opaque cells (OVERLAY, integer pixels, alpha 1).
+    if showKey then
+      local lintel; lintel, uO = acquire(self.outlinePool, uO, outlineTex)
+      placeRect(lintel, kx - cellPx, ky - cellPx, (KEY_CORE_W + 2) * cellPx, 4 * cellPx, dR, dG, dB, 0.92)
+      for i = 1, #built.key do
+        local kc = built.key[i]
+        if kc[2] >= 2 then
+          local ob; ob, uO = acquire(self.outlinePool, uO, outlineTex)
+          placeRect(ob, kx + (kc[1] - 1) * cellPx, ky + (kc[2] - 1) * cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.84)
+        end
+      end
+      for i = 1, #built.key do
+        local kc = built.key[i]
+        local rgb = keyRgb(pal, kc[3])
+        local t; t, uS = acquire(self.strokePool, uS, strokeTex)
+        layerStroke(t)
+        placeRect(t, kx + kc[1] * cellPx, ky + kc[2] * cellPx, cellPx, cellPx, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, 1)
       end
     end
-    for i = 1, #built.key do
-      local kc = built.key[i]
-      local rgb = keyRgb(pal, kc[3])
-      local t; t, uS = acquire(self.strokePool, uS, strokeTex)
-      layerStroke(t)
-      placeRect(t, kx + kc[1] * cellPx, ky + kc[2] * cellPx, cellPx, cellPx, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, 1)
-    end
-  end
 
-  -- 3. Rune slots: 1-cell dark engraved outline (BORDER) + stroke cells.
-  for i = 1, #built.slots do
-    local sl = built.slots[i]
-    local sx, sy = slotCenterPx(sl, i)
-    local baseX = opaqueHold and (kx + sl.x * cellPx) or (sx - RUNE_G * cellPx * 0.5)
-    local baseY = opaqueHold and (ky + sl.y * cellPx) or (sy - RUNE_G * cellPx * 0.5)
-    for j = 1, #sl.cells do
-      local sc = sl.cells[j]
-      local px = baseX + sc[1] * cellPx
-      local py = baseY + sc[2] * cellPx
-      local ob; ob, uO = acquire(self.outlinePool, uO, outlineTex)
-      placeRect(ob, px - cellPx, py - cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.82 * alpha)
-      local rgb = pal.swatches[sc[3] + 1]
-      local st; st, uS = acquire(self.strokePool, uS, strokeTex)
-      layerStroke(st)
-      placeRect(st, px, py, cellPx, cellPx, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, opaqueHold and 1 or alpha)
+    -- 3. Rune slots: 1-cell dark engraved outline (BORDER) + stroke cells.
+    for i = 1, #built.slots do
+      local sl = built.slots[i]
+      local sx, sy = slotCenterPx(sl, i)
+      local baseX = opaqueHold and (kx + sl.x * cellPx) or (sx - RUNE_G * cellPx * 0.5)
+      local baseY = opaqueHold and (ky + sl.y * cellPx) or (sy - RUNE_G * cellPx * 0.5)
+      for j = 1, #sl.cells do
+        local sc = sl.cells[j]
+        local px = baseX + sc[1] * cellPx
+        local py = baseY + sc[2] * cellPx
+        local ob; ob, uO = acquire(self.outlinePool, uO, outlineTex)
+        placeRect(ob, px - cellPx, py - cellPx, 3 * cellPx, 3 * cellPx, dR, dG, dB, 0.82 * alpha)
+        local rgb = pal.swatches[sc[3] + 1]
+        local st; st, uS = acquire(self.strokePool, uS, strokeTex)
+        layerStroke(st)
+        placeRect(st, px, py, cellPx, cellPx, rgb[1] / 255, rgb[2] / 255, rgb[3] / 255, opaqueHold and 1 or alpha)
+      end
     end
   end
 
@@ -929,6 +950,7 @@ function RuneHalo:HideAll()
   hideRest(self.glowPool, 0, self.usedGlows)
   hideRest(self.motePool, 0, self.usedMotes)
   self.usedStrokes, self.usedOutlines, self.usedGlows, self.usedMotes = 0, 0, 0, 0
+  self.cellSig = nil
   self.root:Hide()
 end
 

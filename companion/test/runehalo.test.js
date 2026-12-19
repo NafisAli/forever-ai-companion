@@ -807,6 +807,51 @@ test('toc loads RuneHalo.lua right before Uplink.lua and the texture path uses t
   assert.equal(s.run('RESULT = ns.RuneHalo.GLOW_TEX'), GLOW_PATH);
 });
 
+// A held Beat does not move: its ~1.4k read cells and outlines are placed on the first hold
+// frame and left alone on the next ones; only the glows and motes breathe.
+test('a second hold frame makes no read-cell or outline texture calls, and the pixels stay identical', () => {
+  const s = session();
+  s.run(`
+    ns.db = {}
+    SET_PERSONA("fizzi")
+    local list = { ns.RuneHalo:BuildBeat("hello", 0), ns.RuneHalo:BuildBeat("world", 1) }
+    ns.RuneHalo:Play(list, {})
+    function UNTIL_HOLD(minFrames, beat)
+      for _ = 1, 2000 do
+        TICK(1 / 60)
+        local p = ns.RuneHalo.playing
+        if p and p.phase == "hold" and p.holdFrames >= minFrames and (not beat or p.beat == beat) then return end
+      end
+      error("no hold")
+    end`);
+  const cellRects = () => parseRects(s.run('RESULT = DUMP_HALO()')).filter((r) => r.layer === 2 || r.layer === 4).map((r) => `${r.layer},${r.x},${r.y},${r.w},${r.h},${r.r},${r.g},${r.b},${r.a}`).sort();
+  s.run('UNTIL_HOLD(1, 1)');
+  const first = cellRects();
+  assert.ok(first.length > 2000, 'the hold paints thousands of cell and outline rects');
+  const bgBefore = s.run('RESULT = DUMP_HALO()');
+  const calls = Number(s.run('RESULT = CELL_CALLS'));
+  s.run('TICK(1 / 60); TICK(1 / 60); TICK(1 / 60)');
+  assert.equal(s.run('RESULT = ns.RuneHalo.playing.phase'), 'hold');
+  assert.equal(Number(s.run('RESULT = CELL_CALLS')) - calls, 0, 'three more hold frames: no read-cell or outline texture call');
+  assert.deepEqual(cellRects(), first, 'and the cells are exactly where they were');
+  assert.notEqual(s.run('RESULT = DUMP_HALO()'), bgBefore, 'the glows and motes still breathe');
+  // The next Beat's hold places its own cells again (gap in between), and they are different.
+  s.run('UNTIL_HOLD(1, 2)');
+  assert.ok(Number(s.run('RESULT = CELL_CALLS')) - calls > 1000, 'a new Beat is placed in full');
+  assert.notDeepEqual(cellRects(), first);
+});
+
+test('the Move Mode preview places its cells once, and again when the halo is moved or rescaled', () => {
+  const s = session();
+  s.run('ns.db = {}; SET_PERSONA("fizzi"); ns.RuneHalo:SetMoveMode(true)');
+  const placed = () => Number(s.run('RESULT = CELL_CALLS'));
+  const base = placed();
+  s.run('TICK(0.04); TICK(0.04)'); // two preview refreshes (30 Hz)
+  assert.equal(placed() - base, 0, 'a still preview is not repainted');
+  s.run('ns.db.moverX, ns.db.moverY = 0.30, 0.60; ns.RuneHalo:PlaceCenter(ns.RuneHalo.handle, 0.30, 0.60); TICK(0.04)');
+  assert.ok(placed() - base > 1000, 'moving it places the cells again');
+});
+
 // The Move Mode preview is a frozen hold with an empty Beat. It must look like a halo to the
 // player but never to the reader: a Capstone-shaped preview would be read, fail parseFrame and
 // make the companion report an "unreadable" failure that could fail a real pending ask.

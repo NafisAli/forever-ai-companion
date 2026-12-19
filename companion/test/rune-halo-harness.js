@@ -93,6 +93,10 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
     end
     EFF_SCALE = effScale
 
+    -- Texture calls that (re)place or restyle a read cell or an outline (OVERLAY / BORDER),
+    -- not the glows and motes (BACKGROUND): tests count them to prove a held Beat is
+    -- placed once, not repainted every frame.
+    CELL_CALLS = 0
     local LAYER_ORDER = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 5 }
     LAYER_ORDER_MAP = LAYER_ORDER
 
@@ -102,20 +106,21 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
         _shown = true, _blend = "BLEND", _color = nil, _vertex = { 1, 1, 1, 1 }, _x = 0, _y = 0, _w = 0, _h = 0 }
       function t:SetTexture(p) self._path = p end
       function t:SetBlendMode(m) self._blend = m end
-      function t:SetDrawLayer(layer, sub) self._layer = layer; self._sub = sub or 0 end
+      local function counted(self) if self._layer ~= "BACKGROUND" then CELL_CALLS = CELL_CALLS + 1 end end
+      function t:SetDrawLayer(layer, sub) self._layer = layer; self._sub = sub or 0; counted(self) end
       function t:GetDrawLayer() return self._layer, self._sub end
-      function t:SetColorTexture(r, g, b, a) self._color = { r, g, b, a == nil and 1 or a } end
+      function t:SetColorTexture(r, g, b, a) self._color = { r, g, b, a == nil and 1 or a }; counted(self) end
       function t:SetVertexColor(r, g, b, a) self._vertex = { r, g, b, a == nil and 1 or a } end
-      function t:ClearAllPoints() end
-      function t:SetPoint(pt, rel, relPt, x, y) self._x = x or 0; self._y = y or 0 end
+      function t:ClearAllPoints() counted(self) end
+      function t:SetPoint(pt, rel, relPt, x, y) self._x = x or 0; self._y = y or 0; counted(self) end
       function t:SetAllPoints() end
-      function t:SetSize(w, h) self._w = w; self._h = h end
+      function t:SetSize(w, h) self._w = w; self._h = h; counted(self) end
       function t:SetWidth(w) self._w = w end
       function t:SetHeight(h) self._h = h end
       function t:SetTexCoord() end
       function t:SetAlpha(a) self._alpha = a end
-      function t:Show() self._shown = true end
-      function t:Hide() self._shown = false end
+      function t:Show() self._shown = true; counted(self) end
+      function t:Hide() self._shown = false; counted(self) end
       function t:IsShown() return self._shown end
       owner._textures[#owner._textures + 1] = t
       return t
