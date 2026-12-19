@@ -241,7 +241,7 @@ test('never more than one sync in flight, and a check in progress counts too', (
   assert.equal(out, '1/0|1|1/1|2');
 });
 
-test('results: acked clears, failed and aborted back off a minute, resync asks for everything', () => {
+test('results: acked clears, failed and aborted back off, resync asks for everything', () => {
   const out = run(`
     coldDone()
     DIRTY = { "bank" }
@@ -257,9 +257,9 @@ test('results: acked clears, failed and aborted back off a minute, resync asks f
     r[#r + 1] = #SYNCS
     tick(20)
     r[#r + 1] = #SYNCS
-    ns.AmbientSync:OnSyncResult("sync3", "resync")  -- the companion lost its cache: send everything
+    ns.AmbientSync:OnSyncResult("sync3", "resync")  -- the companion lost its cache: send everything (the second failure of a kind: 2 min)
     ACKED_EMPTY = true; DIRTY = {}
-    tick(35)
+    tick(65)
     r[#r + 1] = #SYNCS .. ":" .. SYNCS[4] .. ":" .. CHECKS[#CHECKS]
     ns.AmbientSync:OnSyncResult("sync4", "acked")
     tick(40)
@@ -267,6 +267,35 @@ test('results: acked clears, failed and aborted back off a minute, resync asks f
     RESULT = table.concat(r, "|")
   `);
   assert.equal(out, '1|2|2|3|4:resync:*|4');
+});
+
+test('the backoff doubles on failed and resync (60 s up to 15 min), aborts neither escalate nor reset it, and an ack resets it', () => {
+  const out = run(`
+    coldDone()
+    DIRTY = { "bank" }
+    local r = {}
+    -- Ticks (2 s each) until the next sync starts: how long it backed off.
+    local function nextSync()
+      local n, waited = #SYNCS, 0
+      while #SYNCS == n and waited < 2000 do tick(1); waited = waited + 2 end
+      return waited
+    end
+    local function result(kind)
+      ns.AmbientSync:OnSyncResult("sync" .. #SYNCS, kind)
+      r[#r + 1] = nextSync()
+    end
+    fire("BANKFRAME_CLOSED"); tick(2)              -- sync1
+    for _ = 1, 6 do result("failed") end           -- 60 120 240 480 900 900: capped at 15 min
+    result("aborted"); result("aborted")           -- combat, Alt+Z, a manual ask: the base wait, no escalation
+    result("failed")                               -- still at the cap: aborts did not reset it
+    ns.AmbientSync:OnSyncResult("sync" .. #SYNCS, "acked")
+    fire("BANKFRAME_CLOSED"); tick(2)              -- a new sync after the ack
+    result("failed")                               -- reset: 60 again
+    result("resync")                               -- escalates like a failure: 120
+    result("failed")                               -- 240
+    RESULT = table.concat(r, ",")
+  `);
+  assert.equal(out, '60,120,240,480,900,900,60,60,900,60,120,240');
 });
 
 test('a sync nobody answers is given up on, and a Core that cannot send is tried again later', () => {

@@ -13,6 +13,12 @@
 --   * dirty deltas (gear, quests, inventory, specialization, professions):
 --     only when 5 minutes passed since the last uplink of any kind, looked at
 --     once a minute at most.
+-- A sync the app never acks (failed) or keeps asking to redo (resync) backs off
+-- 60 s, 120 s, 240 s... up to 15 minutes, so an app that is "ready" but not
+-- listening costs a handful of Halo casts, not one every minute and a half; an
+-- ack starts the count again. An abort (combat, Alt+Z, a loading screen, a
+-- manual ask) says nothing about the app: it waits the first 60 s and neither
+-- escalates nor resets the count.
 -- It waits (the trigger stays pending) while Proactive:Quiet() is false, the
 -- session is paused, the app is down or the Downlink budget is spent, and never
 -- has more than one sync in flight. Silent: it never writes into the chat.
@@ -27,7 +33,8 @@ local COLD_SETTLE = 10     -- seconds after login before the warm-up sync
 local TIER3_DEBOUNCE = 3   -- seconds after a window closes or updates
 local DELTA_AFTER = 300    -- seconds since the last uplink before changes are worth a sync
 local DELTA_EVERY = 60     -- ... and how often they are looked at
-local BACKOFF = 60         -- seconds before trying again after a failure or abort
+local BACKOFF = 60         -- seconds before trying again after a failure or abort (the first wait)
+local BACKOFF_MAX = 900    -- ... doubled by each consecutive failure or resync, up to 15 minutes
 local BUSY_RETRY = 15      -- seconds before trying again when Core could not send
 local INFLIGHT_MAX = 180   -- a sync with no result at all for this long counts as failed
 local CHECK_MAX = 30       -- a dirty check that never answered is forgotten after this long
@@ -157,13 +164,20 @@ function AmbientSync:OnSyncResult(id, result)
   if not flight or flight.id ~= id then return end
   self.inflight = nil
   if result == "acked" then
+    self.backoff = nil
     self:Satisfy(flight.served)
     return
   end
   -- Still pending. After "resync" the companion lost what it had, and Core
   -- cleared `acked`: the next sync carries everything.
   if result == "resync" then self.resync = true end
-  self.retryAt = GetTime() + BACKOFF
+  if result == "aborted" then
+    self.retryAt = GetTime() + BACKOFF
+    return
+  end
+  self.backoff = self.backoff or BACKOFF
+  self.retryAt = GetTime() + self.backoff
+  self.backoff = math.min(self.backoff * 2, BACKOFF_MAX)
 end
 
 -- Events ----------------------------------------------------------------------------
