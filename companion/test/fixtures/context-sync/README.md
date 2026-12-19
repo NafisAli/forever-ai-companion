@@ -53,7 +53,7 @@ Resolve sync **before** acking or queuing a turn. A mismatched request is not ac
 
 | Request kind | Control emitted on mismatch | Addon reaction |
 |---|---|---|
-| Manual ask (no `op`, no `proactive`) | `{ kind: "resync_retry", id, resync: <unix s> }` | Clear `acked` (respecting `resyncSeen`, as `applyResync` does today). Then resend the **same entry, same `id`**, once, with full context and `resyncRetry: true`. Transparent: no error, no extra status text. |
+| Manual ask (no `op`, no `proactive`) | `{ kind: "resync_retry", id, resync: <unix s> }` | Clear `acked` unconditionally: unlike `applyResync` it neither consults nor records `resyncSeen`, because this resend must carry the full context whatever the control's clock says. Then resend the **same entry, same `id`**, once, with full context and `resyncRetry: true`. Transparent: no error, no extra status text. |
 | Proactive tip (`req.proactive`) | `{ kind: "resync", resync: <unix s>, id, skipped: true }` | Clear `acked`. The tip is dropped from Field Notes silently and requeued **without** burning its retry (§4). |
 | Ambient Sync (`op = "sync"`) | `{ kind: "resync", resync: <unix s>, id }` | Clear `acked`. The scheduler marks the state dirty, so the next Ambient Sync sends full context. |
 

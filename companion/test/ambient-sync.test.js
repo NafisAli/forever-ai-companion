@@ -110,7 +110,11 @@ test('cold login: waits for the settle and the character key, then sends if noth
   assert.equal(out, '0/0|0/0|1/1:login:*|1/1');
 });
 
-test('cold login: nothing acked-empty and nothing dirty sends nothing, and does not ask again', () => {
+// The scheduler's rule, with a scripted check: a login that finds the companion's copy
+// acked and nothing dirty sends nothing. In the real game that is rare: the volatile
+// sections (e.g. gear, quests, inventory) are dirty again after almost any ack, so in
+// practice every login sends one sync. This test does not claim otherwise.
+test('cold login, scheduler rule: a scripted check with nothing acked-empty and nothing dirty sends nothing, and does not ask again', () => {
   const out = run(`
     ACKED_EMPTY = false
     tick(10)
