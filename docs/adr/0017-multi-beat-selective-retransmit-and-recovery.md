@@ -22,3 +22,9 @@ Building on ADR-0009, ADR-0012, ADR-0014, ADR-0015, and ADR-0016, multi-**Beat**
 ## Wire contract
 
 The exact constants live in [`companion/test/fixtures/rune-halo/README.md`](../../companion/test/fixtures/rune-halo/README.md): the 6-byte `BEAT_HEADER`, the Capstone geometry and signature, the glyph rings, the `fizzi4`/`rizzik4` palettes, the timings, the `CONTROL(retransmit)`/`CONTROL(failed)` shapes and the retransmit deadlines. Its golden vectors were rendered by the prototype Lua renderer, and the addon, the capture helper and the companion decoder are all tested against them.
+
+## Amendment (Live Playtest #46): The Fail-Fast Says "Nobody Answered", Not "Smudged Runes"
+
+In the live run (M2-11), asks made while the companion app was stopped ended with the `unreadable` cue ("keep those runes clear…"), which sent the player looking for a covering window. The fail-fast fires only when **nothing** confirmed the burst, even after the blind replay: no `ack`, no `retransmit`, no `failed`. A companion that is running and sees a Halo it cannot read reports that itself. So the usual cause of a fail-fast is that the app is not listening. Its liveness state stays `ready` for up to `Live.STALE` (11 min) after the app stops, so the addon cannot rule that out sooner.
+
+**Decision:** the fail-fast now uses ADR-0012's `timeout` cue ("nobody picked up on the other end… Check that the companion app is open"). A manual cast cut short (UI hidden, Move Mode) keeps `unreadable`, whose recovery line already says to keep the interface showing. So does the companion's own `CONTROL(failed)`. A late `REPLY` still heals the entry either way.

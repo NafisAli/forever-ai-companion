@@ -845,7 +845,7 @@ function Core:Ask(question, extra, chatId, again, opts)
       background = silent and true or false,
       onAbort = silent and function() Core:TipAborted(entry) end or nil,
       -- The companion never confirmed the burst (ADR-0017): fail like CONTROL(failed).
-      onFail = (not silent) and function() Core:FailUnreadable(id) end or nil,
+      onFail = (not silent) and function(errCode) Core:FailUnreadable(id, errCode) end or nil,
     })
   end)
   self:RunPrep(co, function(resumed, ok, err, frames)
@@ -1137,11 +1137,11 @@ end
 -- Fail fast (ADR-0017): no ack, retransmit or failed after the blind replay.
 -- Unlike CONTROL(failed) the answer may still be on its way: ApplyReply shows
 -- it if it comes (same healing as a timeout, ADR-0009).
-function Core:FailUnreadable(id)
+function Core:FailUnreadable(id, errCode)
   local e = self:FindEntry(id)
   if not e or e.status ~= "pending" then return false end
   if e.proactive then return self:DropTip(e, "failed") end
-  failEntry(self, e, "unreadable")
+  failEntry(self, e, errCode == "timeout" and "timeout" or "unreadable")
   e.timedOut = true
   ns.Live:OnAnswer()
   ns.UI:SetStatus("")

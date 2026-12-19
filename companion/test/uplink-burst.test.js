@@ -144,7 +144,7 @@ const HARNESS = `
     opts = opts or {}
     opts.id = id
     if not opts.background and opts.onFail == nil then
-      opts.onFail = function(code) FAIL[#FAIL + 1] = code; ns.Core:FailUnreadable(id) end
+      opts.onFail = function(code) FAIL[#FAIL + 1] = code; ns.Core:FailUnreadable(id, code) end
     end
     local frame = ns.Uplink.Frame(PAYLOAD(n))
     local ok, err = ns.Uplink:Prepare(frame, nil, opts)
@@ -733,7 +733,7 @@ test('Track 9 hooks: ActiveBurst, AbortBackground, quiet check, background never
 
 // --- Blind replay and fail-fast (manual bursts only) ----------------------------------
 
-test('blind replay once at 3.0 s, fail-fast with unreadable 4.0 s later, and a late REPLY still heals', () => {
+test('blind replay once at 3.0 s, fail-fast with timeout 4.0 s later, and a late REPLY still heals', () => {
   const out = run(`
     SETUP()
     local r = {}
@@ -770,7 +770,7 @@ test('blind replay once at 3.0 s, fail-fast with unreadable 4.0 s later, and a l
   assert.equal(r.sameBurst, 'true');
   assert.equal(r.builds, '4', 'nothing is re-encoded');
   assert.equal(r.beforeFail, 'pending/0');
-  assert.equal(r.failed, 'error/unreadable/true/unreadable');
+  assert.equal(r.failed, 'error/timeout/true/timeout', 'nothing confirmed the burst: the app may be closed, so not the runes message');
   assert.equal(r.released, 'false/true');
   assert.equal(r.once, '2', 'exactly one blind replay');
   assert.equal(r.healed, 'done/Here you go/nil');

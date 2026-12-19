@@ -346,7 +346,8 @@ end
 -- Builds every Beat of `frame` (from Uplink.Frame) while it is hidden.
 -- step() is called regularly so the work can span several frames.
 -- opts: id (the request id), background, oneshot, onAbort(reason) (background
--- casts), onFail(errCode) (manual casts: the burst could not be delivered).
+-- casts), onFail(errCode) (manual casts: the burst could not be delivered;
+-- errCode "timeout" when nothing confirmed it, "unreadable" when a cast was cut short).
 function Uplink:Prepare(frame, step, opts)
   opts = opts or {}
   local background = opts.background and true or false
@@ -439,7 +440,10 @@ end
 -- (ADR-0012 "unreadable"; the answer may still arrive, see Core.FailUnreadable).
 function Uplink:FailManual(cast, reason)
   self:Retire(cast, reason)
-  if cast.onFail then cast.onFail("unreadable", reason) end
+  -- "timeout": nothing confirmed even the blind replay, so the companion saw no
+  -- Beat at all, most likely because the app is closed. An abort (hidden UI, Move
+  -- Mode...) is about the runes.
+  if cast.onFail then cast.onFail(reason == "timeout" and "timeout" or "unreadable", reason) end
 end
 
 function Uplink:OnPlayDone(cast, playId, kind, ok, reason)

@@ -1230,7 +1230,7 @@ const CLOCK = `
   end
 `;
 
-test('an ask nobody confirms: blind replay at 3 s, fail-fast as unreadable 4 s later, a late answer still lands', () => {
+test('an ask nobody confirms: blind replay at 3 s, fail-fast as timeout 4 s later (the app saw nothing: maybe it is closed), a late answer still lands', () => {
   const out = runLua(`
     ns.Live:SetHooks({ sentinelProbe = function() return true end, slotReader = function(_, cb) cb({ status = "empty" }) end })
     START()
@@ -1255,7 +1255,7 @@ test('an ask nobody confirms: blind replay at 3 s, fail-fast as unreadable 4 s l
     r.healed = entry.status .. "/" .. tostring(entry.answer)
     RESULT = table.concat({ r.played, r.early, r.replay, r.before, r.after, r.plays, r.healed }, "#")
   `, {}, FILES, FAKE_UI + PRELUDE_DRIVE + CLOCK);
-  assert.equal(out, '1#1#2/true#pending#error/unreadable/true/false/false#2#done/Aqui estoy.');
+  assert.equal(out, '1#1#2/true#pending#error/timeout/true/false/false#2#done/Aqui estoy.');
 });
 
 test('Stop during an ask releases the send lock at once and still sends the cancel', () => {
