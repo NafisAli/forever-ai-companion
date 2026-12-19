@@ -9,7 +9,8 @@
 --
 -- Five-state poller keeps non-GC'd FontString creation minimal while working
 -- identically when muted, under audio Error 13, and in active combat:
---   AWAITING_ACK     : 0.25 s cadence until CONTROL(ack) / CONTROL(cancelled) arrives
+--   AWAITING_ACK     : first poll 0.10 s after a send (OnSent), then 0.25 s, until
+--                      CONTROL(ack) / CONTROL(cancelled) arrives
 --   AWAITING_REPLY   : 0.5 s for first 30 s after last activity, then 1.0 s until REPLY FIN = 1
 --   BURST_DRAIN      : 0 ms kick + 0.1 s follow-up across filled slots; exits
 --                      after 1 empty poll (ADR-0009)
@@ -27,6 +28,7 @@ Live.SLOTS_ROOT = "Interface\\AddOns\\" .. ADDON_FOLDER .. "\\slots"
 Live.SLOT_PATH = Live.SLOTS_ROOT .. "\\%d\\%04d.ttf"
 Live.SENTINEL_PATH = Live.SLOTS_ROOT .. "\\sentinel.ttf"
 
+Live.CADENCE_FIRST_ACK = 0.10
 Live.CADENCE_AWAITING_ACK = 0.25
 Live.CADENCE_AWAITING_REPLY_FAST = 0.5
 Live.CADENCE_AWAITING_REPLY_SLOW = 1.0
@@ -154,7 +156,44 @@ function Live:Schedule(delay)
   end)
 end
 
+-- BURST_DRAIN coalescing (ADR-0017): one drain sweep is one run of polls until
+-- the Downlink goes quiet. CONTROL(retransmit) frames drained in it are not
+-- applied one by one: at the end of the sweep only the highest round per burst
+-- is, and not at all when an ack, progress, cancelled, failed or REPLY for that
+-- burst (or its request id) drained in the same sweep.
+function Live:NoteSweep()
+  self.sweep = self.sweep or { retransmit = {}, terminal = {} }
+  return self.sweep
+end
+
+function Live:NoteTerminal(payload)
+  local terminal = self:NoteSweep().terminal
+  terminal[#terminal + 1] = { id = payload.id, burstId = tonumber(payload.burstId) }
+end
+
+function Live:NoteRetransmit(payload)
+  local burstId, round = tonumber(payload.burstId), tonumber(payload.round)
+  if not burstId or not round then return end
+  local pending = self:NoteSweep().retransmit
+  local best = pending[burstId]
+  if not best or round > tonumber(best.round) then pending[burstId] = payload end
+end
+
+function Live:ApplySweep()
+  local sweep = self.sweep
+  if not sweep then return end
+  self.sweep = nil
+  local active = ns.Uplink:ActiveBurst()
+  local ctrl = active and sweep.retransmit[active.burstId]
+  if not ctrl then return end
+  for _, t in ipairs(sweep.terminal) do
+    if t.burstId == active.burstId or (t.id ~= nil and t.id == active.id) then return end
+  end
+  ns.Uplink:OnRetransmit(ctrl)
+end
+
 function Live:FlushDrainCallbacks()
+  self:ApplySweep()
   local cbs = self.drainCallbacks
   if not cbs or #cbs == 0 then return end
   self.drainCallbacks = {}
@@ -359,7 +398,10 @@ function Live:DispatchFrame(frame)
       elseif isFresh and type(payload.tier) == "string" and payload.tier ~= "" and self.app then
         self.app.tier = payload.tier
       end
+    elseif kind == "retransmit" then
+      if isFresh then self:NoteRetransmit(payload) end
     elseif kind == "ack" then
+      self:NoteTerminal(payload)
       if isFresh then
         self.lastActivityAt = self:Now()
         if type(payload.tier) == "string" and payload.tier ~= "" then
@@ -372,6 +414,7 @@ function Live:DispatchFrame(frame)
       end
       if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
     elseif kind == "progress" then
+      self:NoteTerminal(payload)
       if isFresh then
         self.lastActivityAt = self:Now()
         if type(payload.tier) == "string" and payload.tier ~= "" then
@@ -384,11 +427,13 @@ function Live:DispatchFrame(frame)
       end
       if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
     elseif kind == "cancelled" then
+      self:NoteTerminal(payload)
       if isFresh and self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
         self:SetAppState("ready", nil)
       end
       if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
     elseif kind == "failed" then
+      self:NoteTerminal(payload)
       if isFresh and self.app and (self.app.state == "checking" or self.app.state == "stuck") then
         self:SetAppState("ready", nil)
       end
@@ -409,6 +454,7 @@ function Live:DispatchFrame(frame)
       local res = self.reassembler:Push(frame)
       self:SavePendingReassembly()
       if res.status == "complete" then
+        self:NoteTerminal(res.reply)
         if ns.Core and ns.Core.ApplyReply then ns.Core:ApplyReply(res.reply) end
       elseif res.status == "error" then
         self.lastError = res.err or "reassembly_error"
@@ -595,6 +641,7 @@ function Live:Init()
   self.lastError = nil
   self.poisonedSlots = 0
   self.drainCallbacks = {}
+  self.sweep = nil
   self.app = { state = "checking", detail = nil, provider = nil, version = nil, tier = nil }
   if ns.DownlinkCodec and ns.DownlinkCodec.NewReassembler then
     self.reassembler = ns.DownlinkCodec.NewReassembler({ now = function() return self:Now() end })
@@ -667,7 +714,7 @@ function Live:OnSent()
   if self.pollState ~= "BURST_DRAIN" then
     self.pollState = "AWAITING_ACK"
     if not self.reading then
-      self:Schedule(self.CADENCE_AWAITING_ACK)
+      self:Schedule(self.CADENCE_FIRST_ACK)
     end
   end
 end
@@ -758,15 +805,11 @@ function Live:Status()
       or string.format(L.STATUS_PREP,
         enc.level, enc.bytes, tostring(enc.collectMs), tostring(enc.encodeMs), tostring(enc.frames)))
   end
-  if ns.Uplink.textures then
-    s = s .. string.format(L.STATUS_CELLS, #ns.Uplink.textures)
-  end
   local ok, w, h = pcall(GetPhysicalScreenSize)
   if ok and w then s = s .. string.format(L.STATUS_SCREEN, w, h) end
   local last = ns.Uplink.last
   if last then
-    s = s .. string.format(L.STATUS_LAST,
-      last.bytes, last.cols, last.rows, tostring(last.shownFrames))
+    s = s .. string.format(L.STATUS_BURST, last.bytes, last.beats, last.burstId)
   end
   return s
 end

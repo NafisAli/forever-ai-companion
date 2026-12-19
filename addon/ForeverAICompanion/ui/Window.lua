@@ -1462,6 +1462,9 @@ function Window:TinkerItems()
     { key = "sidebar", label = s.sidebar and L.TINKER_SIDEBAR_HIDE or L.TINKER_SIDEBAR_SHOW },
     { key = "hud", label = L.TINKER_HUD },
   }
+  if ns.RuneHalo then
+    items[#items + 1] = { key = "moveUplink", label = L.TINKER_MOVE_UPLINK .. ": " .. (ns.RuneHalo:IsMoveMode() and L.ON or L.OFF) }
+  end
   if ns.Options and ns.Options.Open then
     items[#items + 1] = { key = "options", label = L.TINKER_OPTIONS }
   end
@@ -1508,6 +1511,9 @@ function Window:HandleTinker(key)
     self:SetSidebar(not s.sidebar)
   elseif key == "hud" then
     self:Collapse()
+  elseif key == "moveUplink" then
+    local _, why = ns.RuneHalo:ToggleMoveMode()
+    if why == "dui" then print(L.UPLINK_MOVE_DUI) end
   elseif key == "options" then
     if ns.Options and ns.Options.Open then ns.Options:Open() end
   end

@@ -1351,9 +1351,46 @@ function Theme:RegisterMover(frame, key, label, defaultPoint)
   if not (self.hasDaylight and self.me and type(self.me.RegisterMover) == "function") then
     return false
   end
-  local ok = self:CallMe("RegisterMover", frame, key, label, defaultPoint)
-  if ok then self.used.mover = "me.RegisterMover" end
+  -- A void return still counts as registered (only an error or `false` fails),
+  -- as in the live-verified Rune Halo prototype.
+  local ok, res = pcall(self.me.RegisterMover, frame, key, label, defaultPoint)
+  if ok and res ~= false then
+    self.used.mover = "me.RegisterMover"
+    return true
+  end
+  return false
+end
+
+-- DaylightUI's unlock mode (/dui unlock): fn(unlocked) on every change.
+function Theme:OnUnlockChanged(fn, owner)
+  if not self.initialized then self:Init() end
+  if not (self.hasDaylight and self.api and type(self.api.On) == "function") then
+    return false
+  end
+  local ok = pcall(self.api.On, "UnlockChanged", fn, owner or ADDON_FOLDER)
   return ok and true or false
+end
+
+function Theme:IsUnlocked()
+  if not self.initialized then self:Init() end
+  return self.hasDaylight and self:CallAPI("IsUnlocked") == true or false
+end
+
+-- Sets a registered mover's wheel scale (the Rune Halo pins it to 1.0 on lock).
+function Theme:SetMoverScale(key, scale)
+  if not (self.hasDaylight and self.me and type(self.me.SetMoverScale) == "function") then
+    return false
+  end
+  self:CallMe("SetMoverScale", key, scale)
+  return true
+end
+
+function Theme:ResetMover(key)
+  if not (self.hasDaylight and self.me and type(self.me.ResetMover) == "function") then
+    return false
+  end
+  self:CallMe("ResetMover", key)
+  return true
 end
 
 function Theme:SaveMover(key)

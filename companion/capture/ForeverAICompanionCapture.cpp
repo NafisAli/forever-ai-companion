@@ -1,15 +1,20 @@
-// Native Windows Pixel Strip capture helper (ForeverAICompanionCapture.exe).
+// Native Windows Visual Uplink capture helper (ForeverAICompanionCapture.exe).
 //
-// Captures the top strip of the WoW window using Windows Graphics Capture
-// (WGC, occlusion-safe, borderless) with automatic in-process fallback to
-// PrintWindow(PW_RENDERFULLCONTENT) when WGC is unavailable or cannot suppress
-// the Windows capture border (e.g. Windows 10).
+// Captures the full WoW viewport using Windows Graphics Capture (WGC, occlusion-safe,
+// borderless) with automatic in-process fallback to PrintWindow(PW_RENDERFULLCONTENT)
+// when WGC is unavailable or cannot suppress the Windows capture border (e.g. Windows 10).
+//
+// Per frame (see rune_locator.h, shared with scripts/capture-selftest.mjs):
+//   1. Legacy Obsidian top-edge strip at the top-left -> emit the top --capture height (160 px).
+//   2. Otherwise locate a Rune Halo Capstone: cached ~64x64 ROI first, then a stride-2
+//      full-viewport scan, and emit only the tight (~260x264 px) crop around it.
+//   StripTracker advances seq when the marker re-appears or the Capstone signature changes.
 //
 // CLI:
 //   ForeverAICompanionCapture.exe --capture <height> [--whole-screen]
 //                                 [--title <substr>] [--mode auto|wgc|printwindow]
 //
-// Stdout protocol (shared with companion/src/screen-reader.js and macOS App.swift):
+// Stdout protocol (shared with companion/src/uplink/screen-reader.js and macOS App.swift):
 //   READY
 //   FRAME <seq> <attempt> <width> <height> <base64 RGB>
 
@@ -52,19 +57,25 @@
 #include <thread>
 #include <vector>
 
+#include "rune_locator.h"
+
 namespace wgc = winrt::Windows::Graphics::Capture;
 namespace wgd = winrt::Windows::Graphics::DirectX;
 namespace wgd3d = winrt::Windows::Graphics::DirectX::Direct3D11;
 
-using Clock = std::chrono::steady_clock;
+using capture::CapturePipeline;
+using capture::Clock;
+using capture::FrameSink;
+using capture::FrameSource;
+using capture::PixelView;
+using capture::StripTracker;
+using capture::kMarkerHeight;
+using capture::kMarkerWidth;
+using capture::kSlotCount;
 
 namespace {
 
 constexpr int kDefaultCaptureHeight = 160;
-constexpr int kMarkerWidth = 40;
-constexpr int kMarkerHeight = 9;
-constexpr int kMaxAttempts = 3;
-constexpr auto kAttemptSpacing = std::chrono::milliseconds(40);
 constexpr auto kGeometryRefreshInterval = std::chrono::milliseconds(500);
 constexpr DWORD kDiscoveryPollMs = 2000;
 constexpr DWORD kPrintWindowPollMs = 50;
@@ -102,13 +113,6 @@ struct CachedGeometry {
   int winCropY = 0;
   Clock::time_point refreshedAt{};
   bool valid = false;
-};
-
-struct StripTracker {
-  uint64_t seq = 0;
-  int tries = 0;
-  bool visible = false;
-  Clock::time_point lastEmitAt{};
 };
 
 void RequestStop() {
@@ -324,86 +328,20 @@ std::string Base64Encode(const uint8_t* data, size_t len) {
   return out;
 }
 
-// Identical marker detector to companion/src/screen-reader.js and macOS App.swift.
-inline int LumRgb(const uint8_t* rgb, int w, int x, int y) {
-  int i = (y * w + x) * 3;
-  return (static_cast<int>(rgb[i]) + static_cast<int>(rgb[i + 1]) + static_cast<int>(rgb[i + 2])) / 3;
-}
-
-inline bool GrayRgb(const uint8_t* rgb, int w, int x, int y) {
-  int i = (y * w + x) * 3;
-  return std::abs(static_cast<int>(rgb[i]) - static_cast<int>(rgb[i + 1])) < 12 &&
-         std::abs(static_cast<int>(rgb[i + 1]) - static_cast<int>(rgb[i + 2])) < 12;
-}
-
-bool DetectMarkerRgb(const uint8_t* rgb, int w, int h) {
-  if (w < kMarkerWidth || h < kMarkerHeight) return false;
-  int white = LumRgb(rgb, w, 1, 1);
-  if (white < 60 || !GrayRgb(rgb, w, 1, 1)) return false;
-  for (int i = 0; i < 8; ++i) {
-    int x = i * 3 + 1;
-    int v = LumRgb(rgb, w, x, 1);
-    if (i % 2 == 0) {
-      if (std::abs(v - white) > white / 4 || !GrayRgb(rgb, w, x, 1)) return false;
-    } else if (v > white / 4) {
-      return false;
-    }
-  }
-  int prev = -1;
-  for (int k = 1; k <= 4; ++k) {
-    int x = k * 3 + 1;
-    if (!GrayRgb(rgb, w, x, 4)) return false;
-    int v = LumRgb(rgb, w, x, 4);
-    if (k > 1 && v < prev + white / 6) return false;
-    prev = v;
-  }
-  return true;
-}
-
-bool ShouldEmitStrip(StripTracker& tracker, bool hasMarker, Clock::time_point now) {
-  if (!hasMarker) {
-    tracker.visible = false;
-    return false;
-  }
-  if (!tracker.visible) {
-    tracker.visible = true;
-    tracker.seq++;
-    tracker.tries = 0;
-    tracker.lastEmitAt = Clock::time_point{};
-  }
-  if (tracker.tries >= kMaxAttempts) {
-    return false;
-  }
-  if (tracker.tries > 0 && (now - tracker.lastEmitAt) < kAttemptSpacing) {
-    return false;
-  }
-  return true;
-}
-
-void EmitFrame(StripTracker& tracker, int width, int height, const std::vector<uint8_t>& rgb,
-               Clock::time_point now) {
-  tracker.tries++;
-  tracker.lastEmitAt = now;
-  std::string line = "FRAME " + std::to_string(tracker.seq) + " " + std::to_string(tracker.tries) +
+void EmitFrame(uint64_t seq, int attempt, int width, int height, const std::vector<uint8_t>& rgb) {
+  std::string line = "FRAME " + std::to_string(seq) + " " + std::to_string(attempt) +
                      " " + std::to_string(width) + " " + std::to_string(height) + " " +
                      Base64Encode(rgb.data(), rgb.size());
   EmitStdoutLine(line);
 }
 
-void BgraRectToRgb(const uint8_t* srcBase, size_t srcRowPitch, int srcX, int srcY,
-                   int width, int height, std::vector<uint8_t>& outRgb) {
-  outRgb.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 3);
-  for (int y = 0; y < height; ++y) {
-    const uint8_t* row = srcBase + static_cast<size_t>(srcY + y) * srcRowPitch +
-                         static_cast<size_t>(srcX) * 4;
-    uint8_t* dst = outRgb.data() + static_cast<size_t>(y) * static_cast<size_t>(width) * 3;
-    for (int x = 0; x < width; ++x) {
-      dst[x * 3 + 0] = row[x * 4 + 2];
-      dst[x * 3 + 1] = row[x * 4 + 1];
-      dst[x * 3 + 2] = row[x * 4 + 0];
-    }
+// Writes pipeline FRAMEs to stdout (the READY/FRAME protocol is unchanged).
+struct StdoutSink final : FrameSink {
+  void Emit(uint64_t seq, int attempt, int width, int height,
+            const std::vector<uint8_t>& rgb) override {
+    EmitFrame(seq, attempt, width, height, rgb);
   }
-}
+};
 
 bool IsDeviceLostHr(HRESULT hr) {
   return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
@@ -485,11 +423,10 @@ struct WgcSessionState {
   winrt::com_ptr<ID3D11Device> d3dDevice;
   winrt::com_ptr<ID3D11DeviceContext> d3dContext;
   wgd3d::IDirect3DDevice winrtDevice{nullptr};
-  winrt::com_ptr<ID3D11Texture2D> markerStaging;
-  winrt::com_ptr<ID3D11Texture2D> stripStaging;
-  std::vector<uint8_t> markerRgb;
-  std::vector<uint8_t> stripRgb;
+  // One staging texture per FrameSource slot (marker / ROI / full viewport / crop).
+  winrt::com_ptr<ID3D11Texture2D> staging[kSlotCount];
   StripTracker* tracker = nullptr;
+  CapturePipeline* pipeline = nullptr;
 
   bool EnsureStaging(winrt::com_ptr<ID3D11Texture2D>& tex, int w, int h) {
     if (tex) {
@@ -520,9 +457,11 @@ struct WgcSessionState {
     return true;
   }
 
-  bool CopyRegionToRgb(ID3D11Texture2D* srcTex, int sx, int sy, int w, int h,
-                       winrt::com_ptr<ID3D11Texture2D>& staging, std::vector<uint8_t>& outRgb) {
-    if (!EnsureStaging(staging, w, h)) return false;
+  // Copies a region of the captured frame into the slot's staging texture and maps it for CPU
+  // reads (BGRA, top-down). The mapping stays valid until UnmapSlot(slot).
+  bool MapRegion(ID3D11Texture2D* srcTex, int slot, int sx, int sy, int w, int h, PixelView& out) {
+    winrt::com_ptr<ID3D11Texture2D>& stage = staging[slot];
+    if (!EnsureStaging(stage, w, h)) return false;
     D3D11_BOX box{};
     box.left = static_cast<UINT>(sx);
     box.top = static_cast<UINT>(sy);
@@ -530,10 +469,10 @@ struct WgcSessionState {
     box.right = static_cast<UINT>(sx + w);
     box.bottom = static_cast<UINT>(sy + h);
     box.back = 1;
-    d3dContext->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, srcTex, 0, &box);
+    d3dContext->CopySubresourceRegion(stage.get(), 0, 0, 0, 0, srcTex, 0, &box);
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    HRESULT hr = d3dContext->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped);
+    HRESULT hr = d3dContext->Map(stage.get(), 0, D3D11_MAP_READ, 0, &mapped);
     if (FAILED(hr)) {
       if (IsDeviceLostHr(hr) || FAILED(d3dDevice->GetDeviceRemovedReason())) {
         deviceLost.store(true);
@@ -541,13 +480,39 @@ struct WgcSessionState {
       }
       return false;
     }
-    BgraRectToRgb(static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch, 0, 0, w, h, outRgb);
-    d3dContext->Unmap(staging.get(), 0);
+    out.base = static_cast<const uint8_t*>(mapped.pData);
+    out.pitch = mapped.RowPitch;
+    out.bpp = 4;
+    out.w = w;
+    out.h = h;
     return true;
+  }
+
+  void UnmapSlot(int slot) {
+    if (staging[slot]) d3dContext->Unmap(staging[slot].get(), 0);
   }
 };
 
-WgcOutcome RunWgcSession(const Options& opt, HWND hwnd, D3D11Bundle& d3d, StripTracker& tracker) {
+// Client-area view of one WGC frame texture for the shared capture pipeline.
+class WgcFrameSource final : public FrameSource {
+ public:
+  WgcFrameSource(WgcSessionState& state, ID3D11Texture2D* tex, int offX, int offY)
+      : state_(state), tex_(tex), offX_(offX), offY_(offY) {}
+
+  bool Map(int slot, int x, int y, int w, int h, PixelView& out) override {
+    return state_.MapRegion(tex_, slot, offX_ + x, offY_ + y, w, h, out);
+  }
+  void Unmap(int slot) override { state_.UnmapSlot(slot); }
+
+ private:
+  WgcSessionState& state_;
+  ID3D11Texture2D* tex_;
+  int offX_;
+  int offY_;
+};
+
+WgcOutcome RunWgcSession(const Options& opt, HWND hwnd, D3D11Bundle& d3d, StripTracker& tracker,
+                         CapturePipeline& pipeline) {
   try {
     if (!wgc::GraphicsCaptureSession::IsSupported()) {
       return WgcOutcome::Unavailable;
@@ -651,6 +616,7 @@ WgcOutcome RunWgcSession(const Options& opt, HWND hwnd, D3D11Bundle& d3d, StripT
   state->d3dContext = d3d.context;
   state->winrtDevice = d3d.winrtDevice;
   state->tracker = &tracker;
+  state->pipeline = &pipeline;
   if (!opt.wholeScreen) {
     RefreshWindowGeometry(hwnd, state->geo);
   }
@@ -740,31 +706,19 @@ WgcOutcome RunWgcSession(const Options& opt, HWND hwnd, D3D11Bundle& d3d, StripT
           int availH = surfH - offY;
           if (availW < kMarkerWidth || availH < kMarkerHeight) return;
 
-          if (!state->CopyRegionToRgb(tex.get(), offX, offY, kMarkerWidth, kMarkerHeight,
-                                      state->markerStaging, state->markerRgb)) {
-            return;
-          }
-
-          bool hasMarker = DetectMarkerRgb(state->markerRgb.data(), kMarkerWidth, kMarkerHeight);
-          if (!ShouldEmitStrip(*state->tracker, hasMarker, now)) {
-            return;
-          }
-
-          int stripW = state->wholeScreen ? availW
-                                          : (state->geo.clientW >= kMarkerWidth
-                                                 ? std::min(availW, state->geo.clientW)
-                                                 : availW);
+          // Client area of this frame (the pipeline reads it through the source).
+          int clientW = state->wholeScreen ? availW
+                                           : (state->geo.clientW >= kMarkerWidth
+                                                  ? std::min(availW, state->geo.clientW)
+                                                  : availW);
           int clientH = state->wholeScreen ? availH
                                            : (state->geo.clientH >= kMarkerHeight
                                                   ? std::min(availH, state->geo.clientH)
                                                   : availH);
-          int stripH = std::min(state->captureHeight, clientH);
-          if (stripW < kMarkerWidth || stripH < kMarkerHeight) return;
 
-          if (state->CopyRegionToRgb(tex.get(), offX, offY, stripW, stripH, state->stripStaging,
-                                     state->stripRgb)) {
-            EmitFrame(*state->tracker, stripW, stripH, state->stripRgb, now);
-          }
+          WgcFrameSource source(*state, tex.get(), offX, offY);
+          StdoutSink sink;
+          state->pipeline->Process(source, sink, clientW, clientH, *state->tracker, now);
         });
 
     session.StartCapture();
@@ -821,8 +775,7 @@ WgcOutcome RunWgcSession(const Options& opt, HWND hwnd, D3D11Bundle& d3d, StripT
   try { framePool.Close(); } catch (...) {}
   {
     std::lock_guard<std::mutex> lk(state->mtx);
-    state->markerStaging = nullptr;
-    state->stripStaging = nullptr;
+    for (auto& stage : state->staging) stage = nullptr;
     state->d3dContext = nullptr;
     state->d3dDevice = nullptr;
     state->winrtDevice = nullptr;
@@ -837,8 +790,60 @@ enum class GdiOutcome {
   AccessDenied,
 };
 
+// Client-area view of the PrintWindow / BitBlt DIB for the shared capture pipeline. The DIB
+// already holds the whole window, so mapping a rectangle is just pointer arithmetic.
+class DibFrameSource final : public FrameSource {
+ public:
+  DibFrameSource(const uint8_t* bits, size_t pitch, int cropX, int cropY)
+      : bits_(bits), pitch_(pitch), cropX_(cropX), cropY_(cropY) {}
+
+  bool Map(int, int x, int y, int w, int h, PixelView& out) override {
+    out.base = bits_ + static_cast<size_t>(cropY_ + y) * pitch_ + static_cast<size_t>(cropX_ + x) * 4;
+    out.pitch = pitch_;
+    out.bpp = 4;
+    out.w = w;
+    out.h = h;
+    return true;
+  }
+  void Unmap(int) override {}
+
+ private:
+  const uint8_t* bits_;
+  size_t pitch_;
+  int cropX_;
+  int cropY_;
+};
+
+// Whole-screen fallback: BitBlt copies only the rectangle the pipeline asks for into the DIB at the
+// same place (the DIB is screen-sized, so the pointer arithmetic is unchanged). Polling the legacy
+// marker and the cached ROI then costs a few KB per poll instead of a whole-screen copy.
+// (PrintWindow, used for a single window, cannot render a sub-rectangle.)
+class ScreenBlitSource final : public FrameSource {
+ public:
+  ScreenBlitSource(HDC memDC, HDC screenDC, const uint8_t* bits, size_t pitch)
+      : memDC_(memDC), screenDC_(screenDC), bits_(bits), pitch_(pitch) {}
+
+  bool Map(int, int x, int y, int w, int h, PixelView& out) override {
+    const BOOL blitted = BitBlt(memDC_, x, y, w, h, screenDC_, x, y, SRCCOPY);
+    if (!blitted) return false;
+    out.base = bits_ + static_cast<size_t>(y) * pitch_ + static_cast<size_t>(x) * 4;
+    out.pitch = pitch_;
+    out.bpp = 4;
+    out.w = w;
+    out.h = h;
+    return true;
+  }
+  void Unmap(int) override {}
+
+ private:
+  HDC memDC_;
+  HDC screenDC_;
+  const uint8_t* bits_;
+  size_t pitch_;
+};
+
 GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backendLabel,
-                         StripTracker& tracker) {
+                         StripTracker& tracker, CapturePipeline& pipeline) {
   LogStderr("capture backend: " + backendLabel);
 
   HDC memDC = CreateCompatibleDC(nullptr);
@@ -878,8 +883,7 @@ GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backe
   };
 
   CachedGeometry geo{};
-  std::vector<uint8_t> markerRgb(static_cast<size_t>(kMarkerWidth) * kMarkerHeight * 3);
-  std::vector<uint8_t> stripRgb;
+  StdoutSink sink;
   GdiOutcome outcome = GdiOutcome::Stopped;
 
   while (!g_stop.load()) {
@@ -899,21 +903,14 @@ GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backe
     bool ok = false;
     int cropX = 0;
     int cropY = 0;
-    int stripW = 0;
-    int stripH = 0;
+    int clientW = 0;
+    int clientH = 0;
 
     if (opt.wholeScreen) {
-      int sw = GetSystemMetrics(SM_CXSCREEN);
-      int sh = GetSystemMetrics(SM_CYSCREEN);
-      stripW = sw;
-      stripH = std::min(opt.captureHeight, sh);
-      if (stripW >= kMarkerWidth && stripH >= kMarkerHeight && ensureDib(stripW, stripH)) {
-        HDC src = GetDC(nullptr);
-        if (src) {
-          ok = BitBlt(memDC, 0, 0, stripW, stripH, src, 0, 0, SRCCOPY) != FALSE;
-          ReleaseDC(nullptr, src);
-        }
-      }
+      clientW = GetSystemMetrics(SM_CXSCREEN);
+      clientH = GetSystemMetrics(SM_CYSCREEN);
+      // The pixels are blitted on demand while the pipeline looks (see ScreenBlitSource).
+      ok = clientW >= kMarkerWidth && clientH >= kMarkerHeight && ensureDib(clientW, clientH);
     } else {
       if (!geo.valid || (now - geo.refreshedAt) >= kGeometryRefreshInterval) {
         RefreshWindowGeometry(hwnd, geo);
@@ -922,9 +919,9 @@ GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backe
           geo.clientW >= kMarkerWidth && geo.clientH >= kMarkerHeight) {
         cropX = geo.winCropX;
         cropY = geo.winCropY;
-        stripW = std::min(geo.clientW, geo.winW - cropX);
-        stripH = std::min(opt.captureHeight, std::min(geo.clientH, geo.winH - cropY));
-        if (stripW >= kMarkerWidth && stripH >= kMarkerHeight && ensureDib(geo.winW, geo.winH)) {
+        clientW = std::min(geo.clientW, geo.winW - cropX);
+        clientH = std::min(geo.clientH, geo.winH - cropY);
+        if (clientW >= kMarkerWidth && clientH >= kMarkerHeight && ensureDib(geo.winW, geo.winH)) {
           SetLastError(0);
           ok = PrintWindow(hwnd, memDC, PW_RENDERFULLCONTENT) != FALSE;
           if (!ok && GetLastError() == ERROR_ACCESS_DENIED) {
@@ -935,15 +932,19 @@ GdiOutcome RunGdiSession(const Options& opt, HWND hwnd, const std::string& backe
       }
     }
 
-    if (ok && stripW >= kMarkerWidth && stripH >= kMarkerHeight) {
-      size_t pitch = static_cast<size_t>(dibW) * 4;
-      BgraRectToRgb(static_cast<const uint8_t*>(dibBits), pitch, cropX, cropY, kMarkerWidth,
-                    kMarkerHeight, markerRgb);
-      bool hasMarker = DetectMarkerRgb(markerRgb.data(), kMarkerWidth, kMarkerHeight);
-      if (ShouldEmitStrip(tracker, hasMarker, now)) {
-        BgraRectToRgb(static_cast<const uint8_t*>(dibBits), pitch, cropX, cropY, stripW, stripH,
-                      stripRgb);
-        EmitFrame(tracker, stripW, stripH, stripRgb, now);
+    if (ok && clientW >= kMarkerWidth && clientH >= kMarkerHeight) {
+      if (opt.wholeScreen) {
+        HDC screenDC = GetDC(nullptr);
+        if (screenDC) {
+          ScreenBlitSource source(memDC, screenDC, static_cast<const uint8_t*>(dibBits),
+                                  static_cast<size_t>(dibW) * 4);
+          pipeline.Process(source, sink, clientW, clientH, tracker, now);
+          ReleaseDC(nullptr, screenDC);
+        }
+      } else {
+        DibFrameSource source(static_cast<const uint8_t*>(dibBits), static_cast<size_t>(dibW) * 4,
+                              cropX, cropY);
+        pipeline.Process(source, sink, clientW, clientH, tracker, now);
       }
     }
 
@@ -996,6 +997,7 @@ int wmain(int argc, wchar_t** argv) {
 
   D3D11Bundle d3d{};
   StripTracker tracker{};
+  CapturePipeline pipeline(opt.captureHeight);
   HWND lastAccessDeniedHwnd = nullptr;
 
   while (!g_stop.load()) {
@@ -1016,7 +1018,7 @@ int wmain(int argc, wchar_t** argv) {
 
     if (opt.mode == CaptureMode::PrintWindow) {
       std::string label = opt.wholeScreen ? "bitblt" : "printwindow";
-      GdiOutcome res = RunGdiSession(opt, target, label, tracker);
+      GdiOutcome res = RunGdiSession(opt, target, label, tracker, pipeline);
       if (res == GdiOutcome::AccessDenied) {
         if (target != lastAccessDeniedHwnd) {
           lastAccessDeniedHwnd = target;
@@ -1029,7 +1031,7 @@ int wmain(int argc, wchar_t** argv) {
       continue;
     }
 
-    WgcOutcome res = RunWgcSession(opt, target, d3d, tracker);
+    WgcOutcome res = RunWgcSession(opt, target, d3d, tracker, pipeline);
     if (res == WgcOutcome::Stopped || g_stop.load()) {
       break;
     }
@@ -1064,7 +1066,7 @@ int wmain(int argc, wchar_t** argv) {
     std::string fallbackBase = opt.wholeScreen ? "bitblt" : "printwindow";
     std::string reason =
         (res == WgcOutcome::BorderFallback) ? "border fallback" : "wgc unavailable";
-    GdiOutcome gdiRes = RunGdiSession(opt, target, fallbackBase + " (" + reason + ")", tracker);
+    GdiOutcome gdiRes = RunGdiSession(opt, target, fallbackBase + " (" + reason + ")", tracker, pipeline);
     if (gdiRes == GdiOutcome::AccessDenied) {
       if (target != lastAccessDeniedHwnd) {
         lastAccessDeniedHwnd = target;

@@ -77,6 +77,7 @@ function Core:ApplyRetention(entry)
   entry.cueArg = nil
   entry.cancelling = nil
   entry.cancelRequestedAt = nil
+  entry.burstId = nil -- the burst is over: no need to keep its id in SavedVariables
   local mode = self:RetentionMode()
   if mode == "minimal" then
     entry.sources = nil
@@ -179,6 +180,7 @@ function Core:HasPending()
       e.answer = L.NO_ANSWER
       e.timedOut = true -- an answer that still arrives is shown (see ApplyReply)
       self:ApplyRetention(e)
+      ns.Uplink:Release(e.id, "timeout")
       -- Sent through the voice and nothing came back, not even after the strip:
       -- the voice isn't working this session.
       if e.viaVoice then ns.Voice.broken = true end
@@ -195,7 +197,10 @@ function Core:HasPending()
     local hasPartial = type(item.entry.partial) == "string" and item.entry.partial ~= ""
     self:FinishCancelled(item.entry, item.owner, hasPartial)
   end
-  for _, id in ipairs(expired) do ns.Chats:RemoveEntry(id) end
+  for _, id in ipairs(expired) do
+    ns.Uplink:Release(id, "timeout")
+    ns.Chats:RemoveEntry(id)
+  end
   if #expired > 0 then ns.UI:Refresh() end
   if resend then
     C_Timer.After(0, function() Core:Ask(resend.question, nil, resend.chatId, resend.entry) end)
@@ -519,6 +524,8 @@ function Core:Ask(question, extra, chatId, again, opts)
     if not silent then ns.UI:SetStatus(L.WAIT_PREVIOUS) end
     return
   end
+  -- A tip drawn on screen (or waiting for its answer) gives way to the player.
+  if not silent then ns.Uplink:PreemptBackground() end
   local function status(msg)
     if not silent then ns.UI:SetStatus(msg) end
   end
@@ -574,6 +581,14 @@ function Core:Ask(question, extra, chatId, again, opts)
 
   local function fail(msg, errCode)
     Core.working = false
+    ns.Uplink:CancelPrepare()
+    if entry.cancelling then
+      -- Stop released the burst while it was being prepared: the cancel is on its
+      -- way and the entry ends as cancelled, not as a preparation error.
+      status("")
+      ns.UI:Refresh()
+      return
+    end
     entry.status = "error"
     entry.phase = "error"
     if errCode then entry.errCode = errCode end
@@ -603,7 +618,11 @@ function Core:Ask(question, extra, chatId, again, opts)
     Core.lastChannel = "strip"
     local frame, why = Core:BuildFrame(req, Core.step, nil, context)
     if not frame then return false, why end
-    return ns.Uplink:Prepare(frame, Core.step)
+    return ns.Uplink:Prepare(frame, Core.step, {
+      id = id,
+      -- The companion never confirmed the burst (ADR-0017): fail like CONTROL(failed).
+      onFail = function() Core:FailUnreadable(id) end,
+    })
   end)
   self.driver = self.driver or CreateFrame("Frame")
   local frames = 0
@@ -632,9 +651,14 @@ function Core:Ask(question, extra, chatId, again, opts)
       ns.Live:OnSent()
       return
     end
+    entry.burstId = ns.Uplink.last.burstId -- CONTROL(failed) names the burst (see ApplyControl)
     status(string.format(L.SENDING, ns.Uplink.last.bytes / 1024))
-    ns.Uplink:Reveal(function()
+    ns.Uplink:Reveal(function(ok)
       Core.working = false
+      if not ok then
+        status("") -- stopped or aborted: whoever did it says what happened
+        return
+      end
       status(string.format(L.SENT_TO, ns.Personas:Current().name))
       ns.Live:OnSent()
     end)
@@ -645,6 +669,7 @@ end
 
 function Core:OnAck(id, ctrl)
   if not id then return end
+  ns.Uplink:Release(id, "ack") -- the companion has the burst: no more replays, the lock is free
   local entry = self:FindEntry(id)
   if entry and entry.status == "pending" then
     entry.acked = true
@@ -678,6 +703,7 @@ function Core:ApplyProgress(ctrl)
 
   entry.pseq = pseq
   entry.acked = true
+  ns.Uplink:Release(ctrl.id, "ack")
   entry.hasProgress = true
   entry.isAcp = true
   entry.lastActivityAt = time()
@@ -730,11 +756,39 @@ function Core:FinishCancelled(entry, owner, hadPartialHint)
   entry.phase = "cancelled"
   entry.cancelled = true
   self:ApplyRetention(entry)
+  ns.Uplink:Release(entry.id, "cancelled")
   if owner then owner.updated = time() end
   if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
   if ns.UI and ns.UI.SetStatus then ns.UI:SetStatus("") end
   if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
   if ns.Button and ns.Button.Update then ns.Button:Update() end
+  return true
+end
+
+-- A question the companion could not read: the same entry error whether it
+-- told us (CONTROL(failed)) or we gave up waiting for it.
+local function failEntry(self, e, errCode, message)
+  e.status = "error"
+  e.phase = "error"
+  e.errCode = (type(errCode) == "string" and errCode ~= "") and errCode or "unreadable"
+  e.errDetail = message
+  e.answer = (message or L.READ_FAILED) .. " " .. L.TRY_AGAIN
+  self:ApplyRetention(e)
+  ns.Uplink:Release(e.id, "failed")
+end
+
+-- Fail fast (ADR-0017): no ack, retransmit or failed after the blind replay.
+-- Unlike CONTROL(failed) the answer may still be on its way: ApplyReply shows
+-- it if it comes (same healing as a timeout, ADR-0009).
+function Core:FailUnreadable(id)
+  local e = self:FindEntry(id)
+  if not e or e.status ~= "pending" then return false end
+  failEntry(self, e, "unreadable")
+  e.timedOut = true
+  ns.Live:OnAnswer()
+  ns.UI:SetStatus("")
+  ns.UI:Refresh()
+  if ns.Button then ns.Button:Update() end
   return true
 end
 
@@ -755,6 +809,9 @@ function Core:CancelPending(id)
     entry.cancelling = true
     entry.phase = "cancelling"
     entry.cancelRequestedAt = time()
+    -- Stop never waits for the send lock: let go of the question's burst first,
+    -- then the cancel goes out.
+    ns.Uplink:Release(entry.id, "cancelled")
     if ns.Uplink and ns.Uplink.SendCancel then
       ns.Uplink:SendCancel(entry.id, owner and owner.id, { both = not entry.acked })
     end
@@ -791,6 +848,7 @@ end
 
 function Core:ApplyReply(reply)
   if type(reply) ~= "table" then return end
+  ns.Uplink:Release(reply.id, "reply") -- an answer is the best ack there is
   local data = self:CharData()
   if reply.resync then applyResync(data, reply.resync) end
 
@@ -877,6 +935,7 @@ function Core:ApplyControl(ctrl)
     return self:ApplyProgress(ctrl)
   elseif ctrl.kind == "cancelled" then
     if ctrl.id then
+      ns.Uplink:Release(ctrl.id, "cancelled")
       local entry, owner = self:FindEntry(ctrl.id)
       if entry and entry.status == "pending" then
         return self:FinishCancelled(entry, owner, ctrl.hadPartial)
@@ -884,22 +943,32 @@ function Core:ApplyControl(ctrl)
     end
     return false
   elseif ctrl.kind == "failed" then
-    -- The companion saw our strip/screenshot but could not read it: fail
-    -- unacknowledged pending questions sent shortly before that.
-    local failedAt = tonumber(ctrl.failedAt)
+    -- The companion saw our burst but could not read it.
     local failed = 0
-    if failedAt then
+    local burstId = tonumber(ctrl.burstId)
+    if burstId then
+      -- A multi-Beat burst names itself: only the entry sent as that burst
+      -- fails. A stale or background failure never fails an unrelated entry.
       ns.Chats:EachEntry(function(e)
-        if e.status == "pending" and not e.acked and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
-          e.status = "error"
-          e.phase = "error"
-          e.errCode = (type(ctrl.errCode) == "string" and ctrl.errCode ~= "") and ctrl.errCode or "unreadable"
-          e.errDetail = ctrl.message
-          e.answer = (ctrl.message or L.READ_FAILED) .. " " .. L.TRY_AGAIN
-          self:ApplyRetention(e)
+        if e.status == "pending" and e.burstId == burstId then
+          failEntry(self, e, ctrl.errCode, ctrl.message)
           failed = failed + 1
         end
       end)
+      ns.Uplink:ReleaseBurst(burstId, "failed")
+    else
+      -- Unacknowledged pending questions sent shortly before it fail.
+      local failedAt = tonumber(ctrl.failedAt)
+      if failedAt then
+        ns.Chats:EachEntry(function(e)
+          -- (A question that only went through the voice was never drawn: not its failure.)
+          local drawn = not e.viaVoice or e.burstId ~= nil
+          if e.status == "pending" and not e.acked and drawn and e.t and e.t <= failedAt and e.t >= failedAt - 300 then
+            failEntry(self, e, ctrl.errCode, ctrl.message)
+            failed = failed + 1
+          end
+        end)
+      end
     end
     if failed > 0 then
       ns.Live:OnAnswer()
@@ -969,6 +1038,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     ForeverAICompanionNext_DB = ForeverAICompanionNext_DB or {}
     ns.db = ForeverAICompanionNext_DB
     if ns.Theme then pcall(ns.Theme.Init, ns.Theme) end
+    if ns.RuneHalo then pcall(ns.RuneHalo.Init, ns.RuneHalo) end -- heals saved moverX/moverY
     ns.Chats:Init()
     if ns.Proactive then ns.Proactive:EnsureSettings() end
   elseif event == "PLAYER_LOGIN" then
@@ -1016,6 +1086,8 @@ local COMMANDS = {
   proactive = "proactive", proactivo = "proactive",
   theme = "theme", tema = "theme",
   hud = "hud",
+  ["move-uplink"] = "moveuplink",
+  ["reset-uplink"] = "resetuplink",
   help = "help", ayuda = "help",
 }
 Core.COMMANDS = COMMANDS
@@ -1060,6 +1132,16 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
       if needsReload then ns.Theme:PromptReload(rest) end
     else
       chat(L.THEME_USAGE)
+    end
+  elseif cmd == "moveuplink" and rest == "" then
+    if ns.RuneHalo then
+      local on, why = ns.RuneHalo:ToggleMoveMode()
+      chat(why == "dui" and L.UPLINK_MOVE_DUI or (on and L.UPLINK_MOVE_ON or L.UPLINK_MOVE_OFF))
+    end
+  elseif cmd == "resetuplink" and rest == "" then
+    if ns.RuneHalo then
+      ns.RuneHalo:Reset()
+      chat(L.UPLINK_RESET)
     end
   elseif cmd == "probe" and rest == "" then
     ns.Probe:Run()

@@ -1,10 +1,22 @@
 -- Game -> companion transport.
 -- Addons cannot use the network or write files on demand, so the request is
--- drawn for a fraction of a second as a thin strip of small, dark cells along
--- the top edge of the game window. The companion app reads that strip
--- straight from the screen (no screenshot, no hidden UI, no freeze).
+-- drawn for a fraction of a second on screen as a Rune Halo (ADR-0015, drawn
+-- by ns.RuneHalo) and the companion app reads it straight from the screen
+-- (no screenshot, no hidden UI, no freeze).
 --
--- Grid layout (cell coordinates, row r / column c, origin top-left):
+-- This file owns everything around the drawing (ADR-0017, wire contract in
+-- companion/test/fixtures/rune-halo/README.md): the FAIN framing, cutting a
+-- request into Beats, the burst id, retaining the active burst for selective
+-- retransmit and blind replay, and the send lock.
+--
+-- Beat framing (contract section 1). One Beat carries the single frame as is.
+-- A longer frame is cut into chunks of (capacity of Beat j - 12 - 6) bytes and
+-- each Beat carries the forced-v1 FAIN frame of
+--   0x1E | 0x42 | burstId hi | burstId lo | index (u8) | count (u8) | chunk
+--
+-- Legacy strip layout, kept as pure encoders (BuildGrid / ToSymbols) because
+-- the companion's decoder tests still use them (cell coordinates, row r /
+-- column c, origin top-left):
 --   row 0          : alternating white/black, starting white   (horizontal pitch)
 --   column 0       : alternating white/black, starting white   (vertical pitch)
 --   row 1, c=1..4  : gray levels 0,1,2,3                       (color calibration)
@@ -23,14 +35,20 @@ local Uplink = {}
 ns.Uplink = Uplink
 
 Uplink.MAGIC = "FAIN"
-Uplink.CELL_PX = 3      -- cell size in physical screen pixels
-Uplink.MAX_COLS = 4095  -- limit of the 12-bit width field
-Uplink.MAX_SCREEN_FRACTION = 0.25
-Uplink.SHOW_SECONDS = 0.35 -- how long the strip stays on screen
-Uplink.SHOW_FRAMES = 6     -- ...and at least this many frames
+Uplink.MAX_COLS = 4095  -- limit of the 12-bit width field (legacy strip encoder)
 
--- Dark levels: the strip reads as a brief dark line, not a colorful block.
-local LEVELS = { 0, 40 / 255, 80 / 255, 120 / 255 }
+-- Besides fitting in 255 Beats, keep a request to a size the game draws
+-- reliably in a few seconds.
+Uplink.MAX_FRAME_BYTES = 7000
+Uplink.MAX_BEATS = 255
+Uplink.FAIN_OVERHEAD = 12 -- "FAIN", version, 3-byte length, Adler-32
+Uplink.BEAT_HEADER = 6    -- 0x1E 0x42 burstId(2) index count
+Uplink.BLIND_REPLAY_DELAY = 3.0 -- seconds of silence after the last Beat
+Uplink.FAIL_FAST_DELAY = 4.0    -- seconds of silence after a replay
+
+-- burstId: u16 in 1..65535, seeded once per login or /reload and +1 per cast.
+Uplink.lastBurstId = math.random(1, 65535)
+
 local floor, ceil, min = math.floor, math.ceil, math.min
 
 local function bigEndian(n, bytes)
@@ -90,11 +108,12 @@ function Uplink.Compress(s, step)
   return table.concat(out)
 end
 
--- The bytes drawn on screen. Compressed when that makes them smaller.
-function Uplink.Frame(payload, step)
+-- The bytes drawn on screen. Compressed when that makes them smaller, unless
+-- forceV1 (Beat frames are always v1: the whole burst has its own checksum).
+function Uplink.Frame(payload, step, forceV1)
   local checksum = bigEndian(Uplink.Adler32(payload, step), 4)
-  local compressed = Uplink.Compress(payload, step)
-  if #compressed + 3 < #payload then
+  local compressed = not forceV1 and Uplink.Compress(payload, step)
+  if compressed and #compressed + 3 < #payload then
     return Uplink.MAGIC .. string.char(2) .. bigEndian(#compressed, 3) .. bigEndian(#payload, 3)
       .. compressed .. checksum
   end
@@ -155,180 +174,338 @@ function Uplink.BuildGrid(frame, maxCols, step)
   return W, H, cells
 end
 
-local function physicalSize()
-  if GetPhysicalScreenSize then
-    local w, h = GetPhysicalScreenSize()
-    if w and h and w > 0 and h > 0 then return w, h end
-  end
-  local res = GetCVar("gxWindowedResolution") or GetCVar("gxFullscreenResolution") or ""
-  local w, h = res:match("(%d+)x(%d+)")
-  return tonumber(w) or 1920, tonumber(h) or 1080
+function Uplink:Init()
+  -- Nothing to build: the Rune Halo (ns.RuneHalo) owns every frame and texture.
 end
 
--- Besides fitting on screen, keep the grid to a size the game draws reliably
--- in a couple of frames (each colored cell is one texture).
-Uplink.MAX_FRAME_BYTES = 7000
+-- Warms the renderer up in the background after the login rush.
+function Uplink:Warmup()
+  ns.RuneHalo:Warmup()
+end
+
+-- Beats ----------------------------------------------------------------------
+
+-- Chunk sizes for a frame of `len` bytes, or nil when it needs more than 255
+-- Beats. One Beat holds the whole frame when Beat 0 is big enough.
+function Uplink:Plan(len)
+  local rh = ns.RuneHalo
+  if rh:CapacityBytes(0) >= len then return { len } end
+  local sizes, covered = {}, 0
+  while covered < len do
+    local j = #sizes
+    if j >= self.MAX_BEATS then return nil end
+    local size = rh:CapacityBytes(j) - self.FAIN_OVERHEAD - self.BEAT_HEADER
+    if size < 1 then return nil end
+    size = min(size, len - covered)
+    sizes[#sizes + 1] = size
+    covered = covered + size
+  end
+  return sizes
+end
 
 function Uplink:Fits(frameLen)
   if frameLen > self.MAX_FRAME_BYTES then return false end
-  local physW, physH = physicalSize()
-  local _, H = gridSize(frameLen, floor(physW / self.CELL_PX))
-  return H * self.CELL_PX <= physH * self.MAX_SCREEN_FRACTION
+  return self:Plan(frameLen) ~= nil
 end
 
--- The strip goes above the whole interface (UIParent child, highest strata),
--- so no window can cover it and nothing has to be hidden. With the interface
--- hidden (Alt+Z) it is attached to WorldFrame instead.
+-- The frame each Beat draws. A single Beat is the frame itself.
+function Uplink:SplitBeats(frame, burstId, sizes)
+  if #sizes == 1 then return { frame } end
+  local beats, pos = {}, 1
+  for j, size in ipairs(sizes) do
+    local header = string.char(30, 66, floor(burstId / 256), burstId % 256, j - 1, #sizes)
+    beats[j] = Uplink.Frame(header .. frame:sub(pos, pos + size - 1), nil, true)
+    pos = pos + size
+  end
+  return beats
+end
+
+function Uplink:NextBurstId()
+  self.lastBurstId = self.lastBurstId % 65535 + 1
+  return self.lastBurstId
+end
+
+-- Casts ------------------------------------------------------------------------
+-- One cast is one burst: its Beats built by the renderer, kept in RAM while the
+-- companion may still ask for some of them again, and released when it
+-- answers, fails, is stopped or is replaced by the next cast.
 --
--- Every cell has its own texture (index r * W + c + 1). Textures are created
--- in the background after login (Warmup) and positioned once; a question only
--- changes their colors, a few hundred per frame while the strip is hidden, and
--- then shows the finished strip (Prepare + Reveal). Nothing heavy happens in
--- a single frame, so the game does not stutter.
-function Uplink:Init()
-  if self.grid then return end
-  local grid = CreateFrame("Frame", nil, UIParent)
-  grid:SetFrameStrata("TOOLTIP")
-  grid:SetFrameLevel(9000)
-  if grid.SetToplevel then grid:SetToplevel(true) end
-  grid:Hide()
-  self.grid = grid
-  self.textures = {}
-  self.shownCount = 0
-  self.driver = CreateFrame("Frame")
-  self.warmDriver = CreateFrame("Frame")
+-- cast = { id, burstId, background, oneshot, beats, built, count, lastRound,
+--          onAbort, onFail, playing, dead, queued, seq }
+--
+-- A manual cast (the player's question) holds the send lock, Uplink.busy, from
+-- Prepare until the companion answers it, the player stops it or it fails. A
+-- background cast (a tip) never holds it and a manual ask preempts it. A
+-- one-shot (the out-of-band cancel) holds it only while it plays.
+
+local function allIndices(cast)
+  local list = {}
+  for j = 0, cast.count - 1 do list[#list + 1] = j end
+  return list
 end
 
-local function geometry(self)
-  local physW, physH = physicalSize()
-  local parent = UIParent:IsShown() and UIParent or WorldFrame
-  local W = min(floor(physW / self.CELL_PX), self.MAX_COLS)
-  local unit = self.CELL_PX * parent:GetHeight() / physH
-  return parent, W, unit, physH
-end
-
-function Uplink:ApplyParent(parent)
-  local grid = self.grid
-  if grid:GetParent() ~= parent then
-    grid:SetParent(parent)
-    grid:SetFrameStrata("TOOLTIP")
-    grid:SetFrameLevel(9000)
-  end
-end
-
-local function place(grid, tex, i, W, unit)
-  local r, c = floor((i - 1) / W), (i - 1) % W
-  tex:ClearAllPoints()
-  tex:SetPoint("TOPLEFT", grid, "TOPLEFT", c * unit, -r * unit)
-  tex:SetSize(unit, unit)
-end
-
--- Re-positions existing textures if the width or UI scale changed.
-function Uplink:EnsureLayout(parent, W, unit, step)
-  local layout = W .. ":" .. string.format("%.5f", unit)
-  if self.layout == layout then return end
-  self.layout = layout
-  self.grid:ClearAllPoints()
-  self.grid:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
-  for i, tex in ipairs(self.textures) do
-    place(self.grid, tex, i, W, unit)
-    if step and i % 500 == 0 then step() end
-  end
-end
-
-function Uplink:EnsureTextures(count, W, unit, step)
-  for i = #self.textures + 1, count do
-    local tex = self.grid:CreateTexture(nil, "OVERLAY")
-    place(self.grid, tex, i, W, unit)
-    tex:Hide()
-    self.textures[i] = tex
-    if step and i % 300 == 0 then step() end
-  end
-end
-
--- Creates the textures for the biggest possible strip in the background,
--- 300 per frame, so the first question does not have to.
-function Uplink:Warmup()
-  self:Init()
-  local parent, W, unit = geometry(self)
-  self:ApplyParent(parent)
-  self:EnsureLayout(parent, W, unit)
-  local _, H = gridSize(self.MAX_FRAME_BYTES, W)
-  local target = W * H
-  local layout = self.layout
-  self.warmDriver:SetScript("OnUpdate", function(f)
-    if Uplink.preparing or Uplink.busy then return end
-    local from = #Uplink.textures + 1
-    if from > target or Uplink.layout ~= layout then
-      f:SetScript("OnUpdate", nil)
-      return
-    end
-    Uplink:EnsureTextures(min(target, from + 299), W, unit)
+-- Calls fn(cast) after `delay` unless the cast moved on (played, was released).
+function Uplink:Arm(cast, delay, fn)
+  cast.seq = (cast.seq or 0) + 1
+  local seq = cast.seq
+  ns.Live:After(delay, function()
+    if Uplink.cast == cast and cast.seq == seq and not cast.dead then fn(cast) end
   end)
 end
 
--- Builds the strip for `frame` (from Uplink.Frame) while it is hidden.
--- step() is called regularly so the work can span several frames.
-function Uplink:Prepare(frame, step)
-  self:Init()
-  local parent, maxCols, unit, physH = geometry(self)
-  local W, H, cells = Uplink.BuildGrid(frame, maxCols, step)
-  if H * self.CELL_PX > physH * self.MAX_SCREEN_FRACTION then
-    return false, ns.L.DOESNT_FIT
+-- Ends a cast: stops it if it is playing, drops its Beats and its lock. Whoever is
+-- waiting for the first playback to end (Reveal's callback) hears it did not
+-- finish, or Core would stay "working" for good after a Stop or an early ack.
+function Uplink:Drop(cast, reason)
+  if cast.dead then return end
+  cast.dead = true
+  if self.cast == cast then
+    self.cast = nil
+    self.busy = false
+    self.preparing = false -- a cast that is gone is not being built any more
   end
-  self.preparing = true
-  local grid = self.grid
-  grid:Hide()
-  self:ApplyParent(parent)
-  self:EnsureLayout(parent, W, unit, step)
-  local count = W * H
-  self:EnsureTextures(count, W, unit, step)
-  grid:SetSize(W * unit, H * unit)
-  for i = 1, count do
-    local tex = self.textures[i]
-    local v = cells[i]
-    tex:SetColorTexture(LEVELS[floor(v / 16) % 4 + 1], LEVELS[floor(v / 4) % 4 + 1], LEVELS[v % 4 + 1], 1)
-    tex:Show()
-    if step and i % 1000 == 0 then step() end
+  local callback = cast.revealCb
+  cast.revealCb = nil
+  if cast.playing then
+    cast.playing = false
+    ns.RuneHalo:Stop(reason or "stopped")
   end
-  for i = count + 1, self.shownCount do self.textures[i]:Hide() end
-  self.shownCount = count
-  self.preparing = false
-  self.last = { bytes = #frame, cols = W, rows = H }
+  if callback then callback(false, reason or "stopped") end
+end
+
+-- Reasons that are good news: nobody needs to hear the cast stopped.
+local DONE = { ack = true, reply = true, done = true }
+
+-- Drops a cast; a background cast also tells its owner why (to requeue it).
+function Uplink:Retire(cast, reason)
+  self:Drop(cast, reason)
+  if cast.background and cast.onAbort and not DONE[reason] then cast.onAbort(reason) end
+end
+
+-- The companion answered, or the player stopped the question: let go of the
+-- cast of request `id` (any cast when id is nil).
+function Uplink:Release(id, reason)
+  local cast = self.cast
+  if not cast or (id ~= nil and cast.id ~= id) then return false end
+  self:Retire(cast, reason)
   return true
 end
 
--- Shows the prepared strip for a moment. callback(true) runs once it is gone.
+function Uplink:ReleaseBurst(burstId, reason)
+  local cast = self.cast
+  if not cast or cast.burstId ~= burstId then return false end
+  self:Retire(cast, reason)
+  return true
+end
+
+-- Track 9 hooks.
+function Uplink:IsBusy()
+  local cast = self.cast
+  return (self.busy or self.preparing or (cast ~= nil and cast.playing)) and true or false
+end
+
+function Uplink:ActiveBurst()
+  local cast = self.cast
+  if not cast or cast.oneshot then return nil end
+  return { burstId = cast.burstId, id = cast.id, background = cast.background }
+end
+
+function Uplink:AbortBackground(reason)
+  local cast = self.cast
+  if not cast or not cast.background then return false end
+  self:Retire(cast, reason)
+  return true
+end
+
+function Uplink:PreemptBackground()
+  return self:AbortBackground("preempted")
+end
+
+-- fn() is true when a background burst should rather give up than replay (the
+-- player is busy: see Proactive:Quiet).
+function Uplink:SetQuietCheck(fn)
+  self.quietCheck = fn
+end
+
+-- Builds every Beat of `frame` (from Uplink.Frame) while it is hidden.
+-- step() is called regularly so the work can span several frames.
+-- opts: id (the request id), background, oneshot, onAbort(reason) (background
+-- casts), onFail(errCode) (manual casts: the burst could not be delivered).
+function Uplink:Prepare(frame, step, opts)
+  opts = opts or {}
+  local background = opts.background and true or false
+  if self.preparing then
+    -- The player's question beats a tip that is still being built; nothing else
+    -- may start while a cast is being built.
+    local building = self.cast
+    if background or not (building and building.background) then return false, ns.L.SEND_IN_PROGRESS end
+    self:CancelPrepare("preempted")
+  end
+  if not background then self:PreemptBackground() end
+  if self.busy then return false, ns.L.SEND_IN_PROGRESS end
+  -- A tip never retires a manual burst, even one whose lock was let go but whose
+  -- Beats are kept for a late retransmit.
+  if background and self.cast and not self.cast.background then return false, ns.L.SEND_IN_PROGRESS end
+  local sizes = self:Plan(#frame)
+  if not sizes then return false, ns.L.DOESNT_FIT end
+
+  if self.cast then self:Retire(self.cast, "superseded") end
+  local burstId = self:NextBurstId()
+  local beats = self:SplitBeats(frame, burstId, sizes)
+  local cast = {
+    id = opts.id, burstId = burstId, background = background, oneshot = opts.oneshot and true or false,
+    onAbort = opts.onAbort, onFail = opts.onFail,
+    beats = beats, count = #beats, built = {}, lastRound = 0,
+  }
+  self.cast = cast
+  self.busy = not background
+  self.preparing = true
+  local rh = ns.RuneHalo
+  for j = 1, #beats do
+    cast.built[j] = rh:BuildBeat(beats[j], j - 1, step)
+    -- Released while the work was paused between frames (Stop, a manual ask): the
+    -- cast is gone and so are the flags it held; leave them to whoever owns them now.
+    if cast.dead then return false, "released" end
+  end
+  self.preparing = false
+  self.last = { bytes = #frame, beats = #beats, burstId = burstId }
+  return true
+end
+
+-- Preparation failed half way (see Core) or was preempted: let go of the half built cast.
+function Uplink:CancelPrepare(reason)
+  if not self.preparing then return end
+  self.preparing = false
+  if self.cast then self:Retire(self.cast, reason or "failed") end
+end
+
+-- Draws the Beats at `indices` (0-based) of the cast.
+function Uplink:PlayCast(cast, indices, kind)
+  local list = {}
+  for i, j in ipairs(indices) do list[i] = cast.built[j + 1] end
+  cast.seq = (cast.seq or 0) + 1
+  cast.playId = (cast.playId or 0) + 1
+  cast.playing = true
+  local playId = cast.playId
+  local ok, why = ns.RuneHalo:Play(list, {
+    onDone = function(done, reason) Uplink:OnPlayDone(cast, playId, kind, done, reason) end,
+  })
+  if not ok then self:OnPlayDone(cast, playId, kind, false, why or "unavailable") end
+end
+
+-- Shows the prepared burst. callback(ok, reason) runs once it is gone (or
+-- could not be shown).
 function Uplink:Reveal(callback)
-  self.busy, self.callback = true, callback
-  self.grid:Show()
-  local frames = 0
-  local shownAt = GetTime()
-  self.driver:SetScript("OnUpdate", function()
-    frames = frames + 1
-    if frames >= Uplink.SHOW_FRAMES and GetTime() - shownAt >= Uplink.SHOW_SECONDS then
-      Uplink.last.shownFrames = frames
-      Uplink:Finish(true)
-    end
-  end)
+  local cast = self.cast
+  if not cast then
+    if callback then callback(false, "released") end
+    return
+  end
+  cast.revealCb = callback
+  self:PlayCast(cast, allIndices(cast), "initial")
 end
 
 -- Prepare + Reveal in one go (no frame spreading).
-function Uplink:Send(frame, callback)
-  if self.busy or self.preparing then return false, ns.L.SEND_IN_PROGRESS end
-  local ok, err = self:Prepare(frame)
+function Uplink:Send(frame, callback, opts)
+  local ok, err = self:Prepare(frame, nil, opts)
   if not ok then return false, err end
   self:Reveal(callback)
   return true
 end
 
-function Uplink:Finish(success)
-  self.driver:SetScript("OnUpdate", nil)
-  self.grid:Hide()
-  self.busy = false
-  local cb = self.callback
-  self.callback = nil
-  if cb then cb(success) end
+-- A manual burst the companion cannot read: the player hears about it at once
+-- (ADR-0012 "unreadable"; the answer may still arrive, see Core.FailUnreadable).
+function Uplink:FailManual(cast, reason)
+  self:Retire(cast, reason)
+  if cast.onFail then cast.onFail("unreadable", reason) end
+end
+
+function Uplink:OnPlayDone(cast, playId, kind, ok, reason)
+  if cast.dead or cast.playId ~= playId or not cast.playing then return end
+  cast.playing = false
+  local callback = cast.revealCb
+  if kind == "initial" then cast.revealCb = nil end
+  if not ok then
+    reason = reason or "aborted"
+    if callback then callback(false, reason) end
+    if cast.dead then return end
+    if cast.background or cast.oneshot then
+      self:Retire(cast, reason)
+    else
+      self:FailManual(cast, reason)
+    end
+    return
+  end
+  if callback then callback(true) end
+  if cast.dead then return end
+
+  local queued = cast.queued
+  if queued then
+    cast.queued = nil
+    self:Replay(cast, queued, "retransmit")
+    return
+  end
+  if cast.oneshot then
+    self:Retire(cast, "done")
+  elseif not cast.background then
+    -- Nothing answers a burst the companion could not see: replay it once
+    -- after 3.0 s, give up 4.0 s after that. After a retransmit replay the
+    -- companion owns recovery (another round, or CONTROL(failed)); only the
+    -- 150 s pending timeout backs it up.
+    if kind == "initial" then
+      self:Arm(cast, self.BLIND_REPLAY_DELAY, function() self:BlindReplay(cast) end)
+    elseif kind == "blind" then
+      self:Arm(cast, self.FAIL_FAST_DELAY, function() self:FailManual(cast, "timeout") end)
+    end
+  end
+end
+
+-- Draws some Beats of an active cast again (same built Beats: same phase and
+-- seed per Beat). A manual replay takes the lock again.
+function Uplink:Replay(cast, indices, kind)
+  if not cast.background then self.busy = true end
+  self:PlayCast(cast, indices, kind)
+end
+
+function Uplink:BlindReplay(cast)
+  if ns.Live:AppState() == "ready" and UIParent:IsShown() and not ns.RuneHalo:IsMoveMode() then
+    self:Replay(cast, allIndices(cast), "blind")
+  else
+    -- The companion is not listening (or the screen is hidden): no point in
+    -- drawing again, and no reason to lock the player out until the 150 s
+    -- timeout. The Beats stay in case a late retransmit still comes.
+    self.busy = false
+  end
+end
+
+-- CONTROL(retransmit) from the companion (see Live: one per drain sweep).
+-- Replays only the missing Beats of the active burst, once per round.
+function Uplink:OnRetransmit(ctrl)
+  local cast = self.cast
+  if not cast or cast.oneshot or tonumber(ctrl.burstId) ~= cast.burstId then return false end
+  local round = tonumber(ctrl.round)
+  if not round or round <= cast.lastRound then return false end
+  local missing, seen = {}, {}
+  for _, j in ipairs(ctrl.missing or {}) do
+    j = tonumber(j)
+    if j and j >= 0 and j < cast.count and j == floor(j) and not seen[j] then
+      seen[j] = true
+      missing[#missing + 1] = j
+    end
+  end
+  if #missing == 0 then return false end
+  table.sort(missing)
+  if cast.background and self.quietCheck and self.quietCheck() then
+    self:Retire(cast, "quiet")
+    return true
+  end
+  cast.lastRound = round
+  if cast.playing then
+    cast.queued = missing
+  else
+    self:Replay(cast, missing, "retransmit")
+  end
+  return true
 end
 
 -- Compact out-of-band cancel payload (~80-120 B JSON; zero character collection).
@@ -355,6 +532,8 @@ function Uplink:SendCancel(id, chatId, opts)
   local frame = Uplink.Frame(json)
   local voiceSent = false
   local visualSent = false
+  -- The cancel is a one-shot cast: it holds the lock only while it plays.
+  local castOpts = { id = "cancel-" .. tostring(id), oneshot = true }
 
   if ns.Voice and ns.Voice.Available and ns.Voice:Available() then
     voiceSent = ns.Voice:Send(frame, "cancel-" .. tostring(id)) and true or false
@@ -363,11 +542,11 @@ function Uplink:SendCancel(id, chatId, opts)
   local wantVisual = (not voiceSent) or opts.both == true or opts.visual == true
   if wantVisual then
     if not self.busy and not self.preparing then
-      visualSent = self:Send(frame, opts.callback) and true or false
+      visualSent = self:Send(frame, opts.callback, castOpts) and true or false
     elseif not voiceSent and C_Timer and C_Timer.After then
       C_Timer.After(0.15, function()
         if not self.busy and not self.preparing then
-          self:Send(frame, opts.callback)
+          self:Send(frame, opts.callback, castOpts)
         end
       end)
     end

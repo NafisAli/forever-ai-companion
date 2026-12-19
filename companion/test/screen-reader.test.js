@@ -324,3 +324,139 @@ test('ForeverAICompanionCapture.cpp satisfies required native Win32/WinRT static
     ['VCRUNTIME140.dll', 'MSVCP140.dll', 'ucrtbase.dll'],
   );
 });
+
+// ---- Track 8 (#43): Rune Halo Capstone locator + StripTracker signature --------------------
+// Static, MSVC-free pins of the wire contract in test/fixtures/rune-halo/README.md §2/§4.
+// The behavioural proof (golden TGAs through the real locator) is scripts/capture-selftest.mjs.
+
+const captureSource = () => {
+  const cpp = fs.readFileSync(path.join(ROOT, 'capture', 'ForeverAICompanionCapture.cpp'), 'utf8');
+  const hdrPath = path.join(ROOT, 'capture', 'rune_locator.h');
+  assert.ok(fs.existsSync(hdrPath), 'pure locator/tracker logic lives in capture/rune_locator.h');
+  const hdr = fs.readFileSync(hdrPath, 'utf8');
+  assert.match(cpp, /#include "rune_locator\.h"/, 'the helper includes the shared locator header');
+  return { cpp, hdr, all: `${hdr}\n${cpp}` };
+};
+
+// Body of the function whose declaration matches `re` (which must end right before the `{`).
+function functionBody(src, re) {
+  const m = re.exec(src);
+  assert.ok(m, `function ${re} not found`);
+  let i = m.index + m[0].length;
+  assert.equal(src[i], '{', `${re} must be followed by a body`);
+  let depth = 0;
+  const start = i;
+  for (; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+  }
+  throw new Error('unbalanced braces');
+}
+
+test('StripTracker hashes the Capstone signature and advances seq / resets tries when it changes', () => {
+  const { all } = captureSource();
+  const tracker = /struct StripTracker \{[\s\S]*?\n\};/.exec(all);
+  assert.ok(tracker, 'StripTracker struct present');
+  assert.match(tracker[0], /uint32_t signature/, 'tracker keeps the last Capstone signature');
+  assert.match(tracker[0], /bool hasSignature/, 'tracker distinguishes legacy strips (no signature)');
+  assert.match(tracker[0], /bool visible/, 'tracker still tracks marker visibility');
+
+  const body = functionBody(all, /bool ShouldEmitStrip\([^)]*\)\s*/);
+  assert.match(body, /!hasMarker[\s\S]*visible = false/, 'marker loss resets visibility');
+  assert.match(body, /tracker\.signature != signature/, 'a different signature is a new strip');
+  assert.match(body, /tracker\.seq\+\+/, 'new strip advances seq');
+  assert.match(body, /tracker\.tries = 0/, 'new strip resets tries');
+  assert.match(body, /lastEmitAt = Clock::time_point\{\}/, 'new strip resets the retry spacing');
+  assert.match(body, /tracker\.tries >= kMaxAttempts/, 'at most kMaxAttempts tries per seq');
+  assert.match(body, /kAttemptSpacing/, 'retry spacing is enforced');
+  assert.match(all, /constexpr int kMaxAttempts = 3;/);
+  assert.match(all, /kAttemptSpacing = std::chrono::milliseconds\(40\)/);
+});
+
+test('Capstone signature is FNV-1a 32 over the 26 CAPSTONE_HDR cells in contract order', () => {
+  const { all } = captureSource();
+  assert.match(all, /2166136261u?/, 'FNV-1a 32 offset basis');
+  assert.match(all, /16777619u?/, 'FNV-1a 32 prime');
+  const m = /kCapstoneHdr\[26\]\[2\]\s*=\s*\{([\s\S]*?)\};/.exec(all);
+  assert.ok(m, 'kCapstoneHdr[26][2] table present');
+  const cells = [...m[1].matchAll(/\{\s*(\d+)\s*,\s*(\d+)\s*\}/g)].map((x) => `${x[1]},${x[2]}`);
+  const readme = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'rune-halo', 'README.md'), 'utf8');
+  const block = /CAPSTONE_HDR` coordinates:\s*```\s*([\s\S]*?)```/.exec(readme);
+  assert.ok(block, 'contract lists CAPSTONE_HDR');
+  const contract = [...block[1].matchAll(/\((\d+),(\d+)\)/g)].map((x) => `${x[1]},${x[2]}`);
+  assert.equal(contract.length, 26);
+  assert.deepEqual(cells, contract, 'header cells match the contract, in order');
+  // Capstone keystone signature cells (9,1)=2 (10,1)=3 (10,2)=1.
+  assert.match(all, /CellDigit\(v, x0, y0, s, cal, 9, 1\) == 2/);
+  assert.match(all, /CellDigit\(v, x0, y0, s, cal, 10, 1\) == 3/);
+  assert.match(all, /CellDigit\(v, x0, y0, s, cal, 10, 2\) == 1/);
+});
+
+test('Locator keeps the verified prototype thresholds and the relaxed swatch test (dist >= white / 6)', () => {
+  const { all } = captureSource();
+  assert.match(all, /kFlipThreshold = 24 \* 3/, '|dlum| >= 24 (in 3x luminance units)');
+  assert.match(all, /kMinFlips = 8/, '>= 8 evenly spaced flips');
+  assert.match(all, /gap >= 2 && gap <= 8/, 'flip gap 2..8');
+  assert.match(all, /std::abs\(gap - spacing\) <= 1/, 'gap tolerance +-1');
+  const swatches = functionBody(all, /bool SwatchesDistinct\([^)]*\)\s*/);
+  assert.match(swatches, /white \/ 6/, 'dist >= white / 6');
+  assert.match(swatches, /std::sqrt/, 'euclidean RGB distance (not GrayRgb) so coloured swatches pass');
+  assert.doesNotMatch(swatches, /GrayRgb/, 'relaxed GrayRgb for the Capstone path');
+  // The legacy strip detector is not relaxed: it still demands gray calibration cells.
+  const legacy = functionBody(all, /bool DetectMarkerRgb\([^)]*\)\s*/);
+  assert.match(legacy, /GrayRgb/);
+  assert.match(legacy, /white \/ 6/);
+});
+
+test('Capture pipeline checks legacy strip, then cached ~64x64 ROI, then a stride=2 full scan; tight crop box', () => {
+  const { all } = captureSource();
+  assert.match(all, /kScanStride = 2/);
+  assert.match(all, /kRoiSize = 64/);
+  assert.match(all, /kCropLeft = 60/);
+  assert.match(all, /kCropTop = 62/);
+  assert.match(all, /kCropRight = 70/);
+  assert.match(all, /kCropBottom = 70/);
+  const proc = functionBody(all, /void Process\(FrameSource& src[^)]*\)\s*/);
+  const iLegacy = proc.indexOf('DetectMarkerRgb');
+  const iRoi = proc.indexOf('kSlotRoi');
+  const iFull = proc.indexOf('kSlotFull');
+  assert.ok(iLegacy >= 0 && iRoi > iLegacy && iFull > iRoi, 'legacy -> cached ROI -> full-viewport scan');
+  assert.match(proc, /captureHeight/, 'legacy strip crop is still the --capture height (160)');
+  assert.match(all, /kDefaultCaptureHeight = 160/);
+  assert.match(all, /hit\.x - kCropLeft \* hit\.cell/, 'crop is anchored on the Capstone origin');
+});
+
+test('idle full-viewport scans run at most every 100 ms (a 200 ms hold still overlaps one); the per-frame ROI check stays', () => {
+  const { all } = captureSource();
+  assert.match(all, /kFullScanInterval = std::chrono::milliseconds\(100\)/);
+  // A hold lasts >= 200 ms and the helper polls at least every 50 ms: at 100 ms a full scan lands inside every hold.
+  const hold = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'rune-halo', 'README.md'), 'utf8');
+  assert.match(hold, /`hold` \| `gap`[\s\S]*0\.20/);
+  const proc = functionBody(all, /void Process\(FrameSource& src[^)]*\)\s*/);
+  assert.match(proc, /if \(cacheValid_\) \{[\s\S]*kSlotRoi/, 'the cached ROI is checked on every poll');
+  assert.match(proc, /!found && \(!fullScanned_ \|\| \(now - lastFullScanAt_\) >= kFullScanInterval\)/, 'only the idle full scan is throttled');
+});
+
+test('the whole-screen GDI fallback blits only the rectangles the pipeline asks for, not the whole screen each poll', () => {
+  const { cpp } = captureSource();
+  assert.match(cpp, /class ScreenBlitSource final : public FrameSource/, 'a FrameSource that blits per Map()');
+  const map = functionBody(cpp, /bool Map\(int, int x, int y, int w, int h, PixelView& out\) override\s*(?=\{[^}]*BitBlt)/);
+  assert.match(map, /BitBlt\(memDC_, x, y, w, h, screenDC_, x, y, SRCCOPY\)/, 'partial BitBlt of exactly the requested rectangle');
+  const session = functionBody(cpp, /GdiOutcome RunGdiSession\([^)]*\)\s*/);
+  assert.doesNotMatch(session, /BitBlt\(memDC, 0, 0, clientW, clientH/, 'no unconditional full-screen BitBlt per poll');
+});
+
+test('READY / FRAME stdout framing is unchanged and the build still statically links the CRT', () => {
+  const { cpp } = captureSource();
+  assert.match(cpp, /EmitStdoutLine\("READY"\)/);
+  const emit = functionBody(cpp, /void EmitFrame\([^)]*\)\s*/);
+  assert.match(
+    emit,
+    /"FRAME " \+ std::to_string\(seq\) \+ " " \+ std::to_string\(attempt\) \+\s*" " \+ std::to_string\(width\) \+ " " \+ std::to_string\(height\) \+ " " \+\s*Base64Encode/,
+  );
+  assert.match(cpp, /\/\/   FRAME <seq> <attempt> <width> <height> <base64 RGB>/);
+  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build-capture.mjs'), 'utf8');
+  assert.match(build, /'\/MT'/, 'static CRT (/MT, never /MD)');
+  assert.doesNotMatch(build, /'\/MD'/);
+  assert.match(build, /findForbiddenCrtImports\(imports\)/, 'build refuses dynamic CRT imports');
+});

@@ -227,7 +227,7 @@ A pure state machine. Its clock and timers are injected.
 
 - **DaylightUI loaded:**
   - `DaylightUI.API.For(ADDON).RegisterMover(frame, "uplink", "Companion Uplink Runes", defaults)`, plus `DaylightUI.API.On("UnlockChanged", …)`.
-  - On unlock, show a hold preview.
+  - On unlock, show a hold preview. The preview (here and in the Blizzard fallback) is **not** a readable halo: its three Capstone signature cells `(9,1)`, `(10,1)`, `(10,2)` are painted `D`, so the capture helper and the decoder never take it for a Beat.
   - On lock, reset the mover scale to 1.0 (`SetMoverScale`) to protect integer snapping.
   - Never call `RegisterPlugin`.
 - **Blizzard fallback:**

@@ -89,7 +89,7 @@ local EN = {
   WAIT_OTHER = "Wait a moment: I'm still sending another question.",
   NO_SIGNAL = "No signal from the companion app... is it open on your PC?",
   VIA_VOICE = "invisible link",
-  VIA_STRIP = "on-screen strip",
+  VIA_STRIP = "on-screen runes",
   -- Status of the app, in the line under the chat title (hover for the tip).
   APP_READY = "Forever AI Companion Next is open and ready",
   APP_READY_TIP = "The app on your PC is running and has an AI set up: ask away.",
@@ -228,7 +228,7 @@ local EN = {
   KIND_DUNGEON = "dungeon",
   KIND_PROFESSION = "profession",
   KIND_TALENTS = "talents",
-  HELP = "/ai (or /ia, its Spanish twin) opens the window · /ai <question> asks in the open chat · /ai new creates a chat · /ai hud toggles Compact HUD · /ai theme picks Theme Mode · /ai assistant picks Fizzi or Rizzik · /ai button shows or hides the minimap button (/ai button reset moves it back) · /ai sound toggles the alert · /ai proactive shows the proactive tips (/ai proactive on or off turns them on or off) · /ai data shows what is sent · /ai status · /ai inbox checks for answers · Every command also works with /ia",
+  HELP = "/ai (or /ia, its Spanish twin) opens the window · /ai <question> asks in the open chat · /ai new creates a chat · /ai hud toggles Compact HUD · /ai theme picks Theme Mode · /ai assistant picks Fizzi or Rizzik · /ai button shows or hides the minimap button (/ai button reset moves it back) · /ai sound toggles the alert · /ai proactive shows the proactive tips (/ai proactive on or off turns them on or off) · /ai move-uplink moves the uplink runes (/ai reset-uplink puts them back) · /ai data shows what is sent · /ai status · /ai inbox checks for answers · Every command also works with /ia",
 
   -- Downlink slots and /ai status
   SLOTS_EXHAUSTED = "Out of message slots for this session. Restart WoW completely to continue (a /reload is not enough).",
@@ -237,14 +237,13 @@ local EN = {
   STATUS_ASSISTANT = " · assistant: %s (portrait: %s)",
   STATUS_CHANNEL = " · channel: %s (invisible link %s)",
   CHANNEL_VOICE = "voice",
-  CHANNEL_STRIP = "strip",
+  CHANNEL_STRIP = "runes",
   INSTALLED = "installed",
   NOT_INSTALLED = "not installed",
   STATUS_PREP_FAILED = " · preparation failed: ",
   STATUS_PREP = " · preparation: trim %d, %d bytes, data %s ms + encoding %s ms in %s frames",
-  STATUS_CELLS = " · cells created: %d",
   STATUS_SCREEN = " · screen %dx%d",
-  STATUS_LAST = " · last send: %d bytes, %dx%d cells, visible %s frames",
+  STATUS_BURST = " · last send: %d bytes in %d beats (burst %d)",
   PORTRAIT_FILE = "file ",
 
   -- Channel probe
@@ -339,8 +338,8 @@ local EN = {
       recovery = "The request timed out. Check that the companion app is open, then try again.",
     },
     unreadable = {
-      headline = "Static on the lens! Something blocked the top edge of your screen.",
-      recovery = "Clear anything covering the top-left edge of the game window and try again.",
+      headline = "Static on the lens! Something is smothering my uplink runes.",
+      recovery = "Keep the uplink runes clear of other windows, make sure your interface is showing, and try again.",
     },
     too_big = {
       headline = "Whoa—that bundle is way too heavy for one pneumatic tube!",
@@ -427,8 +426,8 @@ local EN = {
       recovery = "The request timed out. Check that the companion app is open, then try again.",
     },
     unreadable = {
-      headline = "Hey, keep the top edge clear—I can't read a smudged slip!",
-      recovery = "Clear anything covering the top-left edge of the game window and try again.",
+      headline = "Hey, keep those runes clear—I can't read a smudged slip!",
+      recovery = "Keep the uplink runes clear of other windows, make sure your interface is showing, and try again.",
     },
     too_big = {
       headline = "That crate won't fit through the chute, partner!",
@@ -478,6 +477,13 @@ local EN = {
   TINKER_SIDEBAR_SHOW = "Show chats",
   TINKER_HUD = "Collapse to HUD",
   TINKER_OPTIONS = "More options...",
+  -- Track 8: Rune Halo mover (EN-only on next)
+  TINKER_MOVE_UPLINK = "Move Uplink Runes",
+  UPLINK_MOVE_PILL = "|cff64d7ffDrag the runes|r · right-click to lock",
+  UPLINK_MOVE_ON = "Uplink runes unlocked: drag them where you like, then right-click to lock.",
+  UPLINK_MOVE_OFF = "Uplink runes locked.",
+  UPLINK_MOVE_DUI = "DaylightUI is in unlock mode: move the uplink runes there (or /dui lock first).",
+  UPLINK_RESET = "Uplink runes are back at their default spot.",
   ON = "On",
   OFF = "Off",
   TEXT_SMALL = "Small",
@@ -637,7 +643,7 @@ local ES = {
   WAIT_OTHER = "Espera un momento: todavía estoy enviando otra pregunta.",
   NO_SIGNAL = "Sin señal de la app compañera... ¿está abierta en tu PC?",
   VIA_VOICE = "envío invisible",
-  VIA_STRIP = "envío por línea en pantalla",
+  VIA_STRIP = "envío por runas en pantalla",
   APP_READY = "Forever AI Companion está abierta y lista",
   APP_READY_TIP = "La app de tu PC está funcionando y tiene una IA configurada: pregunta lo que quieras.",
   APP_CLOSED = "Forever AI Companion está cerrada: ábrela para recibir respuestas",
@@ -754,14 +760,12 @@ local ES = {
   STATUS_ASSISTANT = " · asistente: %s (retrato: %s)",
   STATUS_CHANNEL = " · canal: %s (envío invisible %s)",
   CHANNEL_VOICE = "voz",
-  CHANNEL_STRIP = "franja",
+  CHANNEL_STRIP = "runas",
   INSTALLED = "instalada",
   NOT_INSTALLED = "no instalada",
   STATUS_PREP_FAILED = " · preparación fallida: ",
   STATUS_PREP = " · preparación: recorte %d, %d bytes, datos %s ms + codificación %s ms en %s fotogramas",
-  STATUS_CELLS = " · cuadritos creados: %d",
   STATUS_SCREEN = " · pantalla %dx%d",
-  STATUS_LAST = " · último envío: %d bytes, %dx%d celdas, visible %s fotogramas",
   PORTRAIT_FILE = "archivo ",
 
   -- Prueba de canales
@@ -918,7 +922,7 @@ local DE = {
   WAIT_OTHER = "Moment noch: Ich sende gerade noch eine andere Frage.",
   NO_SIGNAL = "Kein Signal von der Begleit-App... Ist sie auf deinem PC geöffnet?",
   VIA_VOICE = "unsichtbare Verbindung",
-  VIA_STRIP = "Bildschirmstreifen",
+  VIA_STRIP = "Runen auf dem Bildschirm",
   APP_READY = "Forever AI Companion ist offen und bereit",
   APP_READY_TIP = "Die App auf deinem PC läuft und hat eine KI eingerichtet: Frag einfach drauflos.",
   APP_CLOSED = "Forever AI Companion ist geschlossen: Öffne die App, um Antworten zu bekommen",
@@ -995,14 +999,12 @@ local DE = {
   STATUS_ASSISTANT = " · Assistent: %s (Porträt: %s)",
   STATUS_CHANNEL = " · Kanal: %s (unsichtbare Verbindung %s)",
   CHANNEL_VOICE = "Stimme",
-  CHANNEL_STRIP = "Streifen",
+  CHANNEL_STRIP = "Runen",
   INSTALLED = "installiert",
   NOT_INSTALLED = "nicht installiert",
   STATUS_PREP_FAILED = " · Vorbereitung fehlgeschlagen: ",
   STATUS_PREP = " · Vorbereitung: Kürzung %d, %d Bytes, Daten %s ms + Kodierung %s ms in %s Frames",
-  STATUS_CELLS = " · Zellen erstellt: %d",
   STATUS_SCREEN = " · Bildschirm %dx%d",
-  STATUS_LAST = " · letzter Versand: %d Bytes, %dx%d Zellen, sichtbar %s Frames",
   PORTRAIT_FILE = "Datei ",
 
   -- Kanaltest
