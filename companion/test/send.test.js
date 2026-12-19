@@ -197,7 +197,12 @@ test('second question only sends what changed (after the first was answered)', (
   const first = decodeDump(d1).req;
   const second = decodeDump(d2);
   assert.ok(first.hashes.character && first.hashes.quests);
-  assert.deepEqual(Object.keys(second.req.same).sort(), Object.keys(first.hashes).filter((k) => k !== 'quests').sort());
+  // Context Sync Token (Track 9): no `same` map any more; the sections the companion confirmed are
+  // simply not sent, and `sync` is a token over their hashes.
+  assert.equal(second.req.same, undefined, 'req.same is no longer sent');
+  assert.match(second.req.sync, /^[0-9a-f]{8}$/);
+  assert.deepEqual(Object.keys(second.req.hashes), ['quests'], 'only the changed section goes, with its hash');
+  assert.deepEqual(Object.keys(second.req.context).filter((k) => k in first.hashes), ['quests']);
   assert.ok(second.req.context.quests, 'changed section is sent');
   assert.equal(second.req.context.character, undefined, 'unchanged section is not sent');
   assert.ok(JSON.stringify(second.req).length < JSON.stringify(first).length);
@@ -888,7 +893,7 @@ test('no answer at all through the voice: the question fails and the voice is gi
   assert.equal(out, 'error#true#done#Hola, aventurera.#nil');
 });
 
-test('a proactive tip lost through the voice is removed and does not give the voice up', () => {
+test('a proactive tip lost through the voice is re-sent as a background cast, then removed, and does not give the voice up', () => {
   const out = runLua(`
     ns.Live:SetHooks({ sentinelProbe = function() return false end })
     START()
@@ -898,7 +903,8 @@ test('a proactive tip lost through the voice is removed and does not give the vo
     local tip
     for _, c in ipairs(ns.db.chats) do if c.fieldNotes then tip = c.messages[1] end end
     local via = tostring(tip.viaVoice)
-    -- No strip resend for a tip, and no answer ever comes back.
+    -- Nobody acks it within 8 s: it is also sent as a background Rune Halo cast with the same id
+    -- (Track 9, AC1: tips may use the Halo), and no answer ever comes back.
     tip.t = time() - 9; ns.Core:HasPending(); UNTIL_IDLE()
     local resent = tostring(tip.resent)
     tip.t = time() - 151; ns.Core:HasPending()
@@ -906,7 +912,7 @@ test('a proactive tip lost through the voice is removed and does not give the vo
     for _, c in ipairs(ns.db.chats) do if c.fieldNotes then left = left + #c.messages end end
     RESULT = table.concat({ via, resent, left, tostring(ns.Voice.broken) }, "#")
   `, {}, ALL_FILES, VOICE_ON);
-  assert.equal(out, 'true#nil#0#nil', 'sent by voice, not resent, removed, and the voice is still trusted');
+  assert.equal(out, 'true#true#0#nil', 'sent by voice, resent once as a background cast, removed, and the voice is still trusted');
 });
 
 // --- Asking in combat ----------------------------------------------------------------
