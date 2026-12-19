@@ -7,6 +7,8 @@ import {
   TOPICS_FILE, currentGuide, normalizeText, selectTopics, startGuideUpdates, topicSections, topicsUrl,
 } from '../src/guide.js';
 import { buildSystem } from '../src/prompt.js';
+import { parseGuide } from '../src/context/almanac.js';
+import { proactiveQuestion, proactiveTopicQuery } from '../src/context/proactive.js';
 
 const topics = {
   meta: { date: '2026-11-15' },
@@ -89,4 +91,52 @@ test('the AI searches Forever guides with its own tools, and never says where a 
   assert.match(withSearch, /warcrafttavern\.com\/forever/);
   assert.doesNotMatch(withSearch, /wow_lookup|game database/i, 'no app-side lookups');
   assert.match(buildSystem('', 'fizzi', { canSearch: false }), /según los datos/);
+});
+
+// Structured proactive tips (Track 9, contract §4): the Forever Almanac query comes from
+// the tip's kind plus its zone / instance / profession names, not from the English prose.
+
+const realTopics = parseGuide(fs.readFileSync(new URL('../knowledge-builtin/wow-forever-topics.md', import.meta.url), 'utf8'));
+const pickedTitles = (p, context = { character: { class: 'Hunter', race: 'Human' }, position: { zone: 'Elwynn Forest' } }) => (
+  selectTopics(realTopics, { question: proactiveTopicQuery(p), context })
+    .split('\n').filter((l) => l.startsWith('### ')).map((l) => l.slice(4))
+);
+
+test('proactiveTopicQuery names the zone, instance or profession plus the kind\'s keywords', () => {
+  assert.equal(proactiveTopicQuery({ kind: 'zone', key: 'zone:Westfall', zone: 'Westfall' }), 'Westfall zone levels');
+  assert.equal(proactiveTopicQuery({ kind: 'zone', key: 'zone:Duskwood' }), 'Duskwood zone levels', 'an older addon only has the key');
+  assert.equal(proactiveTopicQuery({ kind: 'dungeon', key: 'dungeon:The Deadmines', instance: 'The Deadmines' }), 'The Deadmines dungeons');
+  assert.match(proactiveTopicQuery({ kind: 'profession', key: 'profession:Tailoring:150', skill: 'Tailoring', rank: 150 }), /^Tailoring Tailoring changes professions artisan trainer/);
+  assert.doesNotMatch(proactiveTopicQuery({ kind: 'profession', key: 'profession:Tailoring:new', skill: 'Tailoring', isNew: true }), /artisan/);
+  assert.match(proactiveTopicQuery({ kind: 'talents', key: 'talents:20', points: 3 }), /talents/);
+  assert.match(proactiveTopicQuery({ kind: 'level', key: 'level:18', level: 18 }), /leveling route/);
+  assert.equal(proactiveTopicQuery({ kind: 'weather', key: 'x' }), '');
+  assert.equal(proactiveTopicQuery(null), '');
+});
+
+test('structured tips pick their zone, instance and profession topics from the real Almanac', () => {
+  assert.ok(pickedTitles({ kind: 'zone', key: 'zone:Stranglethorn Vale', zone: 'Stranglethorn Vale' }).some((t) => /^The Drowned City/.test(t)));
+  assert.ok(pickedTitles({ kind: 'zone', key: 'zone:Mount Hyjal', zone: 'Mount Hyjal' }).some((t) => /^Mount Hyjal/.test(t)));
+  assert.ok(pickedTitles({ kind: 'zone', key: 'zone:Westfall', zone: 'Westfall' }).some((t) => /^Zone level table/.test(t)));
+
+  const deadmines = pickedTitles({ kind: 'dungeon', key: 'dungeon:The Deadmines', instance: 'The Deadmines' });
+  assert.ok(deadmines.some((t) => /^Original dungeons/.test(t)), 'the Deadmines are an original dungeon');
+  assert.ok(deadmines.some((t) => /^Dungeon overview/.test(t)));
+  assert.ok(pickedTitles({ kind: 'dungeon', key: 'dungeon:The Drowned City', instance: 'The Drowned City' }).some((t) => /^The Drowned City/.test(t)));
+
+  assert.ok(pickedTitles({ kind: 'profession', key: 'profession:Mining:new', skill: 'Mining', isNew: true }).some((t) => /^Herbalism, Mining and Skinning/.test(t)));
+  assert.ok(pickedTitles({ kind: 'profession', key: 'profession:Tailoring:150', skill: 'Tailoring', rank: 150 }).some((t) => /^Crafting professions/.test(t)));
+  assert.ok(pickedTitles({ kind: 'profession', key: 'profession:First Aid:75', skill: 'First Aid', rank: 75 }).some((t) => /^First Aid/.test(t)));
+  assert.ok(pickedTitles({ kind: 'talents', key: 'talents:20', points: 3 }).some((t) => /^Talent system/.test(t)));
+  assert.ok(pickedTitles({ kind: 'level', key: 'level:18', level: 18 }).some((t) => /^Leveling routes/.test(t)));
+});
+
+test('a tip\'s structured query leaves out the generic topics its English prose drags in', () => {
+  const p = { kind: 'zone', key: 'zone:Westfall', zone: 'Westfall', level: 14 };
+  const ctx = { character: { class: 'Hunter', race: 'Human' }, position: { zone: 'Westfall' } };
+  const noisy = selectTopics(realTopics, { question: proactiveQuestion(p), context: ctx });
+  const focused = selectTopics(realTopics, { question: proactiveTopicQuery(p), context: ctx });
+  assert.match(noisy, /### Gold making by level/);
+  assert.doesNotMatch(focused, /### Gold making by level|### Riding, mounts/);
+  assert.ok(focused.length < noisy.length);
 });
