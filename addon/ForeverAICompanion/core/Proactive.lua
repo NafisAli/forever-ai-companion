@@ -13,7 +13,8 @@
 --
 -- Safety rules, so a tip never gets in the way:
 --   * each moment is asked once per character (the `seen` keys below, kept
---     only once the app acked the tip: a lost tip is retried once);
+--     only once the app acked the tip: a lost tip is retried once, then given
+--     up for the session only);
 --   * nothing in combat, dead, on a flight path, on a loading screen, with
 --     the UI hidden (Alt+Z), in a cinematic, AFK or while the uplink runes
 --     are being moved: the tip waits in a short queue and goes out when
@@ -32,6 +33,7 @@ local Proactive = {}
 ns.Proactive = Proactive
 Proactive.inflight = {}   -- request id -> { item, at, prevSent }: tips on their way
 Proactive.paused = false  -- the session pause (never saved)
+Proactive.gaveUp = {}     -- key -> true: moments that failed twice this session (never saved, so a later session asks again)
 
 local TICK = 2          -- seconds between checks of the queue
 local SETTLE = 3        -- seconds after a loading screen before anything is sent
@@ -195,7 +197,7 @@ end
 -- besides kind, key and the player's level), `milestone` the Field Notes header
 -- (built here, in the player's language) and `flags` stay in the game.
 function Proactive:Enqueue(kind, key, fields, milestone, flags)
-  if not self:Enabled(kind) or self:Store().seen[key] or self:Queued(key) then return false end
+  if not self:Enabled(kind) or self:Store().seen[key] or self.gaveUp[key] or self:Queued(key) then return false end
   local item = { kind = kind, key = key, fields = fields or {}, milestone = milestone, at = GetTime() }
   for k, v in pairs(flags or {}) do item[k] = v end
   self.queue[#self.queue + 1] = item
@@ -454,7 +456,10 @@ function Proactive:OnTipResult(id, key, result)
   if result == "failed" then
     item.failures = (item.failures or 0) + 1
     if item.failures > 1 then
-      self:Store().seen[item.key] = true -- tried twice: given up, quietly, and not looped on
+      -- Tried twice: given up for this session, quietly, and not looped on. It is
+      -- not marked as seen (that needs the app's ack): a moment lost while the app
+      -- was unreachable is asked again next session.
+      self.gaveUp[item.key] = true
     else
       self:Requeue(item, RETRY_DELAY)
     end

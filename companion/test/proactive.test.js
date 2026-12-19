@@ -639,10 +639,10 @@ test('an aborted or skipped tip is requeued with its first enqueue time and with
     r[#r + 1] = #ASKED .. "/" .. #ns.Proactive.queue .. "/" .. tostring(ns.db.char.proactive.seen["level:12"])
     RESULT = table.concat(r, "|")
   `);
-  assert.equal(out, 'level:12@1000/nil|1|2|3|4|4/0/true');
+  assert.equal(out, 'level:12@1000/nil|1|2|3|4|4/0/nil');
 });
 
-test('seen is committed only by an ack; a failure retries once after 15 s, then drops silently', () => {
+test('seen is committed only by an ack; a failure retries once after 15 s, then is given up for the session, silently', () => {
   const out = send(`
     local r = {}
     ns.Proactive:Enqueue("level", "level:12", { level = 12 })
@@ -663,7 +663,36 @@ test('seen is committed only by an ack; a failure retries once after 15 s, then 
     ns.Proactive:OnTipResult("id2", "level:12", "failed")
     RESULT = table.concat(r, "|")
   `);
-  assert.equal(out, 'nil|level:12/nil|1|2|/true|2');
+  assert.equal(out, 'nil|level:12/nil|1|2|/nil|2');
+});
+
+test('a tip that failed twice is given up for this session only: seen stays unset (AC3), and a new session can ask again', () => {
+  const out = send(`
+    local r = {}
+    ns.Proactive:Enqueue("level", "level:12", { level = 12 })
+    tick(1)
+    ns.Proactive:OnTipResult("id1", "level:12", "failed")
+    NOW = NOW + 20; tick(1)
+    ns.Proactive:OnTipResult("id2", "level:12", "failed")
+    r[#r + 1] = tostring(ns.db.char.proactive.seen["level:12"]) .. "/" .. tostring(ns.Proactive.gaveUp["level:12"])
+    -- Not asked again this session, whatever re-enqueues it (the level event, a skill scan...).
+    r[#r + 1] = tostring(ns.Proactive:Enqueue("level", "level:12", { level = 12 }))
+    NOW = NOW + 400; tick(5)
+    r[#r + 1] = #ASKED .. "/" .. queued()
+    r[#r + 1] = tostring(ns.Proactive:Enqueue("level", "level:14", { level = 14 }))   -- other moments are unaffected
+    -- The give-up marker is never saved.
+    local saved = {}
+    for k in pairs(ns.db.char.proactive) do saved[#saved + 1] = k end
+    table.sort(saved)
+    r[#r + 1] = table.concat(saved, ",")
+    RESULT = table.concat(r, "|")
+  `);
+  assert.equal(out, 'nil/true|false|2/|true|seen');
+  // A new session (a fresh Proactive over the same saved data: seen is unset) may enqueue it again.
+  const again = send(`
+    RESULT = tostring(ns.Proactive:Enqueue("level", "level:12", { level = 12 })) .. "/" .. tostring(ns.Proactive.gaveUp["level:12"])
+  `);
+  assert.equal(again, 'true/nil');
 });
 
 test('an ack after a retry commits seen; a tip with no result at all is treated as failed', () => {
