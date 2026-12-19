@@ -102,9 +102,16 @@ function AmbientSync:Check(reason, names, now)
   self.checking = { seq = seq, at = now }
   if reason == "changes" then self.deltaAt = now end
   local served = { full = names == nil, window = reason == "window", t3 = self.t3Seq }
-  ns.Core:CheckDirty(names, function(dirty, ackedEmpty)
+  local started, why = ns.Core:CheckDirty(names, function(dirty, ackedEmpty, aborted)
     if not self.checking or self.checking.seq ~= seq then return end
     self.checking = nil
+    if aborted then
+      -- An ask started and took the collector: this says nothing about what
+      -- changed. Nothing is sent now, the trigger stays pending, and it is looked at
+      -- again once things are quiet.
+      self.retryAt = GetTime() + BUSY_RETRY
+      return
+    end
     local send = #dirty > 0 or (names == nil and ackedEmpty)
     if not send then
       self:Satisfy(served)
@@ -117,6 +124,11 @@ function AmbientSync:Check(reason, names, now)
       self.retryAt = GetTime() + BUSY_RETRY
     end
   end)
+  if not started then
+    -- Core was busy (a turn being prepared, another check): it will not call back.
+    self.checking = nil
+    self.retryAt = GetTime() + BUSY_RETRY
+  end
 end
 
 function AmbientSync:Tick()
@@ -128,6 +140,8 @@ function AmbientSync:Tick()
   if not self:Enabled() or (ns.Proactive and ns.Proactive:Paused()) then return end
   -- Everything is keyed by the character: wait until the key is known.
   if not (ns.CharKey and ns.CharKey.Current()) then return end
+  -- ... and migrated: the key can be known a moment before Core:OnCharacterKey ran.
+  if ns.Core.CharacterReady and not ns.Core:CharacterReady() then return end
   local reason, names = self:Due(now)
   if not reason then return end
   if not (ns.Proactive and ns.Proactive:Quiet()) then return end

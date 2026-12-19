@@ -690,7 +690,7 @@ function Core:AbortCheck()
   if not check then return end
   self.check = nil
   if self.checkDriver then self.checkDriver:SetScript("OnUpdate", nil) end
-  check.finish({})
+  check.finish({}, true) -- (empty, and told so: it is not a finding that nothing changed)
 end
 
 -- `extra`: additional request fields (used by the channel probe).
@@ -952,8 +952,11 @@ end
 
 -- Which of the character's sections changed since the companion last confirmed
 -- them (or every one except the always-sent ones when `names` is nil), read within
--- the per-frame budget. cb(dirtyNames, ackedEmpty) runs once, in a later frame.
--- Returns false (and no callback) while a turn is being prepared or another check runs.
+-- the per-frame budget. cb(dirtyNames, ackedEmpty, aborted) runs once, in a later
+-- frame. It runs early, with an empty list and aborted = true, when an ask starts
+-- (they share the collector): that says nothing about what changed.
+-- Returns false, "busy" (and never calls back) while a turn is being prepared or
+-- another check runs: the caller tries again later.
 function Core:CheckDirty(names, cb)
   if type(cb) ~= "function" then return false, "no-callback" end
   if self.working or self.check then return false, "busy" end
@@ -968,12 +971,12 @@ function Core:CheckDirty(names, cb)
     return next(data and data.acked or {}) == nil
   end
   local check = {}
-  local function finish(dirty)
+  local function finish(dirty, aborted)
     if finished then return end
     finished = true
     if Core.check == check then Core.check = nil end
     if Core.checkDriver then Core.checkDriver:SetScript("OnUpdate", nil) end
-    cb(dirty, ackedEmpty())
+    cb(dirty, ackedEmpty(), aborted and true or nil)
   end
   check.finish = finish
   self.check = check
@@ -1400,8 +1403,17 @@ function Core:OnCharacterKey(key)
   if not ns.db then return end
   ns.CharKey.Migrate(ns.db, key, ns.CharKey.Legacy())
   ns.Chats:InitCharacter()
+  self.characterReady = true -- keyed data is where it belongs now (see CharacterReady)
   if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, ns.UI) end
   if ns.Button and ns.Button.Update then pcall(ns.Button.Update, ns.Button) end
+end
+
+-- Whether Core:OnCharacterKey has run: the character's data was migrated to its
+-- key, so what is read from and written to CharData() is the real thing. The key
+-- can show up a moment before that (CharKey:WhenReady polls), and work that reads
+-- `acked` (Ambient Sync) must not start in between.
+function Core:CharacterReady()
+  return self.characterReady == true
 end
 
 -- Events ------------------------------------------------------------------

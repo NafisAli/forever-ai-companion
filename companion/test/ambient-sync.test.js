@@ -33,7 +33,7 @@ const STUBS = `
   STATE, BUDGET, KEY = "ready", "full", "Sharp-Fizzlewick"
   DIRTY, ACKED_EMPTY, HOLD_CHECK = {}, false, false
   CHECKS, SYNCS, PENDING_CB = {}, {}, nil
-  SYNC_FAILS = false
+  SYNC_FAILS, CHECK_BUSY = false, false
 `;
 
 const SETUP = `
@@ -45,7 +45,9 @@ const SETUP = `
     CharData = function() ns.db.char = ns.db.char or {}; return ns.db.char end,
     CheckDirty = function(_, names, cb)
       CHECKS[#CHECKS + 1] = names and table.concat(names, ",") or "*"
+      if CHECK_BUSY then return false, "busy" end
       if HOLD_CHECK then PENDING_CB = cb else cb(DIRTY, ACKED_EMPTY) end
+      return true
     end,
     Sync = function(_, reason)
       if SYNC_FAILS then return nil, "busy" end
