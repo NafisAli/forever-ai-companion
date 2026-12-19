@@ -22,4 +22,4 @@ Canonical skills live in `.agents/skills/`. Claude Code reads `CLAUDE.md` (which
 - **Upstream PR extraction:** Port a feature from `next` onto fresh `upstream/main` → [`.agents/skills/upstream-pr/SKILL.md`](.agents/skills/upstream-pr/SKILL.md).
 - **Issue tracker:** GitHub Issues on `NafisAli/forever-ai-companion` (`origin`, via `gh`) → [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
 - **Triage labels:** Five canonical roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) → [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md).
-- **Domain docs:** Single-context (`GLOSSARY.md`, `docs/adr/` at repo root) → [`docs/agents/domain.md`](docs/agents/domain.md).
+- **Domain docs:** Single-context (`GLOSSARY.md`, `docs/adr/` at repo root; dated research snapshots in `docs/research/`) → [`docs/agents/domain.md`](docs/agents/domain.md).

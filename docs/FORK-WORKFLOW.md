@@ -27,6 +27,7 @@ Reference list audited by `upstream-pr` — none of these paths belong in an ups
 - `docs/agents/`
 - `GLOSSARY.md`
 - `docs/adr/`
+- `docs/research/`
 - `.out-of-scope/`
 - `companion/src/identity.js` (fork edition identity defaults; upstream PRs omit fork identity changes)
 

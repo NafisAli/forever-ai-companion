@@ -17,5 +17,5 @@ On `next`, the addon (`Personas.lua` / `Locale.lua`) owns 100% of persona-voiced
 
 ## Research
 
-- [DaylightUI compatibility](../research/daylightui-compatibility.md) ([#19](https://github.com/NafisAli/forever-ai-companion/issues/19), 11 Dec 2026 snapshot): the `DaylightUI.API` surface, detection rules, and visual language behind the `daylight` **Theme Mode**.
+- [DaylightUI compatibility](../research/daylightui-compatibility.md) ([#19](https://github.com/NafisAli/forever-ai-companion/issues/19), 11 Dec 2026 snapshot): DaylightUI's text roles and semantic inks (`API.Text`, `API.Colors`), which this ADR's speech, chrome and muted **Thought Whisper** layers use in the `daylight` **Theme Mode**.
 - [Rich interactive reply primitives](../research/rich-reply-primitives.md) ([#27](https://github.com/NafisAli/forever-ai-companion/issues/27), 14 Dec 2026 snapshot): hyperlink mechanics, TomTom and native waypoint taint, zone to `uiMapID` lookup, and macro limits behind `ui/RichText.lua`.
