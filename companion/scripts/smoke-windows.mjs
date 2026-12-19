@@ -432,8 +432,11 @@ async function screenshots(url, prefix) {
     try {
       execFileSync(edge, ['--headless=new', '--disable-gpu', `--window-size=${w},${h}`, '--virtual-time-budget=8000',
         `--user-data-dir=${path.join(root, 'edge')}`, `--screenshot=${path.join(out, prefix + name)}`, url], { timeout: 120000, stdio: 'ignore' });
-      // Edge exits 0 even when it could not make the picture (the tall one, on a short screen).
-      if (fs.existsSync(path.join(out, prefix + name))) ok(`${prefix}${name} saved`);
+      // Edge exits 0 even when it could not make the picture (the tall one, on a short screen),
+      // and its launcher can return before the file is written: give it a moment to appear.
+      const shot = path.join(out, prefix + name);
+      for (let i = 0; i < 30 && !fs.existsSync(shot); i++) await sleep(500);
+      if (fs.existsSync(shot)) ok(`${prefix}${name} saved`);
       else if (name === 'window.png') fail(`Edge did not produce ${prefix}${name}`);
       else console.log(`  (${prefix}${name} was not produced by Edge)`);
     } catch (e) {
