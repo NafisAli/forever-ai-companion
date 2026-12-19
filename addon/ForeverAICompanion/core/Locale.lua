@@ -228,7 +228,7 @@ local EN = {
   KIND_DUNGEON = "dungeon",
   KIND_PROFESSION = "profession",
   KIND_TALENTS = "talents",
-  HELP = "/ai (or /ia, its Spanish twin) opens the window · /ai <question> asks in the open chat · /ai new creates a chat · /ai hud toggles Compact HUD · /ai theme picks Theme Mode · /ai assistant picks Fizzi or Rizzik · /ai button shows or hides the minimap button (/ai button reset moves it back) · /ai sound toggles the alert · /ai proactive shows the proactive tips (/ai proactive on or off turns them on or off) · /ai data shows what is sent · /ai status · /ai inbox checks for answers · Every command also works with /ia",
+  HELP = "/ai (or /ia, its Spanish twin) opens the window · /ai <question> asks in the open chat · /ai new creates a chat · /ai hud toggles Compact HUD · /ai theme picks Theme Mode · /ai assistant picks Fizzi or Rizzik · /ai button shows or hides the minimap button (/ai button reset moves it back) · /ai sound toggles the alert · /ai proactive shows the proactive tips (/ai proactive on or off turns them on or off) · /ai move-uplink moves the uplink runes (/ai reset-uplink puts them back) · /ai data shows what is sent · /ai status · /ai inbox checks for answers · Every command also works with /ia",
 
   -- Downlink slots and /ai status
   SLOTS_EXHAUSTED = "Out of message slots for this session. Restart WoW completely to continue (a /reload is not enough).",
@@ -477,6 +477,13 @@ local EN = {
   TINKER_SIDEBAR_SHOW = "Show chats",
   TINKER_HUD = "Collapse to HUD",
   TINKER_OPTIONS = "More options...",
+  -- Track 8: Rune Halo mover (EN-only on next)
+  TINKER_MOVE_UPLINK = "Move Uplink Runes",
+  UPLINK_MOVE_PILL = "|cff64d7ffDrag the runes|r · right-click to lock",
+  UPLINK_MOVE_ON = "Uplink runes unlocked: drag them where you like, then right-click to lock.",
+  UPLINK_MOVE_OFF = "Uplink runes locked.",
+  UPLINK_MOVE_DUI = "DaylightUI is in unlock mode: move the uplink runes there (or /dui lock first).",
+  UPLINK_RESET = "Uplink runes are back at their default spot.",
   ON = "On",
   OFF = "Off",
   TEXT_SMALL = "Small",

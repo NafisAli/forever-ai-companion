@@ -13,6 +13,7 @@ const RICH_UI_FILES = [
   'core/Locale.lua',
   'core/Json.lua',
   'core/Collect.lua',
+  'transport/RuneHalo.lua',
   'transport/Uplink.lua',
   'transport/Voice.lua',
   'transport/DownlinkCodec.lua',
