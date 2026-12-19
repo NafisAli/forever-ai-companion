@@ -63,7 +63,8 @@ export function startProbeMonitor({ wowDir, log = () => {}, intervalMs = 500, ac
       try { st = fs.statSync(file); } catch { continue; }
       const prev = seen.get(file);
       seen.set(file, { mtime: st.mtimeMs, size: st.size });
-      if (first || !prev || prev.mtime === st.mtimeMs) continue;
+      // Same size too: two writes inside one timestamp tick keep the same mtime.
+      if (first || !prev || (prev.mtime === st.mtimeMs && prev.size === st.size)) continue;
       let text;
       try {
         // The chat log only grows: read what was added. Other files are
