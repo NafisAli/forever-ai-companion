@@ -19,6 +19,7 @@ import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
+import { setModelRepairHook, modelRepairNotice } from '../models/repair.js';
 import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../uplink/watcher.js';
@@ -200,6 +201,16 @@ export function createController({
     checkLogin();
   }
 
+  // A turn succeeded with a model other than the stored one, which was retired (#72): keep the
+  // substitute and leave one notice for the app window. Written straight to the config (a
+  // settings save would restart the watcher in the middle of the answer). Several turns may
+  // report the same repair: only the first still finds the retired choice stored.
+  setModelRepairHook((r) => {
+    if ((cfg.models?.[r.preset] || null) !== r.substitutedFrom) return;
+    cfg = saveConfig({ models: { [r.preset]: r.id }, modelNotice: { preset: r.preset, text: modelRepairNotice(r), at: Date.now() } });
+    log(`Model repaired for ${r.preset}: ${r.substitutedFrom} -> ${r.id}`);
+  });
+
   // Whether the chosen subscription AI (Claude Code, Codex, Antigravity) is installed and
   // signed in: true / false, or null when unknown or not needed. Checked now
   // and then (it runs the AI's own program), and whenever settings change.
@@ -355,6 +366,7 @@ export function createController({
           provider: cfg.provider,
           keys: Object.fromEntries(Object.keys(PRESETS).map((p) => [p, mask(cfg.keys?.[p])])),
           models: cfg.models || {},
+          modelNotice: cfg.modelNotice?.text ? { preset: cfg.modelNotice.preset, text: cfg.modelNotice.text } : null,
           defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.model || null])),
           // Reasoning chosen for each AI that has it, and the recommended one.
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
@@ -490,6 +502,13 @@ export function createController({
         throw err('pasteKey');
       }
       save(patch);
+      return {};
+    },
+
+    // The player saw the notice about a repaired model.
+    dismissModelNotice() {
+      // (config merging cannot set a whole object to null: blank its fields)
+      if (cfg.modelNotice?.text) cfg = saveConfig({ modelNotice: { preset: null, text: null, at: null } });
       return {};
     },
 

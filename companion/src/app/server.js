@@ -33,6 +33,7 @@ export function createServer(controller, {
     'pick-wow': () => controller.pickWow(),
     'install-addon': () => controller.installAddon(),
     'set-ai': (body) => controller.setAI(body),
+    'dismiss-model-notice': () => controller.dismissModelNotice(),
     'test-ai': () => controller.testAI(),
     autostart: (body) => controller.setAutostart(body),
     'claude-status': () => controller.claudeStatus(),

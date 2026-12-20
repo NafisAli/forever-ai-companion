@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { env } from '../config.js';
 import catalog from '../models/catalog.js';
+import { withModelRepair } from '../models/repair.js';
 import antigravitySource from '../models/sources/antigravity.js';
 import { acpUsage, createAcpClient, killChild, pickFallbackEffort } from './rpc.js';
 import { macTerminal, spawnArgs, visibleConsole } from '../claude-code.js';
@@ -838,7 +839,11 @@ export function resolveAntigravityModel(model, effort, models = catalog) {
   // A live entry that reports no suffixed slugs for a seed model keeps the seed's efforts (as before).
   const efforts = models.list('antigravity').models.find((x) => x.id === m)?.efforts
     || antigravitySource.seed.find((x) => x.id === m)?.efforts;
-  if (efforts?.length) return { model: e ? `${m}-${e}` : m, effort: null };
+  // A stored effort this model doesn't offer would name a slug that doesn't exist: use an offered one.
+  if (efforts?.length) {
+    const use = !e || efforts.includes(e) ? e : pickFallbackEffort(efforts, e);
+    return { model: use ? `${m}-${use}` : m, effort: null };
+  }
   return { model: m, effort: null };
 }
 
@@ -869,6 +874,19 @@ export function isAntigravityAuthError(error) {
   return (error?.code === -32000 && /auth|sign in|log ?in/i.test(msg)) || AUTH_ERROR_RE.test(msg);
 }
 
+const MODEL_ERROR_RE = /unknown model(?:\s+id)?|invalid model|not recognized as a known model|model.*(?:not (?:supported|available|found|recognized)|does not exist)|access to model|not included in your plan|\bmodel\b.*\bis unavailable\b|^["'`]?[a-z0-9][a-z0-9._:/-]+["'`]?\s+is unavailable\b/i;
+
+// The agent refused the chosen model (retired, or not in the player's plan).
+export function isAntigravityModelError(error) {
+  const msg = typeof error === 'string' ? error : String(error?.message || '');
+  return !AUTH_ERROR_RE.test(msg) && !QUOTA_ERROR_RE.test(msg) && MODEL_ERROR_RE.test(msg);
+}
+
+function withModelFlag(error, rejected) {
+  if (rejected) error.isModelRejected = true;
+  return error;
+}
+
 export function friendlyAntigravityError(message) {
   const m = String(message || '');
   if (AUTH_ERROR_RE.test(m)) {
@@ -877,7 +895,7 @@ export function friendlyAntigravityError(message) {
   if (QUOTA_ERROR_RE.test(m)) {
     return t('antigravityLimit');
   }
-  if (/unknown model(?:\s+id)?|invalid model|not recognized as a known model|model.*(?:not (?:supported|available|found|recognized)|does not exist)|access to model|not included in your plan|\bmodel\b.*\bis unavailable\b|^["'`]?[a-z0-9][a-z0-9._:/-]+["'`]?\s+is unavailable\b/i.test(m)) {
+  if (MODEL_ERROR_RE.test(m)) {
     return t('antigravityModel');
   }
   return t('antigravityError', { error: m.slice(0, 300) });
@@ -921,7 +939,18 @@ export function resetAntigravityAuthCache() {
   antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
 }
 
-export async function askAntigravity(engine, cfg, system, messages, req = {}, opts = {}) {
+// A retired stored model is repaired around the turn (see models/repair.js).
+export function askAntigravity(engine, cfg, system, messages, req = {}, opts = {}) {
+  return withModelRepair({
+    preset: 'antigravity',
+    chosen: cfg.antigravity?.model,
+    catalog: opts.modelCatalog || catalog,
+    isRejected: (e) => e?.isModelRejected === true,
+    run: (model) => askAntigravityTurn(engine, { ...cfg, antigravity: { ...cfg.antigravity, model } }, system, messages, req, opts),
+  });
+}
+
+async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts = {}) {
   const c = cfg.antigravity;
   const found = findAntigravity(c.bin);
   if (!found) {
@@ -1010,7 +1039,7 @@ export async function askAntigravity(engine, cfg, system, messages, req = {}, op
       if (isAntigravityAuthError(e) || e?.isAuthError) {
         antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
       }
-      throw new Error(friendlyAntigravityError(e?.message || String(e)));
+      throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
     }
   }
 
@@ -1083,7 +1112,7 @@ export async function askAntigravity(engine, cfg, system, messages, req = {}, op
     if (isAntigravityAuthError(e) || e?.isAuthError) {
       antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
     }
-    throw new Error(friendlyAntigravityError(e?.message || String(e)));
+    throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
   }
 
   const text = classifyAntigravityResult(result);

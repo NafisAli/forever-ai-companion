@@ -661,6 +661,7 @@ const I18N = {
     'dash.voiceUpdate': 'Update',
     'dash.voiceUpdateNow': 'Update invisible sending',
     'dash.voiceUpdating': 'Updating… accept the Windows prompt',
+    'dash.modelNoticeOk': 'Got it',
     'dash.voiceUpdateFail': 'If you didn\'t accept the Windows permission, try again. Meanwhile your invisible sending keeps working.',
     'dash.voiceActivate': 'Turn on',
     'sec.essential': 'Needed to play',
@@ -2458,6 +2459,8 @@ function renderDash() {
     ${updating ? `<div class="callout info"><span class="ic">${ICON.info}</span><div><b>${t('upd.title', { v: esc(u.latest) })}</b><p>${t('upd.text')}</p>
       <div class="links" style="margin-top:10px"><button class="btn primary small" data-act="update" ${busyAction || u.status === 'downloading' ? 'disabled' : ''}>${u.status === 'downloading' || busyAction === 'update' ? `<span class="spin"></span>${t('upd.downloading', { n: u.progress || 0 })}` : t('upd.now')}</button>
       <a class="btn small" href="${esc(u.notesUrl)}" target="_blank" rel="noopener">${t('upd.notes')}</a></div></div></div>` : ''}
+    ${s.ai.modelNotice ? `<div class="callout info"><span class="ic">${ICON.info}</span><div><b>${esc(s.ai.modelNotice.text)}</b>
+      <div class="links" style="margin-top:10px"><button class="btn small" data-act="dismissModelNotice">${t('dash.modelNoticeOk')}</button></div></div></div>` : ''}
     ${voice?.legacy ? `<div class="callout warn"><span class="ic">${ICON.alert}</span><div><b>${t('voice.legacyTitle')}</b>
       <p>${voice.legacyReason === 'protect' ? t('voice.protectText') : t('voice.legacyText')}</p>
       <div class="links" style="margin-top:10px"><button class="btn primary small" data-act="voiceUpdate" ${busyAction ? 'disabled' : ''}>${spinner('voiceUpdate', t('dash.voiceUpdateNow'), t('dash.voiceUpdating'))}</button></div></div></div>` : ''}
@@ -2870,6 +2873,10 @@ const ACTIONS = {
     }
     await checkVoice();
   }),
+  dismissModelNotice: async () => {
+    await api('dismiss-model-notice').catch(() => {});
+    await refresh(true);
+  },
   guide: () => run('guide', async () => {
     const r = await api('guide-check');
     toast('ok', r.updated ? t('toast.guideUpdated') : t('toast.guideLatest'));

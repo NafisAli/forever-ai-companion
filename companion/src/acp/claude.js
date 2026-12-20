@@ -13,6 +13,8 @@ import { findClaudeCode, spawnArgs } from '../claude-code.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
 import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
 import { runHybridAcpTurn } from '../context/compactor.js';
+import catalog from '../models/catalog.js';
+import { withModelRepair } from '../models/repair.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
 import { createAcpClient } from './rpc.js';
@@ -431,6 +433,19 @@ function isClaudeAuthError(error) {
     || /not logged in|please log ?in|authentication required|unauthori[sz]ed|\/login|\b401\b/i.test(msg);
 }
 
+// The agent refused the chosen model (retired, or not in the player's plan).
+export function isClaudeModelError(error) {
+  const msg = typeof error === 'string' ? error : String(error?.message || '');
+  if (isClaudeAuthError(msg) || /usage limit|rate limit|\b429\b|overloaded|quota|limit reached/i.test(msg)) return false;
+  return /(?:unknown|invalid|unsupported|unrecognized|unavailable)\s+model|model.*(?:not (?:found|available|supported|recognized)|does not exist|may not exist|is unavailable)|issue with the selected model|invalid (?:value|option)\b.*\bmodel|not_found_error/i.test(msg);
+}
+
+function claudeError(e) {
+  const out = new Error(friendlyClaudeError(e?.message || String(e)));
+  if (isClaudeModelError(e)) out.isModelRejected = true;
+  return out;
+}
+
 function friendlyClaudeError(message) {
   const m = String(message || '');
   if (isClaudeAuthError(m)) return t('claudeSignedOut');
@@ -440,7 +455,18 @@ function friendlyClaudeError(message) {
   return t('claudeError', { error: m.slice(0, 300) });
 }
 
-export async function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}) {
+// A retired stored model is repaired around the turn (see models/repair.js).
+export function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}) {
+  return withModelRepair({
+    preset: 'claude-code',
+    chosen: cfg.claudeCode?.model,
+    catalog: opts.modelCatalog || catalog,
+    isRejected: (e) => e?.isModelRejected === true,
+    run: (model) => askClaudeCodeTurn(engine, { ...cfg, claudeCode: { ...cfg.claudeCode, model } }, system, messages, req, opts),
+  });
+}
+
+async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts = {}) {
   const c = cfg.claudeCode;
   // `webSearch`: may THIS turn search (never an automated tip: ADR-0013, enforced
   // per turn by the permission layer and kept off the legacy CLI fallback).
@@ -527,7 +553,7 @@ export async function askClaudeCode(engine, cfg, system, messages, req = {}, opt
       }
       if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_CANCELLED') throw e;
       if (e?.message === t('refused')) throw e;
-      throw new Error(friendlyClaudeError(e?.message || String(e)));
+      throw claudeError(e);
     }
   }
 
@@ -598,7 +624,7 @@ export async function askClaudeCode(engine, cfg, system, messages, req = {}, opt
     }
     if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_CANCELLED') throw e;
     if (e?.message === t('refused')) throw e;
-    throw new Error(friendlyClaudeError(e?.message || String(e)));
+    throw claudeError(e);
   }
 
   let text = String(result.text || '');

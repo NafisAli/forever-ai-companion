@@ -14,6 +14,9 @@ export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 // After a failed (or any) background attempt, wait this long before trying again.
 const RETRY_MS = 15 * 60 * 1000;
 const FILE_VERSION = 1;
+const EFFORT_SUFFIX_RE = /^(.+)-(?:low|medium|high|xhigh|max)$/i;
+// The agent's own "no explicit model" choice: always valid, never substituted.
+const PLAN_DEFAULT = { id: 'default', label: "your plan's default" };
 
 const validEntries = (models) => Array.isArray(models) && models.length > 0
   && models.every((m) => m && typeof m === 'object' && typeof m.id === 'string' && m.id && typeof m.label === 'string');
@@ -130,6 +133,34 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       load();
       store(preset, models);
     },
+    // Which model to use for a stored choice. A live id (or the base of an effort-suffixed one) is
+    // kept; a retired one falls back to the same family alias (`claude-sonnet-4-1` -> `sonnet`),
+    // else the plan default. Only a live catalog can call a choice retired: the bundled seed is a
+    // last-known list and must never overrule a model it simply hasn't heard of.
+    // `force`: the agent just rejected `chosen` although it is listed (e.g. not in the plan).
+    // -> { id, label, substitutedFrom?, fromLabel?, reason?: 'retired'|'unknown' }
+    resolve(preset, chosen, { force = false } = {}) {
+      load();
+      const want = String(chosen ?? '').trim();
+      if (!want || want === 'default') return { id: want || 'default', label: PLAN_DEFAULT.label };
+      const snap = snapshot(preset);
+      const base = EFFORT_SUFFIX_RE.exec(want)?.[1];
+      const find = (list) => list.find((m) => m.id === want || (base && m.id === base));
+      const hit = find(snap.models);
+      if (snap.source !== 'live' && !force) return { id: want, label: hit?.label || want };
+      if (hit && !force) return { id: want, label: hit.label };
+      const lower = want.toLowerCase();
+      const family = snap.models
+        .filter((m) => m.alias && m.id !== 'default' && m.id !== want && lower.includes(m.id.toLowerCase()))
+        .sort((a, b) => b.id.length - a.id.length)[0];
+      const seeded = find(byPreset.get(preset)?.seed || []);
+      const from = {
+        substitutedFrom: want,
+        fromLabel: hit?.label || seeded?.label || want,
+        reason: hit || seeded ? 'retired' : 'unknown',
+      };
+      return family ? { id: family.id, label: family.label, ...from } : { ...PLAN_DEFAULT, ...from };
+    },
     refresh,
     // The app wires persistence and discovery once it knows its data folder and settings.
     configure(next = {}) {
@@ -141,4 +172,4 @@ export function createCatalog(sources = SOURCES, opts = {}) {
 
 const catalog = createCatalog();
 export default catalog;
-export const { list, observe, refresh } = catalog;
+export const { list, observe, refresh, resolve } = catalog;

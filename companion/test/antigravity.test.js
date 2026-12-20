@@ -534,12 +534,17 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_REJECT_LOW_EFFORT;
 
-  // 6. Invalid model selection surfaces localized model error.
+  // 6. A rejected model is retried once with the plan's default (#72): the question is answered.
   process.env.FAKE_AGY_REJECT_MODEL = '1';
+  const rFallback = await runInLang('en', () => ask({ ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } }, 's', messages, {}));
+  assert.equal(rFallback.text, 'Ve a Minas de la Muerte.');
+  // ...and when even the default is refused, the localized model error surfaces.
+  process.env.FAKE_AGY_FAIL = 'Unknown model ID: whatever';
   await assert.rejects(
     runInLang('en', () => ask({ ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } }, 's', messages, {})),
     /does not include/,
   );
+  delete process.env.FAKE_AGY_FAIL;
   delete process.env.FAKE_AGY_REJECT_MODEL;
 
   // 7. Quota error via RPC error AND via stopReason='refusal' + QUOTA_EXHAUSTED stderr.
