@@ -1667,3 +1667,124 @@ test('companion deriveSummary and addon Window.ReplySummary give the same fallba
   `, {}, LIST_FILES, LUA_PRELUDE).split('\u0001');
   PARITY_INPUTS.forEach((s, i) => assert.equal(out[i], deriveSummary(s), JSON.stringify(s)));
 });
+
+// #49: the Compact HUD shows the reply summary and a click opens a scrollable peek with the full reply.
+function hudPeekLua() {
+  return `
+    local secureTemplates = 0
+    local rawCreate = CreateFrame
+    CreateFrame = function(kind, name, parent, tpl)
+      if type(tpl) == "string" and tpl:find("Secure") then secureTemplates = secureTemplates + 1 end
+      return rawCreate(kind, name, parent, tpl)
+    end
+    local protectedCalls = 0
+    for _, fn in ipairs({ "RegisterStateDriver", "UnregisterStateDriver", "SecureHandlerSetFrameRef",
+      "SetOverrideBindingClick", "ClearOverrideBindings", "RegisterAttributeDriver" }) do
+      _G[fn] = function() protectedCalls = protectedCalls + 1 end
+    end
+    ns.db = { ui = { theme = "auto" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    local chat = ns.Chats:Current()
+    local W = ns.Window
+    local long = "{{item:19019|Thunderfury}} is the answer. " .. string.rep("More detail follows here. ", 40)
+    local entry = { id = "r1", question = "Q?", t = 1700000000, status = "done", answer = long, summary = "Short summary." }
+    ns.Chats:AddMessage(chat, entry)
+    W:Show()
+    W:Collapse()
+    local f = W.frame
+    local out = {}
+    local function add(v) out[#out + 1] = tostring(v) end
+
+    -- HUD line shows the summary; the peek is closed
+    add(f.hudLine:GetText() == "Short summary.")
+    add(W.peek == nil or not W.peek:IsShown())
+
+    -- no summary: falls back to a derived first sentence, never the whole answer
+    entry.summary = nil
+    W:RefreshHUD()
+    add(f.hudLine:GetText() == W.ReplySummary(entry) and f.hudLine:GetText() ~= "")
+    entry.summary = "Short summary."
+    W:RefreshHUD()
+
+    -- click opens the peek with the full reply
+    f.hudHit:Click()
+    local p = W.peek
+    add(p and p:IsShown())
+    add(p.text:GetText() == W.RenderAnswer(long))
+    add(p.scroll.scrollChild == p.child)
+    add(type(p.child:GetScript("OnHyperlinkClick")) == "function")
+    add(table.concat(UISpecialFrames, ","):find("ForeverAICompanionPeek", 1, true) ~= nil)
+
+    -- links reach RichText.HandleLink, in combat too
+    local seen = {}
+    ns.RichText = { HandleLink = function(_, link) seen[#seen + 1] = link; return true end,
+      Format = function(s) return s end, Plain = function(s) return s end }
+    p.child:GetScript("OnHyperlinkClick")(p.child, "item:19019", "[Thunderfury]", "LeftButton")
+    INCOMBAT = true
+    p.child:GetScript("OnHyperlinkClick")(p.child, "addon:ForeverAICompanion:open:abc", "[open]", "LeftButton")
+    add(#seen == 2)
+
+    -- a second click closes; reopening works while InCombatLockdown() is true
+    f.hudHit:Click()
+    add(not p:IsShown())
+    FIRE("PLAYER_REGEN_DISABLED")
+    add(W:IsCollapsed())
+    f.hudHit:Click()
+    add(p:IsShown())
+
+    -- a streaming reply: the peek follows last.partial
+    local pend = { id = "r2", question = "Next?", t = 1700000001, status = "pending", partial = "Partial words so far" }
+    ns.Chats:AddMessage(chat, pend)
+    W:RefreshHUD()
+    add(p:IsShown() and p.text:GetText() == "Partial words so far" and f.hudLine:GetText() == "Partial words so far")
+
+    -- placement: above the HUD, flipped below near the top of the screen
+    f.topVal = 300
+    W:RefreshPeek()
+    local above = p.points[1] and p.points[1].p == "BOTTOM"
+    f.topVal = 700
+    W:RefreshPeek()
+    local below = p.points[1] and p.points[1].p == "TOP"
+    add(above and below)
+    add(p.h <= (13 + 3) * 12 + 24 + 1)
+
+    -- Esc / OnHide closes quietly; Expand and Hide close it too
+    p:Hide()
+    add(not p:IsShown())
+    pend.status = "done"; pend.answer = "Done now."; pend.partial = nil
+    W:RefreshHUD()
+    f.hudHit:Click()
+    add(p:IsShown())
+    INCOMBAT = false
+    FIRE("PLAYER_REGEN_ENABLED")
+    W:Collapse()
+    f.hudHit:Click()
+    W:Expand()
+    add(not p:IsShown())
+    W:Collapse()
+    f.hudHit:Click()
+    W:Hide()
+    add(not p:IsShown())
+
+    -- error / hello lines have nothing to peek: the click does nothing
+    W:Show(); W:Collapse()
+    entry.status = "error"; pend.status = "error"
+    W:RefreshHUD()
+    f.hudHit:Click()
+    add(not p:IsShown() and f.peekText == false and W:IsCollapsed())
+
+    add(secureTemplates == 0 and protectedCalls == 0)
+    RESULT = table.concat(out, ",")
+  `;
+}
+
+test('Compact HUD peek: summary line, full-reply panel, links, combat, close paths (blizzard) (#49)', () => {
+  const out = runLua(hudPeekLua(), {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, Array(21).fill('true').join(','), out);
+});
+
+test('Compact HUD peek: the same under DaylightUI (#49)', () => {
+  const out = runLua(DUI_WINDOW_MOCK + hudPeekLua(), {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, Array(21).fill('true').join(','), out);
+});

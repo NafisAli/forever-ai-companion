@@ -546,6 +546,7 @@ local EN = {
   HUD_COLLAPSE_TIP = "Collapse to Compact HUD",
   HUD_EXPAND = "Expand",
   HUD_EXPAND_TIP = "Open Companion Window",
+  HUD_PEEK_TIP = "Click to read the full reply",
   HUD_MOVER_LABEL = "Companion HUD",
   HUD_PORTRAIT_TIP_COLLAPSED = "Click: open window. Drag: move HUD.",
   HUD_PORTRAIT_TIP_EXPANDED = "Click: switch companion. Drag: move window.",

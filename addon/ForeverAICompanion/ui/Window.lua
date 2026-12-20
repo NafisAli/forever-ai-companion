@@ -945,8 +945,21 @@ function Window:Build()
   health:SetHeight(8)
   health:Hide()
 
+  -- Transparent, unprotected button over the reply line: click toggles the peek (#49).
+  local hudHit = CreateFrame("Button", nil, f)
+  hudHit:SetScript("OnClick", function() Window:TogglePeek() end)
+  hudHit:SetScript("OnEnter", function(selfBtn)
+    if GameTooltip and f.peekText then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+      GameTooltip:SetText(L.HUD_PEEK_TIP)
+      GameTooltip:Show()
+    end
+  end)
+  hudHit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
   f.hudSpin, f.hudCue, f.hudLine, f.hudStop, f.expandBtn, f.health = hudSpin, hudCue, hudLine, hudStop, expandBtn, health
-  f.hudOnly = { hudSpin, hudCue, hudLine, hudStop, expandBtn }
+  f.hudHit = hudHit
+  f.hudOnly = { hudSpin, hudCue, hudLine, hudStop, expandBtn, hudHit }
   f.fullOnly = {}
   for _, w in ipairs({ body, f.tinkerBtn, f.collapseBtn, f.chatsBtn, f.sub, subDot, subHover, rawget(f, "rule"), f.grip }) do
     if type(w) == "table" then f.fullOnly[#f.fullOnly + 1] = w end
@@ -1144,6 +1157,12 @@ function Window:LayoutHUD()
   local _, lineSize = f.hudLine:GetFont()
   f.hudLine:SetHeight(math.ceil((tonumber(lineSize) or 13) * 2.5))
 
+  -- Click target for the peek: the reply line below the cue / button row.
+  f.hudHit:ClearAllPoints()
+  f.hudHit:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 20)
+  f.hudHit:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 20)
+  f.hudHit:SetHeight(math.max(1, f.hudLine:GetHeight() - 2))
+
   f.expandBtn:ClearAllPoints()
   if daylight then
     f.expandBtn:SetPoint("TOPRIGHT", -34, -12)
@@ -1218,10 +1237,11 @@ function Window:RefreshHUD()
   local showStop = pending and not last.proactive and not last.cancelling and not self.inCombat
   f.hudStop:SetShown(showStop and true or false)
 
-  local lineText, lineInk = "", T.text
+  local lineText, lineInk, peekText = "", T.text, nil
   if pending then
     if hasPartial then
       lineText = Window.RenderAnswer(last.partial)
+      peekText = lineText
     else
       lineText = L.YOU .. ": " .. (last.question or "")
       lineInk = T.label
@@ -1230,10 +1250,13 @@ function Window:RefreshHUD()
     for i = #msgs, 1, -1 do
       local m = msgs[i]
       if m.status == "done" and type(m.answer) == "string" and m.answer ~= "" then
-        lineText = Window.RenderAnswer(m.answer)
+        local summary = Window.ReplySummary(m)
+        peekText = Window.RenderAnswer(m.answer)
+        lineText = summary ~= "" and summary or peekText
         break
       elseif m.status == "cancelled" and type(m.answer) == "string" and m.answer ~= "" then
         lineText = Window.RenderAnswer(m.answer)
+        peekText = lineText
         lineInk = T.label
         break
       elseif m.status == "error" then
@@ -1255,6 +1278,119 @@ function Window:RefreshHUD()
   end
   f.hudLine:SetText(lineText)
   ns.Theme.Ink(f.hudLine, lineInk)
+  f.peekText = peekText or false
+  self:RefreshPeek()
+end
+
+-- HUD peek (#49): a click on the HUD reply line opens a scrollable, themed panel
+-- with the full reply. Plain unprotected frames parented to UIParent, so it
+-- works in combat; nothing here reads unit or secret values.
+local PEEK_MAX_LINES = 12
+local PEEK_PAD = 10
+
+function Window:BuildPeek()
+  if self.peek then return self.peek end
+  local T = ns.Theme
+  local p = CreateFrame("Frame", "ForeverAICompanionPeek", UIParent, BACKDROP)
+  p:SetFrameStrata("HIGH")
+  p:SetClampedToScreen(true)
+  p:EnableMouse(true)
+  T:StyleCard(p, "bubble")
+
+  local scroll = T:CreateScroll(p, "ForeverAICompanionPeekScroll")
+  local rightPad = T:IsDaylight() and -PEEK_PAD or ((T.used.scroll == "bare") and -PEEK_PAD or -28)
+  scroll:SetPoint("TOPLEFT", PEEK_PAD, -PEEK_PAD)
+  scroll:SetPoint("BOTTOMRIGHT", rightPad, PEEK_PAD)
+  local child = CreateFrame("Frame", nil, scroll)
+  child:SetSize(1, 1)
+  scroll:SetScrollChild(child)
+  if child.SetHyperlinksEnabled then
+    pcall(child.SetHyperlinksEnabled, child, true)
+    child:SetScript("OnHyperlinkClick", function(selfBox, link, linkText, button)
+      if ns.RichText and type(ns.RichText.HandleLink) == "function" then
+        local ok, handled = pcall(ns.RichText.HandleLink, ns.RichText, link, linkText, button, selfBox)
+        if ok and handled then return end
+      end
+      if SetItemRef then pcall(SetItemRef, link, linkText, button, selfBox) end
+    end)
+    child:SetScript("OnHyperlinkEnter", function(selfBox, link, linkText)
+      if not GameTooltip then return end
+      if ns.RichText and type(ns.RichText.ShowTooltip) == "function" then
+        local ok, handled = pcall(ns.RichText.ShowTooltip, ns.RichText, selfBox, link, linkText)
+        if ok and handled then return end
+      end
+      GameTooltip:SetOwner(selfBox, "ANCHOR_CURSOR")
+      if pcall(GameTooltip.SetHyperlink, GameTooltip, link) then GameTooltip:Show() else GameTooltip:Hide() end
+    end)
+    child:SetScript("OnHyperlinkLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  end
+  local text = T:CreateText(child, "body", T.tokens.text)
+  if T.fonts.Body and text.SetFontObject then text:SetFontObject(T.fonts.Body) end
+  text:SetPoint("TOPLEFT", 0, 0)
+  text:SetJustifyH("LEFT")
+  text:SetJustifyV("TOP")
+  if text.SetSpacing then text:SetSpacing(3) end
+  if text.SetWordWrap then text:SetWordWrap(true) end
+
+  p.scroll, p.child, p.text = scroll, child, text
+  p:SetScript("OnHide", function()
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+  p:Hide()
+  if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "ForeverAICompanionPeek") end
+  self.peek = p
+  return p
+end
+
+function Window:ClosePeek()
+  if self.peek and self.peek:IsShown() then self.peek:Hide() end
+end
+
+function Window:TogglePeek()
+  local f = self.frame
+  if not (f and self.collapsed) then return end
+  if self.peek and self.peek:IsShown() then
+    self:ClosePeek()
+    return
+  end
+  if not f.peekText then return end
+  self:BuildPeek():Show()
+  self:RefreshPeek()
+end
+
+-- Fills the open peek with the HUD's current reply and places it above the HUD
+-- (below it when it would leave the screen). A closed peek stays closed; a peek
+-- with nothing to show, or on an expanded window, closes.
+function Window:RefreshPeek()
+  local p = self.peek
+  if not (p and p:IsShown()) then return end
+  local f = self.frame
+  if not (f and self.collapsed and f.peekText) then
+    self:ClosePeek()
+    return
+  end
+  local T = ns.Theme
+  local width = W_HUD
+  local textW = width - PEEK_PAD * 2 - ((T:IsDaylight() or T.used.scroll == "bare") and 0 or 18)
+  p.child:SetWidth(textW)
+  p.text:SetWidth(textW)
+  p.text:SetText(f.peekText)
+  T.Ink(p.text, T.tokens.text)
+  local _, size = p.text:GetFont()
+  size = tonumber(size) or 13
+  local ok, h = pcall(p.text.GetStringHeight, p.text)
+  h = (ok and tonumber(h)) or size
+  p.child:SetHeight(h + 4)
+  local height = math.min(h, math.ceil((size + 3) * PEEK_MAX_LINES)) + PEEK_PAD * 2 + 4
+  p:SetSize(width, height)
+  p:ClearAllPoints()
+  local top = f.GetTop and f:GetTop()
+  local screenH = UIParent and UIParent.GetHeight and UIParent:GetHeight()
+  if top and screenH and top + height + 8 > screenH then
+    p:SetPoint("TOP", f, "BOTTOM", 0, -6)
+  else
+    p:SetPoint("BOTTOM", f, "TOP", 0, 6)
+  end
 end
 
 -- Secret-safe combat health StatusBar (ZERO arithmetic or comparisons on secret values)
@@ -1362,6 +1498,7 @@ function Window:Expand(silent)
   local was = self.collapsed
   local s = settings()
   self.collapsed = false
+  self:ClosePeek()
   self:SetClickThrough(false)
   self.asleep = false
   if f.SetAlpha then f:SetAlpha(1) end
@@ -2715,6 +2852,7 @@ end
 
 function Window:Hide()
   if not self.frame then return end
+  self:ClosePeek()
   self.frame:Hide()
   if self.esc then
     self.quietEsc = true
