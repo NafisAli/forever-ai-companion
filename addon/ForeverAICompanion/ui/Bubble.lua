@@ -238,7 +238,8 @@ function Bubble:Show(entry, chatData)
 
   local bodyText
   if ok then
-    bodyText = preview(entry.answer, 130)
+    local short = type(entry.summary) == "string" and entry.summary:match("%S") and entry.summary or entry.answer
+    bodyText = preview(short, 130)
   elseif entry and type(entry.errCode) == "string" and entry.errCode ~= "" and ns.Personas and ns.Personas.ErrorCopy then
     local headline = ns.Personas:ErrorCopy(entry.errCode, entry.errDetail)
     bodyText = preview(headline, 130)

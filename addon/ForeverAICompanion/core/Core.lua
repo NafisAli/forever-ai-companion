@@ -14,6 +14,8 @@ Core.PENDING_TIMEOUT = PENDING_TIMEOUT
 Core.ACP_INACTIVITY_TIMEOUT = ACP_INACTIVITY_TIMEOUT
 Core.CANCEL_FALLBACK_TIMEOUT = CANCEL_FALLBACK_TIMEOUT
 Core.RETENTION_MODES = { sources = true, minimal = true, all = true }
+Core.ECHO_MODES = { summary = true, full = true, off = true }
+Core.ECHO_FULL_CHARS = 400
 Core.REPLY_LENGTHS = { short = true, balanced = true, detailed = true }
 
 local function chat(msg)
@@ -57,6 +59,67 @@ function Core:SetRetentionMode(mode)
   end
   ns.db.retention = mode
   return mode
+end
+
+-- What a reply prints into the game chat when the player is not reading it (#58).
+function Core:EchoMode()
+  local mode = ns.db and ns.db.echo
+  if type(mode) == "string" and self.ECHO_MODES[mode] then return mode end
+  return "summary"
+end
+
+function Core:SetEchoMode(mode)
+  if not ns.db or not self.ECHO_MODES[mode] then return self:EchoMode() end
+  ns.db.echo = mode
+  return mode
+end
+
+local ECHO_LINK_COLOR = "|cff71d5ff"
+
+local function echoLink(kind, chatId, label)
+  return ECHO_LINK_COLOR .. "|Haddon:" .. ((ns.RichText and ns.RichText.ADDON_ID) or ADDON) .. ":" .. kind .. ":" .. chatId .. "|h" .. label .. "|h|r"
+end
+
+-- The line to print for a finished reply, or nil when it should stay silent:
+-- echo off, not an answer (error, tip), or the player is reading that chat.
+function Core:EchoLine(entry, chat)
+  if type(entry) ~= "table" or type(chat) ~= "table" then return nil end
+  local mode = self:EchoMode()
+  if mode == "off" then return nil end
+  if entry.status ~= "done" or entry.proactive then return nil end
+  if ns.UI and ns.UI.IsShown and ns.UI:IsShown() and not (ns.UI.IsCollapsed and ns.UI:IsCollapsed())
+    and ns.db.currentChat == chat.id then
+    return nil
+  end
+  local body
+  if mode == "full" then
+    body = ns.Window.PlainAnswer(entry.answer or ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    local cut = Core.TruncateUtf8Chars(body, self.ECHO_FULL_CHARS)
+    if cut ~= body then body = (cut:gsub(" $", "")) .. "..." end
+  else
+    body = ns.Window.ReplySummary(entry)
+  end
+  if body == "" then return nil end
+  local p = ns.Personas and ns.Personas:Current()
+  local line = string.format(L.ECHO_WHISPER, (p and p.name) or "Fizzi", (body:gsub("|", "||")))
+  local id = chat.id
+  if type(id) == "string" and id:match("^[%w_%-]+$") then
+    line = line .. " " .. echoLink("open", id, L.ECHO_OPEN) .. " " .. echoLink("reply", id, L.ECHO_REPLY)
+  end
+  return line
+end
+
+-- Prints it like a whisper from the persona. Plain AddMessage of our own
+-- string: no CHAT_MSG_* event for other addons to react to, safe in combat.
+function Core:EchoReply(entry, chat)
+  local line = self:EchoLine(entry, chat)
+  if not line then return false end
+  local frame = _G.DEFAULT_CHAT_FRAME
+  if not frame or type(frame.AddMessage) ~= "function" then return false end
+  local info = _G.ChatTypeInfo and _G.ChatTypeInfo.WHISPER
+  local r, g, b = 1, 0.5, 1
+  if type(info) == "table" then r, g, b = info.r or r, info.g or g, info.b or b end
+  return pcall(frame.AddMessage, frame, line, r, g, b)
 end
 
 function Core:ReplyLength()
@@ -1240,6 +1303,12 @@ function Core:ApplyReply(reply)
   entry.status = reply.ok and "done" or "error"
   entry.phase = entry.status
   entry.answer = reply.text ~= nil and reply.text or reply.answer
+  -- The short form of the reply (#58). None from an older companion: the UI derives it.
+  entry.summary = nil
+  if reply.ok and type(reply.summary) == "string" and reply.summary:match("%S") then
+    local one = reply.summary:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    entry.summary = truncateUtf8Chars(one, 200)
+  end
   if reply.ok then
     entry.errCode = nil
     entry.errDetail = nil
@@ -1280,6 +1349,7 @@ function Core:ApplyReply(reply)
     elseif ns.Button and ns.Button.Celebrate then
       ns.Button:Celebrate() -- answer in the open chat: no card, just the hop
     end
+    self:EchoReply(entry, owner)
   end
 
   -- The channel test waits for the app's answer before it starts.

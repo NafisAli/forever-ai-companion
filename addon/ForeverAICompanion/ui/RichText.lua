@@ -1100,6 +1100,13 @@ function RichText.HandleLink(selfOrLink, a, b, c, d)
     return true
   end
 
+  -- The chat-frame echo's [open] / [reply] links (#58).
+  local kind, chatId = rest:match("^(%a+):([%w_%-]+)$")
+  if (kind == "open" or kind == "reply") and ns.Window and type(ns.Window.OpenChat) == "function" then
+    pcall(ns.Window.OpenChat, ns.Window, chatId, kind == "reply")
+    return true
+  end
+
   return true
 end
 

@@ -176,6 +176,46 @@ function Window.RelativeAge(t, now)
   return string.format(L.AGE_DAYS, floor(d / 86400))
 end
 
+local SUMMARY_FALLBACK_CHARS = 140
+
+local function utf8Len(s)
+  return select(2, s:gsub("[^\128-\191]", ""))
+end
+
+-- A reply's short form (#58): the summary the companion sent, else the first
+-- sentence(s) of the plain answer, up to 140 characters (the companion derives
+-- it the same way, so an older companion and a legacy provider look alike).
+function Window.ReplySummary(entry)
+  if type(entry) ~= "table" then return "" end
+  local s = entry.summary
+  if type(s) == "string" and s:match("%S") then
+    return (s:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+  end
+  if type(entry.answer) ~= "string" then return "" end
+  local line
+  for l in Window.PlainAnswer(entry.answer):gmatch("[^\n]+") do
+    if l:match("%S") then line = l; break end
+  end
+  if not line then return "" end
+  line = line:gsub("^%s*#+%s+", ""):gsub("^%s*[-*]%s+", ""):gsub("^%s*%d+%.%s+", "")
+  line = line:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+  local out = ""
+  for raw in line:gmatch("[^%.!%?]+[%.!%?]*") do
+    local sentence = raw:gsub("^ ", ""):gsub(" $", "")
+    if sentence ~= "" then
+      local nextText = out == "" and sentence or (out .. " " .. sentence)
+      if utf8Len(nextText) > SUMMARY_FALLBACK_CHARS then break end
+      out = nextText
+    end
+  end
+  if out ~= "" then return out end
+  if utf8Len(line) <= SUMMARY_FALLBACK_CHARS then return line end
+  local cut = ns.Core.TruncateUtf8Chars(line, SUMMARY_FALLBACK_CHARS - 3)
+  local sp = cut:match("^.*() ")
+  if sp and sp > #cut / 2 then cut = cut:sub(1, sp - 1) end
+  return (cut:gsub("[%s,;:%.%-]+$", "")) .. "..."
+end
+
 local PREVIEW_CHARS = 60
 -- The list is not animated, so a running chat's cue shows one fixed variant (three dots).
 local LIST_CUE_TICK = 2
@@ -188,9 +228,9 @@ local function oneLine(s)
   return (cut:gsub(" $", "")) .. "…"
 end
 
--- The reply a row previews. #58's reply summary replaces the full answer here.
+-- The reply a row previews: its summary (#58).
 local function replyText(entry)
-  return entry.answer
+  return Window.ReplySummary(entry)
 end
 
 -- The chat-list row's second line: the latest reply as plain text, or, with
@@ -1370,6 +1410,24 @@ end
 
 function Window:IsCollapsed()
   return self.collapsed == true
+end
+
+-- A click on a chat-frame echo's [open] / [reply] link (#58). Unknown chat ids
+-- are ignored. In combat only the chat is selected (and the Compact HUD
+-- repainted): the window never opens or takes keyboard focus there.
+function Window:OpenChat(id, focusComposer)
+  local chat = ns.Chats and ns.Chats:Get(id)
+  if not chat then return false end
+  ns.Chats:Select(id)
+  local combat = self.inCombat or (InCombatLockdown and InCombatLockdown())
+  if combat then
+    self:Refresh()
+    return true
+  end
+  self:Build()
+  if self.collapsed then self:Expand() else self:Show() end
+  if focusComposer and self.input and self.input.SetFocus then self.input:SetFocus() end
+  return true
 end
 
 function Window:InCombat()

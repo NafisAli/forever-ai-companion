@@ -12,6 +12,7 @@ local THEME_VALUES = { "auto", "blizzard", "daylight" }
 local ASSISTANT_VALUES = { "fizzi", "rizzik" }
 local LENGTH_VALUES = { "short", "balanced", "detailed" }
 local RETENTION_VALUES = { "sources", "minimal", "all" }
+local ECHO_VALUES = { "summary", "full", "off" }
 local LEVEL_STEPS = { 1, 2, 5, 10 }
 local COOLDOWNS = { 1, 3, 5, 10, 15, 30 }
 
@@ -226,6 +227,19 @@ function Options:BuildPanel()
     end,
     set = function(v)
       if ns.Core and ns.Core.SetRetentionMode then ns.Core:SetRetentionMode(v) end
+    end,
+  })
+
+  addChoice(panel, rows, L.OPT_ECHO, L.OPT_ECHO_TIP, ECHO_VALUES, function(v)
+    if v == "full" then return L.ECHO_FULL end
+    if v == "off" then return L.ECHO_OFF end
+    return L.ECHO_SUMMARY
+  end, 0, {
+    get = function()
+      return (ns.Core and ns.Core.EchoMode and ns.Core:EchoMode()) or "summary"
+    end,
+    set = function(v)
+      if ns.Core and ns.Core.SetEchoMode then ns.Core:SetEchoMode(v) end
     end,
   })
 

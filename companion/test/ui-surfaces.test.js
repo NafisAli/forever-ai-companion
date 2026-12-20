@@ -1167,7 +1167,7 @@ test('Chat list: a row previews the latest turn as one plain line, cut on a whol
     local P = ns.Window.ChatPreview
     local r = {}
     -- The reply, with its rich-text tokens reduced to what the player sees and its lines joined.
-    r[#r + 1] = P(chat({ question = "q", status = "done", answer = "Grab {{item:19019|Thunderfury, Blessed Blade of the Windseeker}}\\n\\n  {{b:now}}." }))
+    r[#r + 1] = P(chat({ question = "q", status = "done", answer = "Grab {{item:19019|Thunderfury, Blessed Blade of the Windseeker}}   {{b:now}}.\\n\\nSecond paragraph." }))
     -- No reply yet: the player's own question, as Core:Ask stored it (links as their [name]).
     r[#r + 1] = P(chat({ question = "where is the [Linen Cloth]\\nvendor?", status = "pending" }))
     r[#r + 1] = P(chat({ question = "a | b", status = "done", answer = "  " }))
@@ -1417,4 +1417,227 @@ test('What\'s new: retries never stack, and the X button of the What\'s new and 
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(out, '1|true|truefalse|truefalse');
+});
+
+// --- #58: reply summary + persona-whisper echo ---------------------------------
+
+const echoSetup = (db = '{ prefs = {} }') => `
+  ns.db = ${db}
+  ns.Personas:Set("fizzi")
+  ns.Chats:Init()
+  LINES = {}
+  DEFAULT_CHAT_FRAME = { AddMessage = function(_, text, r, g, b) LINES[#LINES + 1] = { text = text, r = r, g = g, b = b } end }
+  ChatTypeInfo = { WHISPER = { r = 0.25, g = 0.5, b = 1 } }
+  function CHAT(id)
+    local c = { id = id, title = id, created = 1, updated = 1, messages = {} }
+    table.insert(ns.db.chats, c)
+    return c
+  end
+  function PENDING(chat, id)
+    local e = { id = id, question = "q", status = "pending", t = 1 }
+    table.insert(chat.messages, e)
+    return e
+  end
+`;
+
+test('Reply summary: the summary wins, else the first sentence(s) of the plain answer, else a word-boundary cut (#58)', () => {
+  const out = runLua(`
+    local S = ns.Window.ReplySummary
+    local r = {}
+    r[#r + 1] = S({ summary = "  Go   north. ", answer = "Something else entirely." })
+    r[#r + 1] = S({ answer = "{{b:Fizzi}} says: {{way:Elwynn Forest|42,65|Goldshire}} is close. Then more words follow here.\\n\\nSecond paragraph." })
+    r[#r + 1] = S({ answer = "## Route\\nignored" })
+    local long = S({ answer = string.rep("alpha ", 60) })
+    r[#r + 1] = tostring(#long <= 140) .. ":" .. long:sub(-3)
+    r[#r + 1] = S({ answer = "Short one. " .. string.rep("b", 200) .. "." })
+    r[#r + 1] = "[" .. S({ answer = "   " }) .. "][" .. S({}) .. "][" .. S(nil) .. "]"
+    RESULT = table.concat(r, "#")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'Go north.',
+    'Fizzi says: Goldshire (42, 65) is close. Then more words follow here.',
+    'Route',
+    'true:...',
+    'Short one.',
+    '[][][]',
+  ].join('#'));
+});
+
+test('Chat list: a row previews the summary, falling back to the answer, then to "You: ..." (#58)', () => {
+  const out = runLua(`
+    local P = ns.Window.ChatPreview
+    local function chat(e) return { id = "c", title = "c", updated = 1, messages = { e } } end
+    RESULT = table.concat({
+      P(chat({ question = "q", status = "done", summary = "The short form.", answer = "A much longer answer. With more." })),
+      P(chat({ question = "q", status = "done", answer = "No summary here. Second." })),
+      P(chat({ question = "q?", status = "pending" })),
+    }, "#")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, 'The short form.#No summary here. Second.#You: q?');
+});
+
+test('Core:ApplyReply stores the summary on a good reply, and only there (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    local c = CHAT("c1")
+    local a, b = PENDING(c, "a"), PENDING(c, "b")
+    ns.Core:ApplyReply({ id = "a", ok = true, text = "Full answer.", summary = "  Short   one. " })
+    ns.Core:ApplyReply({ id = "b", ok = false, text = "Error: x", summary = "nope" })
+    RESULT = tostring(a.summary) .. "|" .. tostring(b.summary)
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, 'Short one.|nil');
+});
+
+test('Echo: a reply nobody is reading prints a persona whisper with [open] and [reply] links (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    local c = CHAT("c1")
+    PENDING(c, "a")
+    ns.Core:ApplyReply({ id = "a", ok = true, text = "Long answer text. More.", summary = "Head | north." })
+    local l = LINES[1]
+    RESULT = #LINES .. "|" .. l.text .. "|" .. l.r .. "," .. l.g .. "," .. l.b
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    '1',
+    `Fizzi whispers: Head || north. |cff71d5ff|Haddon:${ADDON_NAME}:open:c1|h[open]|h|r |cff71d5ff|Haddon:${ADDON_NAME}:reply:c1|h[reply]|h|r`,
+    '0.25,0.5,1',
+  ].join('|'));
+});
+
+test('Echo: modes summary / full / off, and what never echoes (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    local c = CHAT("c1")
+    local r = {}
+    local function reply(id, fields)
+      PENDING(c, id)
+      local rep = { id = id, ok = true, text = "Answer one. Answer two.", summary = "Sum." }
+      for k, v in pairs(fields or {}) do rep[k] = v end
+      local before = #LINES
+      ns.Core:ApplyReply(rep)
+      local line = LINES[before + 1]
+      if not line then return "-" end
+      return (line.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h", ""):gsub("|h", ""))
+    end
+    r[#r + 1] = ns.Core:EchoMode()
+    r[#r + 1] = reply("a")
+    ns.Core:SetEchoMode("full")
+    r[#r + 1] = reply("b")
+    r[#r + 1] = reply("long", { text = string.rep("word ", 200) })
+    ns.Core:SetEchoMode("off")
+    r[#r + 1] = reply("c")
+    ns.Core:SetEchoMode("bogus")
+    r[#r + 1] = ns.Core:EchoMode()
+    ns.Core:SetEchoMode("summary")
+    r[#r + 1] = reply("d", { ok = false, text = "Error: boom" })
+    local tip = PENDING(c, "t"); tip.proactive = { kind = "level", key = "k" }
+    local before = #LINES
+    ns.Core:ApplyReply({ id = "t", ok = true, text = "Tip", summary = "Tip." })
+    r[#r + 1] = tostring(#LINES - before)
+    RESULT = table.concat(r, "#")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  const parts = out.split('#');
+  assert.equal(parts[0], 'summary');
+  assert.equal(parts[1], 'Fizzi whispers: Sum. [open] [reply]');
+  assert.equal(parts[2], 'Fizzi whispers: Answer one. Answer two. [open] [reply]');
+  assert.match(parts[3], /^Fizzi whispers: (word )+word\.\.\. \[open\] \[reply\]$/);
+  assert.ok(parts[3].length < 460, String(parts[3].length));
+  assert.equal(parts[4], '-');
+  assert.equal(parts[5], 'off');
+  assert.equal(parts[6], '-');
+  assert.equal(parts[7], '0');
+});
+
+test('Echo: silent while the player reads that chat, and loud again when the window is collapsed, closed or on another chat (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    local a, b = CHAT("a"), CHAT("b")
+    ns.Chats:Select("a")
+    ns.Window:Show()
+    local r = {}
+    local function reply(chat, id)
+      PENDING(chat, id)
+      local before = #LINES
+      ns.Core:ApplyReply({ id = id, ok = true, text = "x.", summary = "S." })
+      return tostring(#LINES - before)
+    end
+    r[#r + 1] = reply(a, "1")
+    r[#r + 1] = reply(b, "2")
+    ns.Window:Collapse()
+    r[#r + 1] = reply(a, "3")
+    ns.Window:Hide()
+    r[#r + 1] = reply(a, "4")
+    RESULT = table.concat(r, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, '0|1|1|1');
+});
+
+test('Echo links: [open] selects and shows the chat, [reply] also focuses the composer; unknown ids are ignored (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    local a, b = CHAT("a"), CHAT("b")
+    ns.Chats:Select("a")
+    ns.Window:Show()
+    ns.Window:Hide()
+    local focused = 0
+    ns.Window.input.SetFocus = function() focused = focused + 1 end
+    local P = "addon:" .. ns.RichText.ADDON_ID .. ":"
+    local r = {}
+    r[#r + 1] = tostring(ns.RichText:HandleLink(P .. "open:b", "[open]"))
+    r[#r + 1] = ns.db.currentChat .. ":" .. tostring(ns.Window:IsShown()) .. ":" .. focused
+    ns.Window:Hide(); ns.Chats:Select("a")
+    ns.RichText:HandleLink(P .. "reply:b", "[reply]")
+    r[#r + 1] = ns.db.currentChat .. ":" .. tostring(ns.Window:IsShown()) .. ":" .. focused
+    ns.Window:Hide(); ns.Chats:Select("a")
+    ns.RichText:HandleLink(P .. "open:nope", "[open]")
+    ns.RichText:HandleLink(P .. "open:b;drop", "[open]")
+    r[#r + 1] = ns.db.currentChat .. ":" .. tostring(ns.Window:IsShown())
+    ns.Window:Show(); ns.Window:Collapse()
+    ns.RichText:HandleLink(P .. "open:b", "[open]")
+    r[#r + 1] = ns.db.currentChat .. ":" .. tostring(ns.Window:IsCollapsed())
+    RESULT = table.concat(r, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, 'true|b:true:0|b:true:1|a:false|b:false');
+});
+
+test('Echo links: in combat they only select the chat, never open the window or take focus (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    local a, b = CHAT("a"), CHAT("b")
+    ns.Chats:Select("a")
+    ns.Window:Show()
+    ns.Window:SetCombat(true)
+    INCOMBAT = true
+    local focused = 0
+    ns.Window.input.SetFocus = function() focused = focused + 1 end
+    local P = "addon:" .. ns.RichText.ADDON_ID .. ":"
+    ns.RichText:HandleLink(P .. "reply:b", "[reply]")
+    local r = { ns.db.currentChat, tostring(ns.Window:IsCollapsed()), tostring(focused) }
+    ns.Window:Hide()
+    ns.Chats:Select("a")
+    ns.RichText:HandleLink(P .. "open:b", "[open]")
+    r[#r + 1] = ns.db.currentChat .. ":" .. tostring(ns.Window:IsShown())
+    RESULT = table.concat(r, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, 'b|true|0|b:false');
+});
+
+test('Companion Bubble: the body is the summary, falling back to the answer (#58)', () => {
+  const out = runLua(`
+    ${echoSetup()}
+    ns.Bubble:Place(ns.Bubble:BuildCard())
+    ns.Bubble:Show({ status = "done", summary = "Short form.", answer = "A much longer answer." }, { id = "c1" })
+    local first = ns.Bubble.frame.body:GetText()
+    ns.Bubble:Dismiss()
+    ns.Bubble:Show({ status = "done", answer = "Only the answer." }, { id = "c1" })
+    RESULT = first .. "|" .. ns.Bubble.frame.body:GetText()
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, 'Short form.|Only the answer.');
+});
+
+test('Echo strings exist in English (#58)', () => {
+  const out = runLua(`
+    RESULT = table.concat({ ns.L.ECHO_WHISPER, ns.L.ECHO_OPEN, ns.L.ECHO_REPLY, ns.L.OPT_ECHO, ns.L.ECHO_SUMMARY, ns.L.ECHO_FULL, ns.L.ECHO_OFF }, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, '%s whispers: %s|[open]|[reply]|Echo replies in chat|Summary|Full reply|Off');
 });
