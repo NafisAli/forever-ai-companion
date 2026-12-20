@@ -1342,18 +1342,23 @@ test('What\'s new: combat, a running turn or a DaylightUI overlay hold it back w
     TICK()
     r[#r + 1] = tostring(SHOWN())
     ns.Uplink.busy = false
+    ns.Window.whatsNewPending = nil
+    INCOMBAT = true
+    LOGIN()
+    local pendingSet = ns.Window.whatsNewPending == true
+    C_Timer.timers = {}
     -- Combat ends: the regen event retries at once.
     INCOMBAT = true
-    ns.Window.whatsNewPending = true
     FIRE("PLAYER_REGEN_DISABLED")
     INCOMBAT = false
     FIRE("PLAYER_REGEN_ENABLED")
     local early = SHOWN()
+    local live = #C_Timer.timers
     TICK()
-    r[#r + 1] = tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == ns.ADDON_VERSION)
+    r[#r + 1] = tostring(pendingSet) .. tostring(early) .. live .. tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == ns.ADDON_VERSION)
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'falsetrue|falsetrue|false|truetrue');
+  assert.equal(out, 'falsetrue|falsetrue|false|truefalse1truetrue');
 });
 
 test('What\'s new: Tinker... lists it, opens the dialog and leaves seenVersion alone (#60)', () => {
@@ -1377,4 +1382,39 @@ test('What\'s new: Tinker... lists it, opens the dialog and leaves seenVersion a
     RESULT = tostring(before) .. "|" .. tostring(SHOWN()) .. "|" .. tostring(ns.db.prefs.seenVersion)
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(out, 'false|true|nil');
+});
+
+test('What\'s new: a player with existing chats and no seenVersion sees it once after login (#60)', () => {
+  const out = runLua(`
+    ${whatsNewSetup()}
+    LOGIN()
+    local first = SHOWN()
+    ns.Window.whatsNewFrame:Hide()
+    LOGIN()
+    RESULT = tostring(first) .. "|" .. tostring(SHOWN()) .. "|" .. tostring(ns.db.prefs.seenVersion == ns.ADDON_VERSION)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'true|false|true');
+});
+
+test('What\'s new: retries never stack, and the X button of the What\'s new and copy dialogs hides them (#60)', () => {
+  const out = runLua(`
+    ${whatsNewSetup()}
+    ns.db.prefs.seenVersion = "0.0.1"
+    ns.Core.working = true
+    LOGIN(); LOGIN(); ns.Window:ScheduleWhatsNew(1)
+    local live = 0
+    local t = C_Timer.timers; C_Timer.timers = {}
+    for _, x in ipairs(t) do x.fn() end
+    live = #C_Timer.timers
+    ns.Core.working = false
+    TICK()
+    ns.Window:ShowCopy("x")
+    local r = { live, tostring(SHOWN()) }
+    for _, f in ipairs({ ns.Window.whatsNewFrame, ns.Window.copyFrame }) do
+      local ok = pcall(f.closeBtn.scripts.OnClick, f.closeBtn)
+      r[#r + 1] = tostring(ok) .. tostring(f:IsShown())
+    end
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, '1|true|truefalse|truefalse');
 });

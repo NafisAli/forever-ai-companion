@@ -2667,7 +2667,8 @@ end
 function Window:ShowWhatsNew()
   local T = ns.Theme
   if not self.whatsNewFrame then
-    local f = T:CreateDialogShell("ForeverAICompanionWhatsNewFrame", 520, 400, function() f:Hide() end)
+    local f
+    f = T:CreateDialogShell("ForeverAICompanionWhatsNewFrame", 520, 400, function() f:Hide() end)
     f:SetPoint("CENTER", 0, 20)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetMovable(true)
@@ -2723,8 +2724,17 @@ end
 -- (no chats, no companion picked) is stamped silently. A blocked attempt
 -- (combat, a running turn, a DaylightUI overlay) leaves seenVersion alone and
 -- retries on PLAYER_REGEN_ENABLED and a slow timer.
+-- At most one retry is live: a newer schedule supersedes an older one.
+function Window:ScheduleWhatsNew(sec)
+  if not (C_Timer and C_Timer.After) then return end
+  self.whatsNewGen = (self.whatsNewGen or 0) + 1
+  local gen = self.whatsNewGen
+  C_Timer.After(sec, function()
+    if Window.whatsNewGen == gen then pcall(Window.AutoShowWhatsNew, Window) end
+  end)
+end
+
 function Window:AutoShowWhatsNew()
-  self.whatsNewTimer = nil
   if not ns.db or type(ns.WhatsNew) ~= "table" or #ns.WhatsNew == 0 then return end
   ns.db.prefs = ns.db.prefs or {}
   local prefs, cur = ns.db.prefs, ns.ADDON_VERSION
@@ -2746,10 +2756,7 @@ function Window:AutoShowWhatsNew()
   end
   if self:WhatsNewBlocked() then
     self.whatsNewPending = true
-    if not self.whatsNewTimer and C_Timer and C_Timer.After then
-      self.whatsNewTimer = true
-      C_Timer.After(5, function() pcall(Window.AutoShowWhatsNew, Window) end)
-    end
+    self:ScheduleWhatsNew(5)
     return
   end
   self.whatsNewPending = nil
@@ -2762,7 +2769,8 @@ end
 function Window:ShowCopy(text, heading)
   local T = ns.Theme
   if not self.copyFrame then
-    local f = T:CreateDialogShell("ForeverAICompanionCopyFrame", 580, 420, function() f:Hide() end)
+    local f
+    f = T:CreateDialogShell("ForeverAICompanionCopyFrame", 580, 420, function() f:Hide() end)
     f:SetPoint("CENTER", 40, -30)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetMovable(true)
@@ -2842,7 +2850,7 @@ if events then
     elseif event == "PLAYER_REGEN_ENABLED" then
       Window:SetCombat(false)
       -- A beat later, so Bubble's own combat flag has cleared too.
-      if Window.whatsNewPending then C_Timer.After(1, function() pcall(Window.AutoShowWhatsNew, Window) end) end
+      if Window.whatsNewPending then Window:ScheduleWhatsNew(1) end
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
       if arg1 == nil or arg1 == "player" then Window:UpdateHealth() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
