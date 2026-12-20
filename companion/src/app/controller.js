@@ -70,7 +70,7 @@ export function createController({
   memory = getCompanionMemory(),
 } = {}) {
   let cfg = loadConfig();
-  setAppLang(cfg.language && cfg.language !== 'auto' ? cfg.language : null);
+  setAppLang(cfg.language);
   let watcher = null;
   let watcherError = null;
   let downlink = null;   // sole owner of Downlink Slot Pool & cursor for cfg.wowDir

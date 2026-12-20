@@ -43,6 +43,10 @@ export const VOICE_ENGINE_ASSEMBLY = `${APP_ID}Tts, Version=1.0.0.0, Culture=neu
 export const UPSTREAM_UPDATER_ENABLED = false;
 export const LEGACY_MIGRATION_ENABLED = false;
 
+// English-first default for the companion app on `next` (explicit config.json
+// `language` — including `"auto"` for OS locale — or `FAIC_LANG` still overrides).
+export const DEFAULT_LANGUAGE = 'en';
+
 export const displayVersion = (version) => `${version}-${EDITION}`;
 
 let cachedDevBuild;

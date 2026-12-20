@@ -6,7 +6,7 @@
 // said while answering one uses it: see runInLang().
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
-import { DISPLAY_NAME } from './identity.js';
+import { DEFAULT_LANGUAGE, DISPLAY_NAME } from './identity.js';
 
 export const LANGS = ['en', 'es', 'de'];
 
@@ -33,10 +33,8 @@ export function macPreferredLanguage() {
   }
 }
 
-// The system's user locale as Node sees it (es-CL, en-US...).
-export function systemLang() {
-  // AZIA_LANG: the variable's name before the rename (see config.envVar).
-  const candidates = [process.env.FAIC_LANG, process.env.AZIA_LANG, macPreferredLanguage()];
+function osLang() {
+  const candidates = [macPreferredLanguage()];
   try { candidates.push(Intl.DateTimeFormat().resolvedOptions().locale); } catch { /* no ICU */ }
   candidates.push(process.env.LANG, process.env.LC_ALL);
   for (const c of candidates) {
@@ -46,8 +44,39 @@ export function systemLang() {
   return 'en';
 }
 
-let appLang = systemLang();
-export const setAppLang = (lang) => { appLang = normalizeLang(lang) || systemLang(); return appLang; };
+// The system's user locale as Node sees it (es-CL, en-US...).
+export function systemLang() {
+  // AZIA_LANG: the variable's name before the rename (see config.envVar).
+  for (const c of [process.env.FAIC_LANG, process.env.AZIA_LANG]) {
+    const l = normalizeLang(c);
+    if (l) return l;
+  }
+  return osLang();
+}
+
+const isAuto = (value) => String(value || '').trim().toLowerCase() === 'auto';
+
+// Precedence: FAIC_LANG / AZIA_LANG > config.json "language" > DEFAULT_LANGUAGE.
+// "auto" at any level opts into the operating system locale (osLang / systemLocale).
+export function resolveAppLang(configLang, {
+  env = process.env,
+  defaultLang = DEFAULT_LANGUAGE,
+  systemLocale = osLang,
+} = {}) {
+  for (const raw of [env?.FAIC_LANG, env?.AZIA_LANG]) {
+    if (isAuto(raw)) return normalizeLang(systemLocale()) || 'en';
+    const l = normalizeLang(raw);
+    if (l) return l;
+  }
+  if (isAuto(configLang)) return normalizeLang(systemLocale()) || 'en';
+  const cfg = normalizeLang(configLang);
+  if (cfg) return cfg;
+  if (isAuto(defaultLang)) return normalizeLang(systemLocale()) || 'en';
+  return normalizeLang(defaultLang) || 'en';
+}
+
+let appLang = resolveAppLang();
+export const setAppLang = (lang, opts) => { appLang = resolveAppLang(lang, opts); return appLang; };
 export const getAppLang = () => appLang;
 
 const als = new AsyncLocalStorage();

@@ -336,8 +336,8 @@
 
 <script>
 // ---------------------------------------------------------------------------
-// Language: English by default, Spanish or German when the app (status.lang) or the
-// system (navigator.language) says so. A missing Spanish/German text falls back to English.
+// Language: English by default; Spanish or German when the app (status.lang) says so.
+// A missing Spanish/German text falls back to English.
 // ---------------------------------------------------------------------------
 const I18N = {
   en: {
@@ -1585,8 +1585,7 @@ let isMacUI = /^Mac/.test(navigator.platform || '');
 const LANGS = Object.keys(I18N);
 // Number and date formatting per language.
 const LOCALES = { en: 'en-US', es: 'es-ES', de: 'de-DE' };
-const navLang = String(navigator.language || '').toLowerCase();
-let lang = navLang.startsWith('es') ? 'es' : navLang.startsWith('de') ? 'de' : 'en';
+let lang = 'en';
 
 // t('ai.setup', { name }) -> "Set up: …". Values are inserted as given (escape them first when needed).
 function t(key, vars) {
@@ -1825,8 +1824,8 @@ const ICON = {
 // ---------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-setLang(lang);
 let status = null;
+setLang(lang);
 let voice = null;          // { supported, active }
 const cli = {};            // per CLI option: { installed, loggedIn, method, waiting }
 let mode = null;           // 'wizard' | 'dash'

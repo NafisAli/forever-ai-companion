@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { revealSecrets, sealSecrets, secretsProtected } from './secrets.js';
 import { DEFAULT_CHOICE } from './models/sources/defaults.js';
-import { ADDON_NAME as IDENTITY_ADDON_NAME, ADDON_SRC_DIR_NAME, APP_ID as IDENTITY_APP_ID } from './identity.js';
+import { ADDON_NAME as IDENTITY_ADDON_NAME, ADDON_SRC_DIR_NAME, APP_ID as IDENTITY_APP_ID, DEFAULT_LANGUAGE } from './identity.js';
 
 // Folder of the companion source (dev mode). In the packaged app this is unused.
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,8 +85,8 @@ export const DEFAULTS = {
   // The app downloads it every few hours; null = only the guide inside the app.
   guideUrl: GUIDE_URL,
 
-  // Language of the app and its messages: "auto" (the system's language), "en", "es" or "de".
-  language: 'auto',
+  // Language of the app and its messages: "en", "es", "de", or "auto" (the system's language).
+  language: DEFAULT_LANGUAGE,
 
   // Closing the app window: "ask" | "tray" (keep running next to the clock /
   // in the menu bar) | "quit".

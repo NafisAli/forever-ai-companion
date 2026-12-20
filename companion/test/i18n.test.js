@@ -1,7 +1,12 @@
 // English by default, Spanish for Spanish-speaking players, German for German-speaking ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { messagesFor, normalizeLang, runInLang, t } from '../src/i18n.js';
+import os from 'node:os';
+import vm from 'node:vm';
+import { getAppLang, messagesFor, normalizeLang, resolveAppLang, runInLang, setAppLang, t } from '../src/i18n.js';
+import { DEFAULT_LANGUAGE } from '../src/identity.js';
+import { DEFAULTS, env, loadConfig } from '../src/config.js';
+import { createController } from '../src/app/controller.js';
 import { CUE_CODES, ERR_CODES } from '../src/downlink/progress.js';
 import { trayTexts } from '../src/tray.js';
 import { runLua } from './helpers.js';
@@ -135,4 +140,115 @@ test('unreadable-uplink copy talks about the Uplink runes, not the old top-edge 
   for (const key of ['VIA_STRIP', 'CHANNEL_STRIP']) {
     for (const m of locale.matchAll(new RegExp(`\\b${key} = "([^"]*)"`, 'g'))) assert.doesNotMatch(m[1], OLD, key);
   }
+});
+
+test('next edition defaults companion language to English with FAIC_LANG > config.language > en precedence', () => {
+  assert.equal(DEFAULT_LANGUAGE, 'en');
+  assert.equal(DEFAULTS.language, 'en');
+
+  // Non-English OS locale alone does not override the English default on next.
+  assert.equal(resolveAppLang(undefined, { env: {}, systemLocale: () => 'es' }), 'en');
+  assert.equal(resolveAppLang(null, { env: {}, systemLocale: () => 'de' }), 'en');
+
+  // Explicit config.language chooses a language, or "auto" opts back into OS locale.
+  assert.equal(resolveAppLang('es', { env: {}, systemLocale: () => 'de' }), 'es');
+  assert.equal(resolveAppLang('de', { env: {}, systemLocale: () => 'es' }), 'de');
+  assert.equal(resolveAppLang('auto', { env: {}, systemLocale: () => 'es' }), 'es');
+  assert.equal(resolveAppLang('auto', { env: {}, systemLocale: () => 'de' }), 'de');
+
+  // FAIC_LANG / AZIA_LANG take highest precedence over config.json language.
+  assert.equal(resolveAppLang('de', { env: { FAIC_LANG: 'es' }, systemLocale: () => 'en' }), 'es');
+  assert.equal(resolveAppLang('es', { env: { AZIA_LANG: 'de' }, systemLocale: () => 'en' }), 'de');
+  assert.equal(resolveAppLang('en', { env: { FAIC_LANG: 'auto' }, systemLocale: () => 'es' }), 'es');
+
+  // Unrecognized FAIC_LANG falls through to config.language rather than clobbering it.
+  assert.equal(resolveAppLang('es', { env: { FAIC_LANG: 'fr' }, systemLocale: () => 'de' }), 'es');
+  assert.equal(resolveAppLang(undefined, { env: { FAIC_LANG: 'fr' }, systemLocale: () => 'de' }), 'en');
+});
+
+test('controller status.lang honors FAIC_LANG > config.json language > English default', async (t) => {
+  const prevDir = env.dataDir;
+  const prevFaic = process.env.FAIC_LANG;
+  const prevAzia = process.env.AZIA_LANG;
+  const prevLang = getAppLang();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-lang-test-'));
+  const controllers = [];
+  t.after(() => {
+    for (const c of controllers) c.stop();
+    env.dataDir = prevDir;
+    if (prevFaic === undefined) delete process.env.FAIC_LANG; else process.env.FAIC_LANG = prevFaic;
+    if (prevAzia === undefined) delete process.env.AZIA_LANG; else process.env.AZIA_LANG = prevAzia;
+    setAppLang(prevLang);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  env.dataDir = dir;
+  delete process.env.FAIC_LANG;
+  delete process.env.AZIA_LANG;
+
+  // 1. No language in config.json and no FAIC_LANG -> defaults to 'en'.
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null }));
+  assert.equal(loadConfig().language, 'en');
+  const c1 = createController();
+  controllers.push(c1);
+  assert.equal((await c1.status()).lang, 'en');
+
+  // 2. Explicit config.json language -> 'es'.
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null, language: 'es' }));
+  const c2 = createController();
+  controllers.push(c2);
+  assert.equal((await c2.status()).lang, 'es');
+
+  // 3. FAIC_LANG overrides config.json language ('de' beats 'es').
+  process.env.FAIC_LANG = 'de';
+  const c3 = createController();
+  controllers.push(c3);
+  assert.equal((await c3.status()).lang, 'de');
+});
+
+test('companion web UI initializes in English even on a Spanish browser and still adopts status.lang', () => {
+  const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'app', 'ui.html'), 'utf8');
+  const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+  const makeEl = () => ({
+    textContent: '',
+    innerHTML: '',
+    className: '',
+    style: {},
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener() {},
+    querySelectorAll: () => [],
+    querySelector: () => makeEl(),
+    classList: { toggle() {}, add() {}, remove() {} },
+  });
+  const byId = new Map();
+  const navSteps = makeEl();
+  const document = {
+    documentElement: { lang: '' },
+    getElementById: (id) => { if (!byId.has(id)) byId.set(id, makeEl()); return byId.get(id); },
+    querySelector: (sel) => (sel === 'nav.steps' ? navSteps : makeEl()),
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const ctx = {
+    document,
+    window: { addEventListener() {}, location: { search: '' } },
+    navigator: { language: 'es-ES', platform: 'Win32' },
+    fetch: () => new Promise(() => {}),
+    setInterval: () => 0,
+    clearInterval() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    URLSearchParams,
+    console,
+  };
+  vm.runInNewContext(script, ctx);
+
+  assert.equal(document.documentElement.lang, 'en', 'initial render must be English despite es-ES browser');
+  assert.equal(byId.get('btn-next').textContent, 'Next');
+
+  // Switching via setLang (what refresh() invokes when status.lang arrives) still works.
+  vm.runInNewContext("setLang('es')", ctx);
+  assert.equal(document.documentElement.lang, 'es');
+  assert.equal(byId.get('btn-next').textContent, 'Siguiente');
 });
