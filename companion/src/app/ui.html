@@ -1612,20 +1612,13 @@ let seedsShown = false;
 const CATALOG_PRESETS = ['claude-code', 'antigravity'];
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
-function isSecondaryModel(preset, entry) {
-  if (preset === 'claude-code') return !entry.alias;
-  if (preset === 'antigravity') {
-    return !entry.alias && entry.id !== 'default' && !(/^gemini-/i.test(entry.id) && !/orchestrator/i.test(entry.id));
-  }
-  return false;
-}
 function liveModels(preset) {
   const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   if (!list?.length) return undefined;
   const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.id === 'default')
     || list.find((e) => e.isDefault) || list[0];
   const planDefault = list.find((e) => e.isDefault && e.id !== 'default');
-  const hasPrimary = list.some((e) => !isSecondaryModel(preset, e));
+  const hasPrimary = list.some((e) => !e.secondary);
   return list.map((e) => [
     e.id,
     e.id === 'default' ? t('model.planDefault') : e.label,
@@ -1635,7 +1628,7 @@ function liveModels(preset) {
       : e.id === 'default' ? (e.description || planDefault?.label || t('model.planDefault.desc'))
       : (e.description || ''),
     e === rec,
-    hasPrimary && isSecondaryModel(preset, e),
+    hasPrimary && Boolean(e.secondary),
   ]);
 }
 // The reasoning levels the chosen model offers: the live catalog's `efforts` (only the levels the

@@ -87,9 +87,29 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     if (hit) {
       // A hint text belongs to the app's own wording, not to the agent: live entries inherit the seed's.
       const hints = new Map(src.seed.filter((m) => m.hintKey).map((m) => [m.id, m.hintKey]));
-      return { models: hit.models.map((m) => ({ ...(hints.has(m.id) ? { hintKey: hints.get(m.id) } : {}), ...m })), source: 'live', fetchedAt: hit.fetchedAt };
+      return {
+        models: hit.models.map((m) => {
+          const hintKey = hints.get(m.id);
+          const desc = !m.description && !hintKey ? src.fallbackDescription?.(m.id) : null;
+          return {
+            ...(hintKey ? { hintKey } : {}),
+            ...m,
+            ...(desc ? { description: desc } : {}),
+            ...(src.isSecondary?.(m, hit.models) ? { secondary: true } : {}),
+          };
+        }),
+        source: 'live',
+        fetchedAt: hit.fetchedAt,
+      };
     }
-    return { models: src.seed.map((m) => ({ ...m })), source: 'seed', fetchedAt: null };
+    return {
+      models: src.seed.map((m) => {
+        const desc = !m.description && !m.hintKey ? src.fallbackDescription?.(m.id) : null;
+        return desc ? { ...m, description: desc } : { ...m };
+      }),
+      source: 'seed',
+      fetchedAt: null,
+    };
   };
 
   // Active discovery. Resolves { ...list(preset), refreshed, error? }; never rejects, and a

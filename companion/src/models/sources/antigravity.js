@@ -53,7 +53,11 @@ function effortsByBase(models, baseIds) {
 export function normalize(configOptions, extra) {
   const opt = findConfigOption(configOptions, 'model');
   let bases = flattenConfigOptions(opt?.options)
-    .map((o) => ({ id: String(o.value || '').trim(), label: String(o.name || o.value || '').trim() }))
+    .map((o) => ({
+      id: String(o.value || '').trim(),
+      label: String(o.name || o.value || '').trim(),
+      description: typeof o.description === 'string' && o.description.trim() ? o.description.trim() : undefined,
+    }))
     .filter((b) => b.id);
   let current = String(opt?.currentValue || '').trim();
   // Older protocol without a model option: collapse the suffixed slugs ourselves.
@@ -72,6 +76,7 @@ export function normalize(configOptions, extra) {
   const efforts = effortsByBase(extra, new Set(bases.map((b) => b.id)));
   const entries = bases.map((b) => {
     const entry = { id: b.id, label: b.label };
+    if (b.description) entry.description = b.description;
     const tier = tierOf(b.id, b.label);
     if (tier) entry.tier = tier;
     const eff = efforts.get(b.id);
@@ -140,12 +145,29 @@ export function fallbackLabel(id) {
   return null;
 }
 
+// Manual fallback taglines while `agy acp` omits `description` on model options.
+// If `agy acp` starts sending `description`, the live value takes precedence.
+const STATIC_DESCRIPTIONS = {
+  'gemini-4-neon': 'Balanced flagship for everyday and complex questions.',
+  'gemini-4-carbon': 'Deepest reasoning for your toughest questions.',
+  'gemini-helium': 'Fast, efficient model for quick everyday answers.',
+  'gemini-4-hydrogen': 'Older fast everyday model (replaced by Helium).',
+  'gemini-pro-orchestrator-neon': 'Hybrid planner and fast executor led by Neon.',
+  'gemini-pro-orchestrator': 'Hybrid planner and fast executor led by Carbon.',
+};
+
 export default {
   preset: 'antigravity',
   // What a fresh install stores: the plan's own pick.
   defaultChoice: DEFAULT_CHOICE.antigravity,
   fallbackLabel,
+  fallbackDescription: (id) => STATIC_DESCRIPTIONS[id] || null,
   normalize,
+  isSecondary: (entry, list = []) => {
+    if (entry.alias || entry.id === 'default') return false;
+    if (entry.id === 'gemini-4-hydrogen' && list.some((m) => m.id === 'gemini-helium')) return true;
+    return !(/^gemini-/i.test(entry.id) && !/orchestrator/i.test(entry.id));
+  },
   // ctx (models/discovery.js) adds `profileDir` and `isolated`. Only the isolated profile is
   // cleaned: with the player's own profile we cannot tell a stub from their data.
   discover: (ctx) => discoverViaSession(ctx, {
@@ -155,7 +177,7 @@ export default {
   // The last-known list: used until a session reports the live one (`hintKey` = the app window's i18n hint).
   seed: [
     { id: 'default', label: "Your plan's default", alias: true, hintKey: 'model.planDefault.descRec' },
-    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: LMH, hintKey: 'p.antigravity.hydrogen' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: LMH },
     { id: 'gemini-4-neon', label: 'Gemini 4 Neon', tier: 'smartest', efforts: LMH },
     { id: 'gemini-4-argon', label: 'Gemini 4 Argon', efforts: LMH },
     { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', efforts: LMH },

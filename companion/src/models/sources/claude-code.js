@@ -52,6 +52,7 @@ export default {
   matchAlias: true,
   fallbackLabel,
   normalize,
+  isSecondary: (entry) => !entry.alias,
   // ctx comes from the app (models/discovery.js): the claude-agent-acp launch, never a prompt.
   discover: (ctx) => discoverViaSession(ctx, { normalize }),
   // The last-known list: used until a session reports the live one (`hintKey` = the app window's i18n hint).
