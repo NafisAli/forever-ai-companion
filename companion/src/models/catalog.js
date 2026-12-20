@@ -16,11 +16,11 @@ export function createCatalog(sources = SOURCES) {
       return { models: src.seed.map((m) => ({ ...m })), source: 'seed', fetchedAt: null };
     },
     // Feed a catalog seen during a normal session (free refresh).
-    observe(preset, raw) {
+    observe(preset, raw, extra) {
       const src = byPreset.get(preset);
       if (!src) return;
       let models;
-      try { models = src.normalize(raw); } catch { return; }
+      try { models = src.normalize(raw, extra); } catch { return; }
       if (!Array.isArray(models) || !models.length) return;
       live.set(preset, { models, fetchedAt: Date.now() });
     },

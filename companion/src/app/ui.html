@@ -1603,16 +1603,35 @@ let LIVE_MODEL_ENTRIES = {};
 function liveModels(preset) {
   const list = LIVE_MODEL_ENTRIES[preset];
   if (!list?.length) return undefined;
-  const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.isDefault) || list[0];
+  const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.id === 'default')
+    || list.find((e) => e.isDefault) || list[0];
   return list.map((e) => [
     e.id,
     e.label,
     e.tier === 'smartest' ? t('model.smartest')
       : e.tier === 'fastest' ? t('model.fastest')
+      : e.id === 'default' ? (e.description || t('model.planDefault.desc'))
       : e.isDefault ? (e.description || t('model.planDefault.desc'))
       : (e.description || ''),
     e === rec,
   ]);
+}
+// The reasoning levels the chosen model offers: the live catalog's `efforts` (only the levels the
+// app can store), all three when the catalog says nothing, none for a model that has no adjustable effort.
+const EFFORT_LEVELS = ['low', 'medium', 'high'];
+function effortChoices(preset, model) {
+  const list = LIVE_MODEL_ENTRIES[preset];
+  const entry = list?.find((e) => e.id === model);
+  if (entry?.efforts?.length) {
+    const own = EFFORT_LEVELS.filter((v) => entry.efforts.includes(v));
+    if (own.length) return own;
+  }
+  if (entry && !entry.alias && list.some((e) => e.efforts?.length)) return [];
+  return EFFORT_LEVELS;
+}
+function effortRowsHtml(choices, effort, effortRec) {
+  return choices.map((v) => `<label class="choice ${v === effort ? 'sel' : ''}"><input type="radio" name="effort" value="${v}" ${v === effort ? 'checked' : ''}>
+          <div><div class="head"><span class="title">${t(`effort.${v}`)}</span>${v === effortRec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${t(`effort.${v}.desc`)}</div></div></label>`).join('');
 }
 function modelRowsHtml(models, current) {
   return models.map(([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${v}" ${v === current ? 'checked' : ''}>
@@ -1646,7 +1665,8 @@ function buildData() {
       name: t('p.antigravity.name'),
       desc: t('p.antigravity.desc'),
       tags: [['good', t('tag.inPlan')], ['', t('p.antigravity.tag')]],
-      models: [
+      // The live catalog the agent reported (see syncModels), else the built-in list.
+      models: liveModels('antigravity') || [
         ['default', t('model.planDefault'), t('model.planDefault.descRec'), true],
         ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', t('p.antigravity.hydrogen')],
         ['gemini-4-neon', 'Gemini 4 Neon', t('model.smartest')],
@@ -1747,6 +1767,13 @@ async function syncModels(preset) {
       const current = aiModel || status?.ai.models[preset] || status?.ai.defaults[preset]
         || PROVIDERS[preset].models.find((m) => m[3])?.[0] || PROVIDERS[preset].models[0]?.[0];
       box.innerHTML = modelRowsHtml(PROVIDERS[preset].models, current);
+      const effBox = document.querySelector('.models.efforts');
+      const effRec = status?.ai.effortDefaults?.[preset];
+      if (effBox && effRec) {
+        const choices = effortChoices(preset, current);
+        const eff = aiEffort || status.ai.efforts[preset] || effRec;
+        effBox.innerHTML = effortRowsHtml(choices, choices.includes(eff) ? eff : (choices.includes(effRec) ? effRec : choices[0]), effRec);
+      }
       bindModelInputs();
     }
   } catch { /* offline: the built-in list stays */ }
@@ -2028,9 +2055,9 @@ const VIEWS = {
     const effortRec = status.ai.effortDefaults?.[id];
     if (effortRec) {
       const effort = aiEffort || status.ai.efforts[id] || effortRec;
-      items.push([true, t('ai.effort'), t('ai.effortText'),
-        `<div class="models efforts">${['low', 'medium', 'high'].map((v) => `<label class="choice ${v === effort ? 'sel' : ''}"><input type="radio" name="effort" value="${v}" ${v === effort ? 'checked' : ''}>
-          <div><div class="head"><span class="title">${t(`effort.${v}`)}</span>${v === effortRec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${t(`effort.${v}.desc`)}</div></div></label>`).join('')}</div>`]);
+      const choices = effortChoices(id, current);
+      if (choices.length) items.push([true, t('ai.effort'), t('ai.effortText'),
+        `<div class="models efforts">${effortRowsHtml(choices, choices.includes(effort) ? effort : (choices.includes(effortRec) ? effortRec : choices[0]), effortRec)}</div>`]);
     }
 
     const claudeAcp = id === 'claude-code' ? cli[id]?.acp : null;
@@ -2903,7 +2930,7 @@ async function refresh(force = false) {
     return;
   }
   // The live model list matters only while the picker can be seen.
-  if (mode === 'wizard' && step === 'ai') syncModels('claude-code');
+  if (mode === 'wizard' && step === 'ai') { syncModels('claude-code'); syncModels('antigravity'); }
   // The app says which language to use (when it knows); a change redraws everything.
   if (status.platform && (status.platform === 'darwin') !== isMacUI) {
     isMacUI = status.platform === 'darwin';

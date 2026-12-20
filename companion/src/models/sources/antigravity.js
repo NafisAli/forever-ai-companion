@@ -1,0 +1,92 @@
+// ModelSource for the Google AI subscription (`agy acp`).
+//
+// What `agy acp` 1.6.1 really reports (see test/fixtures/acp/antigravity-session-new.json,
+// captured from `session/new`):
+//  - the `model` configOption lists one entry per BASE model (`gemini-4-neon`, ...) with the
+//    provider's display name. This is the catalog.
+//  - `thought_level` is a separate select (low/medium/high/xhigh).
+//  - the older-protocol `models.availableModels` lists effort-suffixed slugs
+//    (`gemini-4-neon-high`, `...-xhigh`, names like "Gemini Neon (High)"). They tell which
+//    efforts each base model supports; the orchestrators have no suffixed slug (no adjustable effort).
+// Open question Q1 (#52, agy half), settled from that capture: the catalog comes in the
+// `session/new` result itself, so no extra call is needed. Whether `session/new` persists a
+// session in the isolated profile is not visible in the payload; agy advertises
+// `sessionCapabilities.close` and `.list`, so active discovery (slice 3) must `session/close`
+// the throwaway session it creates. Efforts collapse by stripping the
+// `-low|medium|high|xhigh|max` suffix of `availableModels` ids onto the base entry.
+// Q2: the tier heuristic lives here (below).
+import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+const SUFFIX = /^(.+)-(low|medium|high|xhigh|max)$/i;
+
+// A tiny heuristic kept here on purpose (the provider reports no tier): flash is the fast one.
+function tierOf(...texts) {
+  const s = texts.join(' ').toLowerCase();
+  if (s.includes('flash')) return 'fastest';
+  if (s.includes('opus')) return 'smartest';
+  if (s.includes('sonnet')) return 'balanced';
+  return undefined;
+}
+
+// Map of base id -> supported efforts, from the suffixed slugs, in canonical order.
+function effortsByBase(models, baseIds) {
+  const found = new Map();
+  for (const m of Array.isArray(models?.availableModels) ? models.availableModels : []) {
+    const hit = SUFFIX.exec(String(m?.modelId || '').trim());
+    if (!hit || !baseIds.has(hit[1])) continue;
+    if (!found.has(hit[1])) found.set(hit[1], new Set());
+    found.get(hit[1]).add(hit[2].toLowerCase());
+  }
+  return new Map([...found].map(([id, set]) => [id, EFFORT_ORDER.filter((e) => set.has(e))]));
+}
+
+// raw: the session's configOptions; extra: the session's `models` object (may be absent).
+export function normalize(configOptions, extra) {
+  const opt = findConfigOption(configOptions, 'model');
+  let bases = flattenConfigOptions(opt?.options)
+    .map((o) => ({ id: String(o.value || '').trim(), label: String(o.name || o.value || '').trim() }))
+    .filter((b) => b.id);
+  let current = String(opt?.currentValue || '').trim();
+  // Older protocol without a model option: collapse the suffixed slugs ourselves.
+  if (!bases.length) {
+    const seen = new Map();
+    for (const m of Array.isArray(extra?.availableModels) ? extra.availableModels : []) {
+      const id = String(m?.modelId || '').trim();
+      if (!id) continue;
+      const base = SUFFIX.exec(id)?.[1] || id;
+      if (!seen.has(base)) seen.set(base, String(m.name || base).replace(/\s*\([^)]*\)\s*$/, '').trim() || base);
+    }
+    bases = [...seen].map(([id, label]) => ({ id, label }));
+    current = String(extra?.currentModelId || '').trim().replace(SUFFIX, '$1');
+  }
+  if (!bases.length) return [];
+  const efforts = effortsByBase(extra, new Set(bases.map((b) => b.id)));
+  const entries = bases.map((b) => {
+    const entry = { id: b.id, label: b.label };
+    const tier = tierOf(b.id, b.label);
+    if (tier) entry.tier = tier;
+    const eff = efforts.get(b.id);
+    if (eff?.length) entry.efforts = eff;
+    if (b.id === current) entry.isDefault = true;
+    return entry;
+  });
+  // The stored choice `default` means "send no model": the agent picks its own.
+  return [{ id: 'default', label: "Your plan's default", alias: true }, ...entries];
+}
+
+const LMH = ['low', 'medium', 'high'];
+
+export default {
+  preset: 'antigravity',
+  normalize,
+  // Today's hardcoded list: used until a session reports the live one.
+  seed: [
+    { id: 'default', label: "Your plan's default", alias: true },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: LMH },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', tier: 'smartest', efforts: LMH },
+    { id: 'gemini-4-argon', label: 'Gemini 4 Argon', efforts: LMH },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', efforts: LMH },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'fastest', efforts: LMH },
+  ],
+};

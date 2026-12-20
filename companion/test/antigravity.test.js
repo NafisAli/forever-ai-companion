@@ -1196,3 +1196,31 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
   assert.equal(finalStatus.json.loggedIn, true);
   assert.equal(finalStatus.json.login.phase, 'idle');
 });
+
+test('resolveAntigravityModel reads efforts from the Model Catalog (#70)', async () => {
+  const { createCatalog } = await import('../src/models/catalog.js');
+  const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/acp/antigravity-session-new.json', import.meta.url), 'utf8'));
+  // Regression table: every id the old tables covered resolves exactly as before, from the seed.
+  const seeded = createCatalog();
+  const table = [
+    ['gemini-4-hydrogen', 'low', 'gemini-4-hydrogen-low'], ['gemini-4-neon', 'high', 'gemini-4-neon-high'],
+    ['gemini-4-carbon', 'medium', 'gemini-4-carbon-medium'], ['gemini-3.8-flash', 'low', 'gemini-3.8-flash-low'],
+    ['gemini-3.8-flash', 'high', 'gemini-3.8-flash-high'], ['gemini-4-argon', 'low', 'gemini-4-argon-low'],
+    ['gemini-4-hydrogen', '', 'gemini-4-hydrogen'], ['gemini-4-hydrogen-xhigh', 'low', 'gemini-4-hydrogen-xhigh'],
+    ['gemini-pro-orchestrator-neon', 'low', 'gemini-pro-orchestrator-neon'],
+  ];
+  for (const [m, e, want] of table) assert.deepEqual(resolveAntigravityModel(m, e, seeded), { model: want, effort: null }, `${m} ${e}`);
+  assert.deepEqual(resolveAntigravityModel('default', 'low', seeded), { model: null, effort: 'low' });
+
+  // A model only the live catalog knows takes an effort suffix; orchestrators (no efforts) do not.
+  const live = createCatalog();
+  const opts = JSON.parse(JSON.stringify(fixture.configOptions));
+  opts[0].options.push({ value: 'gemini-5-iridium', name: 'Gemini Iridium' });
+  const models = { availableModels: [...fixture.models.availableModels, { modelId: 'gemini-5-iridium-low', name: 'Gemini Iridium (Low)' }, { modelId: 'gemini-5-iridium-high', name: 'Gemini Iridium (High)' }] };
+  live.observe('antigravity', opts, models);
+  assert.deepEqual(resolveAntigravityModel('gemini-5-iridium', 'high', live), { model: 'gemini-5-iridium-high', effort: null });
+  assert.deepEqual(resolveAntigravityModel('claude-sonnet-5-5', 'medium', live), { model: 'claude-sonnet-5-5-medium', effort: null });
+  assert.deepEqual(resolveAntigravityModel('gemini-pro-orchestrator', 'low', live), { model: 'gemini-pro-orchestrator', effort: null });
+  // A stored model the live list dropped still resolves through the seed.
+  assert.deepEqual(resolveAntigravityModel('gemini-3.8-flash', 'low', live), { model: 'gemini-3.8-flash-low', effort: null });
+});

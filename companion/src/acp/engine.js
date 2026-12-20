@@ -1194,7 +1194,7 @@ export function createAcpEngine({
                 );
                 const resumedId = resumed?.sessionId || persisted.sessionId;
                 const configOptions = Array.isArray(resumed?.configOptions) ? resumed.configOptions : null;
-                catalog.observe(provider, configOptions);
+                catalog.observe(provider, configOptions, resumed?.models);
                 const initialModel = findConfigOption(configOptions, 'model')?.currentValue
                   || resumed?.models?.currentModelId
                   || null;
@@ -1249,7 +1249,7 @@ export function createAcpEngine({
             const sessionId = created?.sessionId || null;
             if (!sessionId) throw new Error('ACP session/new returned no sessionId');
             const configOptions = Array.isArray(created.configOptions) ? created.configOptions : null;
-            catalog.observe(provider, configOptions);
+            catalog.observe(provider, configOptions, created.models);
             const initialModel = findConfigOption(configOptions, 'model')?.currentValue
               || created.models?.currentModelId
               || null;

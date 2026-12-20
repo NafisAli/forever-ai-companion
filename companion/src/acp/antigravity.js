@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { env } from '../config.js';
+import catalog from '../models/catalog.js';
+import antigravitySource from '../models/sources/antigravity.js';
 import { acpUsage, createAcpClient, killChild, pickFallbackEffort } from './rpc.js';
 import { macTerminal, spawnArgs, visibleConsole } from '../claude-code.js';
 import { openUrl as defaultOpenUrl } from '../app/system.js';
@@ -51,9 +53,6 @@ export const ANTIGRAVITY_MODELS = {
   'gemini-4-carbon': 'Gemini 4 Carbon',
   'gemini-3.8-flash': 'Gemini 3.8 Flash',
 };
-
-// Base models that publish effort-suffixed slugs (`-low`, `-medium`, `-high`).
-const EFFORT_SUFFIX_MODELS = new Set(Object.keys(ANTIGRAVITY_MODELS));
 
 // "gemini-4-hydrogen-low" -> "Gemini 4 Hydrogen", "gemini-pro-orchestrator-neon" -> "Orchestrator (Neon)".
 export function prettyAntigravityModel(id) {
@@ -805,11 +804,14 @@ export async function submitAntigravityLoginCode(rawCode, { exchangeTimeoutMs = 
 export const ANTIGRAVITY_NOTE = `## Tools
 Do not run commands or read or write files: nothing on this PC helps answer. Answer directly from the character data, the guide and, if allowed above, a web search.`;
 
-export function resolveAntigravityModel(model, effort) {
+// Which base models publish effort-suffixed slugs comes from the Model Catalog (live list, else the seed).
+export function resolveAntigravityModel(model, effort, models = catalog) {
   const m = String(model || '').trim();
   const e = String(effort || '').trim().toLowerCase();
   if (!m || m === 'default') return { model: null, effort: e || null };
-  if (EFFORT_SUFFIX_MODELS.has(m)) return { model: e ? `${m}-${e}` : m, effort: null };
+  const entry = models.list('antigravity').models.find((x) => x.id === m)
+    || antigravitySource.seed.find((x) => x.id === m);
+  if (entry?.efforts?.length) return { model: e ? `${m}-${e}` : m, effort: null };
   return { model: m, effort: null };
 }
 
