@@ -477,7 +477,13 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
   const bin = foundAcp.kind === 'script' ? foundAcp.nodePath : foundAcp.binPath;
   const args = foundAcp.kind === 'script' ? [foundAcp.scriptPath] : [];
-  const childEnv = { ...process.env, CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1' };
+  const childEnv = {
+    ...process.env,
+    CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1',
+    // Recent Claude models default thinking.display to "omitted" (signature-only
+    // empty blocks); request summarized thinking so Thought Whispers & #47 work.
+    CLAUDE_CODE_THINKING_DISPLAY: 'summarized',
+  };
 
   if (req?.context && typeof req.context === 'object' && opts.compactContext !== false) {
     try {

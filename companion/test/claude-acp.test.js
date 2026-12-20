@@ -85,6 +85,7 @@ process.stdin.on('data', async (chunk) => {
       record({
         cmd: 'init',
         v2Env: process.env.CLAUDE_AGENT_ACP_EXPERIMENTAL_V2,
+        thinkingDisplayEnv: process.env.CLAUDE_CODE_THINKING_DISPLAY,
         argv: process.argv.slice(2),
         params: msg.params,
       });
@@ -348,6 +349,7 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   const initCall = calls.find((c) => c.cmd === 'init');
   assert.equal(initCall.v2Env, '1');
+  assert.equal(initCall.thinkingDisplayEnv, 'summarized');
   assert.deepEqual(initCall.params.capabilities, { session: { compaction: {} } });
 
   const newCall = calls.find((c) => c.cmd === 'new');
