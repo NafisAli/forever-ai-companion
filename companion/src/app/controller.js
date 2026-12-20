@@ -23,7 +23,8 @@ import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir }
 import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../uplink/watcher.js';
 import { authStatus, findClaudeCode, openInstall, openLogin } from '../claude-code.js';
-import { claudeAcpStatus, installClaudeAcp } from '../acp/claude.js';
+import { claudeAcpStatus, claudeDiscoveryContext, installClaudeAcp } from '../acp/claude.js';
+import { antigravityDiscoveryContext } from '../acp/antigravity.js';
 import {
   codexAuthStatus, codexInstallState, codexSearchState, codexVersion, findCodex, installCodex, openCodexLogin, searchCodex,
 } from '../providers/legacy/codex.js';
@@ -553,6 +554,13 @@ export function createController({
       await uninstallVoiceMachineWide(env.dataDir);
       log('Invisible voice disabled.');
       return { active: await isVoiceVisible() };
+    },
+
+    // How the Model Catalog may launch an agent to ask for its models (null: not installed).
+    modelDiscoveryContext(preset) {
+      if (preset === 'claude-code') return claudeDiscoveryContext(cfg.claudeCode);
+      if (preset === 'antigravity') return antigravityDiscoveryContext(cfg.antigravity);
+      return null;
     },
 
     async claudeStatus() {

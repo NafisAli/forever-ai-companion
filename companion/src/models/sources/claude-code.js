@@ -1,6 +1,7 @@
 // ModelSource for the Claude subscription (claude-agent-acp). The agent reports
 // its live catalog as the `model` select in the session's configOptions.
 import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+import { discoverViaSession } from './session-discovery.js';
 
 // A tiny heuristic, kept here on purpose (the providers do not report a tier).
 function tierOf(...texts) {
@@ -35,6 +36,8 @@ export function normalize(configOptions) {
 export default {
   preset: 'claude-code',
   normalize,
+  // ctx comes from the app (models/discovery.js): the claude-agent-acp launch, never a prompt.
+  discover: (ctx) => discoverViaSession(ctx, { normalize }),
   // Today's hardcoded picker list: used until a session reports the live one.
   seed: [
     { id: 'sonnet', label: 'Sonnet', tier: 'balanced', alias: true },

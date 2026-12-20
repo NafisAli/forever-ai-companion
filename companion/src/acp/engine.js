@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
-import catalog from '../models/catalog.js';
+import defaultCatalog from '../models/catalog.js';
 import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
 import { recordToolDenial } from './denials.js';
@@ -757,6 +757,7 @@ export function createAcpEngine({
   maxSessions = 60,
   storeFile = undefined,
   defaultCancelGraceMs = 1500,
+  catalog = defaultCatalog, // the Model Catalog that learns from every session/new and session/resume
 } = {}) {
   const servers = new Map(); // serverKey -> ServerEntry
   const locks = new Map();   // serverKey -> Promise chain

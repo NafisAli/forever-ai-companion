@@ -107,6 +107,16 @@ export function createServer(controller, {
       if (req.method === 'GET' && url.pathname === '/api/models') {
         return send(200, catalog.list(url.searchParams.get('preset') || ''));
       }
+      if (req.method === 'POST' && url.pathname === '/api/models/refresh') {
+        if (req.headers[HEADER] !== '1' && req.headers[LEGACY_HEADER] !== '1') return send(403, { error: 'forbidden' });
+        let raw = '';
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 100000) throw new Error('Request too large');
+        }
+        const body = raw ? JSON.parse(raw) : {};
+        return send(200, await catalog.refresh(String(body?.preset || '')));
+      }
       if (req.method === 'GET' && url.pathname === '/api/memory') {
         return send(200, await controller.listMemory({
           scope: url.searchParams.get('scope') || 'all',

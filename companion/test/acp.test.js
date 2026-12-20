@@ -852,7 +852,8 @@ test('AcpEngine handles v1/v2 configId, atomic persistence, session/resume, roll
   // 3. Restart engine -> recovers via session/resume (NEVER session/load) and re-applies model + thought_level.
   await engine.close();
   fs.writeFileSync(logFile, '[]');
-  engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000 });
+  const observed = [];
+  engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000, catalog: { observe: (...args) => observed.push(args) } });
   let seenStateOnResume = null;
   const r2 = await engine.prompt({
     ...base,
@@ -866,6 +867,10 @@ test('AcpEngine handles v1/v2 configId, atomic persistence, session/resume, roll
   });
   assert.equal(r2.sessionId, 'eng-s-1');
   assert.equal(r2.resumedSession, true);
+  // The resume path feeds the Model Catalog too (not only session/new).
+  assert.equal(observed.length, 1);
+  assert.equal(observed[0][0], 'test-v1');
+  assert.deepEqual(observed[0][1].find((o) => o.category === 'model').options.map((o) => o.value), ['m-default', 'm-fast']);
   assert.deepEqual(seenStateOnResume, { isNewSession: false, isResumedSession: true, lastMemoryRev: 7, sentDelta: 'delta-1' });
   const resumeCalls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   assert.ok(resumeCalls.some((c) => c.method === 'session/resume' && c.params.sessionId === 'eng-s-1'));

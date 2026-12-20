@@ -15,6 +15,7 @@ import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
 import { runHybridAcpTurn } from '../context/compactor.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
+import { createAcpClient } from './rpc.js';
 
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -251,6 +252,24 @@ export function claudeAcpInitializeParams(clientInfo = CLIENT_INFO) {
       },
     },
     info: clientInfo,
+  };
+}
+
+// What the Model Catalog needs to discover the live models: the same claude-agent-acp launch
+// as a turn, locked down, and only `initialize` + `session/new` (no prompt). null: no ACP agent.
+export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl = findClaudeAcp, cwd, createClient = createAcpClient } = {}) {
+  const found = findClaudeAcpImpl(cfgClaudeCode);
+  if (!found) return null;
+  const workDir = cwd || ensureSandboxDir();
+  return {
+    createClient,
+    bin: found.kind === 'script' ? found.nodePath : found.binPath,
+    args: found.kind === 'script' ? [found.scriptPath] : [],
+    cwd: workDir,
+    env: { ...process.env, CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1' },
+    initParams: claudeAcpInitializeParams(),
+    sessionParams: claudeAcpSessionParams({ anchoredPrefix: 'Model discovery.', webSearch: false, cwd: workDir }),
+    timeoutMs: 30000,
   };
 }
 

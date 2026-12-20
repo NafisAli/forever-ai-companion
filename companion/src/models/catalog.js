@@ -1,19 +1,120 @@
-// Model Catalog: what models each provider offers. Callers only use list() and
-// observe(); how a provider reports its models lives in models/sources/.
+// Model Catalog: what models each provider offers. Callers only use list(), observe()
+// and refresh(); how a provider reports its models lives in models/sources/.
+//
+// The live list survives restarts in a small JSON file (`{ version, presets: { <preset>:
+// { models, fetchedAt } } }`, `fetchedAt` = epoch milliseconds, a number everywhere). It is
+// served instantly, even when old; once older than the TTL one background refresh is
+// started (when the provider can actively discover and the app gave a discovery context).
+import nodeFs from 'node:fs';
+import path from 'node:path';
 import { SOURCES } from './sources/index.js';
 
-export function createCatalog(sources = SOURCES) {
+export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
+// After a failed (or any) background attempt, wait this long before trying again.
+const RETRY_MS = 15 * 60 * 1000;
+const FILE_VERSION = 1;
+
+const validEntries = (models) => Array.isArray(models) && models.length > 0
+  && models.every((m) => m && typeof m === 'object' && typeof m.id === 'string' && m.id && typeof m.label === 'string');
+
+// opts: { file (path or () => path; none = memory only), context (preset => discovery context),
+//         now, fs, ttlMs }
+export function createCatalog(sources = SOURCES, opts = {}) {
   const byPreset = new Map(sources.map((s) => [s.preset, s]));
   const live = new Map(); // preset -> { models, fetchedAt }
+  const inflight = new Map(); // preset -> Promise
+  const attemptedAt = new Map(); // preset -> ms of the last background attempt
+  let { file = null, context = null } = opts;
+  const now = opts.now || Date.now;
+  const fs = opts.fs || nodeFs;
+  const ttlMs = opts.ttlMs ?? CATALOG_TTL_MS;
+  let loaded = false;
+
+  const filePath = () => {
+    try { return (typeof file === 'function' ? file() : file) || null; } catch { return null; }
+  };
+
+  // Reads the persisted catalog once. Missing or corrupt: nothing is loaded (the seed serves).
+  const load = () => {
+    if (loaded) return;
+    loaded = true;
+    const p = filePath();
+    if (!p) return;
+    try {
+      const json = JSON.parse(fs.readFileSync(p, 'utf8'));
+      for (const [preset, hit] of Object.entries(json?.presets || {})) {
+        if (!byPreset.has(preset) || live.has(preset)) continue;
+        if (!validEntries(hit?.models) || !Number.isFinite(hit?.fetchedAt)) continue;
+        live.set(preset, { models: hit.models, fetchedAt: hit.fetchedAt });
+      }
+    } catch { /* missing or corrupt: fall back to the seed */ }
+  };
+
+  const save = () => {
+    const p = filePath();
+    if (!p) return;
+    try {
+      const presets = {};
+      for (const [preset, hit] of live) presets[preset] = { models: hit.models, fetchedAt: hit.fetchedAt };
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      const tmp = `${p}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ version: FILE_VERSION, presets }, null, 2));
+      fs.renameSync(tmp, p);
+    } catch { /* a read-only data folder must not break a turn */ }
+  };
+
+  const store = (preset, models) => {
+    live.set(preset, { models, fetchedAt: now() });
+    save();
+  };
+
+  const snapshot = (preset) => {
+    const src = byPreset.get(preset);
+    if (!src) return { models: [], source: 'seed', fetchedAt: null };
+    const hit = live.get(preset);
+    if (hit) return { models: hit.models.map((m) => ({ ...m })), source: 'live', fetchedAt: hit.fetchedAt };
+    return { models: src.seed.map((m) => ({ ...m })), source: 'seed', fetchedAt: null };
+  };
+
+  // Active discovery. Resolves { ...list(preset), refreshed, error? }; never rejects, and a
+  // failed discovery keeps the last good data.
+  function refresh(preset) {
+    const src = byPreset.get(preset);
+    if (!src?.discover) return Promise.resolve({ ...snapshot(preset), refreshed: false, error: 'unsupported' });
+    if (inflight.has(preset)) return inflight.get(preset);
+    load();
+    const run = (async () => {
+      try {
+        const ctx = await context?.(preset);
+        if (!ctx) throw new Error('unavailable');
+        const models = await src.discover(ctx);
+        if (!validEntries(models)) throw new Error('empty');
+        store(preset, models);
+        return { ...snapshot(preset), refreshed: true };
+      } catch (e) {
+        return { ...snapshot(preset), refreshed: false, error: String(e?.message || e) };
+      } finally {
+        inflight.delete(preset);
+      }
+    })();
+    inflight.set(preset, run);
+    return run;
+  }
 
   return {
-    // -> { models: ModelEntry[], source: 'live'|'seed', fetchedAt }
+    // -> { models: ModelEntry[], source: 'live'|'seed', fetchedAt: number|null }
     list(preset) {
+      load();
+      const out = snapshot(preset);
       const src = byPreset.get(preset);
-      if (!src) return { models: [], source: 'seed', fetchedAt: null };
-      const hit = live.get(preset);
-      if (hit) return { models: hit.models.map((m) => ({ ...m })), source: 'live', fetchedAt: hit.fetchedAt };
-      return { models: src.seed.map((m) => ({ ...m })), source: 'seed', fetchedAt: null };
+      if (out.source === 'live' && src?.discover && context && !inflight.has(preset)) {
+        const t = now();
+        if (t - out.fetchedAt > ttlMs && t - (attemptedAt.get(preset) ?? -Infinity) > RETRY_MS) {
+          attemptedAt.set(preset, t);
+          refresh(preset); // background: serve the cache now
+        }
+      }
+      return out;
     },
     // Feed a catalog seen during a normal session (free refresh).
     observe(preset, raw, extra) {
@@ -22,11 +123,18 @@ export function createCatalog(sources = SOURCES) {
       let models;
       try { models = src.normalize(raw, extra); } catch { return; }
       if (!Array.isArray(models) || !models.length) return;
-      live.set(preset, { models, fetchedAt: Date.now() });
+      load();
+      store(preset, models);
+    },
+    refresh,
+    // The app wires persistence and discovery once it knows its data folder and settings.
+    configure(next = {}) {
+      if ('file' in next) { file = next.file; loaded = false; }
+      if ('context' in next) context = next.context;
     },
   };
 }
 
 const catalog = createCatalog();
 export default catalog;
-export const { list, observe } = catalog;
+export const { list, observe, refresh } = catalog;

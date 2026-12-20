@@ -14,12 +14,15 @@
 // only, no prompt): `session/new` DOES write to the isolated profile, under
 // `antigravity-acp/`: `brain/<sessionId>/` and `conversations/<sessionId>.db(-shm,-wal)`.
 // `session/list` does NOT show the empty session. `session/close` returns {} but removes
-// nothing on disk. So #71's `discover()` must, after `session/close` and after the agy process
+// nothing on disk. So `discover()` below (#71) does, after `session/close` and after the agy process
 // has exited, delete `brain/<sessionId>` and `conversations/<sessionId>.db*` itself (or accept a
 // few stub files per refresh). Efforts collapse by stripping the
 // `-low|medium|high|xhigh|max` suffix of `availableModels` ids onto the base entry.
 // Q2: the tier heuristic lives here (below).
+import fs from 'node:fs';
+import path from 'node:path';
 import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+import { discoverViaSession } from './session-discovery.js';
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
 const SUFFIX = /^(.+)-(low|medium|high|xhigh|max)$/i;
@@ -79,11 +82,39 @@ export function normalize(configOptions, extra) {
   return [{ id: 'default', label: "Your plan's default", alias: true }, ...entries];
 }
 
+// Deletes exactly what `session/new` left in the isolated profile for one session id:
+// `<profile>/antigravity-acp/brain/<id>/` and `<profile>/antigravity-acp/conversations/<id>.db`
+// (+ `-shm`, `-wal`). Anything else, or an id that is not a plain token, is left alone.
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+export function removeSessionStub(profileDir, sessionId, { fsImpl = fs } = {}) {
+  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId) || !profileDir) return [];
+  const root = path.resolve(profileDir, 'antigravity-acp');
+  const targets = [
+    path.join(root, 'brain', sessionId),
+    ...['.db', '.db-shm', '.db-wal'].map((ext) => path.join(root, 'conversations', `${sessionId}${ext}`)),
+  ];
+  const removed = [];
+  for (const target of targets) {
+    if (!path.resolve(target).startsWith(root + path.sep)) continue;
+    if (!fsImpl.existsSync(target)) continue;
+    // Windows may hold the .db a moment after the process exits.
+    fsImpl.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    removed.push(target);
+  }
+  return removed;
+}
+
 const LMH = ['low', 'medium', 'high'];
 
 export default {
   preset: 'antigravity',
   normalize,
+  // ctx (models/discovery.js) adds `profileDir` and `isolated`. Only the isolated profile is
+  // cleaned: with the player's own profile we cannot tell a stub from their data.
+  discover: (ctx) => discoverViaSession(ctx, {
+    normalize,
+    afterExit: (id) => (ctx.isolated ? removeSessionStub(ctx.profileDir, id, { fsImpl: ctx.fs || fs }) : undefined),
+  }),
   // Today's hardcoded list: used until a session reports the live one.
   seed: [
     { id: 'default', label: "Your plan's default", alias: true },

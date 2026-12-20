@@ -23,6 +23,7 @@ import { DISPLAY_NAME, LEGACY_MIGRATION_ENABLED } from '../identity.js';
 import { createController, VERSION } from './controller.js';
 import { createServer, findRunning, findRunningInstance, listen, quitRunningInstance } from './server.js';
 import * as sys from './system.js';
+import catalog from '../models/catalog.js';
 import { appIconIco, trayCsSource } from '../assets.js';
 import { ensureTrayExe, startTray } from '../tray.js';
 import { startShellChannel } from '../platform/macos/mac-shell.js';
@@ -206,6 +207,11 @@ async function main() {
     log,
     onUpdateAvailable: (version) => tray?.notify(t('updateNoticeTitle', { version }), t('updateNoticeText')),
     onQuit: () => quit(),
+  });
+  // The Model Catalog keeps the live lists across restarts and can ask an agent for them.
+  catalog.configure({
+    file: () => path.join(env.dataDir, 'model-catalog.json'),
+    context: (preset) => controller.modelDiscoveryContext(preset),
   });
   let quitting = false;
   const quit = () => {

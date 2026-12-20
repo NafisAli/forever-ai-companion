@@ -222,6 +222,30 @@ export async function antigravityAuthStatus(bin, optsOrTimeout = {}) {
   }
 }
 
+// What the Model Catalog needs to discover the live models: the auth-probe launch (isolated
+// profile unless the player chose their own), only `initialize` + `session/new`. null: no agy.
+export function antigravityDiscoveryContext(cfgAntigravity = {}, {
+  profileDir = antigravityProfileDir(), cwd, createClient = createAcpClient, findImpl = findAntigravity,
+} = {}) {
+  const found = findImpl(cfgAntigravity?.bin);
+  if (!found) return null;
+  const useDefaultProfile = cfgAntigravity?.useDefaultProfile === true;
+  const workDir = cwd || ensureSandboxDir();
+  if (!useDefaultProfile) fs.mkdirSync(profileDir, { recursive: true });
+  return {
+    createClient,
+    bin: found.path,
+    args: antigravityAcpArgs({ useDefaultProfile }, { profileDir }),
+    cwd: workDir,
+    env: cleanAntigravityEnv(process.env),
+    initParams: { protocolVersion: 1, clientCapabilities: {}, clientInfo: CLIENT_INFO },
+    sessionParams: { cwd: workDir, mcpServers: [] },
+    profileDir,
+    isolated: !useDefaultProfile,
+    timeoutMs: 30000,
+  };
+}
+
 export const ANTIGRAVITY_CODE_REDIRECT_URI = 'https://antigravity.google/oauth-callback';
 
 // Validates a Google OAuth URL emitted by `agy acp` (loopback or oauth-callback code flow).
