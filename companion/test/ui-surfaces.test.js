@@ -1010,3 +1010,112 @@ test('Options: Field Notes (off by default) and Ambient Sync (on by default) hav
   `, {}, FIELD_NOTES_FILES, LUA_PRELUDE);
   assert.equal(out, 'truetruetrue|false/true|false/false|false/true');
 });
+
+// The composer, as WoW's EditBox: SetText fires OnTextChanged with userInput = false;
+// TYPE is the player typing (userInput = true).
+const draftSetup = (db = '{ prefs = {} }') => `
+  ns.db = ${db}
+  ns.Personas:Set("fizzi")
+  ns.Chats:Init()
+  ns.Window:Show()
+  local box = ns.Window.input
+  local set = box.SetText
+  rawset(box, "SetText", function(self, t)
+    set(self, t)
+    local fn = self.scripts.OnTextChanged
+    if fn then fn(self, false) end
+  end)
+  function TYPE(t)
+    set(box, t)
+    box.scripts.OnTextChanged(box, true)
+  end
+  function BOX() return box:GetText() end
+  function NEWCHAT(title)
+    local c = { id = title, title = title, created = 1, updated = 1, messages = { { id = title .. "q", question = "hi", status = "done", answer = "hello", t = 1 } } }
+    table.insert(ns.db.chats, c)
+    return c
+  end
+`;
+
+test('Composer: each chat keeps its own unsent draft across chat switches (#61)', () => {
+  const out = runLua(`
+    ${draftSetup()}
+    local a, b = NEWCHAT("A"), NEWCHAT("B")
+    ns.Chats:Select("A"); ns.Window:Refresh()
+    TYPE("where is the |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r vendor?")
+    ns.Chats:Select("B"); ns.Window:Refresh()
+    local r = { "B=[" .. BOX() .. "]", "A.draft=" .. tostring(a.draft) }
+    TYPE("half a thought")
+    ns.Chats:Select("A"); ns.Window:Refresh()
+    r[#r + 1] = "A=[" .. BOX() .. "]"
+    r[#r + 1] = "B.draft=" .. tostring(b.draft)
+    TYPE("")
+    r[#r + 1] = "A.cleared=" .. tostring(a.draft)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'B=[]',
+    'A.draft=where is the |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r vendor?',
+    'A=[where is the |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r vendor?]',
+    'B.draft=half a thought',
+    'A.cleared=nil',
+  ].join('|'));
+});
+
+test('Composer: Send keeps the draft when the question is refused (WAIT_PREVIOUS) and clears it once accepted (#61)', () => {
+  const out = runLua(`
+    ${draftSetup()}
+    local a = NEWCHAT("A")
+    ns.Chats:Select("A"); ns.Window:Refresh()
+    TYPE("which trainer for Dual Wield?")
+    ns.Core.working = true                    -- the previous question is still being sent
+    ns.Window:Submit()
+    local r = { "busy=[" .. BOX() .. "]", tostring(a.draft), tostring(ns.Window.statusMessage == ns.L.WAIT_PREVIOUS), tostring(#a.messages) }
+    ns.Core.working = false
+    ns.Window:Submit()
+    r[#r + 1] = "sent=[" .. BOX() .. "]"
+    r[#r + 1] = tostring(a.draft)
+    r[#r + 1] = tostring(#a.messages) .. ":" .. tostring(a.messages[#a.messages].question)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'busy=[which trainer for Dual Wield?]|which trainer for Dual Wield?|true|1|sent=[]|nil|2:which trainer for Dual Wield?');
+});
+
+test('Composer: the open chat\'s draft is back after /reload, and follows New chat, Delete and the Compact HUD (#61)', () => {
+  // After /reload: SavedVariables hold the chats and their drafts.
+  const reloaded = runLua(`
+    ${draftSetup(`{ prefs = {}, currentChat = "A", chats = {
+      { id = "A", title = "A", created = 1, updated = 2, draft = "|cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r price?", messages = { { id = "q", question = "hi", status = "done", answer = "hello", t = 1 } } },
+      { id = "B", title = "B", created = 1, updated = 1, draft = "for B", messages = { { id = "q2", question = "hi", status = "done", answer = "hello", t = 1 } } },
+    } }`)}
+    local r = { "A=[" .. BOX() .. "]" }
+    local fresh = ns.Chats:New(); ns.Window:Refresh() -- New chat: empty box, A keeps its draft
+    r[#r + 1] = "new=[" .. BOX() .. "]"
+    r[#r + 1] = tostring(ns.Chats:Get("A").draft ~= nil)
+    ns.Chats:Select("A"); ns.Window:Refresh()
+    ns.Chats:Delete("A"); ns.Window:Refresh()      -- deleting the open chat shows the next chat's draft
+    r[#r + 1] = "afterDelete=" .. tostring(ns.db.currentChat == fresh.id) .. "[" .. BOX() .. "]"
+    ns.Window:Collapse()                           -- the Compact HUD shares the composer
+    ns.Chats:Select("B"); ns.Window:Refresh()
+    TYPE("from the HUD")
+    ns.Window:Expand(true)
+    r[#r + 1] = "expanded=[" .. BOX() .. "]" .. tostring(ns.Chats:Get("B").draft)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  // Delete falls back to the most recently used chat: the empty one New chat just made.
+  assert.equal(reloaded, [
+    'A=[|cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r price?]',
+    'new=[]',
+    'true',
+    'afterDelete=true[]',
+    'expanded=[from the HUD]from the HUD',
+  ].join('|'));
+
+  // Typing with no chat open keeps the text in the box but creates no chat.
+  const noChat = runLua(`
+    ${draftSetup('{ prefs = {}, chats = {} }')}
+    TYPE("hello?")
+    RESULT = tostring(#ns.db.chats) .. "|" .. tostring(ns.db.currentChat) .. "|" .. BOX()
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(noChat, '0|nil|hello?');
+});

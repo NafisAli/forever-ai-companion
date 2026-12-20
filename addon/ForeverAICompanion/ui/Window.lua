@@ -810,6 +810,8 @@ function Window:Build()
   sendBtn:SetScript("OnClick", function() Window:Submit() end)
   composer:SetScript("OnEnterPressed", function() Window:Submit() end)
   composer:SetScript("OnEscapePressed", function(edit) edit:ClearFocus() end)
+  -- Every change, typed or inserted (shift-clicked links), is the open chat's draft.
+  composer:HookScript("OnTextChanged", function() Window:KeepDraft() end)
 
   -- Shift-click item link insertion into composer
   local function insertLink(link)
@@ -2483,8 +2485,28 @@ function Window:Retry(entry, chatData)
   ns.Core:Ask(entry.shown or entry.question, nil, chatData.id)
 end
 
+-- The composer holds the unsent draft of one chat (self.draftChat). Each change
+-- to its text is kept on that chat (chat.draft, in SavedVariables), so a
+-- half-written question stays with its chat across chat switches and /reload.
+function Window:KeepDraft()
+  local chat = self.input and ns.Chats and ns.Chats:Get(self.draftChat)
+  if not chat then return end
+  local text = self.input:GetText() or ""
+  chat.draft = text ~= "" and text or nil
+end
+
+-- When the open chat changed (picked, new, deleted, merged...), the composer
+-- shows that chat's draft. Never creates a chat.
+function Window:SyncDraft()
+  if not self.input or not ns.db or ns.db.currentChat == self.draftChat then return end
+  self.draftChat = ns.db.currentChat
+  local chat = ns.Chats:Get(self.draftChat)
+  self.input:SetText(chat and chat.draft or "")
+end
+
 function Window:Refresh()
   if not self.frame or not self.frame:IsShown() then return end
+  self:SyncDraft()
   if self.collapsed then
     self:RefreshHUD()
     self:RefreshStatusBar()
@@ -2498,9 +2520,10 @@ end
 function Window:Submit()
   local q = self.input and self.input:GetText() or ""
   if q and q:match("%S") then
+    -- A refused question (WAIT_PREVIOUS...) stays in the box and in the draft.
+    if not ns.Core:Ask(q) then return end
     self.input:SetText("")
     if self.input.ClearFocus then self.input:ClearFocus() end
-    ns.Core:Ask(q)
   end
 end
 
