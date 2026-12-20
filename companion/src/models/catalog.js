@@ -8,6 +8,7 @@
 import nodeFs from 'node:fs';
 import path from 'node:path';
 import { SOURCES } from './sources/index.js';
+import { writeAtomic } from '../downlink/state.js';
 
 export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 // After a failed (or any) background attempt, wait this long before trying again.
@@ -22,6 +23,7 @@ const validEntries = (models) => Array.isArray(models) && models.length > 0
 export function createCatalog(sources = SOURCES, opts = {}) {
   const byPreset = new Map(sources.map((s) => [s.preset, s]));
   const live = new Map(); // preset -> { models, fetchedAt }
+  const unknown = new Map(); // presets this build has no source for: kept as found when rewriting
   const inflight = new Map(); // preset -> Promise
   const attemptedAt = new Map(); // preset -> ms of the last background attempt
   let { file = null, context = null } = opts;
@@ -43,7 +45,8 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     try {
       const json = JSON.parse(fs.readFileSync(p, 'utf8'));
       for (const [preset, hit] of Object.entries(json?.presets || {})) {
-        if (!byPreset.has(preset) || live.has(preset)) continue;
+        if (!byPreset.has(preset)) { if (!unknown.has(preset)) unknown.set(preset, hit); continue; }
+        if (live.has(preset)) continue;
         if (!validEntries(hit?.models) || !Number.isFinite(hit?.fetchedAt)) continue;
         live.set(preset, { models: hit.models, fetchedAt: hit.fetchedAt });
       }
@@ -54,12 +57,9 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     const p = filePath();
     if (!p) return;
     try {
-      const presets = {};
+      const presets = Object.fromEntries(unknown);
       for (const [preset, hit] of live) presets[preset] = { models: hit.models, fetchedAt: hit.fetchedAt };
-      fs.mkdirSync(path.dirname(p), { recursive: true });
-      const tmp = `${p}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ version: FILE_VERSION, presets }, null, 2));
-      fs.renameSync(tmp, p);
+      writeAtomic(p, JSON.stringify({ version: FILE_VERSION, presets }, null, 2));
     } catch { /* a read-only data folder must not break a turn */ }
   };
 
@@ -78,7 +78,8 @@ export function createCatalog(sources = SOURCES, opts = {}) {
 
   // Active discovery. Resolves { ...list(preset), refreshed, error? }; never rejects, and a
   // failed discovery keeps the last good data.
-  function refresh(preset) {
+  // `background`: started by a stale cache, not by a player's click.
+  function refresh(preset, { background = false } = {}) {
     const src = byPreset.get(preset);
     if (!src?.discover) return Promise.resolve({ ...snapshot(preset), refreshed: false, error: 'unsupported' });
     if (inflight.has(preset)) return inflight.get(preset);
@@ -87,6 +88,7 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       try {
         const ctx = await context?.(preset);
         if (!ctx) throw new Error('unavailable');
+        if (background && ctx.manualOnly) throw new Error('manual-only');
         const models = await src.discover(ctx);
         if (!validEntries(models)) throw new Error('empty');
         store(preset, models);
@@ -103,15 +105,17 @@ export function createCatalog(sources = SOURCES, opts = {}) {
 
   return {
     // -> { models: ModelEntry[], source: 'live'|'seed', fetchedAt: number|null }
-    list(preset) {
+    // `background: true` (only GET /api/models) may start one refresh of a stale cache. The turn
+    // path reads with the default, which never launches an agent next to a real session.
+    list(preset, { background = false } = {}) {
       load();
       const out = snapshot(preset);
       const src = byPreset.get(preset);
-      if (out.source === 'live' && src?.discover && context && !inflight.has(preset)) {
+      if (background && out.source === 'live' && src?.discover && context && !inflight.has(preset)) {
         const t = now();
         if (t - out.fetchedAt > ttlMs && t - (attemptedAt.get(preset) ?? -Infinity) > RETRY_MS) {
           attemptedAt.set(preset, t);
-          refresh(preset); // background: serve the cache now
+          refresh(preset, { background: true }); // background: serve the cache now
         }
       }
       return out;

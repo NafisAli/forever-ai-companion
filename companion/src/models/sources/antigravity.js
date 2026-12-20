@@ -85,21 +85,37 @@ export function normalize(configOptions, extra) {
 // Deletes exactly what `session/new` left in the isolated profile for one session id:
 // `<profile>/antigravity-acp/brain/<id>/` and `<profile>/antigravity-acp/conversations/<id>.db`
 // (+ `-shm`, `-wal`). Anything else, or an id that is not a plain token, is left alone.
+// A link (symlink or junction) anywhere on the way out of the profile is never followed.
+// Ids are UUIDs in practice; the pattern accepts any plain token of either case.
+// NOTE: a `session/new` that times out before it returns an id leaves a stub nobody can name.
+// It is deliberately not swept: the profile also holds the player's real, resumable chats.
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-export function removeSessionStub(profileDir, sessionId, { fsImpl = fs } = {}) {
-  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId) || !profileDir) return [];
-  const root = path.resolve(profileDir, 'antigravity-acp');
+export function removeSessionStub(profileDir, sessionId, { fsImpl = fs, log = () => {} } = {}) {
+  if (!profileDir) return [];
+  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
+    log(`Model discovery: left the agent profile alone (unexpected session id ${JSON.stringify(String(sessionId).slice(0, 40))}).`);
+    return [];
+  }
+  let realProfile;
+  try { realProfile = fsImpl.realpathSync(profileDir); } catch { return []; }
+  const root = path.join(profileDir, 'antigravity-acp');
   const targets = [
-    path.join(root, 'brain', sessionId),
-    ...['.db', '.db-shm', '.db-wal'].map((ext) => path.join(root, 'conversations', `${sessionId}${ext}`)),
+    ['brain', sessionId],
+    ...['.db', '.db-shm', '.db-wal'].map((ext) => ['conversations', `${sessionId}${ext}`]),
   ];
   const removed = [];
-  for (const target of targets) {
-    if (!path.resolve(target).startsWith(root + path.sep)) continue;
-    if (!fsImpl.existsSync(target)) continue;
-    // Windows may hold the .db a moment after the process exits.
-    fsImpl.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    removed.push(target);
+  for (const [dir, name] of targets) {
+    try {
+      // The folder must really live inside the profile (no link redirecting the delete).
+      const realDir = fsImpl.realpathSync(path.join(root, dir));
+      if (!realDir.startsWith(realProfile + path.sep)) { log(`Model discovery: ${dir} points outside the agent profile; not touched.`); continue; }
+      const target = path.join(realDir, name);
+      const st = fsImpl.lstatSync(target);
+      if (st.isSymbolicLink()) continue;
+      // Windows may hold the .db a moment after the process exits.
+      fsImpl.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      removed.push(target);
+    } catch { /* not there */ }
   }
   return removed;
 }
@@ -113,7 +129,7 @@ export default {
   // cleaned: with the player's own profile we cannot tell a stub from their data.
   discover: (ctx) => discoverViaSession(ctx, {
     normalize,
-    afterExit: (id) => (ctx.isolated ? removeSessionStub(ctx.profileDir, id, { fsImpl: ctx.fs || fs }) : undefined),
+    afterExit: (id) => (ctx.isolated ? removeSessionStub(ctx.profileDir, id, { fsImpl: ctx.fs || fs, log: ctx.log }) : undefined),
   }),
   // Today's hardcoded list: used until a session reports the live one.
   seed: [

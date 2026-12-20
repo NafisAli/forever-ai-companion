@@ -559,7 +559,10 @@ export function createController({
     // How the Model Catalog may launch an agent to ask for its models (null: not installed).
     modelDiscoveryContext(preset) {
       if (preset === 'claude-code') return claudeDiscoveryContext(cfg.claudeCode);
-      if (preset === 'antigravity') return antigravityDiscoveryContext(cfg.antigravity);
+      if (preset === 'antigravity') {
+        const ctx = antigravityDiscoveryContext(cfg.antigravity);
+        return ctx && { ...ctx, log };
+      }
       return null;
     },
 

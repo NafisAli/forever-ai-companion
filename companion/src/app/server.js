@@ -105,7 +105,7 @@ export function createServer(controller, {
         return send(200, await controller.status());
       }
       if (req.method === 'GET' && url.pathname === '/api/models') {
-        return send(200, catalog.list(url.searchParams.get('preset') || ''));
+        return send(200, catalog.list(url.searchParams.get('preset') || '', { background: true }));
       }
       if (req.method === 'POST' && url.pathname === '/api/models/refresh') {
         if (req.headers[HEADER] !== '1' && req.headers[LEGACY_HEADER] !== '1') return send(403, { error: 'forbidden' });

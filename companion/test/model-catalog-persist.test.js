@@ -1,7 +1,7 @@
 // Model Catalog (#71): the live lists survive restarts (`model-catalog.json`, `fetchedAt` = epoch
 // ms), a stale cache refreshes once in the background, `refresh()` runs the adapter's
 // `discover()`, and the antigravity discovery deletes the session stub agy leaves behind.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,17 +17,14 @@ import { createServer } from '../src/app/server.js';
 const claudeFx = JSON.parse(fs.readFileSync(new URL('./fixtures/acp/claude-session-new.json', import.meta.url), 'utf8'));
 const agyFx = JSON.parse(fs.readFileSync(new URL('./fixtures/acp/antigravity-session-new.json', import.meta.url), 'utf8'));
 
-// An in-memory fs: just what the catalog uses.
-function memFs() {
-  const files = new Map();
-  return {
-    files,
-    readFileSync(p) { if (!files.has(p)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return files.get(p); },
-    writeFileSync(p, d) { files.set(p, String(d)); },
-    renameSync(a, b) { files.set(b, files.get(a)); files.delete(a); },
-    mkdirSync() {},
-  };
+// A real temp data folder per test (the catalog saves through the repo's atomic writer).
+const tmpDirs = [];
+function dataFile() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-catalog-'));
+  tmpDirs.push(dir);
+  return path.join(dir, 'model-catalog.json');
 }
+after(() => { for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });
 const entry = (id) => ({ id, label: id.toUpperCase() });
 // A source with a controllable discover().
 function fakeSource(calls, outcome) {
@@ -38,19 +35,18 @@ function fakeSource(calls, outcome) {
     async discover(ctx) { calls.push(ctx); return typeof outcome === 'function' ? outcome() : outcome; },
   };
 }
-const FILE = '/data/model-catalog.json';
 const tick = () => new Promise((r) => setImmediate(r));
 
 test('persistence: observe writes the cache and a fresh catalog reads it', () => {
-  const fs1 = memFs();
+  const FILE = dataFile();
   const clock = 1000;
-  const a = createCatalog([claudeCode], { file: FILE, fs: fs1, now: () => clock });
+  const a = createCatalog([claudeCode], { file: FILE, now: () => clock });
   a.observe('claude-code', claudeFx.configOptions);
-  const saved = JSON.parse(fs1.files.get(FILE));
+  const saved = JSON.parse(fs.readFileSync(FILE, 'utf8'));
   assert.equal(saved.presets['claude-code'].fetchedAt, 1000);
   assert.equal(typeof saved.presets['claude-code'].fetchedAt, 'number');
 
-  const b = createCatalog([claudeCode], { file: FILE, fs: fs1, now: () => clock });
+  const b = createCatalog([claudeCode], { file: FILE, now: () => clock });
   const got = b.list('claude-code');
   assert.equal(got.source, 'live');
   assert.equal(got.fetchedAt, 1000);
@@ -58,41 +54,43 @@ test('persistence: observe writes the cache and a fresh catalog reads it', () =>
 });
 
 test('persistence: a missing or corrupt cache falls back to the seed without throwing', () => {
-  const empty = createCatalog([claudeCode], { file: FILE, fs: memFs() });
+  const empty = createCatalog([claudeCode], { file: dataFile() });
   assert.equal(empty.list('claude-code').source, 'seed');
 
   for (const junk of ['{not json', '[]', '{"presets":{"claude-code":{"models":[{"nope":1}],"fetchedAt":5}}}',
     '{"presets":{"claude-code":{"models":[{"id":"a","label":"A"}],"fetchedAt":"yesterday"}}}']) {
-    const f = memFs();
-    f.files.set(FILE, junk);
-    const c = createCatalog([claudeCode], { file: FILE, fs: f });
+    const FILE = dataFile();
+    fs.writeFileSync(FILE, junk);
+    const c = createCatalog([claudeCode], { file: FILE });
     assert.equal(c.list('claude-code').source, 'seed', junk);
   }
-  const broken = createCatalog([claudeCode], { file: FILE, fs: { ...memFs(), mkdirSync() { throw new Error('read-only'); } } });
+  const blocker = dataFile();
+  fs.writeFileSync(blocker, 'a file where the data folder should be');
+  const broken = createCatalog([claudeCode], { file: path.join(blocker, 'model-catalog.json') });
   assert.doesNotThrow(() => broken.observe('claude-code', claudeFx.configOptions));
   assert.equal(broken.list('claude-code').source, 'live');
 });
 
 test('a stale cache is served instantly and triggers exactly one background refresh', async () => {
-  const f = memFs();
+  const FILE = dataFile();
   let clock = 0;
   const calls = [];
   const src = fakeSource(calls, [entry('fresh')]);
-  const first = createCatalog([src], { file: FILE, fs: f, now: () => clock });
+  const first = createCatalog([src], { file: FILE, now: () => clock });
   first.observe('fake', [entry('old')]);
 
   clock = CATALOG_TTL_MS + 1;
-  const c = createCatalog([src], { file: FILE, fs: f, now: () => clock, context: () => ({ any: 'ctx' }) });
-  const served = c.list('fake');
+  const c = createCatalog([src], { file: FILE, now: () => clock, context: () => ({ any: 'ctx' }) });
+  const served = c.list('fake', { background: true });
   assert.deepEqual(served.models.map((m) => m.id), ['old']); // instant, from the cache
   assert.equal(served.source, 'live');
-  c.list('fake');
-  c.list('fake');
+  c.list('fake', { background: true });
+  c.list('fake', { background: true });
   await tick();
   assert.equal(calls.length, 1);
   assert.deepEqual(c.list('fake').models.map((m) => m.id), ['fresh']);
   assert.equal(c.list('fake').fetchedAt, clock);
-  assert.equal(JSON.parse(f.files.get(FILE)).presets.fake.models[0].id, 'fresh');
+  assert.equal(JSON.parse(fs.readFileSync(FILE, 'utf8')).presets.fake.models[0].id, 'fresh');
   assert.equal(calls.length, 1);
 });
 
@@ -101,24 +99,70 @@ test('a fresh cache starts no refresh, and a failed background refresh is not re
   const calls = [];
   const c = createCatalog([fakeSource(calls, () => { throw new Error('offline'); })],
     { now: () => clock, context: () => ({}) });
+  const bg = { background: true };
   c.observe('fake', [entry('a')]);
-  c.list('fake');
+  c.list('fake', bg);
   assert.equal(calls.length, 0);
   clock = CATALOG_TTL_MS + 1;
-  c.list('fake');
+  c.list('fake', bg);
   await tick();
-  c.list('fake');
+  c.list('fake', bg);
   await tick();
   assert.equal(calls.length, 1);
   assert.deepEqual(c.list('fake').models.map((m) => m.id), ['a']); // last good data kept
+  // The retry window is 15 minutes: not before, allowed after.
+  clock += 15 * 60 * 1000 - 1;
+  c.list('fake', bg);
+  await tick();
+  assert.equal(calls.length, 1);
+  clock += 2;
+  c.list('fake', bg);
+  await tick();
+  assert.equal(calls.length, 2);
+});
+
+test('the turn path (plain list) never launches a refresh, even for a stale cache', async () => {
+  let clock = 0;
+  const calls = [];
+  const c = createCatalog([fakeSource(calls, [entry('b')])], { now: () => clock, context: () => ({}) });
+  c.observe('fake', [entry('a')]);
+  clock = CATALOG_TTL_MS * 3;
+  c.list('fake');
+  c.list('fake', {});
+  await tick();
+  assert.equal(calls.length, 0);
+});
+
+test('the player\'s own agy profile is never refreshed in the background, only by the button', async () => {
+  let clock = 0;
+  const calls = [];
+  const c = createCatalog([fakeSource(calls, [entry('b')])], { now: () => clock, context: () => ({ manualOnly: true }) });
+  c.observe('fake', [entry('a')]);
+  clock = CATALOG_TTL_MS + 1;
+  c.list('fake', { background: true });
+  await tick();
+  assert.equal(calls.length, 0);
+  assert.equal((await c.refresh('fake')).refreshed, true);
+  assert.equal(calls.length, 1);
+});
+
+test('presets this build does not know survive a rewrite of the cache file', () => {
+  const FILE = dataFile();
+  fs.writeFileSync(FILE, JSON.stringify({ version: 1, presets: { codex: { models: [{ id: 'x', label: 'X' }], fetchedAt: 7 } } }));
+  const c = createCatalog([claudeCode], { file: FILE });
+  c.observe('claude-code', claudeFx.configOptions);
+  const saved = JSON.parse(fs.readFileSync(FILE, 'utf8')).presets;
+  assert.equal(saved.codex.fetchedAt, 7);
+  assert.equal(saved['claude-code'].models.length, 14);
+  assert.deepEqual(fs.readdirSync(path.dirname(FILE)), ['model-catalog.json']); // no tmp leftovers
 });
 
 test('refresh(): stores the discovered entries, keeps the last good data when discovery fails', async () => {
-  const f = memFs();
+  const FILE = dataFile();
   let outcome = [entry('one'), entry('two')];
   const calls = [];
   const c = createCatalog([fakeSource(calls, () => { if (outcome instanceof Error) throw outcome; return outcome; })],
-    { file: FILE, fs: f, now: () => 42, context: (p) => ({ preset: p }) });
+    { file: FILE, now: () => 42, context: (p) => ({ preset: p }) });
 
   let r = await c.refresh('fake');
   assert.equal(r.refreshed, true);
@@ -242,6 +286,52 @@ test('removeSessionStub deletes exactly that session\'s files and nothing else',
     assert.equal(fs.existsSync(outside), true);
     assert.deepEqual(removeSessionStub(profile, 'sess-1'), [], 'nothing left: a second call is a no-op');
   } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+});
+
+test('removeSessionStub accepts real UUID ids of either case', () => {
+  const { profile, root, w } = agyProfile();
+  try {
+    for (const id of ['0b3c7a52-9d41-4f8e-a6b1-2c5d8e9f0a1b', '0B3C7A52-9D41-4F8E-A6B1-2C5D8E9F0A1B']) {
+      w(`brain/${id}/x.txt`); w(`conversations/${id}.db`);
+      assert.equal(removeSessionStub(profile, id).length, 2, id);
+      assert.equal(fs.existsSync(path.join(root, 'brain', id)), false);
+    }
+  } finally { fs.rmSync(profile, { recursive: true, force: true }); }
+});
+
+test('removeSessionStub logs a refused id and never follows a link out of the profile', (t) => {
+  const { profile, root, w } = agyProfile();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-outside-'));
+  try {
+    const logged = [];
+    assert.deepEqual(removeSessionStub(profile, '../x', { log: (m) => logged.push(m) }), []);
+    assert.equal(logged.length, 1);
+
+    fs.mkdirSync(path.join(outside, 'sess-9'), { recursive: true });
+    fs.writeFileSync(path.join(outside, 'sess-9', 'precious.txt'), 'x');
+    fs.writeFileSync(path.join(outside, 'sess-9.db'), 'x');
+    // `brain` and `conversations` are links to a folder outside the profile.
+    fs.mkdirSync(root, { recursive: true });
+    try {
+      fs.symlinkSync(outside, path.join(root, 'brain'), 'junction');
+      fs.symlinkSync(outside, path.join(root, 'conversations'), 'junction');
+    } catch { t.skip('cannot create a junction or symlink here'); return; }
+    assert.deepEqual(removeSessionStub(profile, 'sess-9', { log: (m) => logged.push(m) }), []);
+    assert.equal(fs.existsSync(path.join(outside, 'sess-9', 'precious.txt')), true);
+    assert.equal(fs.existsSync(path.join(outside, 'sess-9.db')), true);
+    assert.ok(logged.length >= 2);
+
+    // A link as the session folder itself is skipped as well.
+    fs.rmSync(path.join(root, 'brain'), { recursive: true, force: true });
+    fs.rmSync(path.join(root, 'conversations'), { recursive: true, force: true });
+    w('brain/keep/a.txt'); w('conversations/keep.db');
+    fs.symlinkSync(outside, path.join(root, 'brain', 'sess-9'), 'junction');
+    removeSessionStub(profile, 'sess-9');
+    assert.equal(fs.existsSync(path.join(outside, 'sess-9', 'precious.txt')), true);
+  } finally {
+    fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 test('removeSessionStub refuses ids that are not plain tokens', () => {

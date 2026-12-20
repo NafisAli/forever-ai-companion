@@ -242,6 +242,8 @@ export function antigravityDiscoveryContext(cfgAntigravity = {}, {
     sessionParams: { cwd: workDir, mcpServers: [] },
     profileDir,
     isolated: !useDefaultProfile,
+    // Only the manual button may add a stub to the player's own profile.
+    manualOnly: useDefaultProfile,
     timeoutMs: 30000,
   };
 }
