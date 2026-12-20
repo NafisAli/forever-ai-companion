@@ -75,6 +75,7 @@ test('isolated Antigravity args, env stripping, usage, quota-refusal classificat
     ANTIGRAVITY_TOKEN: 'secret',
     GEMINI_API_KEY: 'gem-secret',
     AGY_ACP_FORCE_FILE_STORAGE: '1',
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
     SSH_CONNECTION: '1.2.3.4 22 5.6.7.8 22',
     SSH_TTY: '/dev/pts/0',
   });
@@ -83,6 +84,7 @@ test('isolated Antigravity args, env stripping, usage, quota-refusal classificat
   assert.equal('ANTIGRAVITY_TOKEN' in cleaned, false);
   assert.equal('GEMINI_API_KEY' in cleaned, false);
   assert.equal('AGY_ACP_FORCE_FILE_STORAGE' in cleaned, false);
+  assert.equal('AGY_CLI_FORCE_FILE_TOKEN_STORAGE' in cleaned, false);
   assert.equal('SSH_CONNECTION' in cleaned, false);
   assert.equal('SSH_TTY' in cleaned, false);
 

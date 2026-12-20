@@ -31,13 +31,13 @@ function ensureSandboxDir() {
 // Dedicated Antigravity profile dir outside the player's default `~/.gemini`.
 export const antigravityProfileDir = () => path.join(env.dataDir, 'agy-profile');
 
-// Strips inherited ANTIGRAVITY_*, GEMINI_*, AGY_ACP_FORCE_FILE_STORAGE, and SSH_*
-// env vars (inherited SSH_CONNECTION silently switches agy to file-based token storage).
+// Strips inherited ANTIGRAVITY_*, GEMINI_*, AGY_*, and SSH_* env vars
+// (inherited SSH_CONNECTION or AGY_CLI_FORCE_FILE_TOKEN_STORAGE switches agy to file-based token storage).
 export function cleanAntigravityEnv(baseEnv = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(baseEnv || {})) {
     if (v === undefined) continue;
-    if (/^(?:ANTIGRAVITY_|GEMINI_|SSH_)/i.test(k) || /^AGY_ACP_FORCE_FILE_STORAGE$/i.test(k)) {
+    if (/^(?:ANTIGRAVITY_|GEMINI_|SSH_|AGY_)/i.test(k)) {
       continue;
     }
     out[k] = v;

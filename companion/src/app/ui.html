@@ -523,6 +523,7 @@ const I18N = {
     'ai.modelsRefresh': 'Refresh the list',
     'ai.modelsRefreshing': 'Asking for the models…',
     'ai.modelsRefreshFailed': 'Could not refresh the model list. The saved list stays.',
+    'ai.modelsRefreshNeedsAcp': 'Install Claude ACP below to discover live models.',
     'ai.modelText': 'You can change it whenever you want.',
     'ai.effort': 'Choose how much it thinks',
     'ai.effortText': 'It thinks before answering: more thinking can help with tricky questions, but takes longer and uses more (tokens, or more of your plan\'s limit).',
@@ -1758,7 +1759,9 @@ async function syncModels(preset) {
     if (!res.ok) return;
     let cat = await res.json();
     // Nothing saved yet: ask the agent once, only for the preset being looked at.
-    if (cat.source === 'seed' && !DISCOVERY_TRIED[preset] && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
+    // Claude Code needs the Claude ACP engine to query live models; wait until it is installed.
+    const canAutoDiscover = preset !== 'claude-code' || Boolean(cli['claude-code']?.acp?.installed);
+    if (canAutoDiscover && cat.source === 'seed' && !DISCOVERY_TRIED[preset] && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
       DISCOVERY_TRIED[preset] = true;
       try { cat = await api('models/refresh', { preset }); } catch { /* offline or signed out: the seed list stays */ }
     }
@@ -2053,10 +2056,14 @@ const VIEWS = {
         `<input type="password" id="key" autocomplete="off" spellcheck="false" placeholder="${esc(t('ai.keyPlaceholder'))}">`]);
     }
     if (p.local) items.push([false, t('ai.ollama'), `<ol>${p.local.map((s) => `<li>${s}</li>`).join('')}</ol>`, '']);
+    const claudeAcp = id === 'claude-code' ? cli[id]?.acp : null;
+    const needsClaudeAcp = id === 'claude-code' && Boolean(claudeAcp && !claudeAcp.installed);
     if (p.models) {
       items.push([true, t('ai.model'), t('ai.modelText'),
         `<div class="models">${modelRowsHtml(p.models, current)}</div>`
-        + (CATALOG_PRESETS.includes(id) ? `<div style="margin-top:8px"><button class="btn small ghost" data-act="models-refresh" ${busyAction ? 'disabled' : ''}>${spinner('models-refresh', t('ai.modelsRefresh'), t('ai.modelsRefreshing'))}</button></div>` : '')]);
+        + (CATALOG_PRESETS.includes(id)
+          ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button class="btn small ghost" data-act="models-refresh" ${busyAction || needsClaudeAcp ? 'disabled' : ''}>${spinner('models-refresh', t('ai.modelsRefresh'), t('ai.modelsRefreshing'))}</button>${needsClaudeAcp ? `<span class="muted" style="font-size:12px">${t('ai.modelsRefreshNeedsAcp')}</span>` : ''}</div>`
+          : '')]);
     } else if (p.modelText) {
       items.push([true, t('ai.modelName'), t('ai.modelNameText'), `<input type="text" id="model-text" spellcheck="false" value="${esc(aiModel || status.ai.models[id] || status.ai.defaults[id] || 'llama3.2')}">`]);
     }
@@ -2068,7 +2075,6 @@ const VIEWS = {
         `<div class="models efforts">${effortRowsHtml(choices, choices.includes(effort) ? effort : (choices.includes(effortRec) ? effortRec : choices[0]), effortRec)}</div>`]);
     }
 
-    const claudeAcp = id === 'claude-code' ? cli[id]?.acp : null;
     const claudeAcpBusy = claudeAcp?.install?.status === 'installing';
     const claudeAcpCard = id === 'claude-code' && cli[id]?.installed && claudeAcp
       ? `<div class="card"><div class="line"><div class="t"><b>${t('ai.claudeAcpTitle')}</b><p>${
@@ -2911,7 +2917,8 @@ function checkCli(id, fresh = false) {
   }
   const epoch = cliEpoch[id] || 0;
   return (cliInFlight[id] = (async () => {
-    const prev = JSON.stringify(cli[id]);
+    const prevObj = cli[id];
+    const prev = JSON.stringify(prevObj);
     let next;
     try {
       next = await api(`${CLI[id].api}-status`);
@@ -2925,6 +2932,15 @@ function checkCli(id, fresh = false) {
       api('codex-search').then(() => checkCli('codex')).catch(() => {});
     }
     if (mode === 'wizard' && step === 'ai' && JSON.stringify(next) !== prev) render();
+    // Trigger live model discovery once Claude ACP becomes available or Antigravity finishes signing in.
+    if (mode === 'wizard' && step === 'ai') {
+      if (id === 'claude-code' && next.acp?.installed && !DISCOVERY_TRIED['claude-code']) {
+        syncModels('claude-code');
+      } else if (id === 'antigravity' && next.loggedIn && !prevObj?.loggedIn) {
+        delete DISCOVERY_TRIED.antigravity;
+        syncModels('antigravity');
+      }
+    }
   })().finally(() => { delete cliInFlight[id]; }));
 }
 let codexAutoSearched = false;
