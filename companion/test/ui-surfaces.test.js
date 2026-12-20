@@ -1341,7 +1341,7 @@ test('Composer: a refused question keeps its text, and shift-click links still i
   assert.equal(out, 'kept=true:true:50|hooks=1|unfocused=0|focused=1:true');
 });
 
-test('Composer: builds the same multi-line holder in blizzard and daylight Theme Modes (#63)', () => {
+test('Composer: builds multi-line holder with backdrop in blizzard and Theme tokens in daylight (#63)', () => {
   const run = (theme) => runLua(DUI_WINDOW_MOCK + `
     DaylightUI.API.Input = function() error("the multi-line composer must not use the single-line DaylightUI Input") end
     ns.db = { ui = { theme = "${theme}" }, prefs = {} }
@@ -1349,10 +1349,84 @@ test('Composer: builds the same multi-line holder in blizzard and daylight Theme
     ns.Chats:Init()
     ns.Window:Show()
     local box = ns.Window.input
-    RESULT = table.concat({ ns.Theme.mode, tostring(box.multiLine), tostring(box.holder == ns.Window.frame.composerHolder), tostring(ns.Theme.used.input), tostring(ns.Window.frame.composerHolder.h) }, "|")
+    local h = ns.Window.frame.composerHolder
+    RESULT = table.concat({
+      ns.Theme.mode, tostring(box.multiLine), tostring(box.holder == h),
+      tostring(ns.Theme.used.input), tostring(h.h),
+      tostring(type(h.bg) == "table"), tostring(type(h.themeEdges) == "table" and #h.themeEdges == 4),
+    }, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(run('blizzard'), 'blizzard|true|true|backdrop|24');
-  assert.equal(run('daylight'), 'daylight|true|true|backdrop|24');
+  assert.equal(run('blizzard'), 'blizzard|true|true|backdrop|24|false|false');
+  assert.equal(run('daylight'), 'daylight|true|true|daylight-tokens|24|true|true');
+});
+
+test('Composer: daylight mode paints control/cardEdge/accent/text/off tokens and repaints live on StyleChanged (#63)', () => {
+  const out = runLua(DUI_WINDOW_MOCK + `
+    local onStyle
+    local origFor = DaylightUI.API.For
+    DaylightUI.API.For = function(...)
+      local m = origFor(...)
+      m.On = function(ev, fn) if ev == "StyleChanged" then onStyle = fn end end
+      return m
+    end
+    local pal = {
+      control = { 0.12, 0.13, 0.15, 1 },
+      edge = { 0.22, 0.23, 0.25, 1 },
+      accent = { 0.9, 0.7, 0.2 },
+      text = { 0.94, 0.92, 0.88, 1 },
+      off = { 0.55, 0.51, 0.45, 1 },
+    }
+    DaylightUI.API.CardColors = function() return { card = { 0.1, 0.1, 0.1, 1 }, cardEdge = pal.edge, control = pal.control } end
+    DaylightUI.API.Accent = function() return pal.accent[1], pal.accent[2], pal.accent[3] end
+    DaylightUI.API.Colors = function() return { TEXT = pal.text, LABEL = { 0.7, 0.7, 0.7 }, OFF = pal.off, VALUE = { 1, 1, 1 } } end
+    DaylightUI.API.Input = function() error("must not call single-line DaylightUI.API.Input") end
+
+    ns.db = { ui = { theme = "daylight" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local box = ns.Window.input
+    local h = ns.Window.frame.composerHolder
+    local function rgb(c) return string.format("%.2f,%.2f,%.2f", c[1], c[2], c[3]) end
+    local function edgesMatch(want)
+      for i = 1, 4 do if rgb(h.themeEdges[i].color) ~= want then return false end end
+      return true
+    end
+
+    local r = {
+      "bg=" .. rgb(h.bg.color),
+      "rest=" .. tostring(edgesMatch("0.22,0.23,0.25")),
+      "ink=" .. rgb(box.textColor) .. ":" .. rgb(box.placeholder.textColor),
+    }
+    box:SetFocus(); box.scripts.OnEditFocusGained(box)
+    r[#r + 1] = "focus=" .. tostring(edgesMatch("0.90,0.70,0.20"))
+    box:ClearFocus(); box.scripts.OnEditFocusLost(box)
+    r[#r + 1] = "blur=" .. tostring(edgesMatch("0.22,0.23,0.25"))
+
+    -- StyleChanged updates tokens while preserving focus state.
+    pal.control = { 0.30, 0.31, 0.32, 1 }
+    pal.edge = { 0.40, 0.41, 0.42, 1 }
+    pal.accent = { 0.10, 0.80, 0.60 }
+    pal.text = { 0.85, 0.86, 0.87, 1 }
+    pal.off = { 0.45, 0.46, 0.47, 1 }
+    onStyle()
+    r[#r + 1] = "styleBlur=" .. rgb(h.bg.color) .. ":" .. tostring(edgesMatch("0.40,0.41,0.42")) .. ":" .. rgb(box.textColor) .. ":" .. rgb(box.placeholder.textColor)
+
+    box:SetFocus(); box.scripts.OnEditFocusGained(box)
+    pal.accent = { 0.50, 0.20, 0.90 }
+    onStyle()
+    r[#r + 1] = "styleFocus=" .. tostring(edgesMatch("0.50,0.20,0.90"))
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'bg=0.12,0.13,0.15',
+    'rest=true',
+    'ink=0.94,0.92,0.88:0.55,0.51,0.45',
+    'focus=true',
+    'blur=true',
+    'styleBlur=0.30,0.31,0.32:true:0.85,0.86,0.87:0.45,0.46,0.47',
+    'styleFocus=true',
+  ].join('|'));
 });
 
 test('Composer: the draft follows chat changes made in code and while the Compact HUD is already up (#61)', () => {

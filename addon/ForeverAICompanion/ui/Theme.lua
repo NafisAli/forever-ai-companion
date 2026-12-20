@@ -650,27 +650,35 @@ function Theme:CreateInput(parent, hint, name)
 end
 
 -- The Companion Window composer: a multi-line EditBox inside a ScrollFrame
--- inside a backdrop holder (the Classic 1.x client only scrolls a multi-line
--- box through a ScrollFrame). Returns the EditBox and its holder: callers keep
--- the EditBox as the input and anchor/show/hide the holder. The holder grows
--- with the wrapped text, from one line up to COMPOSER_MAX_LINES, then scrolls.
--- The backdrop look is used in both Theme Modes: InputBoxTemplate's art is a
--- fixed height and the DaylightUI Input is not known to be multi-line.
+-- inside a holder (the Classic 1.x client only scrolls a multi-line box through
+-- a ScrollFrame). Returns the EditBox and its holder: callers keep the EditBox
+-- as the input and anchor/show/hide the holder. The holder grows with the
+-- wrapped text, from one line up to COMPOSER_MAX_LINES, then scrolls.
+-- InputBoxTemplate's art is fixed-height and DaylightUI.API.Input is not known
+-- to be multi-line, so blizzard uses the gold-edged backdrop and daylight
+-- styles the holder from Theme.tokens (updating live on StyleChanged).
 local COMPOSER_MIN_H, COMPOSER_PAD, COMPOSER_MAX_LINES = 24, 8, 5
 
 function Theme:CreateComposer(parent, hint, name)
   if not self.initialized then self:Init() end
-  local holder = CreateFrame("Frame", nil, parent, BACKDROP)
+  local daylight = (self.mode == "daylight")
+  local holder = CreateFrame("Frame", nil, parent, daylight and nil or BACKDROP)
   holder:SetHeight(COMPOSER_MIN_H)
-  if holder.SetBackdrop then
-    holder:SetBackdrop({
-      bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
-      edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    holder:SetBackdropColor(0, 0, 0, 0.65)
-    holder:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+  if daylight then
+    holder.bg = holder:CreateTexture(nil, "BACKGROUND")
+    holder.bg:SetAllPoints()
+    self.used.input = "daylight-tokens"
+  else
+    if holder.SetBackdrop then
+      holder:SetBackdrop({
+        bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+        edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+      })
+      holder:SetBackdropColor(0, 0, 0, 0.65)
+      holder:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+    end
+    self.used.input = "backdrop"
   end
-  self.used.input = "backdrop"
 
   local sf = CreateFrame("ScrollFrame", nil, holder)
   sf:SetPoint("TOPLEFT", 4, -3)
@@ -690,12 +698,33 @@ function Theme:CreateComposer(parent, hint, name)
   measure:SetWordWrap(true)
   measure:Hide()
 
-  local h = e:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  local h = daylight and self:CreateText(e, "body", self.tokens.off)
+    or e:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   h:SetPoint("TOPLEFT", 8, -2)
   h:SetText(hint or "")
   e.placeholder = h
-  e:HookScript("OnEditFocusGained", function() h:Hide() end)
-  e:HookScript("OnEditFocusLost", function(s) h:SetShown((s:GetText() or "") == "") end)
+
+  local focused = false
+  local function paintDaylight()
+    if not daylight then return end
+    local t = Theme.tokens
+    Theme.PaintColor(holder.bg, t.control)
+    Theme.Outline(holder, focused and t.accent or t.cardEdge)
+    Theme.Ink(e, t.text)
+    Theme.Ink(h, t.off)
+  end
+  paintDaylight()
+
+  e:HookScript("OnEditFocusGained", function()
+    focused = true
+    h:Hide()
+    paintDaylight()
+  end)
+  e:HookScript("OnEditFocusLost", function(s)
+    focused = false
+    h:SetShown((s:GetText() or "") == "")
+    paintDaylight()
+  end)
 
   e.holder, e.scroll, e.measure = holder, sf, measure
   holder.edit, holder.grow = e, true
@@ -754,6 +783,10 @@ function Theme:CreateComposer(parent, hint, name)
   sf:SetScript("OnMouseWheel", function(s, delta)
     local range = s:GetVerticalScrollRange() or 0
     s:SetVerticalScroll(math.max(0, math.min(range, (s:GetVerticalScroll() or 0) - delta * 14)))
+  end)
+  self:OnRefresh(function()
+    paintDaylight()
+    holder:Fit()
   end)
   return e, holder
 end
