@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BASE_PORT, createServer, findRunning, pingAppId } from '../src/app/server.js';
-import { APP_ID, LEGACY_NAME } from '../src/config.js';
+import { APP_ID, env, LEGACY_NAME } from '../src/config.js';
+import { createController } from '../src/app/controller.js';
 import { DEV_APP_ID, EDITION, UPSTREAM_UPDATER_ENABLED } from '../src/identity.js';
 import { startTray } from '../src/tray.js';
 
@@ -83,14 +84,20 @@ test('the window icon is served', async (t) => {
   assert.equal(Buffer.from(await r.arrayBuffer()).subarray(1, 4).toString(), 'PNG');
 });
 
-test('FAIC_NO_NOTIFICATIONS suppresses tray notify and balloon while keeping the tray running', async (t) => {
+test('FAIC_NO_NOTIFICATIONS suppresses tray notify and balloon while keeping the tray running and status.tray true', async (t) => {
   const prev = process.env.FAIC_NO_NOTIFICATIONS;
+  const prevDir = env.dataDir;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-tray-test-'));
+  const controllers = [];
   t.after(() => {
+    for (const c of controllers) c.stop();
+    env.dataDir = prevDir;
     if (prev === undefined) delete process.env.FAIC_NO_NOTIFICATIONS;
     else process.env.FAIC_NO_NOTIFICATIONS = prev;
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  env.dataDir = dir;
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null }));
 
   async function runTrayScenario(envVal) {
     if (envVal === undefined) delete process.env.FAIC_NO_NOTIFICATIONS;
@@ -108,8 +115,12 @@ test('FAIC_NO_NOTIFICATIONS suppresses tray notify and balloon while keeping the
       });
     `);
     const logs = [];
+    const controller = createController();
+    controllers.push(controller);
     const tray = startTray({ exe: process.execPath, icoPath: stub, log: (m) => logs.push(m) });
     assert.ok(tray, 'tray handle should start');
+    controller.setTrayReady(Boolean(tray));
+    const trayReady = (await controller.status()).tray;
     tray.notify('Update 9.9.9', 'Click here');
     tray.balloon('Still running');
     tray.ask();
@@ -119,16 +130,23 @@ test('FAIC_NO_NOTIFICATIONS suppresses tray notify and balloon while keeping the
     return {
       lines: fs.readFileSync(outFile, 'utf8').trim().split(/\r?\n/).filter(Boolean),
       logs,
+      trayReady,
     };
   }
 
   const normal = await runTrayScenario(undefined);
+  assert.equal(normal.trayReady, true);
   assert.deepEqual(normal.lines, [
     'notify Update 9.9.9\tClick here',
     'balloon Still running',
     'ask',
   ]);
+  assert.deepEqual(normal.logs, []);
 
   const suppressed = await runTrayScenario('1');
+  assert.equal(suppressed.trayReady, true, 'status.tray must remain true when notifications are suppressed');
   assert.deepEqual(suppressed.lines, ['ask'], 'notify and balloon must be suppressed, ask still delivered');
+  assert.equal(suppressed.logs.length, 2);
+  assert.match(suppressed.logs[0], /Tray notification suppressed: Update 9\.9\.9/);
+  assert.match(suppressed.logs[1], /Tray balloon suppressed: Still running/);
 });

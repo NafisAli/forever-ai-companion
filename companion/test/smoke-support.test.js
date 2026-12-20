@@ -73,7 +73,7 @@ test('smoke CLI parses --lang flag, defaults expectedLang to en, and rejects uns
 });
 
 test('smoke env strips inherited FAIC_LANG/AZIA_LANG by default, suppresses notifications, and forwards explicit --lang', () => {
-  const base = { PATH: 'C:\\Windows', FAIC_LANG: 'es', AZIA_LANG: 'de' };
+  const base = { PATH: 'C:\\Windows', faic_lang: 'es', Azia_Lang: 'de' };
   const opts = {
     dataDir: 'C:\\tmp\\data',
     installDir: 'C:\\tmp\\install',
@@ -84,15 +84,14 @@ test('smoke env strips inherited FAIC_LANG/AZIA_LANG by default, suppresses noti
   };
 
   const defEnv = buildSmokeEnv(base, { ...opts, lang: null });
-  assert.equal('FAIC_LANG' in defEnv, false, 'default smoke run must not pass FAIC_LANG');
-  assert.equal('AZIA_LANG' in defEnv, false, 'default smoke run must strip inherited AZIA_LANG');
+  assert.equal(Object.keys(defEnv).some((k) => /^FAIC_LANG$|^AZIA_LANG$/i.test(k)), false, 'default smoke run must strip FAIC_LANG/AZIA_LANG in any case');
   assert.equal(defEnv.FAIC_NO_NOTIFICATIONS, '1');
   assert.equal(defEnv.FAIC_NO_SHORTCUTS, '1');
   assert.equal(defEnv.FAIC_PROVIDER, 'echo');
 
   const esEnv = buildSmokeEnv(base, { ...opts, lang: 'es' });
   assert.equal(esEnv.FAIC_LANG, 'es');
-  assert.equal('AZIA_LANG' in esEnv, false);
+  assert.equal(Object.keys(esEnv).filter((k) => /^FAIC_LANG$|^AZIA_LANG$/i.test(k)).length, 1);
   assert.equal(esEnv.FAIC_NO_NOTIFICATIONS, '1');
 });
 

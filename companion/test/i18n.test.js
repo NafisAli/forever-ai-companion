@@ -206,7 +206,7 @@ test('controller status.lang honors FAIC_LANG > config.json language > English d
   assert.equal((await c3.status()).lang, 'de');
 });
 
-test('companion web UI initializes in English even on a Spanish browser and still adopts status.lang', () => {
+test('companion web UI initializes in English even on a Spanish browser and still adopts status.lang', async () => {
   const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'app', 'ui.html'), 'utf8');
   const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
   const makeEl = () => ({
@@ -230,11 +230,36 @@ test('companion web UI initializes in English even on a Spanish browser and stil
     querySelectorAll: () => [],
     addEventListener() {},
   };
+  let nextStatusLang = null;
+  let releaseStatus;
+  const firstStatusWait = new Promise((r) => { releaseStatus = r; });
+  const makeStatusPayload = (lang) => ({
+    version: '2.1.0',
+    platform: 'win32',
+    lang,
+    tray: true,
+    autostart: false,
+    closeAction: 'ask',
+    webSearch: true,
+    wow: { valid: false, dir: null, addonInstalled: false, addonVersion: null, bundledVersion: '2.1.0', addonOutdated: false, wowRunning: false },
+    ai: { configured: false, preset: null, provider: 'echo', model: null, effort: 'low', modelLists: {}, hasKey: {} },
+    watcher: { running: false, error: null },
+    update: null,
+    guide: { updated: null },
+    events: [],
+  });
+  const fetch = async (url) => {
+    if (String(url).includes('/api/status')) {
+      if (!nextStatusLang) await firstStatusWait;
+      return { ok: true, json: async () => makeStatusPayload(nextStatusLang) };
+    }
+    return { ok: true, json: async () => ({ supported: false, active: false }) };
+  };
   const ctx = {
     document,
     window: { addEventListener() {}, location: { search: '' } },
     navigator: { language: 'es-ES', platform: 'Win32' },
-    fetch: () => new Promise(() => {}),
+    fetch,
     setInterval: () => 0,
     clearInterval() {},
     setTimeout: () => 0,
@@ -244,11 +269,20 @@ test('companion web UI initializes in English even on a Spanish browser and stil
   };
   vm.runInNewContext(script, ctx);
 
+  // Before /api/status resolves, initial render must be English despite es-ES browser.
   assert.equal(document.documentElement.lang, 'en', 'initial render must be English despite es-ES browser');
   assert.equal(byId.get('btn-next').textContent, 'Next');
 
-  // Switching via setLang (what refresh() invokes when status.lang arrives) still works.
-  vm.runInNewContext("setLang('es')", ctx);
+  // Once /api/status resolves with lang: 'es', refresh() switches the UI to Spanish.
+  nextStatusLang = 'es';
+  releaseStatus();
+  await vm.runInNewContext('refresh(true)', ctx);
   assert.equal(document.documentElement.lang, 'es');
   assert.equal(byId.get('btn-next').textContent, 'Siguiente');
+
+  // And switching to 'de' via /api/status works too.
+  nextStatusLang = 'de';
+  await vm.runInNewContext('refresh(true)', ctx);
+  assert.equal(document.documentElement.lang, 'de');
+  assert.equal(byId.get('btn-next').textContent, 'Weiter');
 });

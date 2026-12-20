@@ -84,10 +84,7 @@ export function startTray({ exe, icoPath, onOpen = () => {}, onQuit = () => {}, 
     else if (cmd === 'choice') onChoice(a, b === '1');
   });
   const send = (line) => { try { child.stdin.write(`${line}\n`); } catch { /* helper gone */ } };
-  const suppressed = () => {
-    const v = envVar('NO_NOTIFICATIONS').trim().toLowerCase();
-    return Boolean(v) && v !== '0' && v !== 'false';
-  };
+  const suppressed = () => Boolean(envVar('NO_NOTIFICATIONS'));
   return {
     ask: () => send('ask'),
     balloon: (text) => {

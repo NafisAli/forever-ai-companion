@@ -10,7 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { DISPLAY_NAME, FRAME_MAGIC, VOICE_ENGINE_CLSID, VOICE_NAME } from '../src/identity.js';
+import { DEFAULT_LANGUAGE, DISPLAY_NAME, FRAME_MAGIC, VOICE_ENGINE_CLSID, VOICE_NAME } from '../src/identity.js';
 import { LANGS } from '../src/i18n.js';
 import { frameV1 } from '../src/uplink/rune-halo.js';
 import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
@@ -45,14 +45,16 @@ export function parseSmokeArgs(argv) {
     if (a.startsWith('--')) continue;
     positional.push(a);
   }
-  return { stripOnly, noVoice, lang, expectedLang: lang || 'en', positional };
+  return { stripOnly, noVoice, lang, expectedLang: lang || DEFAULT_LANGUAGE, positional };
 }
 
 export function buildSmokeEnv(baseEnv, { dataDir, installDir, wowDir, updateApi, root, voiceMode, lang = null }) {
   const env = { ...baseEnv };
-  // Never let a developer's shell language leak into the default smoke run.
-  delete env.FAIC_LANG;
-  delete env.AZIA_LANG;
+  // Never let a developer's shell language leak into the default smoke run
+  // (case-insensitive because Windows env keys can arrive in any casing).
+  for (const k of Object.keys(env)) {
+    if (/^FAIC_LANG$|^AZIA_LANG$/i.test(k)) delete env[k];
+  }
   Object.assign(env, {
     FAIC_DATA_DIR: dataDir,
     FAIC_INSTALL_DIR: installDir,
@@ -76,8 +78,8 @@ const SMOKE_QUESTIONS = {
   de: 'Hallo vom Windows-Smoketest',
 };
 
-export function smokeVoiceRequest(lang = 'en') {
-  const code = LANGS.includes(lang) ? lang : 'en';
+export function smokeVoiceRequest(lang = DEFAULT_LANGUAGE) {
+  const code = LANGS.includes(lang) ? lang : DEFAULT_LANGUAGE;
   return {
     id: 'smoke-voice-1',
     question: SMOKE_QUESTIONS[code],

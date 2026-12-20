@@ -63,20 +63,16 @@ export function resolveAppLang(configLang, {
   defaultLang = DEFAULT_LANGUAGE,
   systemLocale = osLang,
 } = {}) {
-  for (const raw of [env?.FAIC_LANG, env?.AZIA_LANG]) {
+  for (const raw of [env?.FAIC_LANG, env?.AZIA_LANG, configLang, defaultLang]) {
     if (isAuto(raw)) return normalizeLang(systemLocale()) || 'en';
     const l = normalizeLang(raw);
     if (l) return l;
   }
-  if (isAuto(configLang)) return normalizeLang(systemLocale()) || 'en';
-  const cfg = normalizeLang(configLang);
-  if (cfg) return cfg;
-  if (isAuto(defaultLang)) return normalizeLang(systemLocale()) || 'en';
-  return normalizeLang(defaultLang) || 'en';
+  return 'en';
 }
 
 let appLang = resolveAppLang();
-export const setAppLang = (lang, opts) => { appLang = resolveAppLang(lang, opts); return appLang; };
+export const setAppLang = (lang) => { appLang = resolveAppLang(lang); return appLang; };
 export const getAppLang = () => appLang;
 
 const als = new AsyncLocalStorage();
