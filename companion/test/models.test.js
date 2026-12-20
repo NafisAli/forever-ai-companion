@@ -93,3 +93,12 @@ test('GET /api/models serves the catalog', async (t) => {
   res = await get('');
   assert.deepEqual(await res.json(), { models: [], source: 'seed', fetchedAt: null });
 });
+
+test('claude-code alias contract: no `claude-` prefix is an alias, versioned ids are not (retired-model repair relies on it)', () => {
+  const models = claudeCode.normalize(fixture.configOptions);
+  assert.deepEqual(models.filter((m) => m.alias).map((m) => m.id), ['default', 'opus', 'fable', 'sonnet', 'haiku']);
+  assert.deepEqual(models.filter((m) => !m.alias).map((m) => m.id), [
+    'claude-fable-5-1', 'claude-haiku-4-5-20251001', 'claude-sonnet-5', 'claude-opus-5', 'claude-fable-5',
+    'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-4-6',
+  ]);
+});

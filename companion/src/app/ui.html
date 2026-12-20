@@ -1609,10 +1609,14 @@ function liveModels(preset) {
     e.label,
     e.tier === 'smartest' ? t('model.smartest')
       : e.tier === 'fastest' ? t('model.fastest')
-      : e.isDefault ? t('model.planDefault.desc')
+      : e.isDefault ? (e.description || t('model.planDefault.desc'))
       : (e.description || ''),
     e === rec,
   ]);
+}
+function modelRowsHtml(models, current) {
+  return models.map(([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${v}" ${v === current ? 'checked' : ''}>
+          <div><div class="head"><span class="title">${title}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${d}</div></div></label>`).join('');
 }
 function buildData() {
   PROVIDERS = {
@@ -1715,18 +1719,36 @@ function buildData() {
   }));
 }
 
+function bindModelInputs() {
+  document.querySelectorAll('input[name=model], input[name=effort]').forEach((r) => {
+    r.onchange = () => {
+      if (r.name === 'model') aiModel = r.value; else aiEffort = r.value;
+      aiTest = null;
+      r.closest('.models').querySelectorAll('.choice').forEach((c) => c.classList.toggle('sel', c.contains(r)));
+      renderWizard(false);
+    };
+  });
+}
+
 // Loads the live model catalog for a preset; redraws only when it changed.
 async function syncModels(preset) {
   try {
     const res = await fetch(`/api/models?preset=${encodeURIComponent(preset)}`);
     if (!res.ok) return;
     const cat = await res.json();
-    const next = cat.source === 'live' && Array.isArray(cat.models) && cat.models.length ? cat.models : null;
-    if (JSON.stringify(next) === JSON.stringify(LIVE_MODEL_ENTRIES[preset] || null)) return;
-    if (next) LIVE_MODEL_ENTRIES[preset] = next; else delete LIVE_MODEL_ENTRIES[preset];
+    // Only a live list replaces the built-in rows; a later 'seed' answer keeps the last live one.
+    if (cat.source !== 'live' || !Array.isArray(cat.models) || !cat.models.length) return;
+    if (JSON.stringify(cat.models) === JSON.stringify(LIVE_MODEL_ENTRIES[preset] || null)) return;
+    LIVE_MODEL_ENTRIES[preset] = cat.models;
     buildData();
-    lastWizardKey = '';
-    if (status) render();
+    // Redraw only the picker rows, so unsaved input elsewhere on the step survives.
+    const box = document.querySelector('.models');
+    if (box && mode === 'wizard' && step === 'ai' && (aiChoice || status?.ai.preset || 'claude-code') === preset && PROVIDERS[preset]?.models) {
+      const current = aiModel || status?.ai.models[preset] || status?.ai.defaults[preset]
+        || PROVIDERS[preset].models.find((m) => m[3])?.[0] || PROVIDERS[preset].models[0]?.[0];
+      box.innerHTML = modelRowsHtml(PROVIDERS[preset].models, current);
+      bindModelInputs();
+    }
   } catch { /* offline: the built-in list stays */ }
 }
 
@@ -1999,8 +2021,7 @@ const VIEWS = {
     if (p.local) items.push([false, t('ai.ollama'), `<ol>${p.local.map((s) => `<li>${s}</li>`).join('')}</ol>`, '']);
     if (p.models) {
       items.push([true, t('ai.model'), t('ai.modelText'),
-        `<div class="models">${p.models.map(([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${v}" ${v === current ? 'checked' : ''}>
-          <div><div class="head"><span class="title">${title}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${d}</div></div></label>`).join('')}</div>`]);
+        `<div class="models">${modelRowsHtml(p.models, current)}</div>`]);
     } else if (p.modelText) {
       items.push([true, t('ai.modelName'), t('ai.modelNameText'), `<input type="text" id="model-text" spellcheck="false" value="${esc(aiModel || status.ai.models[id] || status.ai.defaults[id] || 'llama3.2')}">`]);
     }
@@ -2060,14 +2081,7 @@ const VIEWS = {
             aiChoice = r.value; aiModel = null; aiEffort = null; aiTest = null; render(); if (CLI[r.value]) checkCli(r.value);
           };
         });
-        document.querySelectorAll('input[name=model], input[name=effort]').forEach((r) => {
-          r.onchange = () => {
-            if (r.name === 'model') aiModel = r.value; else aiEffort = r.value;
-            aiTest = null;
-            r.closest('.models').querySelectorAll('.choice').forEach((c) => c.classList.toggle('sel', c.contains(r)));
-            renderWizard(false);
-          };
-        });
+        bindModelInputs();
         bindWebSearch();
         const agyProf = $('agy-default-profile');
         if (agyProf) {
@@ -2888,7 +2902,8 @@ async function refresh(force = false) {
     $('chip-text').textContent = t('chip.down');
     return;
   }
-  syncModels('claude-code');
+  // The live model list matters only while the picker can be seen.
+  if (mode === 'wizard' && step === 'ai') syncModels('claude-code');
   // The app says which language to use (when it knows); a change redraws everything.
   if (status.platform && (status.platform === 'darwin') !== isMacUI) {
     isMacUI = status.platform === 'darwin';

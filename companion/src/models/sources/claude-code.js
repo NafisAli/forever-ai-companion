@@ -11,7 +11,7 @@ function tierOf(...texts) {
   return undefined;
 }
 
-// Family aliases (`sonnet`, `opus`, `default`...) have no `claude-` prefix;
+// HEURISTIC: the agent does not flag aliases, so this is inferred. Family aliases (`sonnet`, `opus`, `default`...) have no `claude-` prefix;
 // concrete versioned ids (`claude-opus-4-8`) do.
 const isAlias = (id) => !/^claude-/i.test(id);
 
