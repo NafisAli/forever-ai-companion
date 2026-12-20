@@ -119,6 +119,7 @@ local function truncateUtf8Chars(s, maxChars)
   end
   return s
 end
+Core.TruncateUtf8Chars = truncateUtf8Chars
 
 local function mergeSources(entry, incoming)
   if type(incoming) ~= "table" or #incoming == 0 then return end

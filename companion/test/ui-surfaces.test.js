@@ -1143,3 +1143,129 @@ test('Composer: the draft follows chat changes made in code and while the Compac
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(out, 'before=[about that tip]|fn:Sharp-Forever=[about that tip]|hud=[for B]');
 });
+
+test('Chat list: a row\'s age reads now, minutes, hours or days since the chat changed (#59)', () => {
+  const out = runLua(`
+    local T0 = 1700000000
+    local r = {}
+    for _, d in ipairs({ -30, 0, 59, 60, 7 * 60, 59 * 60 + 59, 3600, 2 * 3600, 23 * 3600 + 59 * 60, 86400, 3 * 86400, 18 * 86400 }) do
+      r[#r + 1] = ns.Window.RelativeAge(T0 - d, T0)
+    end
+    r[#r + 1] = "[" .. ns.Window.RelativeAge(nil, T0) .. "]"
+    RESULT = table.concat(r, ",")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'now,now,now,1m,7m,59m,1h,2h,23h,1d,3d,18d,[]');
+});
+
+// As the .toc loads them: rows reduce a reply's rich-text tokens through ui/RichText.lua.
+const LIST_FILES = UI_FILES.flatMap((f) => (f === 'ui/Window.lua' ? ['ui/RichText.lua', f] : [f]));
+
+test('Chat list: a row previews the latest turn as one plain line, cut on a whole UTF-8 character (#59)', () => {
+  const out = runLua(`
+    local function chat(...) return { id = "c", title = "c", updated = 1, messages = { ... } } end
+    local P = ns.Window.ChatPreview
+    local r = {}
+    -- The reply, with its rich-text tokens reduced to what the player sees and its lines joined.
+    r[#r + 1] = P(chat({ question = "q", status = "done", answer = "Grab {{item:19019|Thunderfury, Blessed Blade of the Windseeker}}\\n\\n  {{b:now}}." }))
+    -- No reply yet: the player's own question, links shown as their [name].
+    r[#r + 1] = P(chat({ question = "where is the |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r vendor?", status = "pending" }))
+    r[#r + 1] = P(chat({ question = "a || b", status = "done", answer = "  " }))
+    -- Only the latest turn counts.
+    r[#r + 1] = P(chat({ question = "old", status = "done", answer = "old reply" }, { question = "new?", status = "error" }))
+    r[#r + 1] = "[" .. P(chat()) .. "]"
+    RESULT = table.concat(r, "#")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'Grab [Thunderfury, Blessed Blade of the Windseeker] now.',
+    'You: where is the [Linen Cloth] vendor?',
+    'You: a | b',
+    'You: new?',
+    '[]',
+  ].join('#'));
+
+  const cut = runLua(`
+    local function valid(s)
+      local i, n = 1, #s
+      while i <= n do
+        local b = s:byte(i)
+        local len = b < 128 and 1 or (b >= 240 and 4) or (b >= 224 and 3) or (b >= 192 and 2) or 0
+        if len == 0 then return false end
+        for k = i + 1, i + len - 1 do
+          local c = s:byte(k)
+          if not c or c < 128 or c >= 192 then return false end
+        end
+        i = i + len
+      end
+      return true
+    end
+    local long = ns.Window.ChatPreview({ messages = { { question = "q", status = "done", answer = string.rep("Жд", 40) } } })
+    local short = ns.Window.ChatPreview({ messages = { { question = "q", status = "done", answer = string.rep("Жд", 30) } } })
+    RESULT = tostring(valid(long)) .. "|" .. tostring(long == string.rep("Жд", 30) .. "…") .. "|" .. tostring(short == string.rep("Жд", 30))
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(cut, 'true|true|true');
+});
+
+test('Chat list: rows show the preview and age; the age gives way to the delete button; running chats show the activity (#59)', () => {
+  const out = runLua(`
+    ${draftSetup(`{ prefs = {}, currentChat = "A", chats = {
+      { id = "fn:Sharp-Forever", title = "Field Notes", fieldNotes = true, pinned = true, charKey = "Sharp-Forever", created = 1, updated = 1700000000 - 30, messages = { { id = "t", question = "x", status = "done", answer = "tip" } } },
+      { id = "A", title = "Gear", created = 1, updated = 1700000000 - 7 * 60, messages = { { id = "a", question = "what now?", status = "done", answer = "Use the {{item:19019|Thunderfury}} | then rest." } } },
+      { id = "B", title = "Quests", created = 1, updated = 1700000000 - 2 * 3600, messages = { { id = "b", question = "where is |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r?", status = "pending", cue = "web_search" } } },
+    } }`)}
+    ns.Window:SetSidebar(true)
+    ns.Window:Refresh()
+    local rows = {}
+    for _, row in ipairs(ns.Window.rows) do if row:IsShown() then rows[row.chatId] = row end end
+    local fnRow, a, b = rows["fn:Sharp-Forever"], rows.A, rows.B
+    local r = {}
+    r[#r + 1] = a.info:GetText() .. "~" .. a.age:GetText() .. "~" .. tostring(a.age:IsShown())
+    r[#r + 1] = b.age:GetText()
+    r[#r + 1] = b.info:GetText()
+    r[#r + 1] = fnRow.info:GetText() .. "~" .. tostring(fnRow.age:IsShown())
+    -- Hover shows the delete button and hides the age; leaving brings it back.
+    a.scripts.OnEnter(a)
+    r[#r + 1] = "hover:" .. tostring(a.deleteBtn:IsShown()) .. tostring(a.age:IsShown())
+    a.scripts.OnLeave(a)
+    r[#r + 1] = "left:" .. tostring(a.deleteBtn:IsShown()) .. tostring(a.age:IsShown())
+    -- First click asks to confirm: the age stays hidden while the button waits, even after a refresh.
+    a.scripts.OnEnter(a)
+    a.deleteBtn.scripts.OnClick(a.deleteBtn)
+    a.scripts.OnLeave(a)
+    ns.Window:RefreshList()
+    r[#r + 1] = "confirm:" .. a.info:GetText() .. "~" .. tostring(a.age:IsShown())
+    RESULT = table.concat(r, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'Use the [Thunderfury] || then rest.~7m~true',
+    '2h',
+    'Fizzi is typing... · Checking dispatches across Azeroth...',
+    '1 note~false',
+    'hover:truefalse',
+    'left:falsetrue',
+    'confirm:|cffff6060Click again to delete|r~false',
+  ].join('|'));
+});
+
+test('Chat list: ages move on while the list is open, without any chat changing, and rest while it is hidden (#59)', () => {
+  const out = runLua(`
+    local T0 = 1700000000
+    ${draftSetup(`{ prefs = {}, currentChat = "A", chats = {
+      { id = "A", title = "Gear", created = 1, updated = 1700000000 - 50, messages = { { id = "a", question = "q", status = "done", answer = "hello" } } },
+    } }`)}
+    ns.Window:SetSidebar(true)
+    local f = ns.Window.frame
+    local row = ns.Window.rows[1]
+    local r = { row.age:GetText() }
+    time = function() return T0 + 20 end
+    f.scripts.OnUpdate(f, 0.5)
+    r[#r + 1] = row.age:GetText()
+    time = function() return T0 + 2 * 3600 end
+    ns.Window:SetSidebar(false)
+    f.scripts.OnUpdate(f, 0.5)
+    r[#r + 1] = row.age:GetText()
+    ns.Window:SetSidebar(true)
+    r[#r + 1] = row.age:GetText()
+    RESULT = table.concat(r, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, 'now|1m|1m|2h');
+});

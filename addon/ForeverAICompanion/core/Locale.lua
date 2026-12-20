@@ -32,6 +32,12 @@ local EN = {
   IS_TYPING = "%s is typing...",
   MESSAGE_ONE = "message",
   MESSAGE_MANY = "messages",
+  -- Chat list rows: the latest message, and how long ago the chat changed.
+  CHAT_PREVIEW_YOU = "You: %s",
+  AGE_NOW = "now",
+  AGE_MINUTES = "%dm",
+  AGE_HOURS = "%dh",
+  AGE_DAYS = "%dd",
   COPY = "Copy",
   RETRY = "Retry",
   YOU = "You",

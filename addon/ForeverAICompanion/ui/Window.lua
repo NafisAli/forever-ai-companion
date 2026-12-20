@@ -19,6 +19,7 @@ local W_HUD, H_HUD = 400, 118
 local IDLE_SECONDS, IDLE_ALPHA = 8, 0.4
 local MAX_CHIPS = 3
 local ROW_H = 42
+local AGE_REFRESH_SECONDS = 15
 local AVATAR = 24
 
 local function persona()
@@ -163,6 +164,54 @@ local function dayGroup(t)
   if date("%Y-%m-%d", t + 86400) == today then return L.YESTERDAY end
   if time() - t < 7 * 86400 then return L.THIS_WEEK end
   return L.OLDER
+end
+
+-- How long ago t was, as a chat-list row shows it: now, 7m, 2h, 3d.
+function Window.RelativeAge(t, now)
+  if not t then return "" end
+  local d = floor((now or time()) - t)
+  if d < 60 then return L.AGE_NOW end
+  if d < 3600 then return string.format(L.AGE_MINUTES, floor(d / 60)) end
+  if d < 86400 then return string.format(L.AGE_HOURS, floor(d / 3600)) end
+  return string.format(L.AGE_DAYS, floor(d / 86400))
+end
+
+local PREVIEW_CHARS = 60
+
+-- What the player sees of WoW-escaped text (a typed question): colours and
+-- textures go, links show as their [name], and "||" is a literal "|".
+local function visibleText(s)
+  s = tostring(s or ""):gsub("||", "\001")
+  s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]*:", "")
+  s = s:gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+  return (s:gsub("\001", "|"))
+end
+
+-- One line, at most PREVIEW_CHARS characters, never cut inside a UTF-8 character.
+local function oneLine(s)
+  s = tostring(s or ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+  local cut = ns.Core.TruncateUtf8Chars(s, PREVIEW_CHARS)
+  if cut == s then return s end
+  return (cut:gsub(" $", "")) .. "…"
+end
+
+-- The reply a row previews. #58's reply summary replaces the full answer here.
+local function replyText(entry)
+  return entry.answer
+end
+
+-- The chat-list row's second line: the latest reply as plain text, or, with
+-- no reply yet, the player's own question after "You: ". Unescaped.
+function Window.ChatPreview(chat)
+  local messages = type(chat) == "table" and chat.messages or nil
+  local entry = messages and messages[#messages]
+  if type(entry) ~= "table" then return "" end
+  local reply = replyText(entry)
+  if type(reply) == "string" and reply:match("%S") then
+    local plain = oneLine(Window.PlainAnswer(reply))
+    if plain ~= "" then return plain end
+  end
+  return string.format(L.CHAT_PREVIEW_YOU, oneLine(visibleText(entry.question)))
 end
 
 local function setPlayerPortrait(texture)
@@ -970,6 +1019,10 @@ function Window:Build()
         if Window.collapsed and Window.frame and Window.frame:IsShown() then
           Window:RefreshHUD()
         end
+        if not Window.collapsed and Window.side and Window.side:IsShown()
+          and time() - (Window.agesAt or 0) >= AGE_REFRESH_SECONDS then
+          Window:RefreshAges()
+        end
         Window:RefreshStatusBar()
       end
       if Window.collapsed and selfFrame:IsShown() then
@@ -1594,9 +1647,15 @@ function Window:Row(i)
   T.MaskCircle(row, face)
   row.face = face
 
+  -- How long ago the chat changed, top right; the delete button takes its place on hover.
+  local age = T:CreateText(row, "tiny", t.label)
+  age:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -10)
+  if age.SetWordWrap then age:SetWordWrap(false) end
+  row.age = age
+
   local name = T:CreateText(row, "small", t.text)
   name:SetPoint("TOPLEFT", face, "TOPRIGHT", 7, -1)
-  name:SetPoint("RIGHT", -20, 0)
+  name:SetPoint("RIGHT", age, "LEFT", -4, 0)
   if name.SetWordWrap then name:SetWordWrap(false) end
   row.name = name
 
@@ -1643,7 +1702,9 @@ function Window:Row(i)
   row.deleteBtn = x
   local function hover(on)
     if row.isPinned then x:Hide() else x:SetShown(on or x.confirm == true) end
+    row.age:SetShown(not row.isPinned and not x:IsShown())
   end
+  row.hover = hover
   row:SetScript("OnEnter", function() hover(true) end)
   row:SetScript("OnLeave", function() if not x:IsMouseOver() then hover(false) end end)
   x:HookScript("OnLeave", function() if not row:IsMouseOver() then hover(false) end end)
@@ -1702,14 +1763,22 @@ function Window:RefreshList()
     end
 
     row.name:SetText(escape(c.title))
-    local pending = false
+    row.updated = c.updated
+    row.age:SetText(c.fieldNotes and "" or Window.RelativeAge(c.updated))
+    T.Ink(row.age, t.label)
+    row.hover(row:IsMouseOver())
+    local pending
     for _, m in ipairs(c.messages) do
-      if m.status == "pending" then pending = true break end
+      if m.status == "pending" then pending = m break end
     end
 
     if row.deleteBtn.confirm ~= true then
       if pending then
-        row.info:SetText(string.format(L.IS_TYPING, p.name))
+        local line = string.format(L.IS_TYPING, p.name)
+        if type(pending.cue) == "string" and pending.cue ~= "" and not pending.cancelling and ns.Personas and ns.Personas.CueText then
+          line = line .. " · " .. ns.Personas:CueText(pending.cue, pending.cueArg, 2)
+        end
+        row.info:SetText(escape(line))
         T.Ink(row.info, t.warn)
       elseif c.fieldNotes then
         local n = #c.messages
@@ -1718,8 +1787,7 @@ function Window:RefreshList()
         row.info:SetText(sub)
         T.Ink(row.info, t.label)
       else
-        row.info:SetText(string.format("%s · %d %s", stamp(c.updated), #c.messages,
-          #c.messages == 1 and L.MESSAGE_ONE or L.MESSAGE_MANY))
+        row.info:SetText(escape(Window.ChatPreview(c)))
         T.Ink(row.info, t.label)
       end
     end
@@ -1742,9 +1810,20 @@ function Window:RefreshList()
 
   for i = rowIndex + 1, #self.rows do self.rows[i]:Hide() end
   for i = headIndex + 1, #self.headings do self.headings[i]:Hide() end
+  self.agesAt = time()
   self.list:SetHeight(max(10, y))
   if self.listScroll and type(self.listScroll.bar) == "table" and type(self.listScroll.bar.Update) == "function" then
     pcall(self.listScroll.bar.Update)
+  end
+end
+
+-- Moves the rows' ages on ("now" becomes "1m") while the list stays open.
+function Window:RefreshAges()
+  self.agesAt = time()
+  for _, row in ipairs(self.rows or {}) do
+    if row:IsShown() and not row.isPinned then
+      row.age:SetText(Window.RelativeAge(row.updated))
+    end
   end
 end
 
