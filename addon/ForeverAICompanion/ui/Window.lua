@@ -47,6 +47,10 @@ local function escape(s)
   return (tostring(s or ""):gsub("|", "||"))
 end
 
+local function thoughtsEnabled()
+  return not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
+end
+
 local function withLinks(s)
   s = tostring(s or "")
   local out, pos = {}, 1
@@ -2197,7 +2201,7 @@ function Window:PlaceCard(i, y, opts)
       widest = innerW
     end
 
-    local function placeDrawer(drawer, drawerText, items, header, openKey)
+    local function placeDrawer(drawer, drawerText, items, header, openKey, whisperStyle)
       local entry = opts.entry
       local isOpen = entry and entry[openKey] == true
       innerH = innerH + 2
@@ -2229,7 +2233,14 @@ function Window:PlaceCard(i, y, opts)
         drawerText:ClearAllPoints()
         drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
         drawerText:SetWidth(innerW - 14)
-        drawerText:SetText("- " .. table.concat(items, "\n- "))
+        if whisperStyle then
+          if drawerText.SetFontObject and T.fonts.Whisper then drawerText:SetFontObject(T.fonts.Whisper) end
+          local lines = {}
+          for idx, item in ipairs(items) do lines[idx] = escape(item) end
+          drawerText:SetText("- " .. table.concat(lines, "\n- "))
+        else
+          drawerText:SetText("- " .. table.concat(items, "\n- "))
+        end
         T.Ink(drawerText, tok.label)
         innerH = innerH + textHeight(drawerText, innerW - 14, #items) + 4
         widest = innerW
@@ -2243,7 +2254,7 @@ function Window:PlaceCard(i, y, opts)
     -- Thought Trail drawer directly under Consulted (done and cancelled-with-partial cards)
     local trail = opts.thoughts
     if type(trail) == "table" and #trail > 0 then
-      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen")
+      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen", true)
     end
   end
 
@@ -2541,7 +2552,7 @@ function Window:RefreshConversation(keepScroll)
     elseif e.status == "done" then
       local answer = e.answer or ""
       local macros = (ns.RichText and type(ns.RichText.ExtractMacros) == "function") and ns.RichText.ExtractMacros(answer) or nil
-      local thoughtsOn = not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
+      local thoughtsOn = thoughtsEnabled()
       local trail = thoughtsOn and type(e.thoughts) == "table" and #e.thoughts > 0 and e.thoughts or nil
       -- Old entries kept only the last thought: fall back to the single retained whisper line.
       local showRetainedThought = not trail and thoughtsOn
@@ -2576,7 +2587,7 @@ function Window:RefreshConversation(keepScroll)
           macros = macros,
           cancelNote = e.cancelFooter,
           sources = e.sources,
-          thoughts = (not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()) and e.thoughts or nil,
+          thoughts = thoughtsEnabled() and e.thoughts or nil,
           meta = stamp(e.t),
           entry = e,
           actionLabel = L.COPY,

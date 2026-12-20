@@ -735,7 +735,7 @@ test('Thought Trail: ApplyProgress keeps the newest 8 scrubbed thoughts, skips r
     for i = 3, 12 do think("t" .. i) end
     local capped = #e.thoughts .. ":" .. e.thoughts[1] .. ":" .. e.thoughts[8]
     think(string.rep("x", 300))
-    local longLen = #e.thoughts[#e.thoughts]
+    local longLen = #(e.thoughts[#e.thoughts]:gsub("[\\128-\\191]", ""))
 
     ns.Core:SetThoughtsEnabled(false)
     local off = newEntry("q-off")
@@ -756,7 +756,7 @@ test('Thought Trail: ApplyProgress keeps the newest 8 scrubbed thoughts, skips r
   assert.equal(unset, 'all');
   assert.equal(dedupe, 'one,two,one');
   assert.equal(capped, '8:t5:t12');
-  assert.ok(Number(longLen) <= 162 * 3 && Number(longLen) >= 100, 'long thought is truncated');
+  assert.equal(longLen, '160', 'long thought is capped at exactly 160 chars');
   assert.equal(offThoughts, 'nil');
   assert.equal(rMin, '0,nil');
   assert.equal(rSrc, '0,nil');
@@ -771,29 +771,46 @@ test('Thought Trail: a done reply lays out a collapsed Thoughts drawer that togg
     ns.Personas:Set("fizzi")
     ns.UI:Show()
     local chat = ns.Chats:Current()
-    local a = { id = "q-a", question = "q?", status = "done", answer = "A", sources = { "Bank" }, thoughts = { "Checking bags.", "Comparing gear." }, t = EPOCH }
+    local a = { id = "q-a", question = "q?", status = "done", answer = "A", sources = { "Bank" }, thoughts = { "Checking bags.", "Comparing gear.", "|cffff0000x|r" }, t = EPOCH }
     local b = { id = "q-b", question = "q2?", status = "done", answer = "B", t = EPOCH }
     ns.Chats:AddMessage(chat, a)
     ns.Chats:AddMessage(chat, b)
+    local cardH = {}
+    local origPlace = ns.Window.PlaceCard
+    ns.Window.PlaceCard = function(self, i, y, opts)
+      local h = origPlace(self, i, y, opts)
+      cardH[i] = h
+      return h
+    end
     ns.UI:Refresh()
     local ba = ns.UI.bubbles[2]
     local bb = ns.UI.bubbles[4]
+    local hClosed = cardH[2]
     local before = tostring(ba.tDrawer.shown) .. ":" .. tostring(ba.tDrawerText.shown) .. ":" .. tostring(ba.tDrawer.label.textValue)
     local consulted = tostring(ba.drawer.shown) .. ":" .. tostring(ba.drawer.label.textValue)
     ba.tDrawer.scripts.OnClick(ba.tDrawer)
+    ba.drawer.scripts.OnClick(ba.drawer)
     local after = ns.UI.bubbles[2]
+    local hBoth = cardH[2]
+    local growth = tostring(hBoth > hClosed + 30)
+    local c = { id = "q-c", question = "q3?", status = "cancelled", answer = "part", cancelFooter = "Stopped.", thoughts = { "x1" }, t = EPOCH }
+    ns.Chats:AddMessage(chat, c)
+    ns.UI:Refresh()
+    local cancelledDrawer = tostring(ns.UI.bubbles[6].tDrawer.shown) .. ":" .. tostring(ns.UI.bubbles[6].tDrawer.label.textValue)
     local opened = tostring(after.tDrawerText.shown) .. ":" .. tostring(after.tDrawerText.textValue)
     local noWhisper = tostring(after.whisper.shown)
     local none = tostring(bb.tDrawer.shown)
     ns.Core:SetThoughtsEnabled(false)
     ns.UI:Refresh()
     local toggledOff = tostring(ns.UI.bubbles[2].tDrawer.shown)
-    RESULT = table.concat({ before, consulted, opened, noWhisper, none, toggledOff, string.format(ns.L.THOUGHTS_HEADER, 3) }, "#")
+    RESULT = table.concat({ before, consulted, opened, noWhisper, none, toggledOff, growth, cancelledDrawer, string.format(ns.L.THOUGHTS_HEADER, 3) }, "#")
   `, {}, LUA_FILES, LUA_HARNESS);
-  const [before, consulted, opened, noWhisper, none, toggledOff, hdr] = out.split('#');
-  assert.equal(before, 'true:false:Thoughts (2)');
+  const [before, consulted, opened, noWhisper, none, toggledOff, growth, cancelledDrawer, hdr] = out.split('#');
+  assert.equal(before, 'true:false:Thoughts (3)');
+  assert.equal(growth, 'true', 'card height includes both open drawers');
+  assert.equal(cancelledDrawer, 'true:Thoughts (1)');
   assert.equal(consulted, 'true:Consulted (1)');
-  assert.equal(opened, 'true:- Checking bags.\n- Comparing gear.');
+  assert.equal(opened, 'true:- Checking bags.\n- Comparing gear.\n- ||cffff0000x||r');
   assert.notEqual(noWhisper, 'true');
   assert.equal(none, 'false');
   assert.equal(toggledOff, 'false');
@@ -967,7 +984,7 @@ test('Lua activity-based timeouts (90 s ACP inactivity vs 150 s silent non-ACP) 
     ns.Core:HasPending()
     local legAt152 = legEntry.status .. ":" .. tostring(legEntry.errCode)
 
-    -- 3. Thoughts toggle + 3-mode retention ("sources" default vs "minimal" vs "all").
+    -- 3. Thoughts toggle + 3-mode retention (unset default is "all" vs "minimal" vs "all").
     local defThoughts = tostring(ns.Core:ThoughtsEnabled())
     ns.Core:SetThoughtsEnabled(false)
     local offThoughts = tostring(ns.Core:ThoughtsEnabled())
