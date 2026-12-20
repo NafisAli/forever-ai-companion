@@ -17,6 +17,7 @@ import {
 } from '../install.js';
 import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
+import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
 import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
@@ -497,7 +498,7 @@ export function createController({
       const baseGuide = almanac.getBaseGuide();
       const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });
       const { text, model } = await ask(cfg, system, buildMessages(req), req, { almanac });
-      return { text: plainAnswer(cleanAnswer(text)), model, seconds: ((Date.now() - started) / 1000).toFixed(1) };
+      return { text: plainAnswer(cleanAnswer(splitSummary(text).text)), model, seconds: ((Date.now() - started) / 1000).toFixed(1) };
     },
 
     async voiceStatus() {

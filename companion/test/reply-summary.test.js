@@ -11,7 +11,7 @@ import { FRAME_TYPE, encodeFrames } from '../src/downlink/frame.js';
 import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool.js';
 import { createTurnProgressEmitter } from '../src/downlink/progress.js';
 import { deriveSummary, splitSummary, stripSummary } from '../src/context/summary.js';
-import { buildAcpSystem, buildSystem } from '../src/context/prompt.js';
+import { buildAcpSystem, buildSystem, cleanAnswer, plainAnswer } from '../src/context/prompt.js';
 
 test('splitSummary strips a closed block and returns its text', () => {
   const r = splitSummary('Go to Goldshire.\n\n<summary>Head to Goldshire, it is close.</summary>');
@@ -27,7 +27,7 @@ test('splitSummary strips an unclosed block', () => {
 
 test('splitSummary strips tokens and markdown, and caps at 160 chars on a word boundary', () => {
   const r = splitSummary('x\n<summary>**Buy** {{item:9999|Leotardos}} at {{way:Elwynn Forest|42,65|Goldshire}}</summary>');
-  assert.equal(r.summary, 'Buy Leotardos at Goldshire');
+  assert.equal(r.summary, 'Buy [Leotardos] at Goldshire (42, 65)');
   const long = splitSummary(`x\n<summary>${'word '.repeat(60)}</summary>`);
   assert.ok(long.summary.length <= 160, String(long.summary.length));
   assert.match(long.summary, /word\.\.\.$/);
@@ -37,7 +37,7 @@ test('splitSummary strips tokens and markdown, and caps at 160 chars on a word b
 test('splitSummary falls back to the first sentence when there is no block', () => {
   const r = splitSummary('**Fizzi** says: go north. Then turn left at the {{quest:12|Big Quest}}.\nMore.');
   assert.equal(r.text, '**Fizzi** says: go north. Then turn left at the {{quest:12|Big Quest}}.\nMore.');
-  assert.equal(r.summary, 'Fizzi says: go north. Then turn left at the Big Quest.');
+  assert.equal(r.summary, 'Fizzi says: go north. Then turn left at the [Big Quest].');
   const noStop = deriveSummary(`${'alpha '.repeat(50)}`);
   assert.ok(noStop.length <= 140);
   assert.equal(deriveSummary(''), '');
@@ -46,8 +46,9 @@ test('splitSummary falls back to the first sentence when there is no block', () 
 test('stripSummary hides complete, unclosed and half-typed summary tags in a stream', () => {
   assert.equal(stripSummary('Hello\n<summary>Hi</summary>'), 'Hello');
   assert.equal(stripSummary('Hello\n<summary>Hi th'), 'Hello');
-  assert.equal(stripSummary('Hello\n<summ'), 'Hello');
-  assert.equal(stripSummary('Hello <'), 'Hello');
+  assert.equal(stripSummary('Hello\n<summ', { partial: true }), 'Hello');
+  assert.equal(stripSummary('Hello <', { partial: true }), 'Hello');
+  assert.equal(stripSummary('Hello <'), 'Hello <');
   assert.equal(stripSummary('a < b and more'), 'a < b and more');
 });
 
@@ -109,4 +110,35 @@ test('sendReply carries summary on the final chunk only, one frame for a normal 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('streamed frames reconstruct the final text when the visible text shrinks back', () => {
+  for (const tail of [' a < b', ' <b>x']) {
+    const sent = [];
+    const emitter = createTurnProgressEmitter({
+      id: 't2',
+      downlink: { getBudgetTier: () => 'full', sendControl: (c) => { sent.push(c); return { ok: true }; } },
+      req: {},
+      now: () => 0,
+      setTimer: () => 1,
+      clearTimer: () => {},
+    });
+    emitter.onUpdate({ type: 'text_delta', text: 'Hello <' });
+    emitter.flush();
+    emitter.onUpdate({ type: 'text_replace', text: `Hello${tail}` });
+    emitter.flush();
+    let shown = '';
+    for (const c of sent) {
+      if (c.replace !== undefined) shown = c.replace;
+      else if (c.delta !== undefined) shown += c.delta;
+    }
+    assert.equal(shown, `Hello${tail}`);
+    // A finished text keeps a legitimate trailing "<".
+    assert.equal(stripSummary('x <'), 'x <');
+  }
+});
+
+test('the dashboard test-ask path (split, clean, plain) never shows the summary line', () => {
+  const raw = '**Go** north.\n<summary>Head north.</summary>';
+  assert.equal(plainAnswer(cleanAnswer(splitSummary(raw).text)), 'Go north.');
 });

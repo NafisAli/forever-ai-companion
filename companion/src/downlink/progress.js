@@ -605,7 +605,7 @@ export function createTurnProgressEmitter({
   let thoughtBuffer = '';
   let currentText = '';
   // What the player may see: the raw stream minus any <summary> block (#58).
-  const visibleText = () => stripSummary(currentText);
+  const visibleText = () => stripSummary(currentText, { partial: !closed });
   let emittedText = '';
   let emittedPartial = false;
 

@@ -15,11 +15,20 @@ const TAG_PREFIX_TAIL = /<(?:s(?:u(?:m(?:m(?:a(?:r(?:y)?)?)?)?)?)?)?$/i;
 function plainText(text) {
   let s = String(text || '').replace(/\r\n?/g, '\n');
   s = s.replace(/\{\{macro[^}\n]*\}\}[\s\S]*?\{\{\/macro\}\}/gi, ' ');
+  // Same reading as the addon's RichText.Plain: [Name] for items/spells/quests,
+  // "Label (x, y)" for waypoints, the bare text for bold and headings.
   s = s.replace(/\{\{([^{}]*)\}\}/g, (_m, inner) => {
+    const kind = /^([A-Za-z]+)([:|])/.exec(inner);
+    const parts = inner.split('|');
+    if (kind && kind[2] === ':' && ['item', 'spell', 'quest'].includes(kind[1])) return `[${parts[parts.length - 1]}]`;
+    if (kind && kind[1] === 'way' && kind[2] === ':' && parts.length >= 2) {
+      const [x, y] = parts[1].split(',').map((n) => n.trim());
+      const label = parts[2] || parts[0].replace(/^way:/, '');
+      return `${label} (${x}, ${y})`;
+    }
+    if (kind && kind[2] === ':') return inner.slice(kind[0].length);
     const bar = inner.lastIndexOf('|');
-    if (bar >= 0) return inner.slice(bar + 1);
-    const colon = inner.indexOf(':');
-    return colon >= 0 ? inner.slice(colon + 1) : inner;
+    return bar >= 0 ? inner.slice(bar + 1) : inner;
   });
   s = s.replace(/\{\{|\}\}/g, '');
   s = s.replace(/```[a-zA-Z0-9_-]*/g, '');
@@ -81,9 +90,12 @@ export function splitSummary(text) {
 }
 
 // Same strip for streaming previews: never shows half a <summary> block.
-export function stripSummary(text) {
+// { partial: true } also hides a tag still being typed ("<", "<su"), only
+// while the stream is open: a finished text keeps a legitimate trailing "<".
+export function stripSummary(text, { partial = false } = {}) {
   const src = String(text || '');
-  const out = src.replace(CLOSED, '').replace(UNCLOSED, '').replace(TAG_PREFIX_TAIL, '');
+  let out = src.replace(CLOSED, '').replace(UNCLOSED, '');
+  if (partial) out = out.replace(TAG_PREFIX_TAIL, '');
   // Only touch trailing whitespace when a tag was cut, so plain streams stay byte-identical.
   return out === src ? src : out.replace(/\s+$/, '');
 }

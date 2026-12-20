@@ -12,6 +12,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ADDON_NAME } from '../src/config.js';
 import { runLua } from './helpers.js';
+import { deriveSummary } from '../src/context/summary.js';
+import { cleanAnswer } from '../src/context/prompt.js';
 
 const UI_FILES = [
   'core/Locale.lua',
@@ -1166,7 +1168,7 @@ test('Chat list: a row previews the latest turn as one plain line, cut on a whol
     local function chat(...) return { id = "c", title = "c", updated = 1, messages = { ... } } end
     local P = ns.Window.ChatPreview
     local r = {}
-    -- The reply, with its rich-text tokens reduced to what the player sees and its lines joined.
+    -- The reply's first line, with its rich-text tokens reduced to what the player sees.
     r[#r + 1] = P(chat({ question = "q", status = "done", answer = "Grab {{item:19019|Thunderfury, Blessed Blade of the Windseeker}}   {{b:now}}.\\n\\nSecond paragraph." }))
     -- No reply yet: the player's own question, as Core:Ask stored it (links as their [name]).
     r[#r + 1] = P(chat({ question = "where is the [Linen Cloth]\\nvendor?", status = "pending" }))
@@ -1640,4 +1642,28 @@ test('Echo strings exist in English (#58)', () => {
     RESULT = table.concat({ ns.L.ECHO_WHISPER, ns.L.ECHO_OPEN, ns.L.ECHO_REPLY, ns.L.OPT_ECHO, ns.L.ECHO_SUMMARY, ns.L.ECHO_FULL, ns.L.ECHO_OFF }, "|")
   `, {}, LIST_FILES, LUA_PRELUDE);
   assert.equal(out, '%s whispers: %s|[open]|[reply]|Echo replies in chat|Summary|Full reply|Off');
+});
+
+// Shared fixture: the companion's fallback and the addon's must agree (#58).
+const PARITY_INPUTS = [
+  '**Bold** and __under__ and `code` here. Next one.',
+  '- first item. second\n- other',
+  '1. Step one. Step two.\nline two',
+  'See {{item:9|Linen Cloth}} now! Then {{spell:3044|Arcane Shot}}.\nMore',
+  'Go to {{way:Elwynn Forest|42.1,65.9|Goldshire}}. Then rest.',
+  '## Heading\nbody text',
+  '\n\nFirst line only. Second sentence.\n\nSecond paragraph.',
+  `${'alpha '.repeat(50)}end`,
+  'Short one. ' + 'b'.repeat(200) + '.',
+];
+
+test('companion deriveSummary and addon Window.ReplySummary give the same fallback (#58)', () => {
+  const lua = (s) => `[==[${s}]==]`;
+  const out = runLua(`
+    local ins = { ${PARITY_INPUTS.map((s) => lua(cleanAnswer(s))).join(', ')} }
+    local r = {}
+    for i, a in ipairs(ins) do r[i] = ns.Window.ReplySummary({ answer = a }) end
+    RESULT = table.concat(r, "\\1")
+  `, {}, LIST_FILES, LUA_PRELUDE).split('\u0001');
+  PARITY_INPUTS.forEach((s, i) => assert.equal(out[i], deriveSummary(s), JSON.stringify(s)));
 });
