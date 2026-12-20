@@ -184,6 +184,7 @@
   }
   input[type=text]:focus, input[type=password]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .models { display: grid; gap: 8px; }
+  .models-extra { display: grid; gap: 8px; margin-top: 8px; }
   .models .choice { padding: 11px 14px; }
   .result { margin-top: 14px; }
   .answer { white-space: pre-wrap; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); color: var(--text); font-size: 14px; }
@@ -524,6 +525,7 @@ const I18N = {
     'ai.modelsRefreshing': 'Asking for the models…',
     'ai.modelsRefreshFailed': 'Could not refresh the model list. The saved list stays.',
     'ai.modelsRefreshNeedsAcp': 'Install Claude ACP below to discover live models.',
+    'ai.modelsMore': 'Older & other models ({n})',
     'ai.modelText': 'You can change it whenever you want.',
     'ai.effort': 'Choose how much it thinks',
     'ai.effortText': 'It thinks before answering: more thinking can help with tricky questions, but takes longer and uses more (tokens, or more of your plan\'s limit).',
@@ -1610,20 +1612,30 @@ let seedsShown = false;
 const CATALOG_PRESETS = ['claude-code', 'antigravity'];
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
+function isSecondaryModel(preset, entry) {
+  if (preset === 'claude-code') return !entry.alias;
+  if (preset === 'antigravity') {
+    return !entry.alias && entry.id !== 'default' && !(/^gemini-/i.test(entry.id) && !/orchestrator/i.test(entry.id));
+  }
+  return false;
+}
 function liveModels(preset) {
   const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   if (!list?.length) return undefined;
   const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.id === 'default')
     || list.find((e) => e.isDefault) || list[0];
+  const planDefault = list.find((e) => e.isDefault && e.id !== 'default');
+  const hasPrimary = list.some((e) => !isSecondaryModel(preset, e));
   return list.map((e) => [
     e.id,
-    e.label,
+    e.id === 'default' ? t('model.planDefault') : e.label,
     e.hintKey ? t(e.hintKey)
       : e.tier === 'smartest' ? t('model.smartest')
       : e.tier === 'fastest' ? t('model.fastest')
-      : e.id === 'default' ? (e.description || t('model.planDefault.desc'))
+      : e.id === 'default' ? (e.description || planDefault?.label || t('model.planDefault.desc'))
       : (e.description || ''),
     e === rec,
+    hasPrimary && isSecondaryModel(preset, e),
   ]);
 }
 // The reasoning levels the chosen model offers: the live catalog's `efforts` (only the levels the
@@ -1645,8 +1657,14 @@ function effortRowsHtml(choices, effort, effortRec) {
           <div><div class="head"><span class="title">${t(`effort.${v}`)}</span>${v === effortRec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${t(`effort.${v}.desc`)}</div></div></label>`).join('');
 }
 function modelRowsHtml(models, current) {
-  return models.map(([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${v}" ${v === current ? 'checked' : ''}>
-          <div><div class="head"><span class="title">${title}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${d}</div></div></label>`).join('');
+  const row = ([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${v}" ${v === current ? 'checked' : ''}>
+          <div><div class="head"><span class="title">${title}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${d}</div></div></label>`;
+  const primary = models.filter((m) => !m[4]);
+  const extra = models.filter((m) => m[4]);
+  if (!primary.length || !extra.length) return models.map(row).join('');
+  const open = extra.some((m) => m[0] === current);
+  return primary.map(row).join('')
+    + `<details class="more" style="margin-top:4px"${open ? ' open' : ''}><summary>${t('ai.modelsMore', { n: extra.length })}</summary><div class="models-extra">${extra.map(row).join('')}</div></details>`;
 }
 function buildData() {
   const PLAN_DEFAULT_ROW = ['default', t('model.planDefault'), t('model.planDefault.desc'), true];
