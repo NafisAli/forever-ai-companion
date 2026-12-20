@@ -949,7 +949,7 @@ function Window:Build()
   local hudHit = CreateFrame("Button", nil, f)
   hudHit:SetScript("OnClick", function() Window:TogglePeek() end)
   hudHit:SetScript("OnEnter", function(selfBtn)
-    if GameTooltip and f.peekText then
+    if GameTooltip and f.peekText and not (Window.peek and Window.peek:IsShown()) then
       GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
       GameTooltip:SetText(L.HUD_PEEK_TIP)
       GameTooltip:Show()
@@ -1047,6 +1047,7 @@ function Window:Build()
     if SOUNDKIT and PlaySound and not T:IsDaylight() and not Window.collapsed then
       PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE or 840)
     end
+    Window:ClosePeek()
     if ns.Live and ns.Live.OnWindowHide then pcall(ns.Live.OnWindowHide, ns.Live) end
   end)
 
@@ -1084,7 +1085,8 @@ function Window:Build()
         elseif not Window.asleep then
           local overFrame = selfFrame.IsMouseOver and selfFrame:IsMouseOver()
           local hasFocus = f.composer and f.composer.HasFocus and f.composer:HasFocus()
-          if overFrame or hasFocus or Window:HasPendingInCurrent() then
+          local peekOpen = Window.peek and Window.peek:IsShown()
+          if overFrame or hasFocus or peekOpen or Window:HasPendingInCurrent() then
             Window.idleAt = now + IDLE_SECONDS
           elseif Window.idleAt and now > Window.idleAt then
             Window:Sleep()
@@ -1159,9 +1161,10 @@ function Window:LayoutHUD()
 
   -- Click target for the peek: the reply line below the cue / button row.
   f.hudHit:ClearAllPoints()
-  f.hudHit:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 20)
-  f.hudHit:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 20)
-  f.hudHit:SetHeight(math.max(1, f.hudLine:GetHeight() - 2))
+  -- Starts 24 px down so it clears the Stop / Expand buttons in both themes.
+  f.hudHit:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 24)
+  f.hudHit:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 24)
+  f.hudHit:SetHeight(math.max(1, f.hudLine:GetHeight() - 6))
 
   f.expandBtn:ClearAllPoints()
   if daylight then
@@ -1386,7 +1389,13 @@ function Window:RefreshPeek()
   p:ClearAllPoints()
   local top = f.GetTop and f:GetTop()
   local screenH = UIParent and UIParent.GetHeight and UIParent:GetHeight()
+  local bottom = f.GetBottom and f:GetBottom()
+  -- Above by default; below when it does not fit above, unless there is even less room below.
+  local flip = false
   if top and screenH and top + height + 8 > screenH then
+    flip = not (bottom and bottom < screenH - top)
+  end
+  if flip then
     p:SetPoint("TOP", f, "BOTTOM", 0, -6)
   else
     p:SetPoint("BOTTOM", f, "TOP", 0, 6)

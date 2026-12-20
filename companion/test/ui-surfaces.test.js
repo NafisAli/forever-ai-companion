@@ -1716,7 +1716,7 @@ function hudPeekLua() {
     add(type(p.child:GetScript("OnHyperlinkClick")) == "function")
     add(table.concat(UISpecialFrames, ","):find("ForeverAICompanionPeek", 1, true) ~= nil)
 
-    -- links reach RichText.HandleLink, in combat too
+    -- links route to RichText.HandleLink (the combat guard is the secure-template and protected-call check at the end)
     local seen = {}
     ns.RichText = { HandleLink = function(_, link) seen[#seen + 1] = link; return true end,
       Format = function(s) return s end, Plain = function(s) return s end }
@@ -1747,7 +1747,37 @@ function hudPeekLua() {
     W:RefreshPeek()
     local below = p.points[1] and p.points[1].p == "TOP"
     add(above and below)
-    add(p.h <= (13 + 3) * 12 + 24 + 1)
+    -- a very long reply: the panel caps at 12 lines, the scroll child keeps the full height
+    p.text.GetStringHeight = function() return 1000 end
+    f.topVal = 300
+    W:RefreshPeek()
+    add(p.h == 204 and p.child.h == 1004)
+    -- no room above or below: the side with more room wins
+    f.topVal = 650; f.bottomVal = 10
+    W:RefreshPeek()
+    local roomAbove = p.points[1] and p.points[1].p == "BOTTOM"
+    f.topVal = 550; f.bottomVal = 400
+    W:RefreshPeek()
+    add(roomAbove and p.points[1].p == "TOP")
+    f.topVal = nil; f.bottomVal = nil
+    p.text.GetStringHeight = nil
+
+    -- an open peek keeps the HUD awake; once closed the HUD sleeps as usual
+    for _, m in ipairs(chat.messages) do if m.status == "pending" then m.status = "done"; m.partial = nil end end
+    W:Wake(true)
+    NOW = NOW + 100
+    f.scripts.OnUpdate(f, 0.1)
+    add(not W.asleep)
+    p:Hide()
+    NOW = NOW + 100
+    f.scripts.OnUpdate(f, 0.1)
+    add(W.asleep == true)
+    W:Wake(true)
+    f.hudHit:Click()
+    add(p:IsShown())
+    f:Hide()
+    add(not p:IsShown())
+    f:Show()
 
     -- Esc / OnHide closes quietly; Expand and Hide close it too
     p:Hide()
@@ -1781,10 +1811,10 @@ function hudPeekLua() {
 
 test('Compact HUD peek: summary line, full-reply panel, links, combat, close paths (blizzard) (#49)', () => {
   const out = runLua(hudPeekLua(), {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, Array(21).fill('true').join(','), out);
+  assert.equal(out, Array(26).fill('true').join(','), out);
 });
 
 test('Compact HUD peek: the same under DaylightUI (#49)', () => {
   const out = runLua(DUI_WINDOW_MOCK + hudPeekLua(), {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, Array(21).fill('true').join(','), out);
+  assert.equal(out, Array(26).fill('true').join(','), out);
 });
