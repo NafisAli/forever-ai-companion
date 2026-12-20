@@ -165,13 +165,20 @@ function playAndCapture(s, { dt = 0.04, maxTicks = 2000 } = {}) {
 const ROUND_TRIP_ENVS = [
   { cellPx: 2, mock: { physW: 1920, physH: 1080 } },
   { cellPx: 3, mock: { physW: 3840, physH: 2160 } },
+  // Cell 4 has no golden render of its own: the cell-3 Beats are drawn at runeCellPx = 4
+  // (the goldens are synthetic fengari renders too), at 1080p and at 4K.
+  { cellPx: 4, goldenCell: 3, db: '{ runeCellPx = 4 }', mock: { physW: 1920, physH: 1080 } },
+  { cellPx: 4, goldenCell: 3, db: '{ runeCellPx = 4 }', mock: { physW: 3840, physH: 2160 } },
+  { cellPx: 2, goldenCell: 3, db: '{ runeCellPx = 2 }', mock: { physW: 3840, physH: 2160 } },
+  { cellPx: 3, goldenCell: 2, db: '{ runeCellPx = 3 }', mock: { physW: 1920, physH: 1080 } },
 ];
 
 for (const env of ROUND_TRIP_ENVS) {
-  test(`every golden Beat rendered by Play() decodes byte-for-byte (cellPx ${env.cellPx}, ${env.mock.physH}p)`, () => {
-    const cases = VECTORS.cases.filter((c) => c.cellPx === env.cellPx);
+  test(`every golden Beat rendered by Play() decodes byte-for-byte (cellPx ${env.cellPx}${env.db ? ' via runeCellPx' : ''}, ${env.mock.physH}p)`, () => {
+    const cases = VECTORS.cases.filter((c) => c.cellPx === (env.goldenCell || env.cellPx));
     assert.ok(cases.length > 0);
     const s = session({ mock: env.mock });
+    if (env.db) s.run(`ns.db = ${env.db}`);
     for (const c of cases) {
       const persona = c.palette === 'rizzik4' ? 'rizzik' : 'fizzi';
       const beats = c.beats.map((b) => `{ hex = ${luaStr(b.frameHex)}, j = ${b.index} }`).join(',');
@@ -207,6 +214,52 @@ for (const env of ROUND_TRIP_ENVS) {
     }
   });
 }
+
+test('runeCellPx 2/3/4 overrides CellPx(); anything else (or nil) is Auto', () => {
+  const at = (physH, db) => session({ mock: { physW: Math.round((physH * 16) / 9), physH } }).run(`ns.db = ${db}; RESULT = ns.RuneHalo:CellPx() .. "," .. tostring(ns.RuneHalo:GetSize())`);
+  assert.equal(at(1080, '{}'), '2,nil');
+  assert.equal(at(2160, '{}'), '3,nil');
+  assert.equal(at(1080, '{ runeCellPx = 4 }'), '4,4');
+  assert.equal(at(2160, '{ runeCellPx = 2 }'), '2,2');
+  assert.equal(at(1080, '{ runeCellPx = 3 }'), '3,3');
+  for (const bad of ['1', '5', '2.5', '"3"', '{}', 'true', '0/0']) assert.equal(at(1080, `{ runeCellPx = ${bad} }`), '2,nil', bad);
+  assert.equal(session().run('ns.db = nil; RESULT = ns.RuneHalo:CellPx()'), '2', 'no db is Auto');
+});
+
+test('CycleSize goes Auto -> Small -> Normal -> Large -> Auto and resizes the anchor', () => {
+  const s = session({ dui: true });
+  s.run('ns.db = {}; ns.RuneHalo:InitDaylightMover()');
+  const seq = [];
+  for (let i = 0; i < 5; i++) seq.push(s.run('ns.RuneHalo:CycleSize(); RESULT = tostring(ns.db.runeCellPx) .. "," .. ns.RuneHalo.duiAnchor:GetWidth()'));
+  assert.deepEqual(seq.map((x) => x.split(',')[0]), ['2', '3', '4', 'nil', '2']);
+  const widths = seq.map((x) => Number(x.split(',')[1]));
+  assert.ok(widths[0] < widths[1] && widths[1] < widths[2], 'anchor grows with the size');
+  assert.equal(widths[3], widths[0], 'Auto at 1080p is cell 2 again');
+});
+
+test('MigrateSettings drops an invalid runeCellPx and keeps 2, 3 and 4', () => {
+  const s = session();
+  const run = (v) => s.run(`ns.db = { runeCellPx = ${v} }; ns.RuneHalo:MigrateSettings(); RESULT = tostring(ns.db.runeCellPx)`);
+  for (const ok of ['2', '3', '4']) assert.equal(run(ok), ok);
+  for (const bad of ['1', '5', '0', '-3', '3.5', '"4"', '{}', 'false', '1/0']) assert.equal(run(bad), 'nil', bad);
+});
+
+test('the halo origin stays inside the viewport, padPx clear, at cell 4 near every edge', () => {
+  const s = session();
+  const b = runeBounds(beatLayout(0));
+  const pad = 3 * 4 + 12;
+  const corners = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]];
+  for (const [nx, ny] of corners) {
+    s.run(`ns.db = { moverX = ${nx}, moverY = ${ny}, runeCellPx = 4 }`);
+    const [kx, ky] = s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), ns.RuneHalo:CellPx()); RESULT = kx .. "," .. ky').split(',').map(Number);
+    assert.ok(kx + b.x0 * 4 >= pad && kx + b.x1 * 4 <= 1920 - pad, `x at (${nx},${ny}): ${kx}`);
+    assert.ok(ky + b.y0 * 4 >= pad && ky + b.y1 * 4 <= 1080 - pad, `y at (${nx},${ny}): ${ky}`);
+  }
+  s.run('ns.db = { moverX = 0.0, moverY = 1.0, runeCellPx = 4 }');
+  const [kx, ky] = s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), 4); RESULT = kx .. "," .. ky').split(',').map(Number);
+  assert.equal(kx, pad - b.x0 * 4);
+  assert.equal(ky, 1080 - pad - b.y1 * 4);
+});
 
 // ------------------------------------- 3. layering, pixels and frame invariants
 
@@ -681,6 +734,37 @@ test('SavedVariables migration drops non-numeric and out-of-range positions and 
   assert.equal(run('{ moverX = 0.4 }'), '0.4,nil|0.4,0.24', 'a missing half falls back to its default');
   assert.equal(run('{}'), 'nil,nil|0.5,0.24');
   s.run('ns.RuneHalo:MigrateSettings(nil); ns.db = nil; ns.RuneHalo:MigrateSettings()');
+});
+
+test('DaylightUI lock maps the wheel scale to the nearest whole-pixel size, then the scale is 1 again', () => {
+  const cases = [
+    // [physH, stored size, wheel scale, expected runeCellPx or keep]
+    [1080, 'nil', 1.4, '3'], // auto 2 * 1.4 = 2.8 -> 3
+    [1080, 'nil', 2.0, '4'],
+    [1080, 'nil', 3.0, '4'], // 6 clamps to 4
+    [1080, 'nil', 0.5, '2'], // 1 clamps to 2
+    [1080, 'nil', 0.1, '2'],
+    [1080, '4', 0.75, '3'],
+    [1080, '4', 0.6, '2'], // 2.4 -> 2
+    [2160, 'nil', 1.5, '4'], // 4.5 -> 5 clamps to 4
+    [2160, 'nil', 0.7, '2'], // 2.1 -> 2
+    [1080, '3', 1.009, 'keep'],
+    [1080, 'nil', 1, 'keep'],
+  ];
+  for (const [physH, stored, scale, want] of cases) {
+    const s = session({ dui: true, mock: { physW: Math.round((physH * 16) / 9), physH } });
+    s.run(`ns.db = { runeCellPx = ${stored} }; ns.RuneHalo:InitDaylightMover(); DUI.unlockCb(true)`);
+    s.run(`ns.RuneHalo.duiAnchor._scale = ${scale}; DUI.unlockCb(false)`);
+    const got = s.run('RESULT = tostring(ns.db.runeCellPx) .. "|" .. #DUI.scaleCalls');
+    const expect = want === 'keep' ? stored : want;
+    assert.equal(got.split('|')[0], expect, `${physH}p size ${stored} scale ${scale}`);
+    assert.equal(got.split('|')[1], want === 'keep' ? '0' : '1', `${physH}p scale ${scale}: SetMoverScale calls`);
+    if (want !== 'keep') assert.equal(s.run('RESULT = DUI.scaleCalls[1].s'), '1');
+  }
+  // The new size is what Play() uses next.
+  const s = session({ dui: true });
+  s.run('ns.db = {}; ns.RuneHalo:InitDaylightMover(); DUI.unlockCb(true); ns.RuneHalo.duiAnchor._scale = 2; DUI.unlockCb(false)');
+  assert.equal(s.run('RESULT = ns.RuneHalo:CellPx()'), '4');
 });
 
 // ---------------------------------------- 7. Core wiring (slash, init, login)

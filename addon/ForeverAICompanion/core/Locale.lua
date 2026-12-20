@@ -496,6 +496,11 @@ local EN = {
   TINKER_WHATS_NEW = "What's new",
   -- Track 8: Rune Halo mover (EN-only on next)
   TINKER_MOVE_UPLINK = "Move Uplink Runes",
+  TINKER_UPLINK_SIZE = "Uplink Rune Size",
+  UPLINK_SIZE_AUTO = "Auto",
+  UPLINK_SIZE_SMALL = "Small",
+  UPLINK_SIZE_NORMAL = "Normal",
+  UPLINK_SIZE_LARGE = "Large",
   UPLINK_MOVE_PILL = "|cff64d7ffDrag the runes|r · right-click to lock",
   UPLINK_MOVE_ON = "Uplink runes unlocked: drag them where you like, then right-click to lock.",
   UPLINK_MOVE_OFF = "Uplink runes locked.",

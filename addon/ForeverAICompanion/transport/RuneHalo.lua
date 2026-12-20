@@ -556,10 +556,53 @@ local function physicalSize()
   return tonumber(w) or 1920, tonumber(h) or 1080
 end
 
--- 2 physical pixels per cell, 3 on 4K (contract section 2).
-function RuneHalo:CellPx()
+RuneHalo.MIN_CELL, RuneHalo.MAX_CELL = 2, 4
+
+local function validCell(v)
+  return v == 2 or v == 3 or v == 4
+end
+
+-- Auto size: 2 physical pixels per cell, 3 on 4K (contract section 2).
+function RuneHalo:AutoCellPx()
   local _, h = physicalSize()
   return (h >= 2160) and 3 or 2
+end
+
+-- The stored whole-pixel size (ns.db.runeCellPx: 2, 3 or 4), else Auto.
+function RuneHalo:CellPx()
+  local v = ns.db and ns.db.runeCellPx
+  if validCell(v) then return v end
+  return self:AutoCellPx()
+end
+
+-- The chosen size as 2 / 3 / 4, or nil for Auto.
+function RuneHalo:GetSize()
+  local v = ns.db and ns.db.runeCellPx
+  if validCell(v) then return v end
+  return nil
+end
+
+-- Resizes the mover anchor, the drag handle and (via the preview's own redraw) the idle
+-- halo to the current size. A burst already playing keeps the size it started with.
+function RuneHalo:ApplySize()
+  if not self.root then return end
+  local cellPx = self:CellPx()
+  if self.duiAnchor then self.duiAnchor:SetSize(self:FootprintSize(self.duiAnchor, cellPx)) end
+  if self.handle then self.handle:SetSize(self:FootprintSize(self.handle, cellPx)) end
+end
+
+-- Stores a size (2, 3 or 4; anything else means Auto) and applies it from the next cast.
+function RuneHalo:SetSize(v)
+  if not ns.db then return end
+  ns.db.runeCellPx = validCell(v) and v or nil
+  self:ApplySize()
+end
+
+-- Auto -> Small (2) -> Normal (3) -> Large (4) -> Auto. Returns the new setting.
+function RuneHalo:CycleSize()
+  local cur = self:GetSize()
+  self:SetSize(cur == nil and 2 or (cur < 4 and cur + 1 or nil))
+  return self:GetSize()
 end
 
 -- The active persona's palette (fizzi -> fizzi4, rizzik -> rizzik4).
@@ -584,6 +627,7 @@ function RuneHalo:MigrateSettings(db)
   if type(db) ~= "table" then return end
   if db.moverX ~= nil and not validNorm(db.moverX) then db.moverX = nil end
   if db.moverY ~= nil and not validNorm(db.moverY) then db.moverY = nil end
+  if db.runeCellPx ~= nil and not validCell(db.runeCellPx) then db.runeCellPx = nil end
 end
 
 -- The saved normalized centre of the halo (defaults when unset).
@@ -1363,9 +1407,15 @@ function RuneHalo:HandleUnlock(unlocked)
     end
     if anchor then anchor:SetSize(self:FootprintSize(anchor, self:CellPx())) end
   elseif anchor then
-    -- Keep the Opaque Core Gate exact: undo any wheel scaling of the mover.
-    if anchor.GetScale and abs((anchor:GetScale() or 1) - 1) > 0.01 then
+    -- Keep the Opaque Core Gate exact: a wheel scale becomes the nearest whole-pixel
+    -- size, then the mover goes back to exactly 1.0.
+    local scale = anchor.GetScale and anchor:GetScale() or 1
+    if abs(scale - 1) > 0.01 then
+      local step = floor(self:CellPx() * scale + 0.5)
+      step = max(self.MIN_CELL, min(self.MAX_CELL, step))
+      if ns.db then ns.db.runeCellPx = step end
       ns.Theme:SetMoverScale("uplink", 1)
+      self:ApplySize()
     end
     local nx, ny = self:ReadNorm(anchor)
     if nx then self:StorePos(nx, ny) end

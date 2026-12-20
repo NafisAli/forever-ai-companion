@@ -1708,6 +1708,13 @@ local function textSizeLabel(sz)
   return L.TEXT_NORMAL
 end
 
+local function uplinkSizeLabel(v)
+  if v == 2 then return L.UPLINK_SIZE_SMALL end
+  if v == 3 then return L.UPLINK_SIZE_NORMAL end
+  if v == 4 then return L.UPLINK_SIZE_LARGE end
+  return L.UPLINK_SIZE_AUTO
+end
+
 local function nextInCycle(list, cur)
   for i, v in ipairs(list) do
     if v == cur then return list[(i % #list) + 1] end
@@ -1741,6 +1748,9 @@ function Window:TinkerItems()
   end
   if ns.RuneHalo then
     items[#items + 1] = { key = "moveUplink", label = L.TINKER_MOVE_UPLINK .. ": " .. (ns.RuneHalo:IsMoveMode() and L.ON or L.OFF) }
+  end
+  if ns.RuneHalo and ns.RuneHalo.CycleSize then
+    items[#items + 1] = { key = "uplinkSize", label = L.TINKER_UPLINK_SIZE .. ": " .. uplinkSizeLabel(ns.RuneHalo:GetSize()) }
   end
   if ns.Proactive then
     items[#items + 1] = { key = "pauseNotes", label = L.TINKER_PAUSE_NOTES .. ": " .. (ns.Proactive:Paused() and L.ON or L.OFF) }
@@ -1796,6 +1806,8 @@ function Window:HandleTinker(key)
   elseif key == "moveUplink" then
     local _, why = ns.RuneHalo:ToggleMoveMode()
     if why == "dui" then print(L.UPLINK_MOVE_DUI) end
+  elseif key == "uplinkSize" then
+    if ns.RuneHalo and ns.RuneHalo.CycleSize then ns.RuneHalo:CycleSize() end
   elseif key == "pauseNotes" then
     if ns.Proactive then ns.Proactive:SetPaused(not ns.Proactive:Paused()) end
   elseif key == "options" then

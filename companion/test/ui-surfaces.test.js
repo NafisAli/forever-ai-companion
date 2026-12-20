@@ -850,6 +850,39 @@ test('Window.lua Tinker... lists "Move Uplink Runes" and toggles the Rune Halo m
   assert.equal(out, 'Move Uplink Runes: Off|1|Move Uplink Runes: On');
 });
 
+test('Window.lua Tinker... cycles "Uplink Rune Size" Auto/Small/Normal/Large through ns.RuneHalo (#64)', () => {
+  const out = runLua(`
+    MenuUtil = {
+      CreateContextMenu = function(owner, builder)
+        local root = { buttons = {} }
+        root.CreateTitle = function() end
+        root.CreateButton = function(_, lbl, fn) root.buttons[#root.buttons + 1] = { lbl = lbl, fn = fn } end
+        builder(owner, root)
+        BUILT_MENU = root
+      end
+    }
+    ns.db = { prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local function findItem()
+      ns.Window:OpenTinker(ns.Window.frame.tinkerBtn)
+      for _, b in ipairs(BUILT_MENU.buttons) do
+        if b.lbl:find("Uplink Rune Size", 1, true) then return b end
+      end
+    end
+    local labels = {}
+    local item = findItem()
+    for i = 1, 5 do
+      labels[#labels + 1] = item.lbl
+      item.fn()
+      item = findItem()
+    end
+    RESULT = table.concat(labels, "|") .. "|" .. item.lbl .. "|" .. tostring(ns.db.runeCellPx)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'Uplink Rune Size: Auto|Uplink Rune Size: Small|Uplink Rune Size: Normal|Uplink Rune Size: Large|Uplink Rune Size: Auto|Uplink Rune Size: Small|2');
+});
+
 test('Window.lua Blizzard quick-ask chips keep their question inside the chip (#45)', () => {
   // Live 1.60.1, Blizzard mode: chips were capped at 210 px but their text had no
   // right edge, so "Check my gear: what should I upgrade first?" ran into the next chip.
