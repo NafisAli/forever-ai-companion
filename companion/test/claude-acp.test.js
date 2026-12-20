@@ -16,6 +16,7 @@ import { runInLang } from '../src/i18n.js';
 import { ask, cancelActiveTurn, closeProviderSessions } from '../src/providers/index.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
+import { list as catalogList } from '../src/models/catalog.js';
 
 const FAKE_CLAUDE_ACP_V2 = `
 import fs from 'node:fs';
@@ -338,6 +339,11 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   assert.match(acpRes1.model, /Claude Sonnet 5\.5 · your subscription/);
   assert.deepEqual(acpRes1.usage, { input: 2167, cached: 1655, output: 45 });
   assert.deepEqual(acpRes1.contextUsage, { used: 2167, size: 1000000 });
+
+  // The session's reported model list reaches the Model Catalog for free (#69).
+  const liveModels = catalogList('claude-code');
+  assert.equal(liveModels.source, 'live');
+  assert.deepEqual(liveModels.models.map((m) => m.id), ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']);
 
   let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   const initCall = calls.find((c) => c.cmd === 'init');

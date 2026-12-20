@@ -1,0 +1,45 @@
+// ModelSource for the Claude subscription (claude-agent-acp). The agent reports
+// its live catalog as the `model` select in the session's configOptions.
+import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+
+// A tiny heuristic, kept here on purpose (the providers do not report a tier).
+function tierOf(...texts) {
+  const s = texts.join(' ').toLowerCase();
+  if (s.includes('haiku')) return 'fastest';
+  if (s.includes('opus')) return 'smartest';
+  if (s.includes('sonnet')) return 'balanced';
+  return undefined;
+}
+
+// Family aliases (`sonnet`, `opus`, `default`...) have no `claude-` prefix;
+// concrete versioned ids (`claude-opus-4-8`) do.
+const isAlias = (id) => !/^claude-/i.test(id);
+
+export function normalize(configOptions) {
+  const opt = findConfigOption(configOptions, 'model');
+  const entries = flattenConfigOptions(opt?.options).map((o) => {
+    const id = String(o.value).trim();
+    const label = String(o.name || id).trim();
+    const entry = { id, label };
+    if (typeof o.description === 'string' && o.description.trim()) entry.description = o.description.trim();
+    const tier = id === 'default' ? undefined : tierOf(id, label);
+    if (tier) entry.tier = tier;
+    if (id === 'default') entry.isDefault = true;
+    if (isAlias(id)) entry.alias = true;
+    return entry;
+  });
+  // Aliases and the plan default stay first-class; concrete ids follow.
+  return [...entries.filter((e) => e.alias), ...entries.filter((e) => !e.alias)];
+}
+
+export default {
+  preset: 'claude-code',
+  normalize,
+  // Today's hardcoded picker list: used until a session reports the live one.
+  seed: [
+    { id: 'sonnet', label: 'Sonnet', tier: 'balanced', alias: true },
+    { id: 'opus', label: 'Opus', tier: 'smartest', alias: true },
+    { id: 'haiku', label: 'Haiku', tier: 'fastest', alias: true },
+    { id: 'default', label: "Your plan's default", isDefault: true, alias: true },
+  ],
+};

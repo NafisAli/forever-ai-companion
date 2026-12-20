@@ -1597,13 +1597,31 @@ function t(key, vars) {
 // Data (rebuilt when the language changes)
 // ---------------------------------------------------------------------------
 let PROVIDERS, ADVANCED, ALL, CLI, STEPS;
+// Model lists the agents reported (GET /api/models), as picker rows [id, title, hint, recommended].
+// Kept as raw entries so a language change can redraw the hints.
+let LIVE_MODEL_ENTRIES = {};
+function liveModels(preset) {
+  const list = LIVE_MODEL_ENTRIES[preset];
+  if (!list?.length) return undefined;
+  const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.isDefault) || list[0];
+  return list.map((e) => [
+    e.id,
+    e.label,
+    e.tier === 'smartest' ? t('model.smartest')
+      : e.tier === 'fastest' ? t('model.fastest')
+      : e.isDefault ? t('model.planDefault.desc')
+      : (e.description || ''),
+    e === rec,
+  ]);
+}
 function buildData() {
   PROVIDERS = {
     'claude-code': {
       name: t('p.claudeCode.name'), rec: true,
       desc: t('p.claudeCode.desc'),
       tags: [['good', t('tag.inPlan')], ['', t('p.claudeCode.tag')]],
-      models: [
+      // The live catalog the agent reported (see syncModels), else the built-in list.
+      models: liveModels('claude-code') || [
         ['sonnet', 'Sonnet', t('p.claudeCode.sonnet'), true],
         ['opus', 'Opus', t('model.smartest')],
         ['haiku', 'Haiku', t('model.fastest')],
@@ -1695,6 +1713,21 @@ function buildData() {
   STEPS = ['welcome', 'game', 'addon', 'ai', 'voice', 'done'].map((id) => ({
     id, title: t(`step.${id}.title`), sub: t(`step.${id}.sub`), ...(id === 'voice' ? { optional: true } : {}),
   }));
+}
+
+// Loads the live model catalog for a preset; redraws only when it changed.
+async function syncModels(preset) {
+  try {
+    const res = await fetch(`/api/models?preset=${encodeURIComponent(preset)}`);
+    if (!res.ok) return;
+    const cat = await res.json();
+    const next = cat.source === 'live' && Array.isArray(cat.models) && cat.models.length ? cat.models : null;
+    if (JSON.stringify(next) === JSON.stringify(LIVE_MODEL_ENTRIES[preset] || null)) return;
+    if (next) LIVE_MODEL_ENTRIES[preset] = next; else delete LIVE_MODEL_ENTRIES[preset];
+    buildData();
+    lastWizardKey = '';
+    if (status) render();
+  } catch { /* offline: the built-in list stays */ }
 }
 
 // Switches the language: rebuilds the data and the fixed texts of the page.
@@ -2855,6 +2888,7 @@ async function refresh(force = false) {
     $('chip-text').textContent = t('chip.down');
     return;
   }
+  syncModels('claude-code');
   // The app says which language to use (when it knows); a change redraws everything.
   if (status.platform && (status.platform === 'darwin') !== isMacUI) {
     isMacUI = status.platform === 'darwin';

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
+import catalog from '../models/catalog.js';
 import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
 import { recordToolDenial } from './denials.js';
@@ -1193,6 +1194,7 @@ export function createAcpEngine({
                 );
                 const resumedId = resumed?.sessionId || persisted.sessionId;
                 const configOptions = Array.isArray(resumed?.configOptions) ? resumed.configOptions : null;
+                catalog.observe(provider, configOptions);
                 const initialModel = findConfigOption(configOptions, 'model')?.currentValue
                   || resumed?.models?.currentModelId
                   || null;
@@ -1247,6 +1249,7 @@ export function createAcpEngine({
             const sessionId = created?.sessionId || null;
             if (!sessionId) throw new Error('ACP session/new returned no sessionId');
             const configOptions = Array.isArray(created.configOptions) ? created.configOptions : null;
+            catalog.observe(provider, configOptions);
             const initialModel = findConfigOption(configOptions, 'model')?.currentValue
               || created.models?.currentModelId
               || null;

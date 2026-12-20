@@ -7,6 +7,7 @@ import http from 'node:http';
 import { appIconPng, uiHtml } from '../assets.js';
 import { APP_ID, LEGACY_NAME } from '../config.js';
 import { BASE_PORT as IDENTITY_BASE_PORT, DEV_APP_ID, EDITION, LEGACY_MIGRATION_ENABLED } from '../identity.js';
+import defaultCatalog from '../models/catalog.js';
 import { isPackaged } from './system.js';
 
 export const BASE_PORT = IDENTITY_BASE_PORT;
@@ -18,7 +19,7 @@ const HEADER = 'x-forever-ai-companion';
 const LEGACY_HEADER = `x-${LEGACY_NAME.toLowerCase()}`;
 
 export function createServer(controller, {
-  appId = pingAppId(), onQuit = () => {}, onWindowClosed = () => {}, onShowWindow = () => {}, closeDelayMs = 1000, log = () => {},
+  appId = pingAppId(), onQuit = () => {}, onWindowClosed = () => {}, onShowWindow = () => {}, closeDelayMs = 1000, log = () => {}, catalog = defaultCatalog,
 } = {}) {
   // Open windows: each one has an id and asks for the status every 2 s.
   // When one closes, the app is "closed" unless another window was active in
@@ -102,6 +103,9 @@ export function createServer(controller, {
       if (req.method === 'GET' && url.pathname === '/api/status') {
         pages.set(url.searchParams.get('page') || 'unknown', Date.now());
         return send(200, await controller.status());
+      }
+      if (req.method === 'GET' && url.pathname === '/api/models') {
+        return send(200, catalog.list(url.searchParams.get('preset') || ''));
       }
       if (req.method === 'GET' && url.pathname === '/api/memory') {
         return send(200, await controller.listMemory({
