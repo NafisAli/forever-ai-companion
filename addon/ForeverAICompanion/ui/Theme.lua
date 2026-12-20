@@ -713,7 +713,7 @@ function Theme:CreateComposer(parent, hint, name)
     local textH = line
     local text = e:GetText()
     if type(text) ~= "string" then text = "" end
-    if self.grow and text ~= "" then
+    if text ~= "" then -- the real height, grow or not: the one-line HUD box scrolls over it
       measure:SetText(text .. "X") -- the "X" keeps a trailing newline's line
       textH = math.max(line, measure:GetStringHeight() or line)
     end

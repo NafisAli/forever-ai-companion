@@ -897,7 +897,11 @@ function Window:Build()
   composer:SetScript("OnEnterPressed", function(edit) Window:OnComposerEnter(edit) end)
   composer:SetScript("OnEscapePressed", function(edit) edit:ClearFocus() end)
   -- Every change, typed or inserted (shift-clicked links), is the open chat's draft.
-  composer:HookScript("OnTextChanged", function() Window:KeepDraft() end)
+  composer:HookScript("OnTextChanged", function(edit)
+    -- The text before and after the latest change, to tell the newline Enter inserted from one already there.
+    Window.composerBefore, Window.composerNow = Window.composerNow, edit:GetText()
+    Window:KeepDraft()
+  end)
 
   -- Shift-click item link insertion into composer
   local function insertLink(link)
@@ -2835,6 +2839,7 @@ function Window:SyncDraft()
   self.draftChatId = ns.db.currentChat
   local chat = ns.Chats:Get(self.draftChatId)
   self.input:SetText(chat and chat.draft or "")
+  if self.input.scroll then self.input.scroll:SetVerticalScroll(0) end -- no stale offset from the last chat's long draft
 end
 
 function Window:Refresh()
@@ -2858,11 +2863,22 @@ function Window:OnComposerEnter(edit)
   local text = edit:GetText() or ""
   local pos = edit.GetCursorPosition and edit:GetCursorPosition() or #text
   if type(pos) ~= "number" or pos < 1 or pos > #text then pos = #text end
-  if text:sub(pos, pos) == "\n" then
-    edit:SetText(text:sub(1, pos - 1) .. text:sub(pos + 1))
+  local without = text:sub(1, pos - 1) .. text:sub(pos + 1)
+  if text:sub(pos, pos) == "\n" and text == self.composerNow and without == (self.composerBefore or "") then
+    edit:SetText(without)
     if edit.SetCursorPosition then edit:SetCursorPosition(pos - 1) end
   end
+  local hadText = without:find("%S") or text:find("%S")
   self:Submit()
+  -- A client that inserts the newline after OnEnterPressed drops a lone "\n" into the cleared box.
+  local function dropStray()
+    local t = edit:GetText()
+    if type(t) == "string" and t ~= "" and not t:find("%S") then edit:SetText("") end
+  end
+  if hadText then
+    dropStray()
+    if C_Timer and C_Timer.After then C_Timer.After(0, dropStray) end
+  end
 end
 
 function Window:Submit()

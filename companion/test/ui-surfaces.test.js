@@ -1174,7 +1174,9 @@ const composerSetup = (extra = '') => `
     for line in ((self.textValue or "") .. "\\n"):gmatch("(.-)\\n") do n = n + math.max(1, math.ceil(#line / 40)) end
     return 14 * n
   end)
-  rawset(box, "GetCursorPosition", function(self) return #self:GetText() end)
+  rawset(box, "GetCursorPosition", function(self) return CURSOR or #self:GetText() end)
+  -- The client typing Enter in a multi-line box: it inserts the newline, then fires OnEnterPressed.
+  function TYPENL(t) TYPE(t); TYPE(t .. "\\n") end
   rawset(box, "Insert", function(self, t) INSERTED[#INSERTED + 1] = t end)
   function LINES(n) local t = {}; for i = 1, n do t[i] = "line " .. i end; return table.concat(t, "\\n") end
   local a = NEWCHAT("A"); ns.Chats:Select("A"); ns.Window:Refresh()
@@ -1231,7 +1233,8 @@ test('Composer: the footer rows and the conversation sit on the composer top and
     TYPE(LINES(4))
     r[#r + 1] = "grown=" .. holder.h
     w:Collapse()
-    r[#r + 1] = "hud=" .. holder.h .. ":" .. tostring(holder.grow)
+    -- One line high, but the EditBox keeps the real wrapped height so the holder can scroll to every line.
+    r[#r + 1] = "hud=" .. holder.h .. ":" .. tostring(holder.grow) .. ":" .. tostring(box.h >= 4 * 14) .. ":" .. tostring(box.h)
     r[#r + 1] = "hudHit=" .. tostring(w.frame.hudHit ~= nil and #w.frame.hudHit.points)
     r[#r + 1] = "draft=" .. tostring(BOX() == LINES(4))
     w:Expand(true)
@@ -1239,19 +1242,19 @@ test('Composer: the footer rows and the conversation sit on the composer top and
     r[#r + 1] = tostring(relOf(w.chipsRow, "BOTTOMLEFT") == holder)
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'true|true|true|true|true|grown=64|hud=24:false|hudHit=2|draft=true|expanded=64:true:true|true');
+  assert.equal(out, 'true|true|true|true|true|grown=64|hud=24:false:true:56|hudHit=2|draft=true|expanded=64:true:true|true');
 });
 
 test('Composer: Enter sends without the newline the client inserted, Shift+Enter keeps it and does not send (#63)', () => {
   const out = runLua(composerSetup() + `
     local r = {}
     local function last() return a.messages[#a.messages] end
-    TYPE("which trainer?\\n")                       -- the client inserted the newline, then fired OnEnterPressed
+    TYPENL("which trainer?")                      -- the client inserted the newline, then fired OnEnterPressed
     box.scripts.OnEnterPressed(box)
     r[#r + 1] = "sent=" .. tostring(#a.messages) .. ":[" .. tostring(last().question) .. "][" .. BOX() .. "]"
     ns.Core.working = false; a.messages[#a.messages].status = "done"
     SHIFT = true
-    TYPE("first\\n")
+    TYPENL("first")
     box.scripts.OnEnterPressed(box)
     r[#r + 1] = "shift=" .. tostring(#a.messages) .. "[" .. BOX():gsub("\\n", "~") .. "]"
     SHIFT = false
@@ -1268,6 +1271,52 @@ test('Composer: Enter sends without the newline the client inserted, Shift+Enter
   assert.equal(out, 'sent=2:[which trainer?][]|shift=2[first~]|multi=3:first~second[]|blank=true');
 });
 
+test('Composer: Enter strips only the newline it just inserted, wherever the cursor is, and leaves no stray newline behind (#63)', () => {
+  const out = runLua(composerSetup(`
+    TIMERS = {}
+    C_Timer.After = function(_, fn) TIMERS[#TIMERS + 1] = fn end
+  `) + `
+    local r = {}
+    local function last() return a.messages[#a.messages] end
+    local function done() ns.Core.working = false; a.messages[#a.messages].status = "done" end
+    -- The client inserted the newline mid-text (cursor just after it): it goes, the rest stays.
+    TYPE("ab"); TYPE("a\\nb"); CURSOR = 2
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "mid=" .. tostring(last().question)
+    done()
+    -- No newline inserted by the client; a real one sits before the cursor: it is part of the question.
+    TYPE("a\\n"); TYPE("a\\nb"); CURSOR = 2
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "real=" .. tostring(last().question):gsub("\\n", "~")
+    done()
+    CURSOR = nil
+    -- The client inserts the newline only after OnEnterPressed: a lone newline lands in the cleared box.
+    TYPE("hello")
+    local from = #TIMERS + 1
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "sent=" .. tostring(last().question) .. "[" .. BOX() .. "]"
+    TYPE("\\n")
+    for i = from, #TIMERS do TIMERS[i]() end -- the next-frame cleanup(s) the Enter scheduled
+    r[#r + 1] = "late=[" .. BOX() .. "]" .. tostring(a.draft) .. ":" .. tostring(box.placeholder.shown)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'mid=ab|real=a~b|sent=hello[]|late=[]nil:true');
+});
+
+test('Composer: the placeholder shows only while the box is empty and unfocused (#63)', () => {
+  const out = runLua(composerSetup() + `
+    local p = box.placeholder
+    local r = { "start=" .. tostring(p.shown) }
+    TYPE("x"); r[#r + 1] = "typed=" .. tostring(p.shown)
+    TYPE("");  r[#r + 1] = "cleared=" .. tostring(p.shown)
+    box:SetFocus(); box.scripts.OnEditFocusGained(box); r[#r + 1] = "focused=" .. tostring(p.shown)
+    TYPE("y"); TYPE("");  r[#r + 1] = "focusedEmpty=" .. tostring(p.shown)
+    box:ClearFocus(); box.scripts.OnEditFocusLost(box); r[#r + 1] = "blurred=" .. tostring(p.shown)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'start=true|typed=false|cleared=true|focused=false|focusedEmpty=false|blurred=true');
+});
+
 test('Composer: a refused question keeps its text, and shift-click links still insert at the cursor while focused (#63)', () => {
   const out = runLua(composerSetup(`
     HOOKS = {}
@@ -1275,7 +1324,7 @@ test('Composer: a refused question keeps its text, and shift-click links still i
     ChatEdit_InsertLink = function() end
   `) + `
     local r = {}
-    TYPE(LINES(3) .. "\\n")
+    TYPENL(LINES(3))
     ns.Core.working = true
     box.scripts.OnEnterPressed(box)
     r[#r + 1] = "kept=" .. tostring(BOX() == LINES(3)) .. ":" .. tostring(a.draft == LINES(3)) .. ":" .. holder.h
