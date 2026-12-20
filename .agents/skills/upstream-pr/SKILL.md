@@ -48,7 +48,7 @@ Check tracked state (`git status --porcelain --untracked-files=no`).
 Apply the feature onto `pr/<slug>` using cherry-picks (when clean) or fresh adapted commits (when `next` history is intertwined with fork-only changes):
 - Use upstream's identity (`ForeverAICompanion`, `FAIC`, port `47365`, `ForeverAICompanion_DB`, upstream icon/theme).
 - Add complete `en`/`es`/`de` translations with identical placeholders/specifiers for every new user-facing string.
-- Leave `VERSION` (`controller.js`), `## Version:` (`.toc`), `README.md`, and `.gitignore` unchanged unless explicitly part of this upstream PR.
+- Leave `VERSION` (`controller.js`), `## Version:` (`.toc`) with its Lua twin `ns.ADDON_VERSION` (`transport/Live.lua`), `README.md`, and `.gitignore` unchanged unless explicitly part of this upstream PR.
 - Keep commit history clean and readable.
 
 **Done when:** Feature is cleanly implemented and committed on `pr/<slug>` against `upstream/main`.

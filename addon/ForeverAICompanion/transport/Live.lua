@@ -29,11 +29,8 @@ ns.ADDON_VERSION = "2.0.0"
 
 local function parseVersion(v)
   if type(v) ~= "string" then return nil end
-  local major, minor, patch = v:match("^(%d+)%.(%d+)%.(%d+)$")
-  if not major then
-    major, minor, patch = v:match("^(%d+)%.(%d+)%.(%d+)%-")
-  end
-  if not major then return nil end
+  local major, minor, patch, rest = v:match("^(%d+)%.(%d+)%.(%d+)(.*)$")
+  if not major or (rest ~= "" and rest:sub(1, 1) ~= "-") then return nil end
   return { tonumber(major), tonumber(minor), tonumber(patch) }
 end
 
@@ -260,8 +257,8 @@ function Live:NoteCompanionVersion(version)
   self.versionNoticesShown = self.versionNoticesShown or {}
   local pair = version .. "|" .. tostring(ns.ADDON_VERSION)
   if self.versionNoticesShown[pair] then return end
-  self.versionNoticesShown[pair] = true
   if not (ns.Personas and ns.Core and ns.Core.Chat) then return end
+  self.versionNoticesShown[pair] = true
   local p = ns.Personas:Current()
   local headline, recovery = ns.Personas:VersionCopy(cmp > 0)
   ns.Core:Chat(p.nameColor .. p.name .. "|r: " .. headline .. " " .. recovery)

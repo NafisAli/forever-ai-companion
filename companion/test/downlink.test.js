@@ -1162,8 +1162,8 @@ test('/ai status shows the addon version and the companion version, marking a mi
     RESULT = ns.ADDON_VERSION .. "\\n" .. NEWER .. "\\n" .. same .. "\\n" .. differ
   `, {}, LIVE_FILES, LIVE_PRELUDE);
   const [addon, newer, same, differ] = out.split('\n');
-  assert.match(same, new RegExp(`^version ${addon.replace(/\./g, '\\.')} · companion ${addon.replace(/\./g, '\\.')}-next · `));
+  assert.ok(same.startsWith(`version ${addon} · companion ${addon}-next · `), same);
   assert.doesNotMatch(same, /mismatch/);
-  assert.match(differ, new RegExp(`^version ${addon.replace(/\./g, '\\.')} · companion ${newer.replace(/\./g, '\\.')} \\(mismatch\\) · `));
+  assert.ok(differ.startsWith(`version ${addon} · companion ${newer} (mismatch) · `), differ);
   assert.doesNotMatch(differ, /0\.0\.1/);
 });

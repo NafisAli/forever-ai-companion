@@ -4,7 +4,7 @@ Personal fork (`origin`: `NafisAli/forever-ai-companion`) of `lucasmenares/forev
 
 ## Fork Rules
 
-- **Fork-first `next`:** `next` is the autonomous daily-driver fork (`Forever AI Companion Next` — see [`docs/adr/0006-fork-edition-isolation.md`](docs/adr/0006-fork-edition-isolation.md)). Commit directly or merge feature branches as appropriate; `README.md`, `.gitignore`, `VERSION`, and `## Version:` are owned freely on `next`.
+- **Fork-first `next`:** `next` is the autonomous daily-driver fork (`Forever AI Companion Next` — see [`docs/adr/0006-fork-edition-isolation.md`](docs/adr/0006-fork-edition-isolation.md)). Commit directly or merge feature branches as appropriate; `README.md`, `.gitignore`, `VERSION`, and `## Version:` (with its Lua twin `ns.ADDON_VERSION`) are owned freely on `next`.
 - **Upstream sync & PRs:** Keep `main` a fast-forward mirror of `upstream/main` and merge `main` into `next` periodically. When contributing a feature upstream, use the `upstream-pr` skill to port/extract it cleanly onto fresh `upstream/main`. Read [`docs/FORK-WORKFLOW.md`](docs/FORK-WORKFLOW.md) for details and fresh-clone setup.
 - **Scratch & staging:** Put notes, prototypes, and experiments in `.scratch/` (git-excluded). Stage files explicitly by path; dev mode writes untracked C# helpers into `companion/`.
 
