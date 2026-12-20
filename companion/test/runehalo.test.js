@@ -167,7 +167,10 @@ const ROUND_TRIP_ENVS = [
   { cellPx: 3, mock: { physW: 3840, physH: 2160 } },
   // Cell 4 has no golden render of its own: the cell-3 Beats are drawn at runeCellPx = 4
   // (the goldens are synthetic fengari renders too), at 1080p and at 4K.
+  // The C++ capture crop scaling (kCrop * cell) is NOT exercised here; only the live check proves it.
   { cellPx: 4, goldenCell: 3, db: '{ runeCellPx = 4 }', mock: { physW: 1920, physH: 1080 } },
+  // All cell-2 goldens (incl. the 8-Beat turn1 and rizzik4) re-rendered at cell 4: more phases and seeds for the ruler flip gaps.
+  { cellPx: 4, goldenCell: 2, db: '{ runeCellPx = 4 }', mock: { physW: 1920, physH: 1080 } },
   { cellPx: 4, goldenCell: 3, db: '{ runeCellPx = 4 }', mock: { physW: 3840, physH: 2160 } },
   { cellPx: 2, goldenCell: 3, db: '{ runeCellPx = 2 }', mock: { physW: 3840, physH: 2160 } },
   { cellPx: 3, goldenCell: 2, db: '{ runeCellPx = 3 }', mock: { physW: 1920, physH: 1080 } },
@@ -244,21 +247,33 @@ test('MigrateSettings drops an invalid runeCellPx and keeps 2, 3 and 4', () => {
   for (const bad of ['1', '5', '0', '-3', '3.5', '"4"', '{}', 'false', '1/0']) assert.equal(run(bad), 'nil', bad);
 });
 
-test('the halo origin stays inside the viewport, padPx clear, at cell 4 near every edge', () => {
-  const s = session();
-  const b = runeBounds(beatLayout(0));
+test('the halo origin stays inside the viewport, padPx clear, at cell 4 near every edge (1080p and 4K, several phases)', () => {
   const pad = 3 * 4 + 12;
   const corners = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]];
-  for (const [nx, ny] of corners) {
-    s.run(`ns.db = { moverX = ${nx}, moverY = ${ny}, runeCellPx = 4 }`);
-    const [kx, ky] = s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), ns.RuneHalo:CellPx()); RESULT = kx .. "," .. ky').split(',').map(Number);
-    assert.ok(kx + b.x0 * 4 >= pad && kx + b.x1 * 4 <= 1920 - pad, `x at (${nx},${ny}): ${kx}`);
-    assert.ok(ky + b.y0 * 4 >= pad && ky + b.y1 * 4 <= 1080 - pad, `y at (${nx},${ny}): ${ky}`);
+  for (const [W, H] of [[1920, 1080], [3840, 2160]]) {
+    const s = session({ mock: { physW: W, physH: H } });
+    for (const j of [0, 1, 5, 13, 21]) {
+      const b = runeBounds(beatLayout(j));
+      for (const [nx, ny] of corners) {
+        s.run(`ns.db = { moverX = ${nx}, moverY = ${ny}, runeCellPx = 4 }`);
+        const [kx, ky] = s.run(`local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(${j}), ns.RuneHalo:CellPx()); RESULT = kx .. "," .. ky`).split(',').map(Number);
+        assert.ok(kx + b.x0 * 4 >= pad && kx + b.x1 * 4 <= W - pad, `${W}p Beat ${j} x at (${nx},${ny}): ${kx}`);
+        assert.ok(ky + b.y0 * 4 >= pad && ky + b.y1 * 4 <= H - pad, `${W}p Beat ${j} y at (${nx},${ny}): ${ky}`);
+      }
+      s.run('ns.db = { moverX = 0.0, moverY = 1.0, runeCellPx = 4 }');
+      const [kx, ky] = s.run(`local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(${j}), 4); RESULT = kx .. "," .. ky`).split(',').map(Number);
+      assert.equal(kx, pad - b.x0 * 4, `${W}p Beat ${j} clamps to the left pad`);
+      assert.equal(ky, H - pad - b.y1 * 4, `${W}p Beat ${j} clamps to the bottom pad`);
+    }
   }
-  s.run('ns.db = { moverX = 0.0, moverY = 1.0, runeCellPx = 4 }');
-  const [kx, ky] = s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), 4); RESULT = kx .. "," .. ky').split(',').map(Number);
-  assert.equal(kx, pad - b.x0 * 4);
-  assert.equal(ky, 1080 - pad - b.y1 * 4);
+});
+
+test('a burst in flight keeps its own cell size when the size changes mid-play', () => {
+  const s = session();
+  s.run('ns.db = { runeCellPx = 3 }');
+  assert.equal(s.run('RESULT = tostring(ns.RuneHalo:Play({ ns.RuneHalo:BuildBeat("a", 0) }, {}))'), 'true');
+  s.run('ns.RuneHalo:SetSize(4)');
+  assert.equal(s.run('RESULT = ns.RuneHalo.playing.cellPx .. "," .. ns.RuneHalo:CellPx()'), '3,4');
 });
 
 // ------------------------------------- 3. layering, pixels and frame invariants
@@ -742,12 +757,13 @@ test('DaylightUI lock maps the wheel scale to the nearest whole-pixel size, then
     [1080, 'nil', 1.4, '3'], // auto 2 * 1.4 = 2.8 -> 3
     [1080, 'nil', 2.0, '4'],
     [1080, 'nil', 3.0, '4'], // 6 clamps to 4
-    [1080, 'nil', 0.5, '2'], // 1 clamps to 2
-    [1080, 'nil', 0.1, '2'],
+    [1080, 'nil', 0.5, 'auto'], // 1 clamps to 2 = Auto's own 2: Auto stays Auto
+    [1080, 'nil', 0.1, 'auto'],
+    [1080, 'nil', 1.2, 'auto'], // 2.4 -> 2
     [1080, '4', 0.75, '3'],
     [1080, '4', 0.6, '2'], // 2.4 -> 2
     [2160, 'nil', 1.5, '4'], // 4.5 -> 5 clamps to 4
-    [2160, 'nil', 0.7, '2'], // 2.1 -> 2
+    [2160, 'nil', 0.7, '2'], // 2.1 -> 2, differs from Auto's 3
     [1080, '3', 1.009, 'keep'],
     [1080, 'nil', 1, 'keep'],
   ];
@@ -756,15 +772,54 @@ test('DaylightUI lock maps the wheel scale to the nearest whole-pixel size, then
     s.run(`ns.db = { runeCellPx = ${stored} }; ns.RuneHalo:InitDaylightMover(); DUI.unlockCb(true)`);
     s.run(`ns.RuneHalo.duiAnchor._scale = ${scale}; DUI.unlockCb(false)`);
     const got = s.run('RESULT = tostring(ns.db.runeCellPx) .. "|" .. #DUI.scaleCalls');
-    const expect = want === 'keep' ? stored : want;
+    const expect = want === 'keep' || want === 'auto' ? stored : want;
     assert.equal(got.split('|')[0], expect, `${physH}p size ${stored} scale ${scale}`);
     assert.equal(got.split('|')[1], want === 'keep' ? '0' : '1', `${physH}p scale ${scale}: SetMoverScale calls`);
     if (want !== 'keep') assert.equal(s.run('RESULT = DUI.scaleCalls[1].s'), '1');
+    if (want !== 'keep') assert.equal(s.run('RESULT = ns.RuneHalo.duiAnchor:GetScale()'), '1');
   }
   // The new size is what Play() uses next.
   const s = session({ dui: true });
   s.run('ns.db = {}; ns.RuneHalo:InitDaylightMover(); DUI.unlockCb(true); ns.RuneHalo.duiAnchor._scale = 2; DUI.unlockCb(false)');
   assert.equal(s.run('RESULT = ns.RuneHalo:CellPx()'), '4');
+});
+
+test('DaylightUI lock: the anchor is sized for the new cell at scale 1 and the halo stays put', () => {
+  const s = session({ dui: true });
+  s.run('ns.db = {}; ns.RuneHalo:InitDaylightMover()');
+  const wAt = (n) => Number(s.run(`RESULT = ns.RuneHalo:FootprintSize(ns.RuneHalo.duiAnchor, ${n}, true)`));
+  s.run('DUI.unlockCb(true)');
+  s.run(`
+    local a = ns.RuneHalo.duiAnchor
+    local eff = a:GetEffectiveScale()
+    a._cx, a._cy = (0.30 * PHYS_W) / eff, (PHYS_H - 0.60 * PHYS_H) / eff
+    a._scale = 2 -- wheel scale of 2 on Auto (cell 2) -> Large`);
+  s.run('DUI.unlockCb(false)');
+  assert.equal(s.run('RESULT = ns.RuneHalo.duiAnchor:GetScale() .. "," .. ns.db.runeCellPx'), '1,4');
+  assert.ok(Math.abs(Number(s.run('RESULT = ns.RuneHalo.duiAnchor:GetWidth()')) - wAt(4)) < 1e-6, 'anchor width is the cell-4 footprint at scale 1');
+  const stored = s.run('RESULT = ns.db.moverX .. "," .. ns.db.moverY').split(',').map(Number);
+  assert.ok(Math.abs(stored[0] - 0.3) < 0.002 && Math.abs(stored[1] - 0.6) < 0.002, `halo centre unchanged (${stored})`);
+});
+
+test('DaylightUI lock: a wheel scale that maps to the Auto size leaves Auto unpinned', () => {
+  const s = session({ dui: true });
+  s.run('ns.db = {}; ns.RuneHalo:InitDaylightMover(); DUI.unlockCb(true); ns.RuneHalo.duiAnchor._scale = 1.2; DUI.unlockCb(false)');
+  assert.equal(s.run('RESULT = tostring(ns.db.runeCellPx) .. "|" .. #DUI.scaleCalls'), 'nil|1', 'scale reset, Auto not pinned');
+  // An explicit size is kept (and re-stored) even when the wheel maps to the same step.
+  s.run('ns.db.runeCellPx = 3; DUI.unlockCb(true); ns.RuneHalo.duiAnchor._scale = 1.1; DUI.unlockCb(false)');
+  assert.equal(s.run('RESULT = tostring(ns.db.runeCellPx)'), '3');
+});
+
+test('DaylightUI: a wheel scale that persisted across /reload is mapped once, at the first lock', () => {
+  const s = session({ dui: true });
+  s.run('DUI.initScale = 1.5; ns.db = {}; ns.RuneHalo:InitDaylightMover()');
+  assert.equal(s.run('RESULT = ns.RuneHalo.duiAnchor:GetScale()'), '1.5');
+  s.run('DUI.unlockCb(true)');
+  assert.equal(s.run('RESULT = tostring(ns.db.runeCellPx) .. "|" .. #DUI.scaleCalls'), 'nil|0', 'nothing changes while unlocked');
+  s.run('DUI.unlockCb(false)');
+  assert.equal(s.run('RESULT = tostring(ns.db.runeCellPx) .. "|" .. #DUI.scaleCalls .. "|" .. ns.RuneHalo.duiAnchor:GetScale()'), '3|1|1');
+  s.run('DUI.unlockCb(true); DUI.unlockCb(false)');
+  assert.equal(s.run('RESULT = tostring(ns.db.runeCellPx) .. "|" .. #DUI.scaleCalls'), '3|1', 'the second lock changes nothing');
 });
 
 // ---------------------------------------- 7. Core wiring (slash, init, login)

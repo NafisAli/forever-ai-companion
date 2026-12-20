@@ -316,6 +316,7 @@ export const DAYLIGHT_MOCK = `
           RegisterPlugin = function() DUI.pluginCalls = DUI.pluginCalls + 1 end,
           RegisterMover = function(frame, key, label, def)
             DUI.reg = { frame = frame, key = key, label = label, def = def }
+            if DUI.initScale then frame._scale = DUI.initScale end -- a scale DaylightUI saved before /reload
             return true
           end,
           SetMoverScale = function(key, s) DUI.scaleCalls[#DUI.scaleCalls + 1] = { key = key, s = s }; if DUI.reg then DUI.reg.frame._scale = s end end,

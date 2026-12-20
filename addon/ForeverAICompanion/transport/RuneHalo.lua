@@ -559,7 +559,7 @@ end
 RuneHalo.MIN_CELL, RuneHalo.MAX_CELL = 2, 4
 
 local function validCell(v)
-  return v == 2 or v == 3 or v == 4
+  return type(v) == "number" and v == floor(v) and v >= RuneHalo.MIN_CELL and v <= RuneHalo.MAX_CELL
 end
 
 -- Auto size: 2 physical pixels per cell, 3 on 4K (contract section 2).
@@ -570,9 +570,7 @@ end
 
 -- The stored whole-pixel size (ns.db.runeCellPx: 2, 3 or 4), else Auto.
 function RuneHalo:CellPx()
-  local v = ns.db and ns.db.runeCellPx
-  if validCell(v) then return v end
-  return self:AutoCellPx()
+  return self:GetSize() or self:AutoCellPx()
 end
 
 -- The chosen size as 2 / 3 / 4, or nil for Auto.
@@ -582,13 +580,15 @@ function RuneHalo:GetSize()
   return nil
 end
 
--- Resizes the mover anchor, the drag handle and (via the preview's own redraw) the idle
--- halo to the current size. A burst already playing keeps the size it started with.
+-- Resizes the mover anchor and the drag handle to the current size, measured at scale 1
+-- so it does not depend on when DaylightUI applies a mover scale. The Move Mode preview
+-- redraws itself at ~30 Hz and picks the size up there; an idle halo is not drawn at all.
+-- A burst already playing keeps the size it started with (`playing.cellPx`).
 function RuneHalo:ApplySize()
   if not self.root then return end
   local cellPx = self:CellPx()
-  if self.duiAnchor then self.duiAnchor:SetSize(self:FootprintSize(self.duiAnchor, cellPx)) end
-  if self.handle then self.handle:SetSize(self:FootprintSize(self.handle, cellPx)) end
+  if self.duiAnchor then self.duiAnchor:SetSize(self:FootprintSize(self.duiAnchor, cellPx, true)) end
+  if self.handle then self.handle:SetSize(self:FootprintSize(self.handle, cellPx, true)) end
 end
 
 -- Stores a size (2, 3 or 4; anything else means Auto) and applies it from the next cast.
@@ -1236,12 +1236,19 @@ function RuneHalo:CurrentNorm()
 end
 
 -- Frame size covering the halo footprint, in UI units of `frame`'s own scale.
-function RuneHalo:FootprintSize(frame, cellPx)
+-- With `atUnitScale` the frame's own scale (a DaylightUI wheel scale) is ignored, so the
+-- result is the size the frame needs once that scale is back at 1.
+function RuneHalo:FootprintSize(frame, cellPx, atUnitScale)
   local _, _, pxToUi = self:Attach()
   local x0, y0, x1, y1 = boundsOf(beatLayout(0))
   local wPx = max(120, (x1 - x0 + 4) * cellPx)
   local hPx = max(120, (y1 - y0 + 4) * cellPx)
-  local scale = (frame:GetEffectiveScale() or 1) / (self.root:GetEffectiveScale() or 1)
+  local frameScale = frame:GetEffectiveScale() or 1
+  if atUnitScale and frame.GetScale then
+    local own = frame:GetScale() or 1
+    if own > 0 then frameScale = frameScale / own end
+  end
+  local scale = frameScale / (self.root:GetEffectiveScale() or 1)
   if scale <= 0 then scale = 1 end
   return (wPx * pxToUi) / scale, (hPx * pxToUi) / scale
 end
@@ -1411,9 +1418,11 @@ function RuneHalo:HandleUnlock(unlocked)
     -- size, then the mover goes back to exactly 1.0.
     local scale = anchor.GetScale and anchor:GetScale() or 1
     if abs(scale - 1) > 0.01 then
-      local step = floor(self:CellPx() * scale + 0.5)
+      local cur = self:CellPx()
+      local step = floor(cur * scale + 0.5)
       step = max(self.MIN_CELL, min(self.MAX_CELL, step))
-      if ns.db then ns.db.runeCellPx = step end
+      -- Auto stays Auto unless the wheel really moved the size.
+      if ns.db and (step ~= cur or self:GetSize() ~= nil) then ns.db.runeCellPx = step end
       ns.Theme:SetMoverScale("uplink", 1)
       self:ApplySize()
     end

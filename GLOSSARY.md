@@ -20,6 +20,9 @@ _Avoid_: Pixel Strip, on-screen line, QR strip, screen reader grid
 The **Visual Uplink** display made of two counter-rotating rings of Titan-forged runes surrounding a centered **Capstone** on an independent movable frame.
 _Avoid_: Rune constellation, pixel grid, arcane circle, rune ring
 
+**Rune Halo size**:
+The whole-pixel size of one **Rune Halo** cell (`cellPx` 2, 3 or 4, shown as Small, Normal or Large), stored as `runeCellPx`. Unset means Auto, which is 2, or 3 on a 2160-pixel-high screen. Set it from **Tinker… → Uplink Rune Size**, or by wheel-scaling the DaylightUI mover and locking it.
+
 **Capstone**:
 The central keystone glyph at the heart of a **Rune Halo** carrying its locator ruler, colour calibration swatches, and layout header.
 _Avoid_: Sync bar, keystone header, marker slab, clasp
