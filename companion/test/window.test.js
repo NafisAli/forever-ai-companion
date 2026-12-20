@@ -2,9 +2,13 @@
 // window is not a close. Also verifies fork edition ping identity & port isolation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { BASE_PORT, createServer, findRunning, pingAppId } from '../src/app/server.js';
 import { APP_ID, LEGACY_NAME } from '../src/config.js';
 import { DEV_APP_ID, EDITION, UPSTREAM_UPDATER_ENABLED } from '../src/identity.js';
+import { startTray } from '../src/tray.js';
 
 test('closing the window is detected quickly; a reload or another window is not', async (t) => {
   let closed = 0;
@@ -77,4 +81,54 @@ test('the window icon is served', async (t) => {
   const r = await fetch(`http://127.0.0.1:${server.address().port}/icon.png`);
   assert.equal(r.headers.get('content-type'), 'image/png');
   assert.equal(Buffer.from(await r.arrayBuffer()).subarray(1, 4).toString(), 'PNG');
+});
+
+test('FAIC_NO_NOTIFICATIONS suppresses tray notify and balloon while keeping the tray running', async (t) => {
+  const prev = process.env.FAIC_NO_NOTIFICATIONS;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-tray-test-'));
+  t.after(() => {
+    if (prev === undefined) delete process.env.FAIC_NO_NOTIFICATIONS;
+    else process.env.FAIC_NO_NOTIFICATIONS = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function runTrayScenario(envVal) {
+    if (envVal === undefined) delete process.env.FAIC_NO_NOTIFICATIONS;
+    else process.env.FAIC_NO_NOTIFICATIONS = envVal;
+    const outFile = path.join(dir, `lines-${envVal ?? 'unset'}.txt`);
+    const stub = path.join(dir, `stub-${envVal ?? 'unset'}.mjs`);
+    fs.writeFileSync(stub, `
+      import fs from 'node:fs';
+      let buf = '';
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (c) => { buf += c; });
+      process.stdin.on('end', () => {
+        fs.writeFileSync(${JSON.stringify(outFile)}, buf);
+        process.exit(0);
+      });
+    `);
+    const logs = [];
+    const tray = startTray({ exe: process.execPath, icoPath: stub, log: (m) => logs.push(m) });
+    assert.ok(tray, 'tray handle should start');
+    tray.notify('Update 9.9.9', 'Click here');
+    tray.balloon('Still running');
+    tray.ask();
+    tray.stop();
+    for (let i = 0; i < 60 && !fs.existsSync(outFile); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(fs.existsSync(outFile), 'stub tray helper should receive EOF on stop()');
+    return {
+      lines: fs.readFileSync(outFile, 'utf8').trim().split(/\r?\n/).filter(Boolean),
+      logs,
+    };
+  }
+
+  const normal = await runTrayScenario(undefined);
+  assert.deepEqual(normal.lines, [
+    'notify Update 9.9.9\tClick here',
+    'balloon Still running',
+    'ask',
+  ]);
+
+  const suppressed = await runTrayScenario('1');
+  assert.deepEqual(suppressed.lines, ['ask'], 'notify and balloon must be suppressed, ask still delivered');
 });

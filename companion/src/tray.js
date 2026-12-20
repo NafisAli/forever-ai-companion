@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import readline from 'node:readline';
+import { envVar } from './config.js';
 import { err, t } from './i18n.js';
 import { TRAY_EXE_NAME } from './identity.js';
 
@@ -83,10 +84,23 @@ export function startTray({ exe, icoPath, onOpen = () => {}, onQuit = () => {}, 
     else if (cmd === 'choice') onChoice(a, b === '1');
   });
   const send = (line) => { try { child.stdin.write(`${line}\n`); } catch { /* helper gone */ } };
+  const suppressed = () => {
+    const v = envVar('NO_NOTIFICATIONS').trim().toLowerCase();
+    return Boolean(v) && v !== '0' && v !== 'false';
+  };
   return {
     ask: () => send('ask'),
-    balloon: (text) => send(`balloon ${String(text).replace(/[\r\n]+/g, ' ')}`),
-    notify: (title, text) => send(`notify ${String(title).replace(/[\r\n\t]+/g, ' ')}\t${String(text).replace(/[\r\n\t]+/g, ' ')}`),
+    balloon: (text) => {
+      const clean = String(text).replace(/[\r\n]+/g, ' ');
+      if (suppressed()) { log(`Tray balloon suppressed: ${clean}`); return; }
+      send(`balloon ${clean}`);
+    },
+    notify: (title, text) => {
+      const cleanTitle = String(title).replace(/[\r\n\t]+/g, ' ');
+      const cleanText = String(text).replace(/[\r\n\t]+/g, ' ');
+      if (suppressed()) { log(`Tray notification suppressed: ${cleanTitle} — ${cleanText}`); return; }
+      send(`notify ${cleanTitle}\t${cleanText}`);
+    },
     stop: () => { try { child.stdin.end(); } catch { /* ignore */ } },
   };
 }
