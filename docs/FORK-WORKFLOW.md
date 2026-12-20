@@ -31,7 +31,7 @@ Reference list audited by `upstream-pr` — none of these paths belong in an ups
 - `.out-of-scope/`
 - `companion/src/identity.js` (fork edition identity defaults; upstream PRs omit fork identity changes)
 
-`next` may also freely modify `README.md`, `.gitignore`, `VERSION`, `## Version:`, and visual assets (`app.ico` / `icon-*.png`) — `upstream-pr` excludes or adapts those when extracting a PR for `upstream/main`.
+`next` may also freely modify `README.md`, `.gitignore`, `VERSION`, `## Version:` (with its Lua twin `ns.ADDON_VERSION`, which a test keeps equal), and visual assets (`app.ico` / `icon-*.png`) — `upstream-pr` excludes or adapts those when extracting a PR for `upstream/main`.
 
 ### Local-only (`.git/info/exclude`)
 

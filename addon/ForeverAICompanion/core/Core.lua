@@ -20,6 +20,11 @@ local function chat(msg)
   print("|cff2ee59dForever AI Next:|r " .. msg)
 end
 
+-- One line in WoW's chat, under the edition's name (for other modules).
+function Core:Chat(msg)
+  chat(msg)
+end
+
 function Core:FindEntry(id)
   return ns.Chats:FindEntry(id)
 end

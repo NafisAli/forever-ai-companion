@@ -72,6 +72,8 @@ Personas.list = {
     notifyOk = L.FIZZI_NOTIFY_OK,
     notifyFail = L.FIZZI_NOTIFY_FAIL,
     errorIntro = L.FIZZI_ERROR_INTRO,
+    versionNewer = L.FIZZI_VERSION_NEWER,
+    versionOlder = L.FIZZI_VERSION_OLDER,
     tooltipThinking = L.FIZZI_TOOLTIP_THINKING,
     statusOnline = L.FIZZI_STATUS_ONLINE,
     cancelling = L.FIZZI_CANCELLING,
@@ -124,6 +126,8 @@ Personas.list = {
     notifyOk = L.RIZZIK_NOTIFY_OK,
     notifyFail = L.RIZZIK_NOTIFY_FAIL,
     errorIntro = L.RIZZIK_ERROR_INTRO,
+    versionNewer = L.RIZZIK_VERSION_NEWER,
+    versionOlder = L.RIZZIK_VERSION_OLDER,
     tooltipThinking = L.RIZZIK_TOOLTIP_THINKING,
     statusOnline = L.RIZZIK_STATUS_ONLINE,
     cancelling = L.RIZZIK_CANCELLING,
@@ -266,6 +270,17 @@ function Personas:ErrorCopy(errCode, detail)
   local headline = entry.headline or p.errorIntro or L.SOMETHING_WRONG
   local recovery = entry.recovery or L.TRY_AGAIN
   return headline, recovery, resolved, detail
+end
+
+-- Two-tier copy for a companion/addon version mismatch: a persona headline and
+-- one plain recovery line. companionNewer: the companion is newer than the
+-- running addon (new files are on disk, so /reload); otherwise it is older.
+function Personas:VersionCopy(companionNewer)
+  local p = self:Current()
+  if companionNewer then
+    return p.versionNewer, L.VERSION_NEWER_RECOVERY
+  end
+  return p.versionOlder, L.VERSION_OLDER_RECOVERY
 end
 
 function Personas:CancelledCopy(hadPartial)

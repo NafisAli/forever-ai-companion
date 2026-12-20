@@ -22,6 +22,32 @@ local ADDON_FOLDER = (type(ADDON) == "string" and ADDON ~= "") and ADDON or "For
 local Live = {}
 ns.Live = Live
 
+-- This addon's version, kept equal to the .toc "## Version:" (a test checks).
+-- Compared with the companion's version from Lua, not from .toc metadata: a
+-- /reload reloads Lua files but WoW keeps the .toc it read at startup.
+ns.ADDON_VERSION = "2.0.0"
+
+local function parseVersion(v)
+  if type(v) ~= "string" then return nil end
+  local major, minor, patch = v:match("^(%d+)%.(%d+)%.(%d+)$")
+  if not major then
+    major, minor, patch = v:match("^(%d+)%.(%d+)%.(%d+)%-")
+  end
+  if not major then return nil end
+  return { tonumber(major), tonumber(minor), tonumber(patch) }
+end
+
+-- Compares two "X.Y.Z" versions, ignoring an edition suffix ("2.0.0-next"):
+-- -1 when a is older, 0 when equal, 1 when newer; nil when either is not X.Y.Z.
+function Live.CompareVersions(a, b)
+  local pa, pb = parseVersion(a), parseVersion(b)
+  if not pa or not pb then return nil end
+  for i = 1, 3 do
+    if pa[i] ~= pb[i] then return pa[i] < pb[i] and -1 or 1 end
+  end
+  return 0
+end
+
 Live.POOL_SIZE = 10000
 Live.BUCKET_SIZE = 1000
 Live.SLOTS_ROOT = "Interface\\AddOns\\" .. ADDON_FOLDER .. "\\slots"
@@ -222,6 +248,25 @@ function Live:SetAppState(state, detail, provider, version, tier)
   end
 end
 
+-- The companion reports its version in CONTROL(status). When it differs from
+-- this addon's, the player is told once per UI session for that pair of
+-- versions what to do: /reload when the companion is newer (it has already
+-- written the newer addon files), update the companion when it is older.
+function Live:NoteCompanionVersion(version)
+  if type(version) ~= "string" or version == "" then return end
+  self.companionVersion = version
+  local cmp = Live.CompareVersions(version, ns.ADDON_VERSION)
+  if not cmp or cmp == 0 then return end
+  self.versionNoticesShown = self.versionNoticesShown or {}
+  local pair = version .. "|" .. tostring(ns.ADDON_VERSION)
+  if self.versionNoticesShown[pair] then return end
+  self.versionNoticesShown[pair] = true
+  if not (ns.Personas and ns.Core and ns.Core.Chat) then return end
+  local p = ns.Personas:Current()
+  local headline, recovery = ns.Personas:VersionCopy(cmp > 0)
+  ns.Core:Chat(p.nameColor .. p.name .. "|r: " .. headline .. " " .. recovery)
+end
+
 function Live:BudgetTier()
   if self.app and type(self.app.tier) == "string" and self.app.tier ~= "" then
     return self.app.tier
@@ -385,6 +430,7 @@ function Live:DispatchFrame(frame)
 
     local kind = payload.kind
     if kind == "status" then
+      if isFresh then self:NoteCompanionVersion(payload.version) end
       local st = payload.state
       if st == "reload-pool" then
         self:TriggerReloadPool(payload.overflowGen, payload.detail)
@@ -783,7 +829,10 @@ end
 function Live:Status()
   local L = ns.L
   local db = ns.db or {}
-  local version = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata or function() return "?" end)(ADDON_FOLDER, "Version") or "?"
+  local companion = self.companionVersion
+  local cmp = Live.CompareVersions(companion, ns.ADDON_VERSION)
+  local version = ns.ADDON_VERSION .. " · " .. string.format(L.STATUS_COMPANION, companion or "-")
+    .. ((cmp and cmp ~= 0) and L.STATUS_VERSION_MISMATCH or "")
   local og = self:OverflowGen()
   local genStr = tostring(db.poolGen or "-") .. (og >= 2 and ("/g" .. og) or "")
   local s = string.format(

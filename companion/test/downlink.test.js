@@ -1042,3 +1042,128 @@ test('ForeverAICompanion.toc loads ui/*, transport/DownlinkCodec.lua and transpo
   `, {}, tocFiles, LIVE_PRELUDE);
   assert.equal(out, 'ok');
 });
+
+test('the addon carries its version in Lua, equal to the .toc version (a /reload reloads Lua, not .toc metadata)', () => {
+  const tocText = fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8');
+  const tocVersion = tocText.match(/^## Version:\s*(\S+)\s*$/m)?.[1];
+  const luaVersion = runLua('RESULT = tostring(ns.ADDON_VERSION)', {}, LIVE_FILES, LIVE_PRELUDE);
+  assert.equal(luaVersion, tocVersion);
+});
+
+test('Live.CompareVersions compares X.Y.Z numerically, ignores the edition suffix, and gives nil for anything else', () => {
+  const cases = [
+    ['2.0.0', '2.0.0', '0'],
+    ['2.0.0-next', '2.0.0', '0'],
+    ['2.0.0', '2.0.0-next', '0'],
+    ['2.0.10', '2.0.9', '1'],
+    ['2.0.9-next', '2.0.10', '-1'],
+    ['2.1.0', '2.0.99', '1'],
+    ['1.13.1', '2.0.0', '-1'],
+    ['10.0.0', '9.9.9', '1'],
+    ['2.0', '2.0.0', 'nil'],
+    ['', '2.0.0', 'nil'],
+    ['abc', '2.0.0', 'nil'],
+    ['2.0.0', 'v2.0.0', 'nil'],
+    ['2.0.0.1', '2.0.0', 'nil'],
+  ];
+  const lua = cases.map(([a, b]) => `out[#out + 1] = tostring(ns.Live.CompareVersions("${a}", "${b}"))`).join('\n');
+  const out = runLua(`
+    local out = {}
+    ${lua}
+    out[#out + 1] = tostring(ns.Live.CompareVersions(nil, "2.0.0"))
+    out[#out + 1] = tostring(ns.Live.CompareVersions(2, "2.0.0"))
+    RESULT = table.concat(out, ",")
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+  assert.equal(out, [...cases.map((c) => c[2]), 'nil', 'nil'].join(','));
+});
+
+// Version-mismatch notice: driven by CONTROL(status) frames, observed as chat lines.
+const VERSION_HARNESS = LIVE_HARNESS + `
+  CHAT = {}
+  print = function(msg) CHAT[#CHAT + 1] = tostring(msg) end
+  local M, m, p = ns.ADDON_VERSION:match("^(%d+)%.(%d+)%.(%d+)$")
+  NEWER = M .. "." .. m .. "." .. (tonumber(p) + 1) .. "-next"
+  NEWER2 = M .. "." .. (tonumber(m) + 1) .. ".0-next"
+  OLDER = "0.0.0-next"
+  local msgId = 0
+  function STATUS(fields)
+    msgId = msgId + 1
+    local payload = { kind = "status", gen = 1, ts = EPOCH, state = "ready" }
+    for k, v in pairs(fields or {}) do payload[k] = v end
+    ns.Live:DispatchFrame({ type = 2, seq = 0, fin = true, messageId = msgId, payload = payload })
+  end
+`;
+
+test('a newer companion version shows one notice in chat that points to /reload', () => {
+  const out = runLua(VERSION_HARNESS + `
+    STATUS({ version = NEWER })
+    RESULT = table.concat(CHAT, "\\n")
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+  const lines = out.split('\n').filter(Boolean);
+  assert.equal(lines.length, 1, out);
+  assert.match(lines[0], /^\|cff2ee59dForever AI Next:\|r /);
+  assert.match(lines[0], /Fizzi/);
+  assert.match(lines[0], /\/reload/);
+  assert.doesNotMatch(lines[0], /\d+\.\d+\.\d+/, 'version numbers stay in /ai status (ADR-0012)');
+});
+
+test('an older companion version shows one notice that points to updating the app, never to /reload', () => {
+  const out = runLua(VERSION_HARNESS + `
+    ns.Personas:Set("rizzik")
+    STATUS({ version = OLDER })
+    RESULT = table.concat(CHAT, "\\n")
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+  const lines = out.split('\n').filter(Boolean);
+  assert.equal(lines.length, 1, out);
+  assert.match(lines[0], /Rizzik/);
+  assert.match(lines[0], /Update the companion app/);
+  assert.doesNotMatch(lines[0], /\/reload/);
+});
+
+test('the version notice shows once per pair of versions: keepalives stay quiet, a new pair speaks once more', () => {
+  const out = runLua(VERSION_HARNESS + `
+    local counts = {}
+    STATUS({ version = NEWER })
+    STATUS({ version = NEWER })                      -- keepalive
+    STATUS({ version = NEWER, state = "need-login" }) -- status change, same versions
+    counts[#counts + 1] = #CHAT
+    STATUS({ version = NEWER2 })                     -- the companion updated again
+    STATUS({ version = NEWER2 })
+    counts[#counts + 1] = #CHAT
+    STATUS({ version = NEWER, state = "closed" })   -- back to a pair already told
+    counts[#counts + 1] = #CHAT
+    RESULT = table.concat(counts, ",")
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+  assert.equal(out, '1,2,2');
+});
+
+test('a matching, missing, empty or unreadable companion version shows no notice and raises no error', () => {
+  const out = runLua(VERSION_HARNESS + `
+    STATUS({ version = ns.ADDON_VERSION .. "-next" })
+    STATUS({ version = ns.ADDON_VERSION })
+    STATUS({})
+    STATUS({ version = "" })
+    STATUS({ version = "banana" })
+    STATUS({ version = 7 })
+    STATUS({ version = { 2, 0, 0 } })
+    STATUS({ version = NEWER, ts = EPOCH - 3600 })   -- stale frame from an earlier session
+    RESULT = #CHAT .. ":" .. ns.Live:AppState()
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+  assert.equal(out, '0:ready');
+});
+
+test('/ai status shows the addon version and the companion version, marking a mismatch', () => {
+  const out = runLua(VERSION_HARNESS + `
+    GetAddOnMetadata = function() return "0.0.1" end -- stale .toc metadata after a /reload
+    STATUS({ version = ns.ADDON_VERSION .. "-next" })
+    local same = ns.Live:Status()
+    STATUS({ version = NEWER })
+    local differ = ns.Live:Status()
+    RESULT = ns.ADDON_VERSION .. "\\n" .. NEWER .. "\\n" .. same .. "\\n" .. differ
+  `, {}, LIVE_FILES, LIVE_PRELUDE);
+  const [addon, newer, same, differ] = out.split('\n');
+  assert.match(same, new RegExp(`^version ${addon.replace(/\./g, '\\.')} · companion ${addon.replace(/\./g, '\\.')}-next · `));
+  assert.doesNotMatch(same, /mismatch/);
+  assert.match(differ, new RegExp(`^version ${addon.replace(/\./g, '\\.')} · companion ${newer.replace(/\./g, '\\.')} \\(mismatch\\) · `));
+  assert.doesNotMatch(differ, /0\.0\.1/);
+});
