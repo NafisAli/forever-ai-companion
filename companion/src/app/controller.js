@@ -19,7 +19,7 @@ import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
-import { setModelRepairHook, modelRepairNotice } from '../models/repair.js';
+import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
 import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../uplink/watcher.js';
@@ -205,8 +205,12 @@ export function createController({
   // substitute and leave one notice for the app window. Written straight to the config (a
   // settings save would restart the watcher in the middle of the answer). Several turns may
   // report the same repair: only the first still finds the retired choice stored.
+  setModelRepairLog(log);
   setModelRepairHook((r) => {
-    if ((cfg.models?.[r.preset] || null) !== r.substitutedFrom) return;
+    // An unset choice means the built-in default (PRESETS) was in use: that is persisted too, since the
+    // catalog proved it gone, and it stops the same fallback from happening on every turn.
+    const current = String(cfg.models?.[r.preset] || PRESETS[r.preset]?.model || '').trim();
+    if (current !== String(r.substitutedFrom).trim()) return;
     cfg = saveConfig({ models: { [r.preset]: r.id }, modelNotice: { preset: r.preset, text: modelRepairNotice(r), at: Date.now() } });
     log(`Model repaired for ${r.preset}: ${r.substitutedFrom} -> ${r.id}`);
   });

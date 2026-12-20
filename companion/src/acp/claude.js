@@ -437,7 +437,9 @@ function isClaudeAuthError(error) {
 export function isClaudeModelError(error) {
   const msg = typeof error === 'string' ? error : String(error?.message || '');
   if (isClaudeAuthError(msg) || /usage limit|rate limit|\b429\b|overloaded|quota|limit reached/i.test(msg)) return false;
-  return /(?:unknown|invalid|unsupported|unrecognized|unavailable)\s+model|model.*(?:not (?:found|available|supported|recognized)|does not exist|may not exist|is unavailable)|issue with the selected model|invalid (?:value|option)\b.*\bmodel|not_found_error/i.test(msg);
+  // Only wording that clearly means "this model id is invalid or not allowed": a 404, 503, overload or
+  // network error without that wording must never change the stored choice.
+  return /(?:unknown|invalid|unsupported|unrecognized)\s+model|issue with the selected model|model\b.*\b(?:does not exist|may not exist|not found)/i.test(msg);
 }
 
 function claudeError(e) {

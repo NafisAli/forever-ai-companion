@@ -877,9 +877,12 @@ export function isAntigravityAuthError(error) {
 const MODEL_ERROR_RE = /unknown model(?:\s+id)?|invalid model|not recognized as a known model|model.*(?:not (?:supported|available|found|recognized)|does not exist)|access to model|not included in your plan|\bmodel\b.*\bis unavailable\b|^["'`]?[a-z0-9][a-z0-9._:/-]+["'`]?\s+is unavailable\b/i;
 
 // The agent refused the chosen model (retired, or not in the player's plan).
+// Stricter than the friendly-message matcher: only wording that clearly says the model id is refused.
+const MODEL_REJECTED_RE = /unknown model(?:\s+id)?|invalid model|not recognized as a known model|access to model|not included in your plan|model\b.*\b(?:does not exist|not (?:supported|found|recognized))/i;
+
 export function isAntigravityModelError(error) {
   const msg = typeof error === 'string' ? error : String(error?.message || '');
-  return !AUTH_ERROR_RE.test(msg) && !QUOTA_ERROR_RE.test(msg) && MODEL_ERROR_RE.test(msg);
+  return !AUTH_ERROR_RE.test(msg) && !QUOTA_ERROR_RE.test(msg) && MODEL_REJECTED_RE.test(msg);
 }
 
 function withModelFlag(error, rejected) {

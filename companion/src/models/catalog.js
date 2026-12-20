@@ -28,6 +28,7 @@ export function createCatalog(sources = SOURCES, opts = {}) {
   const live = new Map(); // preset -> { models, fetchedAt }
   const unknown = new Map(); // presets this build has no source for: kept as found when rewriting
   const inflight = new Map(); // preset -> Promise
+  const prior = new Map(); // preset -> ids seen in an earlier live list
   const attemptedAt = new Map(); // preset -> ms of the last background attempt
   let { file = null, context = null } = opts;
   const now = opts.now || Date.now;
@@ -67,6 +68,13 @@ export function createCatalog(sources = SOURCES, opts = {}) {
   };
 
   const store = (preset, models) => {
+    // Ids of a list that is being replaced stay "known": a later absence then means retired.
+    const old = live.get(preset);
+    if (old) {
+      const set = prior.get(preset) || new Set();
+      for (const m of old.models) set.add(m.id);
+      prior.set(preset, set);
+    }
     live.set(preset, { models, fetchedAt: now() });
     save();
   };
@@ -154,12 +162,25 @@ export function createCatalog(sources = SOURCES, opts = {}) {
         .filter((m) => m.alias && m.id !== 'default' && m.id !== want && lower.includes(m.id.toLowerCase()))
         .sort((a, b) => b.id.length - a.id.length)[0];
       const seeded = find(byPreset.get(preset)?.seed || []);
+      const wasKnown = Boolean(seeded) || [want, base].some((id) => id && prior.get(preset)?.has(id));
+      // The live list is not authoritative for full or hand-typed ids the agent accepts: only an id
+      // that was known before and is now gone is replaced before the turn.
+      if (!force && !wasKnown) return { id: want, label: want };
       const from = {
         substitutedFrom: want,
         fromLabel: hit?.label || seeded?.label || want,
-        reason: hit || seeded ? 'retired' : 'unknown',
+        reason: hit || wasKnown ? 'retired' : 'unknown',
       };
       return family ? { id: family.id, label: family.label, ...from } : { ...PLAN_DEFAULT, ...from };
+    },
+    // True only with proof: a live list exists and the stored id is not in it.
+    isGone(preset, id) {
+      load();
+      const want = String(id ?? '').trim();
+      if (!want || want === 'default') return false;
+      const snap = snapshot(preset);
+      const base = EFFORT_SUFFIX_RE.exec(want)?.[1];
+      return snap.source === 'live' && !snap.models.some((m) => m.id === want || (base && m.id === base));
     },
     refresh,
     // The app wires persistence and discovery once it knows its data folder and settings.
