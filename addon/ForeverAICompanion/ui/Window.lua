@@ -177,15 +177,8 @@ function Window.RelativeAge(t, now)
 end
 
 local PREVIEW_CHARS = 60
-
--- What the player sees of WoW-escaped text (a typed question): colours and
--- textures go, links show as their [name], and "||" is a literal "|".
-local function visibleText(s)
-  s = tostring(s or ""):gsub("||", "\001")
-  s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]*:", "")
-  s = s:gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
-  return (s:gsub("\001", "|"))
-end
+-- The list is not animated, so a running chat's cue shows one fixed variant (three dots).
+local LIST_CUE_TICK = 2
 
 -- One line, at most PREVIEW_CHARS characters, never cut inside a UTF-8 character.
 local function oneLine(s)
@@ -201,7 +194,8 @@ local function replyText(entry)
 end
 
 -- The chat-list row's second line: the latest reply as plain text, or, with
--- no reply yet, the player's own question after "You: ". Unescaped.
+-- no reply yet, the player's own question after "You: " (stored as plain
+-- text: Core:Ask keeps links as their [name]). Unescaped.
 function Window.ChatPreview(chat)
   local messages = type(chat) == "table" and chat.messages or nil
   local entry = messages and messages[#messages]
@@ -211,7 +205,7 @@ function Window.ChatPreview(chat)
     local plain = oneLine(Window.PlainAnswer(reply))
     if plain ~= "" then return plain end
   end
-  return string.format(L.CHAT_PREVIEW_YOU, oneLine(visibleText(entry.question)))
+  return string.format(L.CHAT_PREVIEW_YOU, oneLine(entry.question))
 end
 
 local function setPlayerPortrait(texture)
@@ -1764,7 +1758,7 @@ function Window:RefreshList()
 
     row.name:SetText(escape(c.title))
     row.updated = c.updated
-    row.age:SetText(c.fieldNotes and "" or Window.RelativeAge(c.updated))
+    row.age:SetText(row.isPinned and "" or Window.RelativeAge(c.updated))
     T.Ink(row.age, t.label)
     row.hover(row:IsMouseOver())
     local pending
@@ -1776,7 +1770,7 @@ function Window:RefreshList()
       if pending then
         local line = string.format(L.IS_TYPING, p.name)
         if type(pending.cue) == "string" and pending.cue ~= "" and not pending.cancelling and ns.Personas and ns.Personas.CueText then
-          line = line .. " · " .. ns.Personas:CueText(pending.cue, pending.cueArg, 2)
+          line = line .. " · " .. oneLine(ns.Personas:CueText(pending.cue, pending.cueArg, LIST_CUE_TICK))
         end
         row.info:SetText(escape(line))
         T.Ink(row.info, t.warn)

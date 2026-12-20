@@ -1167,9 +1167,9 @@ test('Chat list: a row previews the latest turn as one plain line, cut on a whol
     local r = {}
     -- The reply, with its rich-text tokens reduced to what the player sees and its lines joined.
     r[#r + 1] = P(chat({ question = "q", status = "done", answer = "Grab {{item:19019|Thunderfury, Blessed Blade of the Windseeker}}\\n\\n  {{b:now}}." }))
-    -- No reply yet: the player's own question, links shown as their [name].
-    r[#r + 1] = P(chat({ question = "where is the |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r vendor?", status = "pending" }))
-    r[#r + 1] = P(chat({ question = "a || b", status = "done", answer = "  " }))
+    -- No reply yet: the player's own question, as Core:Ask stored it (links as their [name]).
+    r[#r + 1] = P(chat({ question = "where is the [Linen Cloth]\\nvendor?", status = "pending" }))
+    r[#r + 1] = P(chat({ question = "a | b", status = "done", answer = "  " }))
     -- Only the latest turn counts.
     r[#r + 1] = P(chat({ question = "old", status = "done", answer = "old reply" }, { question = "new?", status = "error" }))
     r[#r + 1] = "[" .. P(chat()) .. "]"
@@ -1210,7 +1210,7 @@ test('Chat list: rows show the preview and age; the age gives way to the delete 
     ${draftSetup(`{ prefs = {}, currentChat = "A", chats = {
       { id = "fn:Sharp-Forever", title = "Field Notes", fieldNotes = true, pinned = true, charKey = "Sharp-Forever", created = 1, updated = 1700000000 - 30, messages = { { id = "t", question = "x", status = "done", answer = "tip" } } },
       { id = "A", title = "Gear", created = 1, updated = 1700000000 - 7 * 60, messages = { { id = "a", question = "what now?", status = "done", answer = "Use the {{item:19019|Thunderfury}} | then rest." } } },
-      { id = "B", title = "Quests", created = 1, updated = 1700000000 - 2 * 3600, messages = { { id = "b", question = "where is |cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r?", status = "pending", cue = "web_search" } } },
+      { id = "B", title = "Quests", created = 1, updated = 1700000000 - 2 * 3600, messages = { { id = "b", question = "where is [Linen Cloth]?", status = "pending", cue = "web_search" } } },
     } }`)}
     ns.Window:SetSidebar(true)
     ns.Window:Refresh()
