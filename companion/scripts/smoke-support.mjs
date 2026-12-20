@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DISPLAY_NAME, FRAME_MAGIC, VOICE_ENGINE_CLSID, VOICE_NAME } from '../src/identity.js';
+import { LANGS } from '../src/i18n.js';
 import { frameV1 } from '../src/uplink/rune-halo.js';
 import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
 import { decodeTGA } from '../src/uplink/image.js';
@@ -18,6 +19,73 @@ import { decodeTGA } from '../src/uplink/image.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const GOLDEN_DIR = path.join(ROOT, 'test', 'fixtures', 'rune-halo');
 const SNOW = [212, 220, 228]; // the bright background the Rune Halo goldens were composited over
+
+// --- Smoke CLI, env & voice request ----------------------------------------------------
+export function parseSmokeArgs(argv) {
+  let stripOnly = false;
+  let noVoice = false;
+  let lang = null;
+  const positional = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--pixel-strip-only') { stripOnly = true; continue; }
+    if (a === '--no-voice') { noVoice = true; continue; }
+    if (a === '--lang' || a.startsWith('--lang=')) {
+      const raw = a === '--lang' ? argv[++i] : a.slice('--lang='.length);
+      if (!raw || raw.startsWith('--')) {
+        throw new Error(`Missing value for --lang. Expected one of: ${LANGS.join(', ')}.`);
+      }
+      const code = raw.trim().toLowerCase();
+      if (!LANGS.includes(code)) {
+        throw new Error(`Unsupported --lang value "${raw}". Expected one of: ${LANGS.join(', ')}.`);
+      }
+      lang = code;
+      continue;
+    }
+    if (a.startsWith('--')) continue;
+    positional.push(a);
+  }
+  return { stripOnly, noVoice, lang, expectedLang: lang || 'en', positional };
+}
+
+export function buildSmokeEnv(baseEnv, { dataDir, installDir, wowDir, updateApi, root, voiceMode, lang = null }) {
+  const env = { ...baseEnv };
+  // Never let a developer's shell language leak into the default smoke run.
+  delete env.FAIC_LANG;
+  delete env.AZIA_LANG;
+  Object.assign(env, {
+    FAIC_DATA_DIR: dataDir,
+    FAIC_INSTALL_DIR: installDir,
+    FAIC_NO_SHORTCUTS: '1',
+    FAIC_NO_NOTIFICATIONS: '1',
+    FAIC_WOW_DIR: wowDir,
+    FAIC_PROVIDER: 'echo',
+    FAIC_UPDATE_API: updateApi,
+    // Without the voice nothing speaks into %APPDATA%\<app>\tts-inbox, so the app's inbox is moved
+    // into the test folder too. With the voice, the engine (a DLL SAPI loads in another process)
+    // writes to the real %APPDATA% by Windows' own folder API: the app has to read it from there.
+    ...(voiceMode ? {} : { APPDATA: path.join(root, 'roaming') }),
+  });
+  if (lang) env.FAIC_LANG = lang;
+  return env;
+}
+
+const SMOKE_QUESTIONS = {
+  en: 'Hello from the Windows smoke test',
+  es: 'Hola desde la prueba de Windows',
+  de: 'Hallo vom Windows-Smoketest',
+};
+
+export function smokeVoiceRequest(lang = 'en') {
+  const code = LANGS.includes(lang) ? lang : 'en';
+  return {
+    id: 'smoke-voice-1',
+    question: SMOKE_QUESTIONS[code],
+    lang: code,
+    context: { character: { name: 'Smoke', class: 'Hunter', level: 20, race: 'Dwarf' } },
+    history: [],
+  };
+}
 
 // --- Frames ----------------------------------------------------------------------------
 // A request as the addon frames it for the Uplink: FRAME_MAGIC (FAIN), v1, length, payload, Adler-32.

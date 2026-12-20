@@ -13,7 +13,7 @@
 //      when that window closes);
 //   6. uninstalling removes the addon and the voice.
 //
-//   node scripts/smoke-windows.mjs [--no-voice] dist/ForeverAICompanionNext.exe <out folder>
+//   node scripts/smoke-windows.mjs [--no-voice] [--lang=en|es|de] dist/ForeverAICompanionNext.exe <out folder>
 //   node scripts/smoke-windows.mjs --pixel-strip-only [dist/ForeverAICompanionCapture.exe]
 //
 // Step 3 needs an administrator (the voice is registered machine-wide, one UAC prompt). When
@@ -44,13 +44,19 @@ import { WINDOWS_ASSET } from '../src/updater.js';
 import { CAPTURE_EXE_NAME, parseHelperLine } from '../src/uplink/screen-reader.js';
 import { findForbiddenCrtImports, readPeImports } from './build-capture.mjs';
 import {
-  guardShortcuts, haloWindowImage, hklmVoiceKey, isElevated, legacyStripImage, loadGoldenHalo,
-  nextVoiceFootprint, toBmp, uplinkFrame, voiceMachineDir, voiceMessage,
+  buildSmokeEnv, guardShortcuts, haloWindowImage, hklmVoiceKey, isElevated, legacyStripImage,
+  loadGoldenHalo, nextVoiceFootprint, parseSmokeArgs, smokeVoiceRequest, toBmp, uplinkFrame,
+  voiceMachineDir, voiceMessage,
 } from './smoke-support.mjs';
 
-const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')));
-const positional = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-const stripOnly = flags.has('--pixel-strip-only');
+let parsedArgs;
+try {
+  parsedArgs = parseSmokeArgs(process.argv.slice(2));
+} catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
+const { stripOnly, noVoice, lang: cliLang, expectedLang, positional } = parsedArgs;
 const exe = path.resolve((!stripOnly && positional[0]) || `dist/${EXE_NAME}`);
 const out = path.resolve((!stripOnly && positional[1]) || 'smoke-out');
 if (!stripOnly) fs.mkdirSync(out, { recursive: true });
@@ -83,9 +89,9 @@ if (process.platform !== 'win32') {
 // may be at the desktop to answer it (and a developer's own session is usually not elevated),
 // so without elevation, or with --no-voice, the voice steps are skipped and nothing can prompt.
 const elevated = isElevated();
-const voiceMode = elevated && !flags.has('--no-voice');
-const voiceSkipReason = flags.has('--no-voice') ? '--no-voice' : 'needs administrator';
-console.log(`administrator: ${elevated ? 'yes' : 'no'}; voice steps: ${voiceMode ? 'run' : `SKIPPED (${voiceSkipReason})`}`);
+const voiceMode = elevated && !noVoice;
+const voiceSkipReason = noVoice ? '--no-voice' : 'needs administrator';
+console.log(`administrator: ${elevated ? 'yes' : 'no'}; voice steps: ${voiceMode ? 'run' : `SKIPPED (${voiceSkipReason})`}; lang: ${expectedLang}${cliLang ? ' (--lang)' : ' (default)'}`);
 
 // The voice is machine-wide, so the sandbox below cannot isolate it. A Next voice that is
 // already registered would be replaced by step 3 and removed by step 6 (which would also raise
@@ -413,15 +419,15 @@ const gh = http.createServer((req, res) => {
 });
 await new Promise((r) => gh.listen(0, '127.0.0.1', r));
 
-const env = {
-  ...process.env,
-  FAIC_DATA_DIR: dataDir, FAIC_INSTALL_DIR: installDir, FAIC_NO_SHORTCUTS: '1', FAIC_WOW_DIR: wowDir,
-  FAIC_PROVIDER: 'echo', FAIC_LANG: 'es', FAIC_UPDATE_API: `http://127.0.0.1:${gh.address().port}/release`,
-  // Without the voice nothing speaks into %APPDATA%\\<app>\\tts-inbox, so the app's inbox is moved
-  // into the test folder too. With the voice, the engine (a DLL SAPI loads in another process)
-  // writes to the real %APPDATA% by Windows' own folder API: the app has to read it from there.
-  ...(voiceMode ? {} : { APPDATA: path.join(root, 'roaming') }),
-};
+const env = buildSmokeEnv(process.env, {
+  dataDir,
+  installDir,
+  wowDir,
+  updateApi: `http://127.0.0.1:${gh.address().port}/release`,
+  root,
+  voiceMode,
+  lang: cliLang,
+});
 
 // Screenshots of the app window with Edge (headless); each one opens and
 // closes the page, like a player opening and closing the window.
@@ -456,7 +462,8 @@ ok(`installed in ${installed}, running at ${base}`);
 let s = await status(base);
 if (s.platform !== 'win32') fail(`platform is ${s.platform}`);
 if (!s.wow.valid) fail('the WoW folder was not taken');
-ok(`version ${s.version}, Windows, game folder found`);
+if (s.lang !== expectedLang) fail(`app language is ${s.lang}, expected ${expectedLang}`);
+ok(`version ${s.version}, Windows, lang ${s.lang}, game folder found`);
 await until('the icon next to the clock starts', async () => (await status(base)).tray, 60000);
 ok('icon next to the clock (tray) running');
 await api(base, 'close-action', { action: 'tray' }); // the Edge screenshot below closes a window
@@ -513,7 +520,7 @@ if (!voiceMode) {
   if (!v.active) fail('the voice is not visible to Windows after installing it');
   ok('silent voice registered (administrator step done)');
 
-  const req = { id: 'smoke-voice-1', question: 'Hola desde la prueba de Windows', lang: 'es', context: { character: { name: 'Smoke', class: 'Hunter', level: 20, race: 'Dwarf' } }, history: [] };
+  const req = smokeVoiceRequest(expectedLang);
   const message = voiceMessage(req.id, uplinkFrame(req));
   // SAPI, like WoW: the voice is chosen from SAPI's own list (exactly ours: the upstream
   // edition's voice has a name that is a prefix of this one), and the "audio" goes to a
@@ -552,7 +559,7 @@ $fs.Close()
     return null;
   }, 60000);
   if (answered) ok(`question received through the silent voice and decoded .ttf reply from ${path.basename(answered.file)}`);
-  if (!log().includes('Hola desde la prueba de Windows')) fail('the question is not in the app log');
+  if (!log().includes(req.question)) fail('the question is not in the app log');
 }
 
 // The window opened and closed right after the first start.
@@ -582,7 +589,8 @@ ok('downloaded and verified (SHA-256), replaced and started again');
 const base2 = await findApp();
 s = await status(base2);
 if (!s.wow.addonInstalled) fail('after updating, the addon is no longer seen');
-ok(`running again at ${base2}, settings kept`);
+if (s.lang !== expectedLang) fail(`after updating, app language is ${s.lang}, expected ${expectedLang}`);
+ok(`running again at ${base2}, lang ${s.lang}, settings kept`);
 fs.writeFileSync(path.join(out, 'app.log'), log());
 
 // 5. The app window --------------------------------------------------------------
