@@ -664,7 +664,7 @@ test('Lua (id, pseq) ordering, delta/replace/FIN, cue hiding, unknown cue/errCod
     ns.Core:ApplyControl({ kind = "progress", id = "q-stream", pseq = 5, cue = "streaming", replace = "Head to Feralas instead." })
     local afterReplace = tostring(e.partial)
 
-    -- 5. Authoritative final REPLY supersedes partial, keeps sources under default "sources" retention, drops thought.
+    -- 5. Authoritative final REPLY supersedes partial, keeps sources and the thought trail under the default "all" retention.
     ns.Core:ApplyReply({ id = "q-stream", ok = true, text = "Go to Dire Maul in Feralas." })
     local afterFin = e.status .. "|" .. e.answer .. "|" .. tostring(e.partial) .. "|" .. table.concat(e.sources or {}, ",") .. "|" .. tostring(e.thought)
     local lateProgress = tostring(ns.Core:ApplyControl({ kind = "progress", id = "q-stream", pseq = 6, delta = "LATE" }))
@@ -704,12 +704,100 @@ test('Lua (id, pseq) ordering, delta/replace/FIN, cue hiding, unknown cue/errCod
   assert.equal(ignoredOlder, 'false');
   assert.equal(afterDelta, 'nil|Head to Tanaris.|false');
   assert.equal(afterReplace, 'Head to Feralas instead.');
-  assert.equal(afterFin, 'done|Go to Dire Maul in Feralas.|nil|Bank,Web: Drowned City|nil');
+  assert.equal(afterFin, 'done|Go to Dire Maul in Feralas.|nil|Bank,Web: Drowned City|Looking up dungeon.');
   assert.equal(lateProgress, 'false');
   assert.equal(utf8Kept, 'true:true');
   assert.match(errBubble, /Kaboom! Something sparked inside the communicator\./);
   assert.match(quotaBubble, /workshop meter just clicked empty[\s\S]*AI plan or credit limit is exhausted/i);
   assert.match(doneConsulted, /^true:false:Consulted \(2\):true:- Bank\n- Web: Drowned City$/);
+});
+
+test('Thought Trail: ApplyProgress keeps the newest 8 scrubbed thoughts, skips repeats, and honours the whisper toggle and retention', () => {
+  const out = runLua(`
+    ns.db = {}
+    ns.Chats:Init()
+    local chat = ns.Chats:Current()
+    local function newEntry(id)
+      local e = { id = id, question = "q", status = "pending", pseq = 0, t = EPOCH }
+      ns.Chats:AddMessage(chat, e)
+      return e
+    end
+    local unset = ns.Core:RetentionMode()
+
+    local e = newEntry("q-trail")
+    local seq = 0
+    local function think(text)
+      seq = seq + 1
+      ns.Core:ApplyControl({ kind = "progress", id = "q-trail", pseq = seq, cue = "thinking", thought = text })
+    end
+    think("one"); think("one"); think("two"); think("one")
+    local dedupe = table.concat(e.thoughts, ",")
+    for i = 3, 12 do think("t" .. i) end
+    local capped = #e.thoughts .. ":" .. e.thoughts[1] .. ":" .. e.thoughts[8]
+    think(string.rep("x", 300))
+    local longLen = #e.thoughts[#e.thoughts]
+
+    ns.Core:SetThoughtsEnabled(false)
+    local off = newEntry("q-off")
+    ns.Core:ApplyControl({ kind = "progress", id = "q-off", pseq = 1, cue = "thinking", thought = "hidden" })
+    local offThoughts = tostring(off.thoughts)
+    ns.Core:SetThoughtsEnabled(true)
+
+    local function retained(mode)
+      ns.Core:SetRetentionMode(mode)
+      local m = newEntry("q-r-" .. mode)
+      m.thoughts = { "a", "b" }; m.thoughtsOpen = true
+      ns.Core:ApplyRetention(m)
+      return tostring(m.thoughts and #m.thoughts or 0) .. "," .. tostring(m.thoughtsOpen)
+    end
+    RESULT = table.concat({ unset, dedupe, capped, longLen, offThoughts, retained("minimal"), retained("sources"), retained("all") }, "#")
+  `, {}, LUA_FILES, LUA_HARNESS);
+  const [unset, dedupe, capped, longLen, offThoughts, rMin, rSrc, rAll] = out.split('#');
+  assert.equal(unset, 'all');
+  assert.equal(dedupe, 'one,two,one');
+  assert.equal(capped, '8:t5:t12');
+  assert.ok(Number(longLen) <= 162 * 3 && Number(longLen) >= 100, 'long thought is truncated');
+  assert.equal(offThoughts, 'nil');
+  assert.equal(rMin, '0,nil');
+  assert.equal(rSrc, '0,nil');
+  assert.equal(rAll, '2,true');
+});
+
+test('Thought Trail: a done reply lays out a collapsed Thoughts drawer that toggles; none without thoughts; THOUGHTS_HEADER formats', () => {
+  const out = runLua(`
+    ns.db = {}
+    ns.Chats:Init()
+    ns.Core:SetRetentionMode("all")
+    ns.Personas:Set("fizzi")
+    ns.UI:Show()
+    local chat = ns.Chats:Current()
+    local a = { id = "q-a", question = "q?", status = "done", answer = "A", sources = { "Bank" }, thoughts = { "Checking bags.", "Comparing gear." }, t = EPOCH }
+    local b = { id = "q-b", question = "q2?", status = "done", answer = "B", t = EPOCH }
+    ns.Chats:AddMessage(chat, a)
+    ns.Chats:AddMessage(chat, b)
+    ns.UI:Refresh()
+    local ba = ns.UI.bubbles[2]
+    local bb = ns.UI.bubbles[4]
+    local before = tostring(ba.tDrawer.shown) .. ":" .. tostring(ba.tDrawerText.shown) .. ":" .. tostring(ba.tDrawer.label.textValue)
+    local consulted = tostring(ba.drawer.shown) .. ":" .. tostring(ba.drawer.label.textValue)
+    ba.tDrawer.scripts.OnClick(ba.tDrawer)
+    local after = ns.UI.bubbles[2]
+    local opened = tostring(after.tDrawerText.shown) .. ":" .. tostring(after.tDrawerText.textValue)
+    local noWhisper = tostring(after.whisper.shown)
+    local none = tostring(bb.tDrawer.shown)
+    ns.Core:SetThoughtsEnabled(false)
+    ns.UI:Refresh()
+    local toggledOff = tostring(ns.UI.bubbles[2].tDrawer.shown)
+    RESULT = table.concat({ before, consulted, opened, noWhisper, none, toggledOff, string.format(ns.L.THOUGHTS_HEADER, 3) }, "#")
+  `, {}, LUA_FILES, LUA_HARNESS);
+  const [before, consulted, opened, noWhisper, none, toggledOff, hdr] = out.split('#');
+  assert.equal(before, 'true:false:Thoughts (2)');
+  assert.equal(consulted, 'true:Consulted (1)');
+  assert.equal(opened, 'true:- Checking bags.\n- Comparing gear.');
+  assert.notEqual(noWhisper, 'true');
+  assert.equal(none, 'false');
+  assert.equal(toggledOff, 'false');
+  assert.equal(hdr, 'Thoughts (3)');
 });
 
 test('Lua SavedVariables /reload recovery: pending state + NewReassembler ExportPending/ImportPending across /reload', () => {

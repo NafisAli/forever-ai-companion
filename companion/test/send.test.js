@@ -173,7 +173,7 @@ test('asking plays a Rune Halo burst (no screenshot, UI untouched) that decodes,
   assert.equal(req.context.quests.length, 30);
   assert.equal(req.prefs.thoughts, true, 'outgoing Uplink request defaults prefs.thoughts = true');
   assert.equal(req.prefs.replyLength, 'balanced', 'outgoing Uplink request defaults prefs.replyLength = balanced');
-  assert.equal(req.prefs.retention, 'sources', 'outgoing Uplink request defaults prefs.retention = sources');
+  assert.equal(req.prefs.retention, 'all', 'outgoing Uplink request defaults prefs.retention = all');
 });
 
 test('second question only sends what changed (after the first was answered)', () => {

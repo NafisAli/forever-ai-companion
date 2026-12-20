@@ -1571,7 +1571,7 @@ function Window:TinkerItems()
   local p = persona()
   local len = ns.Core and ns.Core.ReplyLength and ns.Core:ReplyLength() or "balanced"
   local thoughts = (not ns.Core or not ns.Core.ThoughtsEnabled or ns.Core:ThoughtsEnabled())
-  local ret = ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() or "sources"
+  local ret = ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() or "all"
   local wantTheme = T:WantMode()
   local soundOn = (s.sound ~= false)
 
@@ -1618,7 +1618,7 @@ function Window:HandleTinker(key)
       self:RefreshConversation(true)
     end
   elseif key == "retention" then
-    local cur = ns.Core and ns.Core:RetentionMode() or "sources"
+    local cur = ns.Core and ns.Core:RetentionMode() or "all"
     if ns.Core and ns.Core.SetRetentionMode then
       ns.Core:SetRetentionMode(nextInCycle(RETENTION_CYCLE, cur))
     end
@@ -1886,6 +1886,28 @@ end
 
 -- Conversation message cards & Consulted Drawer --------------------------------
 
+local function createDrawer(box, t)
+  local T = ns.Theme
+  local drawer = CreateFrame("Button", nil, box)
+  drawer:SetHeight(16)
+  local dIcon = drawer:CreateTexture(nil, "ARTWORK")
+  dIcon:SetSize(12, 12)
+  dIcon:SetPoint("LEFT", 0, 0)
+  drawer.icon = dIcon
+  local dLabel = T:CreateText(drawer, "tiny", t.label)
+  dLabel:SetPoint("LEFT", dIcon, "RIGHT", 4, 0)
+  drawer.label = dLabel
+  drawer:SetScript("OnEnter", function() T.Ink(dLabel, T.tokens.accent) end)
+  drawer:SetScript("OnLeave", function() T.Ink(dLabel, T.tokens.label) end)
+  drawer:Hide()
+
+  local drawerText = T:CreateText(box, "tiny", t.label)
+  if drawerText.SetWordWrap then drawerText:SetWordWrap(true) end
+  if drawerText.SetSpacing then drawerText:SetSpacing(2) end
+  drawerText:Hide()
+  return drawer, drawerText
+end
+
 function Window:Bubble(i)
   local b = self.bubbles[i]
   if b then return b end
@@ -1962,26 +1984,9 @@ function Window:Bubble(i)
   cancelNote:Hide()
   b.cancelNote = cancelNote
 
-  -- Collapsible Consulted Drawer
-  local drawer = CreateFrame("Button", nil, box)
-  drawer:SetHeight(16)
-  local dIcon = drawer:CreateTexture(nil, "ARTWORK")
-  dIcon:SetSize(12, 12)
-  dIcon:SetPoint("LEFT", 0, 0)
-  drawer.icon = dIcon
-  local dLabel = T:CreateText(drawer, "tiny", t.label)
-  dLabel:SetPoint("LEFT", dIcon, "RIGHT", 4, 0)
-  drawer.label = dLabel
-  drawer:SetScript("OnEnter", function() T.Ink(dLabel, T.tokens.accent) end)
-  drawer:SetScript("OnLeave", function() T.Ink(dLabel, T.tokens.label) end)
-  drawer:Hide()
-  b.drawer = drawer
-
-  local drawerText = T:CreateText(box, "tiny", t.label)
-  if drawerText.SetWordWrap then drawerText:SetWordWrap(true) end
-  if drawerText.SetSpacing then drawerText:SetSpacing(2) end
-  drawerText:Hide()
-  b.drawerText = drawerText
+  -- Collapsible drawers: Consulted (sources) and Thoughts (Thought Trail)
+  b.drawer, b.drawerText = createDrawer(box, t)
+  b.tDrawer, b.tDrawerText = createDrawer(box, t)
 
   local action = CreateFrame("Button", nil, b)
   action:SetSize(64, 16)
@@ -2075,6 +2080,8 @@ function Window:PlaceCard(i, y, opts)
   b.cancelNote:Hide()
   b.drawer:Hide()
   b.drawerText:Hide()
+  b.tDrawer:Hide()
+  b.tDrawerText:Hide()
   for _, mb in ipairs(b.macroBtns or {}) do mb:Hide() end
 
   local innerH = pad
@@ -2190,44 +2197,53 @@ function Window:PlaceCard(i, y, opts)
       widest = innerW
     end
 
-    local sources = opts.sources
-    if type(sources) == "table" and #sources > 0 then
+    local function placeDrawer(drawer, drawerText, items, header, openKey)
       local entry = opts.entry
-      local isOpen = entry and entry.drawerOpen == true
+      local isOpen = entry and entry[openKey] == true
       innerH = innerH + 2
-      b.drawer:Show()
-      b.drawer:ClearAllPoints()
-      b.drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
-      b.drawer:SetWidth(innerW)
-      b.drawer.label:SetText(string.format(L.CONSULTED_HEADER, #sources))
-      T.Ink(b.drawer.label, tok.label)
+      drawer:Show()
+      drawer:ClearAllPoints()
+      drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+      drawer:SetWidth(innerW)
+      drawer.label:SetText(string.format(header, #items))
+      T.Ink(drawer.label, tok.label)
       if T:IsDaylight() and T.api then
         local ch = T:CallAPI("Media", "ui-chevron.png")
-        if ch then b.drawer.icon:SetTexture(ch) else b.drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
-        if b.drawer.icon.SetRotation then b.drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
+        if ch then drawer.icon:SetTexture(ch) else drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
+        if drawer.icon.SetRotation then drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
       else
-        b.drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+        drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
       end
-      b.drawer:SetScript("OnClick", function()
+      drawer:SetScript("OnClick", function()
         if entry then
-          entry.drawerOpen = not entry.drawerOpen
+          entry[openKey] = not entry[openKey]
           Window:RefreshConversation(true)
         end
       end)
-      local lw = (b.drawer.label.GetStringWidth and b.drawer.label:GetStringWidth() or 70) + 18
+      local lw = (drawer.label.GetStringWidth and drawer.label:GetStringWidth() or 70) + 18
       widest = max(widest, lw)
       innerH = innerH + 18
 
       if isOpen then
-        b.drawerText:Show()
-        b.drawerText:ClearAllPoints()
-        b.drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
-        b.drawerText:SetWidth(innerW - 14)
-        b.drawerText:SetText("- " .. table.concat(sources, "\n- "))
-        T.Ink(b.drawerText, tok.label)
-        innerH = innerH + textHeight(b.drawerText, innerW - 14, #sources) + 4
+        drawerText:Show()
+        drawerText:ClearAllPoints()
+        drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
+        drawerText:SetWidth(innerW - 14)
+        drawerText:SetText("- " .. table.concat(items, "\n- "))
+        T.Ink(drawerText, tok.label)
+        innerH = innerH + textHeight(drawerText, innerW - 14, #items) + 4
         widest = innerW
       end
+    end
+
+    local sources = opts.sources
+    if type(sources) == "table" and #sources > 0 then
+      placeDrawer(b.drawer, b.drawerText, sources, L.CONSULTED_HEADER, "drawerOpen")
+    end
+    -- Thought Trail drawer directly under Consulted (done and cancelled-with-partial cards)
+    local trail = opts.thoughts
+    if type(trail) == "table" and #trail > 0 then
+      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen")
     end
   end
 
@@ -2525,7 +2541,11 @@ function Window:RefreshConversation(keepScroll)
     elseif e.status == "done" then
       local answer = e.answer or ""
       local macros = (ns.RichText and type(ns.RichText.ExtractMacros) == "function") and ns.RichText.ExtractMacros(answer) or nil
-      local showRetainedThought = (ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() == "all")
+      local thoughtsOn = not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
+      local trail = thoughtsOn and type(e.thoughts) == "table" and #e.thoughts > 0 and e.thoughts or nil
+      -- Old entries kept only the last thought: fall back to the single retained whisper line.
+      local showRetainedThought = not trail and thoughtsOn
+        and (ns.Core and ns.Core.RetentionMode and ns.Core:RetentionMode() == "all")
         and type(e.thought) == "string" and e.thought ~= ""
       y = y + self:PlaceCard(n, y, {
         kind = "ai",
@@ -2536,6 +2556,7 @@ function Window:RefreshConversation(keepScroll)
         macros = macros,
         whisper = showRetainedThought and e.thought or nil,
         sources = e.sources,
+        thoughts = trail,
         meta = stamp(e.t),
         entry = e,
         actionLabel = L.COPY,
@@ -2555,6 +2576,7 @@ function Window:RefreshConversation(keepScroll)
           macros = macros,
           cancelNote = e.cancelFooter,
           sources = e.sources,
+          thoughts = (not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()) and e.thoughts or nil,
           meta = stamp(e.t),
           entry = e,
           actionLabel = L.COPY,

@@ -13,6 +13,7 @@ local CANCEL_FALLBACK_TIMEOUT = 8 -- seconds before Stop locally unlocks
 Core.PENDING_TIMEOUT = PENDING_TIMEOUT
 Core.ACP_INACTIVITY_TIMEOUT = ACP_INACTIVITY_TIMEOUT
 Core.CANCEL_FALLBACK_TIMEOUT = CANCEL_FALLBACK_TIMEOUT
+Core.THOUGHT_TRAIL_MAX = 8
 Core.RETENTION_MODES = { sources = true, minimal = true, all = true }
 Core.ECHO_MODES = { summary = true, full = true, off = true }
 Core.ECHO_FULL_CHARS = 400
@@ -50,7 +51,7 @@ function Core:RetentionMode()
   if type(mode) == "string" and self.RETENTION_MODES[mode] then
     return mode
   end
-  return "sources"
+  return "all"
 end
 
 function Core:SetRetentionMode(mode)
@@ -152,8 +153,12 @@ function Core:ApplyRetention(entry)
   if mode == "minimal" then
     entry.sources = nil
     entry.thought = nil
+    entry.thoughts = nil
+    entry.thoughtsOpen = nil
   elseif mode == "sources" then
     entry.thought = nil
+    entry.thoughts = nil
+    entry.thoughtsOpen = nil
   end
 end
 
@@ -1157,6 +1162,13 @@ function Core:ApplyProgress(ctrl)
 
   if self:ThoughtsEnabled() and type(ctrl.thought) == "string" and ctrl.thought ~= "" then
     entry.thought = truncateUtf8Chars(ctrl.thought, 160)
+    -- Thought Trail: keep the newest THOUGHT_TRAIL_MAX scrubbed thoughts, skipping consecutive repeats.
+    local trail = type(entry.thoughts) == "table" and entry.thoughts or {}
+    if trail[#trail] ~= entry.thought then
+      trail[#trail + 1] = entry.thought
+      while #trail > Core.THOUGHT_TRAIL_MAX do table.remove(trail, 1) end
+    end
+    entry.thoughts = trail
   end
 
   if ns.Live and ns.Live.OnProgress then ns.Live:OnProgress(ctrl.id) end

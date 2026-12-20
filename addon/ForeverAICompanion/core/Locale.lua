@@ -553,6 +553,7 @@ local EN = {
   RIZZIK_COMBAT_HOLD = "Fight's on, boss. I'll hold my tips.",
 
   CONSULTED_HEADER = "Consulted (%d)",
+  THOUGHTS_HEADER = "Thoughts (%d)",
   CONTEXT_TRAVELS = "Context:",
   CONTEXT_WINDOW_LABELS = {
     merchant = "Merchant",

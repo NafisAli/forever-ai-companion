@@ -125,8 +125,12 @@ The short in-character line describing what the companion is doing during a turn
 _Avoid_: Status text, spinner, thinking text, phase label
 
 **Thought Whisper**:
-A brief, scrubbed fragment of the model's live reasoning shown beneath the **Activity Cue** when the player has whispers enabled.
+A brief, scrubbed fragment of the model's live reasoning shown beneath the **Activity Cue** while a turn runs, when the player has whispers enabled. Each new whisper replaces the last; the **Thought Trail** keeps them.
 _Avoid_: Chain of thought, reasoning log, thinking transcript
+
+**Thought Trail**:
+The last few scrubbed **Thought Whispers** (at most 8) kept on a finished reply and shown in its collapsed Thoughts drawer under the **Consulted Drawer**; kept in the `all` retention mode, and never collected when whispers are off.
+_Avoid_: Reasoning log, thinking transcript, thought history
 
 **Consulted Drawer**:
 The collapsible footer on a finished reply listing which character context, lookups, and searches informed it.
