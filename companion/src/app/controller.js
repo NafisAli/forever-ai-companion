@@ -19,6 +19,7 @@ import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
+import modelCatalog from '../models/catalog.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
 import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
@@ -207,8 +208,10 @@ export function createController({
   // report the same repair: only the first still finds the retired choice stored.
   setModelRepairLog(log);
   setModelRepairHook((r) => {
-    // An unset choice means the built-in default (PRESETS) was in use: that is persisted too, since the
-    // catalog proved it gone, and it stops the same fallback from happening on every turn.
+    // An unset choice means the built-in default was in use. applyPreset() fills the runners' model with
+    // that default, so the repair sees it as the stored id and it is persisted like any other choice once
+    // the live catalog proved it gone; this keeps the same fallback from happening on every turn. The
+    // plan default ('default') is never gone, so it is never rewritten.
     const current = String(cfg.models?.[r.preset] || PRESETS[r.preset]?.model || '').trim();
     if (current !== String(r.substitutedFrom).trim()) return;
     cfg = saveConfig({ models: { [r.preset]: r.id }, modelNotice: { preset: r.preset, text: modelRepairNotice(r), at: Date.now() } });
@@ -371,7 +374,7 @@ export function createController({
           keys: Object.fromEntries(Object.keys(PRESETS).map((p) => [p, mask(cfg.keys?.[p])])),
           models: cfg.models || {},
           modelNotice: cfg.modelNotice?.text ? { preset: cfg.modelNotice.preset, text: cfg.modelNotice.text } : null,
-          defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.model || null])),
+          defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, modelCatalog.defaultChoice(k) ?? v.model ?? null])),
           // Reasoning chosen for each AI that has it, and the recommended one.
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
           effortDefaults: Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.effort).map(([k, v]) => [k, v.effort])),

@@ -345,16 +345,6 @@ export function claudeCodeArgs(c, systemFile, shell, { webSearch = false } = {})
   return args;
 }
 
-// "claude-sonnet-5-5" -> "Claude Sonnet 5.5"
-export function prettyClaudeModel(id) {
-  const s = String(id || '').trim();
-  if (!s || s === 'default') return null;
-  const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(s);
-  if (m) return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}`;
-  if (/^(?:sonnet|opus|haiku)$/i.test(s)) return `Claude ${s[0].toUpperCase()}${s.slice(1).toLowerCase()}`;
-  return s;
-}
-
 function runLegacy(bin, args, input, timeoutMs, cwd, shell = isWin) {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { cwd, shell, windowsHide: true });
@@ -419,7 +409,7 @@ export async function claudeCodeLegacy(cfg, system, messages, { canSearch = true
     throw err('claudeError', { error: json.result || 'error' });
   }
   const used = Object.keys(json.modelUsage || {})[0];
-  const label = used ? prettyClaudeModel(used) : null;
+  const label = used ? catalog.label('claude-code', used) : null;
   return {
     text: json.result,
     model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
@@ -523,7 +513,6 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
           }),
           model: c.model,
           effort: c.effort,
-          matchModelAlias: true,
           inputMode: 'exclusive',
           recycleOnCancel: false,
           timeoutMs: cfg.timeoutMs,
@@ -541,7 +530,7 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
           if (!text.trim()) {
             throw err('claudeNoAnswer');
           }
-          const label = prettyClaudeModel(result.model || c.model);
+          const label = catalog.label('claude-code', result.model || c.model);
           return {
             text,
             model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
@@ -611,7 +600,6 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
       allowedMcpTools: opts?.allowedMcpTools || null,
       onMcpMessage: opts?.onMcpMessage || null,
       mcpServers: opts?.mcpServers || [],
-      matchModelAlias: true,
       inputMode: 'exclusive',
       recycleOnCancel: false,
       timeoutMs: cfg.timeoutMs,
@@ -639,7 +627,7 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
   if (!text.trim()) {
     throw err('claudeNoAnswer');
   }
-  const label = prettyClaudeModel(result.model || c.model);
+  const label = catalog.label('claude-code', result.model || c.model);
   return {
     text,
     model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),

@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+import { DEFAULT_CHOICE } from './defaults.js';
 import { discoverViaSession } from './session-discovery.js';
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -122,8 +123,28 @@ export function removeSessionStub(profileDir, sessionId, { fsImpl = fs, log = ()
 
 const LMH = ['low', 'medium', 'high'];
 
+// A name for an id the catalog has no entry for (a model that was never listed): "gemini-4-hydrogen-low"
+// -> "Gemini 4 Hydrogen", "gemini-pro-orchestrator-neon" -> "Orchestrator (Neon)". null = no idea.
+const cap = (w) => `${w[0].toUpperCase()}${w.slice(1)}`;
+export function fallbackLabel(id) {
+  const s = String(id || '').trim();
+  if (s === 'gemini-pro-orchestrator') return 'Orchestrator';
+  if (s === 'gemini-pro-orchestrator-g1-pro') return 'Orchestrator (Argon)';
+  const orch = /^gemini-pro-orchestrator-([a-z0-9]+)$/i.exec(s);
+  if (orch) return `Orchestrator (${cap(orch[1])})`;
+  const base = s.replace(/-(?:low|medium|high|xhigh|max)$/i, '');
+  const claude = /^claude-([a-z]+)-(\d+)-(\d+)/i.exec(base);
+  if (claude) return `Claude ${cap(claude[1])} ${claude[2]}.${claude[3]}`;
+  const gemini = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)$/i.exec(base);
+  if (gemini) return `Gemini ${gemini[1]} ${cap(gemini[2])}`;
+  return null;
+}
+
 export default {
   preset: 'antigravity',
+  // What a fresh install stores: the plan's own pick.
+  defaultChoice: DEFAULT_CHOICE.antigravity,
+  fallbackLabel,
   normalize,
   // ctx (models/discovery.js) adds `profileDir` and `isolated`. Only the isolated profile is
   // cleaned: with the player's own profile we cannot tell a stub from their data.

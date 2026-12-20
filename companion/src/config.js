@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { revealSecrets, sealSecrets, secretsProtected } from './secrets.js';
+import { DEFAULT_CHOICE } from './models/sources/defaults.js';
 import { ADDON_NAME as IDENTITY_ADDON_NAME, ADDON_SRC_DIR_NAME, APP_ID as IDENTITY_APP_ID } from './identity.js';
 
 // Folder of the companion source (dev mode). In the packaged app this is unused.
@@ -57,12 +58,12 @@ export const DEFAULTS = {
     apiKey: null, // null = use the apiKeyEnv variable
     apiKeyEnv: 'OPENAI_API_KEY',
   },
-  // model: "sonnet" | "opus" | "haiku" | "default" (the plan's default) or a full model id.
-  claudeCode: { bin: 'claude', model: 'sonnet', effort: 'low', extraArgs: [], acpBin: null, acpVersion: '0.117.1' },
+  // model: a family alias, "default" (the plan's default) or a full model id; the choices are the Model Catalog's.
+  claudeCode: { bin: 'claude', model: DEFAULT_CHOICE['claude-code'], effort: 'low', extraArgs: [], acpBin: null, acpVersion: '0.117.1' },
   // Codex CLI with a ChatGPT Plus / Pro plan. model: "default" (the plan's) or a slug.
   codex: { bin: 'codex', model: 'default', effort: 'low', extraArgs: [] },
   // Antigravity CLI (`agy`) with a Google account or Google AI Pro / Ultra plan.
-  antigravity: { bin: 'agy', model: 'default', effort: 'low', extraArgs: [], useDefaultProfile: false },
+  antigravity: { bin: 'agy', model: DEFAULT_CHOICE.antigravity, effort: 'low', extraArgs: [], useDefaultProfile: false },
 
   // Set by the app window: "claude" | "chatgpt" | "gemini" | "grok" | "ollama" | "claude-code" | "codex" | "antigravity" | "echo".
   // When set, it overrides provider/anthropic/openai above (see PRESETS).
@@ -135,9 +136,9 @@ export const PRESETS = {
   gemini: { provider: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-4-hydrogen', needsKey: true, effort: 'low' },
   grok: { provider: 'openai', baseUrl: 'https://api.x.ai/v1', model: 'grok-4.3', needsKey: true, effort: 'low' },
   ollama: { provider: 'openai', baseUrl: 'http://localhost:11434/v1', model: 'llama3.2', needsKey: false },
-  'claude-code': { provider: 'claude-code', model: 'sonnet', needsKey: false, effort: 'low' },
+  'claude-code': { provider: 'claude-code', model: DEFAULT_CHOICE['claude-code'], needsKey: false, effort: 'low' },
   codex: { provider: 'codex', model: 'default', needsKey: false, effort: 'low' },
-  antigravity: { provider: 'antigravity', model: 'default', needsKey: false, effort: 'low' },
+  antigravity: { provider: 'antigravity', model: DEFAULT_CHOICE.antigravity, needsKey: false, effort: 'low' },
   echo: { provider: 'echo', needsKey: false },
 };
 

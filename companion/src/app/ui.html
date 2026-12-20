@@ -1646,18 +1646,14 @@ function modelRowsHtml(models, current) {
           <div><div class="head"><span class="title">${title}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${d}</div></div></label>`).join('');
 }
 function buildData() {
+  const PLAN_DEFAULT_ROW = ['default', t('model.planDefault'), t('model.planDefault.desc'), true];
   PROVIDERS = {
     'claude-code': {
       name: t('p.claudeCode.name'), rec: true,
       desc: t('p.claudeCode.desc'),
       tags: [['good', t('tag.inPlan')], ['', t('p.claudeCode.tag')]],
-      // The live catalog the agent reported (see syncModels), else the built-in list.
-      models: liveModels('claude-code') || [
-        ['sonnet', 'Sonnet', t('p.claudeCode.sonnet'), true],
-        ['opus', 'Opus', t('model.smartest')],
-        ['haiku', 'Haiku', t('model.fastest')],
-        ['default', t('model.planDefault'), t('model.planDefault.desc')],
-      ],
+      // The Model Catalog's list (see syncModels, GET /api/models: live, or its seed), until it arrives only the plan's own pick.
+      models: liveModels('claude-code') || [PLAN_DEFAULT_ROW],
     },
     codex: {
       name: t('p.codex.name'),
@@ -1673,13 +1669,8 @@ function buildData() {
       name: t('p.antigravity.name'),
       desc: t('p.antigravity.desc'),
       tags: [['good', t('tag.inPlan')], ['', t('p.antigravity.tag')]],
-      // The live catalog the agent reported (see syncModels), else the built-in list.
-      models: liveModels('antigravity') || [
-        ['default', t('model.planDefault'), t('model.planDefault.descRec'), true],
-        ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', t('p.antigravity.hydrogen')],
-        ['gemini-4-neon', 'Gemini 4 Neon', t('model.smartest')],
-        ['gemini-3.8-flash', 'Gemini 3.8 Flash', t('p.antigravity.flash')],
-      ],
+      // The Model Catalog's list (see syncModels, GET /api/models: live, or its seed), until it arrives only the plan's own pick.
+      models: liveModels('antigravity') || [PLAN_DEFAULT_ROW],
     },
     claude: {
       name: t('p.claude.name'),
@@ -1767,10 +1758,11 @@ async function syncModels(preset) {
     // Nothing saved yet: ask the agent once, only for the preset being looked at.
     if (cat.source === 'seed' && !DISCOVERY_TRIED[preset] && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
       DISCOVERY_TRIED[preset] = true;
-      try { cat = await api('models/refresh', { preset }); } catch { /* offline or signed out: the built-in list stays */ }
+      try { cat = await api('models/refresh', { preset }); } catch { /* offline or signed out: the seed list stays */ }
     }
-    // Only a live list replaces the built-in rows; a later 'seed' answer keeps the last live one.
-    if (cat.source !== 'live' || !Array.isArray(cat.models) || !cat.models.length) return;
+    // The catalog's seed (its last-known list) serves a first or offline start; a later 'seed' answer never replaces a live one.
+    if (!Array.isArray(cat.models) || !cat.models.length) return;
+    if (cat.source !== 'live' && LIVE_MODEL_ENTRIES[preset]) return;
     if (JSON.stringify(cat.models) === JSON.stringify(LIVE_MODEL_ENTRIES[preset] || null)) return;
     LIVE_MODEL_ENTRIES[preset] = cat.models;
     buildData();
@@ -1789,7 +1781,7 @@ async function syncModels(preset) {
       }
       bindModelInputs();
     }
-  } catch { /* offline: the built-in list stays */ }
+  } catch { /* offline: only the plan's own pick */ }
 }
 
 // Switches the language: rebuilds the data and the fixed texts of the page.

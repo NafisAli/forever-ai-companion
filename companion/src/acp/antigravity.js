@@ -46,36 +46,6 @@ export function cleanAntigravityEnv(baseEnv = process.env) {
   return out;
 }
 
-// Base model slugs shown in the app window or mapped with an effort level.
-export const ANTIGRAVITY_MODELS = {
-  'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
-  'gemini-4-neon': 'Gemini 4 Neon',
-  'gemini-4-argon': 'Gemini 4 Argon',
-  'gemini-4-carbon': 'Gemini 4 Carbon',
-  'gemini-3.8-flash': 'Gemini 3.8 Flash',
-};
-
-// "gemini-4-hydrogen-low" -> "Gemini 4 Hydrogen", "gemini-pro-orchestrator-neon" -> "Orchestrator (Neon)".
-export function prettyAntigravityModel(id) {
-  const s = String(id || '').trim();
-  if (!s || s === 'default') return null;
-  if (s === 'gemini-pro-orchestrator') return 'Orchestrator';
-  if (s === 'gemini-pro-orchestrator-g1-pro') return 'Orchestrator (Argon)';
-  const orch = /^gemini-pro-orchestrator-([a-z0-9]+)$/i.exec(s);
-  if (orch) return `Orchestrator (${orch[1][0].toUpperCase()}${orch[1].slice(1)})`;
-
-  const base = s.replace(/-(?:low|medium|high|xhigh|max)$/i, '');
-  if (ANTIGRAVITY_MODELS[base]) return ANTIGRAVITY_MODELS[base];
-
-  const claude = /^claude-([a-z]+)-(\d+)-(\d+)/i.exec(base);
-  if (claude) return `Claude ${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2]}.${claude[3]}`;
-
-  const gemini = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)$/i.exec(base);
-  if (gemini) return `Gemini ${gemini[1]} ${gemini[2][0].toUpperCase()}${gemini[2].slice(1)}`;
-
-  return s;
-}
-
 // --- Finding Antigravity CLI ------------------------------------------------
 
 export function antigravityCandidates(configured) {
@@ -1029,7 +999,7 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
         }),
         formatAnswer: (result) => {
           const text = classifyAntigravityResult(result);
-          const name = prettyAntigravityModel(result.model || c.model);
+          const name = catalog.label('antigravity', result.model || c.model);
           return {
             text,
             model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
@@ -1119,7 +1089,7 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
   }
 
   const text = classifyAntigravityResult(result);
-  const name = prettyAntigravityModel(result.model || c.model);
+  const name = catalog.label('antigravity', result.model || c.model);
   return {
     text,
     model: `${name || 'Gemini'} · ${t('yourSubscription')}`,

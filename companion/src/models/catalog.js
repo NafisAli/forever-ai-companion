@@ -142,7 +142,7 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       store(preset, models);
     },
     // Which model to use for a stored choice. A live id (or the base of an effort-suffixed one) is
-    // kept; a retired one falls back to the same family alias (`claude-sonnet-4-1` -> `sonnet`),
+    // kept; a retired one falls back to the same family alias (a retired versioned Claude id -> its family alias),
     // else the plan default. Only a live catalog can call a choice retired: the bundled seed is a
     // last-known list and must never overrule a model it simply hasn't heard of.
     // `force`: the agent just rejected `chosen` although it is listed (e.g. not in the plan).
@@ -173,6 +173,26 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       };
       return family ? { id: family.id, label: family.label, ...from } : { ...PLAN_DEFAULT, ...from };
     },
+    // The name shown after "answered by": the live entry's own label, else the adapter's naming rule
+    // for an id it never listed, else the seed's, else the id itself. null for the plan default.
+    label(preset, id) {
+      load();
+      const s = String(id ?? '').trim();
+      if (!s || s === 'default') return null;
+      const base = EFFORT_SUFFIX_RE.exec(s)?.[1];
+      const find = (list) => list.find((m) => m.id === s) || (base && list.find((m) => m.id === base)) || null;
+      const snap = snapshot(preset);
+      if (snap.source === 'live') {
+        const hit = find(snap.models);
+        if (hit) return hit.label;
+      }
+      const src = byPreset.get(preset);
+      return src?.fallbackLabel?.(s) || find(src?.seed || [])?.label || s;
+    },
+    // What a fresh install stores for this preset (null when the preset has no source).
+    defaultChoice: (preset) => byPreset.get(preset)?.defaultChoice ?? null,
+    // True when the agent's own session options may need a family alias matched by name.
+    matchesAlias: (preset) => Boolean(byPreset.get(preset)?.matchAlias),
     // True only with proof: a live list exists and the stored id is not in it.
     isGone(preset, id) {
       load();
@@ -193,4 +213,4 @@ export function createCatalog(sources = SOURCES, opts = {}) {
 
 const catalog = createCatalog();
 export default catalog;
-export const { list, observe, refresh, resolve } = catalog;
+export const { list, observe, refresh, resolve, label } = catalog;

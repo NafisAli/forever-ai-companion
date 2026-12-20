@@ -170,3 +170,15 @@ _Avoid_: Memory entry, fact card, journal item, preference row
 **Forever Almanac**:
 The companion's local World of Warcraft: Forever reference bundle—combining the compact base guide, indexed topic entries, and player-supplied server notes—consulted locally and ranked beneath live game state and verified web search.
 _Avoid_: Local wiki, builtin guide, topics file, static knowledge base
+
+**Model Catalog**:
+The companion's single source of truth for which models each subscription preset (Claude Code, Antigravity) offers. It learns the list from the agent at runtime, serves it to the picker, names models after "answered by", and finds the fallback for a retired choice. It is a **live list** once an agent has reported one and a **seed list** (the adapter's bundled last-known list) before that. Only a live list can prove a model retired. A turn never triggers a discovery.
+_Avoid_: Model table, model list, hardcoded models
+
+**Model Source**:
+The per-provider adapter that tells the **Model Catalog** how that provider reports its models: how to normalize the agent's `configOptions`, an optional active discovery, the seed list, the default choice and a naming rule for unlisted ids. One file in `companion/src/models/sources/` plus one registry line adds a provider.
+_Avoid_: Model adapter, model provider, model plugin
+
+**Model Notice**:
+The one-time line in the **Companion Window** saying a stored model was retired and which one replaced it. It appears only when the live **Model Catalog** proved the old id gone, and stays until the player clicks "Got it".
+_Avoid_: Model warning, model banner

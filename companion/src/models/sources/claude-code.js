@@ -1,6 +1,7 @@
 // ModelSource for the Claude subscription (claude-agent-acp). The agent reports
 // its live catalog as the `model` select in the session's configOptions.
 import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+import { DEFAULT_CHOICE } from './defaults.js';
 import { discoverViaSession } from './session-discovery.js';
 
 // A tiny heuristic, kept here on purpose (the providers do not report a tier).
@@ -33,8 +34,23 @@ export function normalize(configOptions) {
   return [...entries.filter((e) => e.alias), ...entries.filter((e) => !e.alias)];
 }
 
+// A name for an id the catalog has no entry for: "claude-sonnet-5-5" -> "Claude Sonnet 5.5", "sonnet" -> "Claude Sonnet".
+export function fallbackLabel(id) {
+  const s = String(id || '').trim();
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(s);
+  if (m) return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}`;
+  if (/^(?:sonnet|opus|haiku)$/i.test(s)) return `Claude ${s[0].toUpperCase()}${s.slice(1).toLowerCase()}`;
+  return null;
+}
+
 export default {
   preset: 'claude-code',
+  // What a fresh install stores: the recommended family alias.
+  defaultChoice: DEFAULT_CHOICE['claude-code'],
+  // The agent's session options may list only versioned ids (`claude-sonnet-5-5`) for a stored family
+  // alias (`sonnet`): the engine then matches the alias against them (see engine selectModelTarget).
+  matchAlias: true,
+  fallbackLabel,
   normalize,
   // ctx comes from the app (models/discovery.js): the claude-agent-acp launch, never a prompt.
   discover: (ctx) => discoverViaSession(ctx, { normalize }),

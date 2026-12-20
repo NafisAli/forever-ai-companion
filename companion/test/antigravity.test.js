@@ -10,10 +10,11 @@ import {
   cancelAntigravityLogin, classifyAntigravityResult, cleanAntigravityEnv, fallbackAntigravityEffort,
   findAntigravity, friendlyAntigravityError, friendlyAntigravityLoginError, isAntigravityAuthError,
   parseAntigravityAuthStatus, parseAntigravityAuthUrl, parseAntigravityLoginCode, parseAntigravityModels,
-  prettyAntigravityModel, resetAntigravityAuthCache, resolveAntigravityModel, startAntigravityLogin,
+  resetAntigravityAuthCache, resolveAntigravityModel, startAntigravityLogin,
   stopAntigravityLogin, submitAntigravityLoginCode,
 } from '../src/acp/antigravity.js';
 import { ROOT, applyPreset, env, loadConfig } from '../src/config.js';
+import modelCatalog from '../src/models/catalog.js';
 import { runInLang, t } from '../src/i18n.js';
 import {
   ask, canSearch, cancelActiveTurn, closeProviderSessions, sandboxDir, splitSystemDetails,
@@ -45,16 +46,16 @@ test('model and effort resolution maps bare models and keeps explicit slugs', ()
   assert.equal(fallbackAntigravityEffort('rate limit exceeded', 'low'), undefined);
 });
 
-test('pretty model names format Gemini, Orchestrator and Claude variants', () => {
-  assert.equal(prettyAntigravityModel('default'), null);
-  assert.equal(prettyAntigravityModel(''), null);
-  assert.equal(prettyAntigravityModel('gemini-4-hydrogen-low'), 'Gemini 4 Hydrogen');
-  assert.equal(prettyAntigravityModel('gemini-4-neon-xhigh'), 'Gemini 4 Neon');
-  assert.equal(prettyAntigravityModel('gemini-3.8-flash-medium'), 'Gemini 3.8 Flash');
-  assert.equal(prettyAntigravityModel('gemini-pro-orchestrator'), 'Orchestrator');
-  assert.equal(prettyAntigravityModel('gemini-pro-orchestrator-g1-pro'), 'Orchestrator (Argon)');
-  assert.equal(prettyAntigravityModel('gemini-pro-orchestrator-neon'), 'Orchestrator (Neon)');
-  assert.equal(prettyAntigravityModel('claude-sonnet-5-5'), 'Claude Sonnet 5.5');
+test('catalog labels (seed and adapter naming rule) format Gemini, Orchestrator and Claude variants', () => {
+  assert.equal(modelCatalog.label('antigravity', 'default'), null);
+  assert.equal(modelCatalog.label('antigravity', ''), null);
+  assert.equal(modelCatalog.label('antigravity', 'gemini-4-hydrogen-low'), 'Gemini 4 Hydrogen');
+  assert.equal(modelCatalog.label('antigravity', 'gemini-4-neon-xhigh'), 'Gemini 4 Neon');
+  assert.equal(modelCatalog.label('antigravity', 'gemini-3.8-flash-medium'), 'Gemini 3.8 Flash');
+  assert.equal(modelCatalog.label('antigravity', 'gemini-pro-orchestrator'), 'Orchestrator');
+  assert.equal(modelCatalog.label('antigravity', 'gemini-pro-orchestrator-g1-pro'), 'Orchestrator (Argon)');
+  assert.equal(modelCatalog.label('antigravity', 'gemini-pro-orchestrator-neon'), 'Orchestrator (Neon)');
+  assert.equal(modelCatalog.label('antigravity', 'claude-sonnet-5-5'), 'Claude Sonnet 5.5');
 });
 
 test('isolated Antigravity args, env stripping, usage, quota-refusal classification, and localized errors', () => {
