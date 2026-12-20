@@ -1516,7 +1516,7 @@ const whatsNewSetup = (db = '{ prefs = {}, chats = { { id = "A", title = "A", cr
   function TICK() local t = C_Timer.timers; C_Timer.timers = {}; for _, x in ipairs(t) do x.fn() end end
 `;
 
-test('ns.WhatsNew: newest first, every version has lines, and the top version is not older than the addon (#60)', () => {
+test('ns.WhatsNew: newest first, every version has lines, and the top version equals the addon (#60)', () => {
   const out = runLua(`
     local r, prev = {}, nil
     for i, e in ipairs(ns.WhatsNew) do
@@ -1524,7 +1524,7 @@ test('ns.WhatsNew: newest first, every version has lines, and the top version is
       if prev and ns.Live.CompareVersions(prev, e.version) ~= 1 then r[#r + 1] = "order:" .. e.version end
       prev = e.version
     end
-    if ns.Live.CompareVersions(ns.WhatsNew[1].version, ns.ADDON_VERSION) == -1 then r[#r + 1] = "stale-top" end
+    if ns.WhatsNew[1].version ~= ns.ADDON_VERSION then r[#r + 1] = "top-not-addon" end
     RESULT = #ns.WhatsNew .. "|" .. table.concat(r, ",")
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.match(out, /^\d+\|$/);
