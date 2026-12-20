@@ -181,13 +181,84 @@ export function resetPool(wowDir, { stateFile = defaultStateFile(), poolSize = P
     for (let i = 1; i <= bound; i++) toClean.add(i);
   }
 
+  // Sweep orphaned non-empty slots on disk that state.json does not know about
+  // (e.g. wiped AppData, copied WoW folder, or dev<->packaged switch).
+  const orphaned = new Set();
+  const poolReady = isPoolReady(wowDir, { poolSize, overflowGen: 0 });
+  if (toClean.size > 0) {
+    // Normal WoW-exit path: stay O(used) plus a contiguous prefix check so any
+    // trailing orphaned slots right after writtenSlots are also cleaned.
+    for (let s = 1; s <= poolSize; s++) {
+      if (toClean.has(s)) continue;
+      let st = null;
+      try { st = fs.statSync(p.downlinkSlot(s, 0)); } catch { /* missing */ }
+      if (st && st.size > 0) {
+        toClean.add(s);
+        orphaned.add(s);
+      } else {
+        break;
+      }
+    }
+  } else if (poolReady) {
+    // State has no recorded writes (fresh/wiped state.json or startup reset
+    // while WoW is closed): sweep primary buckets so neither contiguous nor
+    // gapped orphaned slots can survive into the next WoW session.
+    const bucketCount = Math.ceil(poolSize / BUCKET_SIZE);
+    for (let b = 0; b < bucketCount; b++) {
+      const dir = path.join(p.slotsDir, String(b));
+      let names;
+      try { names = fs.readdirSync(dir); } catch { continue; }
+      for (const name of names) {
+        const m = /^(\d{4})\.ttf$/i.exec(name);
+        if (!m) continue;
+        const slot = b * BUCKET_SIZE + Number(m[1]);
+        if (slot < 1 || slot > poolSize) continue;
+        let st = null;
+        try { st = fs.statSync(path.join(dir, name)); } catch { continue; }
+        if (st.size > 0) {
+          toClean.add(slot);
+          orphaned.add(slot);
+        }
+      }
+    }
+  }
+
+  // Keep poolGen strictly above any frame generation already on disk so WoW's
+  // Slot-1 startup probe always treats a post-reset pool as a new generation,
+  // even when state.json was recreated from scratch.
+  let diskMaxGen = 0;
+  if (toClean.size > 0) {
+    let minSlot = Infinity;
+    let maxSlot = 0;
+    for (const s of toClean) {
+      if (s < minSlot) minSlot = s;
+      if (s > maxSlot) maxSlot = s;
+    }
+    const probeSlots = minSlot === maxSlot ? [minSlot] : [minSlot, maxSlot];
+    for (const slot of probeSlots) {
+      try {
+        const buf = fs.readFileSync(p.downlinkSlot(slot, 0));
+        if (buf.length > 0) {
+          const decoded = decodeSlotFont(buf);
+          const g = Number(decoded?.payload?.gen);
+          if (Number.isInteger(g) && g > diskMaxGen) diskMaxGen = g;
+        }
+      } catch { /* ignore unreadable/corrupt orphaned slot */ }
+    }
+  }
+
   let truncatedCount = 0;
   let createdCount = 0;
   let sentinelCreated = false;
 
-  if (isPoolReady(wowDir, { poolSize, overflowGen: 0 })) {
+  if (poolReady) {
     for (const slot of toClean) {
       const file = p.downlinkSlot(slot, 0);
+      if (orphaned.has(slot)) {
+        fs.truncateSync(file, 0);
+        truncatedCount++;
+        continue;
+      }
       let st = null;
       try { st = fs.statSync(file); } catch { /* missing */ }
       if (!st) {
@@ -206,6 +277,11 @@ export function resetPool(wowDir, { stateFile = defaultStateFile(), poolSize = P
     sentinelCreated = ensured.sentinelCreated;
     for (const slot of toClean) {
       const file = p.downlinkSlot(slot, 0);
+      if (orphaned.has(slot)) {
+        fs.truncateSync(file, 0);
+        truncatedCount++;
+        continue;
+      }
       let st = null;
       try { st = fs.statSync(file); } catch { /* missing */ }
       if (st && st.size > 0) {
@@ -217,7 +293,7 @@ export function resetPool(wowDir, { stateFile = defaultStateFile(), poolSize = P
 
   const removedOverflowDirs = removeOverflowDirs(p.slotsDir);
   const next = saveState(wowDir, {
-    poolGen: prev.poolGen + 1,
+    poolGen: Math.max(prev.poolGen, diskMaxGen) + 1,
     overflowGen: 0,
     nextSlot: 1,
     maxWrittenSlot: 0,

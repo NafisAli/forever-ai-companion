@@ -260,6 +260,105 @@ test('resetPool is O(used), preserves untouched slot mtimes, and removes overflo
   assert.deepEqual(dl.getState().writtenSlots, []);
 });
 
+test('resetPool sweeps orphaned non-empty prefix slots and advances poolGen past disk gen', (t) => {
+  const root = tmp('faic-orphan-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wowDir = path.join(root, '_forever_');
+  const oldStateFile = path.join(root, 'old-state.json');
+  const freshStateFile = path.join(root, 'fresh-state.json');
+  const p = wowPaths(wowDir);
+
+  ensurePool(wowDir, { poolSize: 100 });
+  saveState(wowDir, {
+    poolGen: 29,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  }, oldStateFile);
+
+  // Previous profile / state wrote slots 1..4 at gen 29.
+  const oldDl = createDownlink({ wowDir, stateFile: oldStateFile, poolSize: 100 });
+  for (let i = 0; i < 4; i++) {
+    oldDl.sendControl({ kind: 'status', state: 'ready', detail: `slot-${i + 1}` });
+  }
+  assert.ok(fs.statSync(p.downlinkSlot(1)).size > 0);
+  assert.ok(fs.statSync(p.downlinkSlot(4)).size > 0);
+
+  // Case 1: Fresh state.json (poolGen = 1, writtenSlots = []) resets the pool.
+  const freshDl = createDownlink({ wowDir, stateFile: freshStateFile, poolSize: 100 });
+  const r1 = freshDl.resetPool();
+  assert.equal(r1.truncatedCount, 4);
+  assert.equal(r1.poolGen, 30, 'poolGen must advance strictly above orphaned disk gen 29');
+  for (let s = 1; s <= 4; s++) {
+    assert.equal(fs.statSync(p.downlinkSlot(s)).size, 0, `orphaned slot ${s} truncated`);
+  }
+
+  // Case 2: Mixed state — slot 1 overwritten at gen 7 while slots 2..4 still carry gen 29.
+  saveState(wowDir, {
+    poolGen: 29,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  }, oldStateFile);
+  const oldDl2 = createDownlink({ wowDir, stateFile: oldStateFile, poolSize: 100 });
+  for (let i = 0; i < 4; i++) {
+    oldDl2.sendControl({ kind: 'status', state: 'ready', detail: `again-${i + 1}` });
+  }
+  const mixedStateFile = path.join(root, 'mixed-state.json');
+  saveState(wowDir, {
+    poolGen: 7,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  }, mixedStateFile);
+  const mixedDl = createDownlink({ wowDir, stateFile: mixedStateFile, poolSize: 100 });
+  mixedDl.sendControl({ kind: 'status', state: 'ready', detail: 'slot1-gen7' });
+  const r2 = mixedDl.resetPool();
+  assert.equal(r2.truncatedCount, 4);
+  assert.equal(r2.poolGen, 30, 'poolGen must detect higher gen 29 on trailing orphaned slot');
+  for (let s = 1; s <= 4; s++) {
+    assert.equal(fs.statSync(p.downlinkSlot(s)).size, 0, `mixed slot ${s} truncated`);
+  }
+
+  // Case 3: Gapped orphans — slots 1..2 already truncated by an older build while slots 3..5 still carry gen 29.
+  saveState(wowDir, {
+    poolGen: 29,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  }, oldStateFile);
+  const oldDl3 = createDownlink({ wowDir, stateFile: oldStateFile, poolSize: 100 });
+  for (let i = 0; i < 5; i++) {
+    oldDl3.sendControl({ kind: 'status', state: 'ready', detail: `gap-${i + 1}` });
+  }
+  fs.truncateSync(p.downlinkSlot(1), 0);
+  fs.truncateSync(p.downlinkSlot(2), 0);
+  const gappedStateFile = path.join(root, 'gapped-state.json');
+  saveState(wowDir, {
+    poolGen: 8,
+    overflowGen: 0,
+    nextSlot: 1,
+    maxWrittenSlot: 0,
+    writtenSlots: [],
+    processed: [],
+  }, gappedStateFile);
+  const gappedDl = createDownlink({ wowDir, stateFile: gappedStateFile, poolSize: 100 });
+  const r3 = gappedDl.resetPool();
+  assert.equal(r3.truncatedCount, 3, 'all 3 gapped orphaned slots truncated');
+  assert.equal(r3.poolGen, 30, 'poolGen advances strictly above gen 29 found on gapped slots');
+  for (let s = 1; s <= 5; s++) {
+    assert.equal(fs.statSync(p.downlinkSlot(s)).size, 0, `gapped slot ${s} truncated`);
+  }
+});
+
 test('getBudgetTier() computes >30%, 10-30%, <=10% thresholds and stamps CONTROL(status/ack)', (t) => {
   assert.equal(computeBudgetTier(1, 101), 'full');
   assert.equal(computeBudgetTier(70, 101), 'full');       // 31 / 100 = 31%
