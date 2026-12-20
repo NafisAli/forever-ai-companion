@@ -944,10 +944,10 @@ test('in combat the window auto-collapses to Compact HUD with combat-hold cue an
     f.health.SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end
     f.health.SetValue = function(self, v) self.val = v end
     FIRE("UNIT_HEALTH", "player")
-    local inCombatState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composer.shown) .. ":" .. tostring(f.health.val) .. ":" .. tostring(f.health.maxV)
+    local inCombatState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composerHolder.shown) .. ":" .. tostring(f.health.val) .. ":" .. tostring(f.health.maxV)
     INCOMBAT = false
     FIRE("PLAYER_REGEN_ENABLED")
-    local afterState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composer.shown)
+    local afterState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composerHolder.shown)
     RESULT = table.concat({ asked, inCombatState, afterState }, "#")
   `, {}, ALL_FILES, IN_COMBAT);
   const [asked, inCombatState, afterState] = out.split('#');

@@ -649,6 +649,115 @@ function Theme:CreateInput(parent, hint, name)
   return e
 end
 
+-- The Companion Window composer: a multi-line EditBox inside a ScrollFrame
+-- inside a backdrop holder (the Classic 1.x client only scrolls a multi-line
+-- box through a ScrollFrame). Returns the EditBox and its holder: callers keep
+-- the EditBox as the input and anchor/show/hide the holder. The holder grows
+-- with the wrapped text, from one line up to COMPOSER_MAX_LINES, then scrolls.
+-- The backdrop look is used in both Theme Modes: InputBoxTemplate's art is a
+-- fixed height and the DaylightUI Input is not known to be multi-line.
+local COMPOSER_MIN_H, COMPOSER_PAD, COMPOSER_MAX_LINES = 24, 8, 5
+
+function Theme:CreateComposer(parent, hint, name)
+  if not self.initialized then self:Init() end
+  local holder = CreateFrame("Frame", nil, parent, BACKDROP)
+  holder:SetHeight(COMPOSER_MIN_H)
+  if holder.SetBackdrop then
+    holder:SetBackdrop({
+      bgFile = self.WHITE, edgeFile = self.TOOLTIP_EDGE,
+      edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    holder:SetBackdropColor(0, 0, 0, 0.65)
+    holder:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+  end
+  self.used.input = "backdrop"
+
+  local sf = CreateFrame("ScrollFrame", nil, holder)
+  sf:SetPoint("TOPLEFT", 4, -3)
+  sf:SetPoint("BOTTOMRIGHT", -4, 3)
+  local e = CreateFrame("EditBox", name, sf)
+  e:SetMultiLine(true)
+  e:SetAutoFocus(false)
+  e:SetMaxLetters(1000)
+  local font = self.fonts.Body or ChatFontNormal
+  if font then e:SetFontObject(font) end
+  e:SetTextInsets(4, 4, 0, 0)
+  sf:SetScrollChild(e)
+
+  -- Invisible twin of the text, to measure how tall it wraps (an EditBox has no GetStringHeight).
+  local measure = holder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+  if font then measure:SetFontObject(font) end
+  measure:SetWordWrap(true)
+  measure:Hide()
+
+  local h = e:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  h:SetPoint("TOPLEFT", 8, -2)
+  h:SetText(hint or "")
+  e.placeholder = h
+  e:HookScript("OnEditFocusGained", function() h:Hide() end)
+  e:HookScript("OnEditFocusLost", function(s) h:SetShown((s:GetText() or "") == "") end)
+
+  e.holder, e.scroll, e.measure = holder, sf, measure
+  holder.edit, holder.grow = e, true
+
+  -- Sizes the holder to the text (or to one line while holder.grow is false).
+  function holder:Fit()
+    local w = (self:GetWidth() or 0) - 8
+    if w > 20 then
+      e:SetWidth(w)
+      measure:SetWidth(w - 8)
+    end
+    measure:SetText("X")
+    local line = measure:GetStringHeight()
+    if type(line) ~= "number" or line <= 0 then line = 14 end
+    local textH = line
+    local text = e:GetText()
+    if type(text) ~= "string" then text = "" end
+    if self.grow and text ~= "" then
+      measure:SetText(text .. "X") -- the "X" keeps a trailing newline's line
+      textH = math.max(line, measure:GetStringHeight() or line)
+    end
+    -- One line is always the 24 px row; only extra lines add height.
+    local want = COMPOSER_MIN_H
+    if self.grow and textH > line then
+      want = math.min(math.max(COMPOSER_MIN_H, textH + COMPOSER_PAD), COMPOSER_MAX_LINES * line + COMPOSER_PAD)
+    end
+    if self:GetHeight() ~= want then self:SetHeight(want) end
+    e:SetHeight(math.max(textH, want - 6))
+    if textH + COMPOSER_PAD <= want then sf:SetVerticalScroll(0) end
+  end
+  function holder:SetGrow(on)
+    self.grow = on and true or false
+    self:Fit()
+  end
+
+  e:HookScript("OnTextChanged", function(s)
+    h:SetShown((s:GetText() or "") == "" and not s:HasFocus())
+    holder:Fit()
+  end)
+  -- Past the cap the holder scrolls: follow the cursor.
+  e:SetScript("OnCursorChanged", function(_, _, y, _, lineH)
+    local top, view, vs = -(y or 0), (holder:GetHeight() or COMPOSER_MIN_H) - 6, sf:GetVerticalScroll() or 0
+    if top < vs then
+      sf:SetVerticalScroll(top)
+    elseif top + (lineH or 14) > vs + view then
+      sf:SetVerticalScroll(top + (lineH or 14) - view)
+    end
+  end)
+  local lastW
+  holder:HookScript("OnSizeChanged", function(s, w)
+    if w ~= lastW then lastW = w; s:Fit() end
+  end)
+  holder:EnableMouse(true)
+  holder:SetScript("OnMouseDown", function() e:SetFocus() end)
+  sf:EnableMouseWheel(true)
+  sf:SetScript("OnMouseWheel", function(s, delta)
+    local range = s:GetVerticalScrollRange() or 0
+    s:SetVerticalScroll(math.max(0, math.min(range, (s:GetVerticalScroll() or 0) - delta * 14)))
+  end)
+  return e, holder
+end
+
 function Theme:CreateScroll(parent, name)
   if not self.initialized then self:Init() end
   local sf

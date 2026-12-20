@@ -120,6 +120,11 @@ const LUA_PRELUDE = `
       SetFrameLevel = function(self, lv) self.level = lv end,
       GetFrameLevel = function(self) return self.level or 1 end,
       SetText = function(self, txt) self.textValue = txt end,
+      SetMultiLine = function(self, v) self.multiLine = v end,
+      SetMaxLetters = function(self, n) self.maxLetters = n end,
+      SetFocus = function(self) self.focused = true end,
+      ClearFocus = function(self) self.focused = false end,
+      HasFocus = function(self) return self.focused == true end,
       GetText = function(self) return self.textValue or "" end,
       SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
       SetJustifyV = function(self, v) self.justifyV = v end,
@@ -775,7 +780,7 @@ test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, T
     INCOMBAT = true
     FIRE("PLAYER_REGEN_DISABLED")
     FIRE("UNIT_HEALTH", "player")
-    local combatState = tostring(ns.Window:IsCollapsed()) .. ":" .. tostring(f.health:IsShown()) .. ":" .. tostring(f.composer:IsShown()) .. ":" .. tostring(f.health.val.raw) .. "/" .. tostring(f.health.maxV.raw)
+    local combatState = tostring(ns.Window:IsCollapsed()) .. ":" .. tostring(f.health:IsShown()) .. ":" .. tostring(f.composerHolder:IsShown()) .. ":" .. tostring(f.health.val.raw) .. "/" .. tostring(f.health.maxV.raw)
     INCOMBAT = false
     FIRE("PLAYER_REGEN_ENABLED")
     local postCombatCollapsed = ns.Window:IsCollapsed()
@@ -1154,6 +1159,151 @@ test('Composer: the open chat\'s draft is back after /reload, and follows New ch
     RESULT = tostring(#ns.db.chats) .. "|" .. tostring(ns.db.currentChat) .. "|" .. BOX()
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(noChat, '0|nil|hello?');
+});
+
+// The multi-line composer (#63): the EditBox inside a growing, scrolling holder.
+// The mock measures text at 14 px a line, 40 characters to a wrapped line.
+const composerSetup = (extra = '') => `
+  ${extra}
+  INSERTED = {}
+  IsShiftKeyDown = function() return SHIFT == true end
+  ${draftSetup()}
+  local holder = ns.Window.frame.composerHolder
+  rawset(box.measure, "GetStringHeight", function(self)
+    local n = 0
+    for line in ((self.textValue or "") .. "\\n"):gmatch("(.-)\\n") do n = n + math.max(1, math.ceil(#line / 40)) end
+    return 14 * n
+  end)
+  rawset(box, "GetCursorPosition", function(self) return #self:GetText() end)
+  rawset(box, "Insert", function(self, t) INSERTED[#INSERTED + 1] = t end)
+  function LINES(n) local t = {}; for i = 1, n do t[i] = "line " .. i end; return table.concat(t, "\\n") end
+  local a = NEWCHAT("A"); ns.Chats:Select("A"); ns.Window:Refresh()
+`;
+
+test('Composer: Window.input is a multi-line EditBox inside the holder that carries the size (#63)', () => {
+  const out = runLua(composerSetup() + `
+    local f = ns.Window.frame
+    RESULT = table.concat({
+      tostring(box.multiLine), tostring(box.maxLetters),
+      tostring(f.composer == box), tostring(ns.Window.input == box),
+      tostring(box.holder == holder), tostring(holder ~= box), tostring(f.composerHolder == holder),
+      tostring(holder.h), tostring(box.placeholder ~= nil),
+    }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'true|1000|true|true|true|true|true|24|true');
+});
+
+test('Composer: the holder grows with the wrapped text, caps at 5 lines and shrinks after Send or on a shorter draft (#63)', () => {
+  const out = runLua(composerSetup() + `
+    local r = { "empty=" .. holder.h }
+    TYPE("one line")
+    r[#r + 1] = "one=" .. holder.h
+    TYPE(LINES(3))
+    r[#r + 1] = "three=" .. holder.h
+    TYPE(string.rep("w", 90))                      -- one long line wraps over 3 lines
+    r[#r + 1] = "wrapped=" .. holder.h
+    TYPE(LINES(12))
+    r[#r + 1] = "capped=" .. holder.h
+    ns.Window:Submit()
+    r[#r + 1] = "sent=" .. holder.h .. "[" .. BOX() .. "]"
+    local b = NEWCHAT("B"); b.draft = "short"
+    TYPE(LINES(8)); r[#r + 1] = "long=" .. holder.h
+    ns.Chats:Select("B"); ns.Window:Refresh()
+    r[#r + 1] = "switched=" .. holder.h .. "[" .. BOX() .. "]"
+    ns.Chats:Select("A"); ns.Window:Refresh()
+    r[#r + 1] = "back=" .. holder.h
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'empty=24|one=24|three=50|wrapped=50|capped=78|sent=24[]|long=78|switched=24[short]|back=78');
+});
+
+test('Composer: the footer rows and the conversation sit on the composer top and the HUD keeps one line (#63)', () => {
+  const out = runLua(composerSetup() + `
+    local w = ns.Window
+    local function relOf(frame, point)
+      for _, p in ipairs(frame.points) do if p.p == point then return p.rel end end
+    end
+    local r = {
+      tostring(relOf(w.chipsRow, "BOTTOMLEFT") == holder), tostring(relOf(w.chipsRow, "BOTTOMRIGHT") == holder),
+      tostring(relOf(w.pillsRow, "BOTTOMLEFT") == w.chipsRow), tostring(relOf(w.scroll, "BOTTOMRIGHT") == w.pillsRow),
+      tostring(relOf(w.well, "BOTTOMRIGHT") == w.pillsRow),
+    }
+    TYPE(LINES(4))
+    r[#r + 1] = "grown=" .. holder.h
+    w:Collapse()
+    r[#r + 1] = "hud=" .. holder.h .. ":" .. tostring(holder.grow)
+    r[#r + 1] = "hudHit=" .. tostring(w.frame.hudHit ~= nil and #w.frame.hudHit.points)
+    r[#r + 1] = "draft=" .. tostring(BOX() == LINES(4))
+    w:Expand(true)
+    r[#r + 1] = "expanded=" .. holder.h .. ":" .. tostring(holder.grow) .. ":" .. tostring(BOX() == LINES(4))
+    r[#r + 1] = tostring(relOf(w.chipsRow, "BOTTOMLEFT") == holder)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'true|true|true|true|true|grown=64|hud=24:false|hudHit=2|draft=true|expanded=64:true:true|true');
+});
+
+test('Composer: Enter sends without the newline the client inserted, Shift+Enter keeps it and does not send (#63)', () => {
+  const out = runLua(composerSetup() + `
+    local r = {}
+    local function last() return a.messages[#a.messages] end
+    TYPE("which trainer?\\n")                       -- the client inserted the newline, then fired OnEnterPressed
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "sent=" .. tostring(#a.messages) .. ":[" .. tostring(last().question) .. "][" .. BOX() .. "]"
+    ns.Core.working = false; a.messages[#a.messages].status = "done"
+    SHIFT = true
+    TYPE("first\\n")
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "shift=" .. tostring(#a.messages) .. "[" .. BOX():gsub("\\n", "~") .. "]"
+    SHIFT = false
+    TYPE("first\\nsecond")                          -- Enter with no newline inserted (a client that does not): still sends
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "multi=" .. tostring(#a.messages) .. ":" .. tostring(last().question):gsub("\\n", "~") .. "[" .. BOX() .. "]"
+    ns.Core.working = false; a.messages[#a.messages].status = "done"
+    TYPE("  \\n")                                   -- whitespace only: nothing sent
+    local n = #a.messages
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "blank=" .. tostring(#a.messages == n)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'sent=2:[which trainer?][]|shift=2[first~]|multi=3:first~second[]|blank=true');
+});
+
+test('Composer: a refused question keeps its text, and shift-click links still insert at the cursor while focused (#63)', () => {
+  const out = runLua(composerSetup(`
+    HOOKS = {}
+    hooksecurefunc = function(a, b, c) HOOKS[#HOOKS + 1] = type(a) == "table" and c or b end
+    ChatEdit_InsertLink = function() end
+  `) + `
+    local r = {}
+    TYPE(LINES(3) .. "\\n")
+    ns.Core.working = true
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "kept=" .. tostring(BOX() == LINES(3)) .. ":" .. tostring(a.draft == LINES(3)) .. ":" .. holder.h
+    ns.Core.working = false
+    local link = "|cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r"
+    r[#r + 1] = "hooks=" .. #HOOKS
+    for _, h in ipairs(HOOKS) do h(link) end
+    r[#r + 1] = "unfocused=" .. #INSERTED
+    box:SetFocus()
+    for _, h in ipairs(HOOKS) do h(link) end
+    r[#r + 1] = "focused=" .. #INSERTED .. ":" .. tostring(INSERTED[1] == link)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'kept=true:true:50|hooks=1|unfocused=0|focused=1:true');
+});
+
+test('Composer: builds the same multi-line holder in blizzard and daylight Theme Modes (#63)', () => {
+  const run = (theme) => runLua(DUI_WINDOW_MOCK + `
+    DaylightUI.API.Input = function() error("the multi-line composer must not use the single-line DaylightUI Input") end
+    ns.db = { ui = { theme = "${theme}" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local box = ns.Window.input
+    RESULT = table.concat({ ns.Theme.mode, tostring(box.multiLine), tostring(box.holder == ns.Window.frame.composerHolder), tostring(ns.Theme.used.input), tostring(ns.Window.frame.composerHolder.h) }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(run('blizzard'), 'blizzard|true|true|backdrop|24');
+  assert.equal(run('daylight'), 'daylight|true|true|backdrop|24');
 });
 
 test('Composer: the draft follows chat changes made in code and while the Compact HUD is already up (#61)', () => {

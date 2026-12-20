@@ -891,11 +891,10 @@ function Window:Build()
 
   -- Shared composer + Send button parented to main frame `f` so HUD reuses them
   local p = persona()
-  local composer = T:CreateInput(f, p.placeholder, "ForeverAICompanionInput")
-  composer:SetHeight(24)
+  local composer, composerHolder = T:CreateComposer(f, p.placeholder, "ForeverAICompanionInput")
   local sendBtn = T:CreateButton(f, L.SEND, 68, 24, true)
   sendBtn:SetScript("OnClick", function() Window:Submit() end)
-  composer:SetScript("OnEnterPressed", function() Window:Submit() end)
+  composer:SetScript("OnEnterPressed", function(edit) Window:OnComposerEnter(edit) end)
   composer:SetScript("OnEscapePressed", function(edit) edit:ClearFocus() end)
   -- Every change, typed or inserted (shift-clicked links), is the open chat's draft.
   composer:HookScript("OnTextChanged", function() Window:KeepDraft() end)
@@ -912,6 +911,7 @@ function Window:Build()
   end
 
   f.composer = composer
+  f.composerHolder = composerHolder
   f.sendBtn = sendBtn
   self.input = composer
   self.placeholder = composer.placeholder
@@ -1123,9 +1123,16 @@ function Window:LayoutFull()
   local daylight = ns.Theme:IsDaylight()
   f.sendBtn:ClearAllPoints()
   f.sendBtn:SetPoint("BOTTOMRIGHT", self.main, "BOTTOMRIGHT", -8, 8)
-  f.composer:ClearAllPoints()
-  f.composer:SetPoint("BOTTOMLEFT", self.main, "BOTTOMLEFT", daylight and 8 or 10, 8)
-  f.composer:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  local holder = f.composerHolder
+  holder:ClearAllPoints()
+  holder:SetPoint("BOTTOMLEFT", self.main, "BOTTOMLEFT", daylight and 8 or 10, 8)
+  holder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  holder:SetGrow(true) -- the full window lets the composer grow (the HUD keeps one line)
+  -- The footer rows (and, through them, the conversation) sit on the composer's top.
+  local chipsLeft = daylight and 0 or -2
+  self.chipsRow:ClearAllPoints()
+  self.chipsRow:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", chipsLeft, 8)
+  self.chipsRow:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 74, 8) -- out to the Send button's right edge
   if daylight and f.portraitBtn then
     f.portraitBtn:ClearAllPoints()
     f.portraitBtn:SetPoint("TOPLEFT", 16, -8)
@@ -1178,9 +1185,10 @@ function Window:LayoutHUD()
 
   f.sendBtn:ClearAllPoints()
   f.sendBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
-  f.composer:ClearAllPoints()
-  f.composer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 10)
-  f.composer:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  f.composerHolder:ClearAllPoints()
+  f.composerHolder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 10)
+  f.composerHolder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  f.composerHolder:SetGrow(false) -- fixed one line in the 400x118 HUD; it scrolls to the cursor
 
   f.health:ClearAllPoints()
   f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 14)
@@ -1417,7 +1425,7 @@ function Window:ApplyCombatHUD()
   local f = self.frame
   if not f or not self.collapsed then return end
   local fight = self.inCombat and true or false
-  f.composer:SetShown(not fight)
+  f.composerHolder:SetShown(not fight)
   f.sendBtn:SetShown(not fight)
   f.health:SetShown(fight)
   if fight and f.composer.ClearFocus then f.composer:ClearFocus() end
@@ -1518,7 +1526,7 @@ function Window:Expand(silent)
     if type(r) == "table" and r.Show then r:Show() end
   end
   f.health:Hide()
-  f.composer:Show()
+  f.composerHolder:Show()
   f.sendBtn:Show()
   f:SetFrameStrata("DIALOG")
   f:SetSize(s.width, s.height)
@@ -2840,6 +2848,21 @@ function Window:Refresh()
   if self.side and self.side:IsShown() then self:RefreshList() end
   self:RefreshConversation()
   self:RefreshStatusBar()
+end
+
+-- Enter sends, Shift+Enter keeps a newline. A multi-line box inserts a newline
+-- itself on Enter: take back the one it just put before the cursor (only if the
+-- client did insert it) so the question has no stray trailing newline.
+function Window:OnComposerEnter(edit)
+  if IsShiftKeyDown and IsShiftKeyDown() then return end
+  local text = edit:GetText() or ""
+  local pos = edit.GetCursorPosition and edit:GetCursorPosition() or #text
+  if type(pos) ~= "number" or pos < 1 or pos > #text then pos = #text end
+  if text:sub(pos, pos) == "\n" then
+    edit:SetText(text:sub(1, pos - 1) .. text:sub(pos + 1))
+    if edit.SetCursorPosition then edit:SetCursorPosition(pos - 1) end
+  end
+  self:Submit()
 end
 
 function Window:Submit()
