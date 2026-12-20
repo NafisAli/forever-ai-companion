@@ -54,9 +54,9 @@ export default {
   normalize,
   // ctx comes from the app (models/discovery.js): the claude-agent-acp launch, never a prompt.
   discover: (ctx) => discoverViaSession(ctx, { normalize }),
-  // Today's hardcoded picker list: used until a session reports the live one.
+  // The last-known list: used until a session reports the live one (`hintKey` = the app window's i18n hint).
   seed: [
-    { id: 'sonnet', label: 'Sonnet', tier: 'balanced', alias: true },
+    { id: 'sonnet', label: 'Sonnet', tier: 'balanced', alias: true, hintKey: 'p.claudeCode.sonnet' },
     { id: 'opus', label: 'Opus', tier: 'smartest', alias: true },
     { id: 'haiku', label: 'Haiku', tier: 'fastest', alias: true },
     { id: 'default', label: "Your plan's default", isDefault: true, alias: true },

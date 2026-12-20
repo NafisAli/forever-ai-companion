@@ -9,7 +9,7 @@ The companion no longer hardcodes which models the **Claude Subscription** (`cla
 - **The turn path never discovers:** a turn reads whatever catalog exists. It never launches a second agent next to the real session.
 - **Repair rewrites only on proof:** before a turn `resolve` substitutes a stored id only if it was known (seed, or an earlier live list) and is now gone, falling back to the family alias in its name, else the plan default. After one unambiguous model-rejection error the turn is retried once with the fallback. The stored choice is rewritten, and the app window shows a one-time **Model Notice**, only when the catalog is live and the id is absent from it. A seed-only catalog or a still-listed id gets a per-turn fallback only. A full id the catalog never knew (hand-typed) is sent as is.
 - **Antigravity session stubs:** `agy`'s `session/new` writes a stub into its profile (`brain/<id>/`, `conversations/<id>.db*`) that `session/close` does not remove and `session/list` does not show. After the process exits, `discover()` deletes exactly that session's files, inside the isolated profile only, never following a link out of it and never touching the player's own profile. A stub from a `session/new` that timed out before returning an id is left, because it cannot be told from the player's real chats.
-- **Labels:** `catalog.label(preset, id)` names the model after "answered by": the live entry's own label, else the adapter's `fallbackLabel` (the old regexes, now only for ids the agent never listed), else the seed label, else the id. This replaced `prettyClaudeModel` and `prettyAntigravityModel`, and `ANTIGRAVITY_MODELS` became the Antigravity seed. A test fails if a seed model id of the two presets appears in `companion/src/` outside `models/sources/`.
+- **Labels:** `catalog.label(preset, id)` names the model after "answered by": the adapter's `fallbackLabel` naming rule first (the old regexes, so the names players know do not change), then the live entry's own label for an id the rule cannot name, then the seed label, then the id. This replaced `prettyClaudeModel` and `prettyAntigravityModel`, and `ANTIGRAVITY_MODELS` became the Antigravity seed. A test fails if a seed model id of the two presets appears in `companion/src/` outside `models/sources/`.
 
 ## Considered Options
 
@@ -22,6 +22,6 @@ The companion no longer hardcodes which models the **Claude Subscription** (`cla
 ## Consequences
 
 - A fresh install on a plan that gained or lost a model shows the right picker after one session, with no release.
-- Provider-supplied names now label replies: an Antigravity answer can read "Gemini Neon" where the old table said "Gemini 4 Neon". An id the agent never listed still gets the old naming rule.
+- "Answered by" labels are unchanged for ids the adapter's naming rule knows ("Gemini 4 Neon", "Claude Opus 4.8"), online or offline. A model the rule cannot name, such as a newly launched family, shows the provider's own name.
 - Out of scope, same seam later: `codex` and the API presets (`claude`, `chatgpt`, `gemini`, `grok`, `ollama`) keep their static lists.
-- The picker shows only the plan's default for the instant before `GET /api/models` answers on a first open; offline it shows the adapter's seed.
+- The picker is built from the catalog's list (live, else seed) that arrives with the app's status, so it has rows straight away, online or offline. Seed entries carry an i18n `hintKey` for the app's own hint texts; live entries inherit it by id.

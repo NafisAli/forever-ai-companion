@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
-import defaultCatalog from '../models/catalog.js';
+import defaultCatalog, { EFFORT_SUFFIX_RE } from '../models/catalog.js';
 import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
 import { recordToolDenial } from './denials.js';
@@ -20,7 +20,6 @@ import {
 
 const STORE_VERSION = 1;
 const MAX_QUARANTINED = 100;
-const EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
 
 export const acpSessionsFile = () => path.join(env.dataDir, 'acp-sessions.json');
 

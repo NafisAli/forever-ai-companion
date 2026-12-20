@@ -1604,19 +1604,22 @@ let PROVIDERS, ADVANCED, ALL, CLI, STEPS;
 // Model lists the agents reported (GET /api/models), as picker rows [id, title, hint, recommended].
 // Kept as raw entries so a language change can redraw the hints.
 let LIVE_MODEL_ENTRIES = {};
+// The catalog's lists arrive with the first status: the picker is built again once, with real rows.
+let seedsShown = false;
 // Presets whose catalog the agent can be asked for (POST /api/models/refresh).
 const CATALOG_PRESETS = ['claude-code', 'antigravity'];
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
 function liveModels(preset) {
-  const list = LIVE_MODEL_ENTRIES[preset];
+  const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   if (!list?.length) return undefined;
   const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.id === 'default')
     || list.find((e) => e.isDefault) || list[0];
   return list.map((e) => [
     e.id,
     e.label,
-    e.tier === 'smartest' ? t('model.smartest')
+    e.hintKey ? t(e.hintKey)
+      : e.tier === 'smartest' ? t('model.smartest')
       : e.tier === 'fastest' ? t('model.fastest')
       : e.id === 'default' ? (e.description || t('model.planDefault.desc'))
       : (e.description || ''),
@@ -1628,7 +1631,7 @@ function liveModels(preset) {
 // `xhigh` is deliberately not offered: the config's EFFORTS stores low/medium/high only.
 const EFFORT_LEVELS = ['low', 'medium', 'high'];
 function effortChoices(preset, model) {
-  const list = LIVE_MODEL_ENTRIES[preset];
+  const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   const entry = list?.find((e) => e.id === model);
   if (entry?.efforts?.length) {
     const own = EFFORT_LEVELS.filter((v) => entry.efforts.includes(v));
@@ -2942,6 +2945,7 @@ async function refresh(force = false) {
   if (stopped) return;
   try {
     status = await api('status');
+    if (!seedsShown) { seedsShown = true; buildData(); }
   } catch {
     $('chip').className = 'chip bad';
     $('chip-text').textContent = t('chip.down');

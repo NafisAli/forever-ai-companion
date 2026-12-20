@@ -152,13 +152,13 @@ export default {
     normalize,
     afterExit: (id) => (ctx.isolated ? removeSessionStub(ctx.profileDir, id, { fsImpl: ctx.fs || fs, log: ctx.log }) : undefined),
   }),
-  // Today's hardcoded list: used until a session reports the live one.
+  // The last-known list: used until a session reports the live one (`hintKey` = the app window's i18n hint).
   seed: [
-    { id: 'default', label: "Your plan's default", alias: true },
-    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: LMH },
+    { id: 'default', label: "Your plan's default", alias: true, hintKey: 'model.planDefault.descRec' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: LMH, hintKey: 'p.antigravity.hydrogen' },
     { id: 'gemini-4-neon', label: 'Gemini 4 Neon', tier: 'smartest', efforts: LMH },
     { id: 'gemini-4-argon', label: 'Gemini 4 Argon', efforts: LMH },
     { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', efforts: LMH },
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'fastest', efforts: LMH },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'fastest', efforts: LMH, hintKey: 'p.antigravity.flash' },
   ],
 };

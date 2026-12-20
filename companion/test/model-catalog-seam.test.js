@@ -21,7 +21,7 @@ const fake = {
   defaultChoice: 'zed-1',
   normalize: (raw) => (Array.isArray(raw?.names) ? raw.names.map((n) => ({ id: n.toLowerCase().replace(/ /g, '-'), label: n })) : []),
   seed: [{ id: 'zed-1', label: 'Zed One', tier: 'fastest' }, { id: 'default', label: "Your plan's default", alias: true }],
-  fallbackLabel: (id) => (/^zed-/.test(id) ? `Zed ${id.slice(4)}` : null),
+  fallbackLabel: (id) => (/^zed-\d+$/.test(id) ? `Zed ${id.slice(4)}` : null),
 };
 
 test('a third source plugs in with one adapter and one registry line: list, resolve, label, observe', () => {
@@ -49,16 +49,23 @@ test('a third source plugs in with one adapter and one registry line: list, reso
   assert.equal(catalog.list('claude-code').source, 'seed');
 });
 
-test('label(): the live entry names a model; effort suffixes resolve to the base; the default has no label', () => {
+test('label(): the adapter naming rule keeps the old names with a live list present; the live label serves ids it cannot name', () => {
   const catalog = createCatalog();
   catalog.observe('antigravity', agyFixture.configOptions, agyFixture.models);
-  assert.equal(catalog.label('antigravity', 'gemini-4-neon'), 'Gemini Neon');
-  assert.equal(catalog.label('antigravity', 'gemini-4-neon-high'), 'Gemini Neon');
-  assert.equal(catalog.label('antigravity', 'gemini-pro-orchestrator'), 'Orchestrator (Carbon)');
+  assert.equal(catalog.label('antigravity', 'gemini-4-neon'), 'Gemini 4 Neon', 'not the provider\'s "Gemini Neon"');
+  assert.equal(catalog.label('antigravity', 'gemini-4-neon-high'), 'Gemini 4 Neon');
+  assert.equal(catalog.label('antigravity', 'gemini-pro-orchestrator'), 'Orchestrator');
+  assert.equal(catalog.label('antigravity', 'gemini-pro-orchestrator-neon'), 'Orchestrator (Neon)');
+  assert.equal(catalog.label('antigravity', 'claude-opus-5-5-low'), 'Claude Opus 5.5');
+  // The rule has no name for this one: the live entry's own label is used (with or without an effort suffix).
+  assert.equal(catalog.label('antigravity', 'gemini-helium'), 'Gemini Helium');
+  assert.equal(catalog.label('antigravity', 'gemini-helium-high'), 'Gemini Helium');
   assert.equal(catalog.label('antigravity', 'default'), null);
   assert.equal(catalog.label('antigravity', ''), null);
   catalog.observe('claude-code', claudeFixture.configOptions);
-  assert.equal(catalog.label('claude-code', 'claude-opus-4-8'), 'Opus 4.8');
+  assert.equal(catalog.label('claude-code', 'claude-opus-4-8'), 'Claude Opus 4.8', 'not the provider\'s "Opus 4.8"');
+  assert.equal(catalog.label('claude-code', 'claude-haiku-4-5-20251001'), 'Claude Haiku 4.5');
+  assert.equal(catalog.label('claude-code', 'fable'), 'Fable 5.2', 'an alias the rule does not know takes the live label');
 });
 
 test('label(): with no entry, the adapter naming rule gives the same names as before', () => {
@@ -95,12 +102,12 @@ test('adapters own the fresh-install defaults and the alias-matching capability'
 test('no model-id literals of the claude-code or antigravity presets outside models/sources/', () => {
   const ids = new Set([...claudeCode.seed, ...antigravity.seed].map((m) => m.id).filter((id) => id !== 'default'));
   ids.add('gemini-pro-orchestrator');
-  // Other presets that happen to use a Gemini id (the Gemini API preset) are out of scope (#52).
-  const allowed = [
-    /generativelanguage\.googleapis\.com/,
-    /^\s*\['gemini-4-hydrogen', 'Gemini 4 Hydrogen', t\('p\.gemini\./,
-    /^\s*\['gemini-3\.8-flash', 'Gemini 3\.8 Flash', t\('p\.gemini\./,
-  ];
+  // Exempt regions: the Gemini API preset (an OpenAI-compatible preset, not catalog-backed) legitimately
+  // uses Gemini ids (#52 out of scope). A region starts at a line matching `start` and runs to its closing
+  // brace: the same line when it closes there (config.js PRESETS entry), else the next lone `},`
+  // (the ui.html PROVIDERS block).
+  // Known limits of this lint: it is line-based, and it only sees quoted ids ('x', "x" or `x`).
+  const exempt = [/^\s*gemini: \{/];
   const sources = path.join(SRC, 'models', 'sources');
   const files = [];
   const walk = (dir) => {
@@ -112,8 +119,12 @@ test('no model-id literals of the claude-code or antigravity presets outside mod
   walk(SRC);
   const hits = [];
   for (const file of files) {
+    let inRegion = false;
     fs.readFileSync(file, 'utf8').split(/\r?\n/).forEach((line, i) => {
-      if (allowed.some((re) => re.test(line))) return;
+      if (!inRegion && exempt.some((re) => re.test(line))) inRegion = !/\},?\s*$/.test(line);
+      else if (inRegion) { inRegion = !/^\s*\},?\s*$/.test(line); return; }
+      else { /* checked below */ }
+      if (exempt.some((re) => re.test(line))) return;
       for (const id of ids) {
         const quoted = new RegExp(`['"\`]${id.replace(/\./g, '\\.')}(?:-(?:low|medium|high|xhigh|max))?['"\`]`);
         if (quoted.test(line)) hits.push(`${path.relative(SRC, file)}:${i + 1} ${id}`);

@@ -14,7 +14,8 @@ export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 // After a failed (or any) background attempt, wait this long before trying again.
 const RETRY_MS = 15 * 60 * 1000;
 const FILE_VERSION = 1;
-const EFFORT_SUFFIX_RE = /^(.+)-(?:low|medium|high|xhigh|max)$/i;
+// "<base>-<effort>": group 1 is the base model id, group 2 the effort. The one home of this rule.
+export const EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
 // The agent's own "no explicit model" choice: always valid, never substituted.
 const PLAN_DEFAULT = { id: 'default', label: "your plan's default" };
 
@@ -83,7 +84,11 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     const src = byPreset.get(preset);
     if (!src) return { models: [], source: 'seed', fetchedAt: null };
     const hit = live.get(preset);
-    if (hit) return { models: hit.models.map((m) => ({ ...m })), source: 'live', fetchedAt: hit.fetchedAt };
+    if (hit) {
+      // A hint text belongs to the app's own wording, not to the agent: live entries inherit the seed's.
+      const hints = new Map(src.seed.filter((m) => m.hintKey).map((m) => [m.id, m.hintKey]));
+      return { models: hit.models.map((m) => ({ ...(hints.has(m.id) ? { hintKey: hints.get(m.id) } : {}), ...m })), source: 'live', fetchedAt: hit.fetchedAt };
+    }
     return { models: src.seed.map((m) => ({ ...m })), source: 'seed', fetchedAt: null };
   };
 
@@ -173,22 +178,23 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       };
       return family ? { id: family.id, label: family.label, ...from } : { ...PLAN_DEFAULT, ...from };
     },
-    // The name shown after "answered by": the live entry's own label, else the adapter's naming rule
-    // for an id it never listed, else the seed's, else the id itself. null for the plan default.
+    // The name shown after "answered by": the adapter's naming rule first (it keeps the names players
+    // already know), the live entry's own label for an id the rule cannot name, then the seed's, then
+    // the id itself. null for the plan default.
     label(preset, id) {
       load();
       const s = String(id ?? '').trim();
       if (!s || s === 'default') return null;
       const base = EFFORT_SUFFIX_RE.exec(s)?.[1];
       const find = (list) => list.find((m) => m.id === s) || (base && list.find((m) => m.id === base)) || null;
-      const snap = snapshot(preset);
-      if (snap.source === 'live') {
-        const hit = find(snap.models);
-        if (hit) return hit.label;
-      }
       const src = byPreset.get(preset);
-      return src?.fallbackLabel?.(s) || find(src?.seed || [])?.label || s;
+      const named = src?.fallbackLabel?.(s);
+      if (named) return named;
+      const snap = snapshot(preset);
+      return (snap.source === 'live' && find(snap.models)?.label) || find(src?.seed || [])?.label || s;
     },
+    // The presets this build has a source for.
+    presets: () => [...byPreset.keys()],
     // What a fresh install stores for this preset (null when the preset has no source).
     defaultChoice: (preset) => byPreset.get(preset)?.defaultChoice ?? null,
     // True when the agent's own session options may need a family alias matched by name.

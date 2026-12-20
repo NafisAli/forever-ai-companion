@@ -374,6 +374,8 @@ export function createController({
           keys: Object.fromEntries(Object.keys(PRESETS).map((p) => [p, mask(cfg.keys?.[p])])),
           models: cfg.models || {},
           modelNotice: cfg.modelNotice?.text ? { preset: cfg.modelNotice.preset, text: cfg.modelNotice.text } : null,
+          // Each catalog preset's list (live, else seed), so the picker has rows before /api/models answers.
+          modelLists: Object.fromEntries(modelCatalog.presets().map((p) => [p, modelCatalog.list(p).models])),
           defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, modelCatalog.defaultChoice(k) ?? v.model ?? null])),
           // Reasoning chosen for each AI that has it, and the recommended one.
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
