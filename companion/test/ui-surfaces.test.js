@@ -24,6 +24,7 @@ const UI_FILES = [
   'transport/Live.lua',
   'core/CharKey.lua', 'core/Chats.lua',
   'core/Personas.lua',
+  'core/WhatsNew.lua',
   'ui/Theme.lua',
   'ui/Window.lua',
   'ui/Bubble.lua',
@@ -1268,4 +1269,112 @@ test('Chat list: ages move on while the list is open, without any chat changing,
     RESULT = table.concat(r, "|")
   `, {}, LIST_FILES, LUA_PRELUDE);
   assert.equal(out, 'now|1m|1m|2h');
+});
+
+// What's new (#60) ----------------------------------------------------------------
+
+const whatsNewSetup = (db = '{ prefs = {}, chats = { { id = "A", title = "A", created = 1, updated = 1, messages = {} } } }') => `
+  ns.db = ${db}
+  ns.Personas:Set("fizzi")
+  ns.Chats:Init()
+  function SHOWN() return ns.Window.whatsNewFrame ~= nil and ns.Window.whatsNewFrame:IsShown() end
+  function LOGIN() ns.Window:AutoShowWhatsNew() end
+  function TICK() local t = C_Timer.timers; C_Timer.timers = {}; for _, x in ipairs(t) do x.fn() end end
+`;
+
+test('ns.WhatsNew: newest first, every version has lines, and the top version is not older than the addon (#60)', () => {
+  const out = runLua(`
+    local r, prev = {}, nil
+    for i, e in ipairs(ns.WhatsNew) do
+      if #e.lines == 0 then r[#r + 1] = "empty:" .. e.version end
+      if prev and ns.Live.CompareVersions(prev, e.version) ~= 1 then r[#r + 1] = "order:" .. e.version end
+      prev = e.version
+    end
+    if ns.Live.CompareVersions(ns.WhatsNew[1].version, ns.ADDON_VERSION) == -1 then r[#r + 1] = "stale-top" end
+    RESULT = #ns.WhatsNew .. "|" .. table.concat(r, ",")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.match(out, /^\d+\|$/);
+  assert.ok(Number(out.split('|')[0]) >= 2);
+});
+
+test('What\'s new: a player with no seenVersion and no history is stamped silently; nothing opens (#60)', () => {
+  const out = runLua(`
+    ${whatsNewSetup('{ prefs = {}, chats = {} }').replace('ns.Personas:Set("fizzi")', '')}
+    LOGIN()
+    RESULT = tostring(SHOWN()) .. "|" .. tostring(ns.db.prefs.seenVersion == ns.ADDON_VERSION)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'false|true');
+});
+
+test('What\'s new: an older seenVersion opens once, stamps it, and the next login stays quiet; Esc closes it (#60)', () => {
+  const out = runLua(`
+    ${whatsNewSetup()}
+    ns.db.prefs.seenVersion = "0.0.1"
+    LOGIN()
+    local first = SHOWN()
+    local title = ns.Window.whatsNewFrame.title:GetText()
+    local body = ns.Window.whatsNewFrame.text:GetText()
+    local stamped = ns.db.prefs.seenVersion == ns.ADDON_VERSION
+    local esc = false
+    for _, n in ipairs(UISpecialFrames) do if n == "ForeverAICompanionWhatsNewFrame" then esc = true end end
+    ns.Window.whatsNewFrame:Hide()
+    LOGIN()
+    local windowOpened = ns.Window.frame ~= nil and ns.Window.frame:IsShown()
+    RESULT = table.concat({ tostring(first), title, tostring(body:find(ns.WhatsNew[1].lines[1], 1, true) ~= nil), tostring(stamped), tostring(esc), tostring(SHOWN()), tostring(windowOpened) }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, "true|Fizzi's tinkering notes|true|true|true|false|false");
+});
+
+test('What\'s new: combat, a running turn or a DaylightUI overlay hold it back without stamping; it opens once they pass (#60)', () => {
+  const out = runLua(`
+    ${whatsNewSetup()}
+    ns.db.prefs.seenVersion = "0.0.1"
+    local r = {}
+    INCOMBAT = true
+    LOGIN()
+    r[#r + 1] = tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == "0.0.1")
+    INCOMBAT = false
+    ns.Core.working = true
+    TICK()
+    r[#r + 1] = tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == "0.0.1")
+    ns.Core.working = false
+    ns.Uplink.busy = true
+    TICK()
+    r[#r + 1] = tostring(SHOWN())
+    ns.Uplink.busy = false
+    -- Combat ends: the regen event retries at once.
+    INCOMBAT = true
+    ns.Window.whatsNewPending = true
+    FIRE("PLAYER_REGEN_DISABLED")
+    INCOMBAT = false
+    FIRE("PLAYER_REGEN_ENABLED")
+    local early = SHOWN()
+    TICK()
+    r[#r + 1] = tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == ns.ADDON_VERSION)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'falsetrue|falsetrue|false|truetrue');
+});
+
+test('What\'s new: Tinker... lists it, opens the dialog and leaves seenVersion alone (#60)', () => {
+  const out = runLua(`
+    MenuUtil = {
+      CreateContextMenu = function(owner, builder)
+        local root = { buttons = {} }
+        root.CreateTitle = function() end
+        root.CreateButton = function(_, lbl, fn) root.buttons[#root.buttons + 1] = { lbl = lbl, fn = fn } end
+        builder(owner, root)
+        BUILT_MENU = root
+      end
+    }
+    ${whatsNewSetup('{ prefs = {} }')}
+    ns.Window:Show()
+    ns.Window:OpenTinker(ns.Window.frame.tinkerBtn)
+    local item
+    for _, b in ipairs(BUILT_MENU.buttons) do if b.lbl == "What's new" then item = b end end
+    local before = SHOWN()
+    item.fn()
+    RESULT = tostring(before) .. "|" .. tostring(SHOWN()) .. "|" .. tostring(ns.db.prefs.seenVersion)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'false|true|nil');
 });

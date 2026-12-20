@@ -22,6 +22,7 @@ transport\Live.lua
 core\CharKey.lua
 core\Chats.lua
 core\Personas.lua
+core\WhatsNew.lua
 ui\Theme.lua
 ui\RichText.lua
 ui\Window.lua

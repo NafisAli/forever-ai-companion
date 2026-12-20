@@ -1496,6 +1496,10 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if ns.Proactive then pcall(ns.Proactive.Init, ns.Proactive) end
     -- Build the strip's textures in the background once the login rush is over.
     C_Timer.After(5, function() pcall(ns.Uplink.Warmup, ns.Uplink) end)
+    -- Once per addon update: the What's new dialog (waits out combat and turns).
+    if ns.Window and ns.Window.AutoShowWhatsNew then
+      C_Timer.After(8, function() pcall(ns.Window.AutoShowWhatsNew, ns.Window) end)
+    end
   elseif event == "PLAYER_LOGOUT" then
     if ns.Live and ns.Live.SavePendingReassembly then pcall(ns.Live.SavePendingReassembly, ns.Live) end
   elseif not ns.db then

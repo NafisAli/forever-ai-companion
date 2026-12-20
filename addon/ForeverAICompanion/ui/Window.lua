@@ -1528,6 +1528,9 @@ function Window:TinkerItems()
     { key = "sidebar", label = s.sidebar and L.TINKER_SIDEBAR_HIDE or L.TINKER_SIDEBAR_SHOW },
     { key = "hud", label = L.TINKER_HUD },
   }
+  if type(ns.WhatsNew) == "table" and #ns.WhatsNew > 0 then
+    items[#items + 1] = { key = "whatsNew", label = L.TINKER_WHATS_NEW }
+  end
   if ns.RuneHalo then
     items[#items + 1] = { key = "moveUplink", label = L.TINKER_MOVE_UPLINK .. ": " .. (ns.RuneHalo:IsMoveMode() and L.ON or L.OFF) }
   end
@@ -1580,6 +1583,8 @@ function Window:HandleTinker(key)
     self:SetSidebar(not s.sidebar)
   elseif key == "hud" then
     self:Collapse()
+  elseif key == "whatsNew" then
+    self:ShowWhatsNew()
   elseif key == "moveUplink" then
     local _, why = ns.RuneHalo:ToggleMoveMode()
     if why == "dui" then print(L.UPLINK_MOVE_DUI) end
@@ -2643,6 +2648,115 @@ function Window:IsShown()
   return self.frame and self.frame:IsShown() or false
 end
 
+-- What's new dialog -------------------------------------------------------------
+
+local function whatsNewBody()
+  local out = {}
+  for _, entry in ipairs(ns.WhatsNew or {}) do
+    out[#out + 1] = "|cffffd100" .. tostring(entry.version) .. "|r"
+    for _, line in ipairs(entry.lines or {}) do
+      out[#out + 1] = "- " .. line
+    end
+    out[#out + 1] = ""
+  end
+  return table.concat(out, "\n")
+end
+
+-- Read-only list of changes in the companion's voice. Never opens the Companion
+-- Window and never touches seenVersion (only the automatic open stamps it).
+function Window:ShowWhatsNew()
+  local T = ns.Theme
+  if not self.whatsNewFrame then
+    local f = T:CreateDialogShell("ForeverAICompanionWhatsNewFrame", 520, 400, function() f:Hide() end)
+    f:SetPoint("CENTER", 0, 20)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetClampedToScreen(true)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "ForeverAICompanionWhatsNewFrame") end
+
+    local inset = CreateFrame("Frame", nil, f, BACKDROP)
+    inset:SetPoint("TOPLEFT", 12, -44)
+    inset:SetPoint("BOTTOMRIGHT", -12, 12)
+    T:CreateWell(inset, "main")
+
+    local scroll = T:CreateScroll(inset, "ForeverAICompanionWhatsNewScroll")
+    local rightPad = T:IsDaylight() and -10 or ((T.used.scroll == "bare") and -10 or -28)
+    scroll:SetPoint("TOPLEFT", 8, -8)
+    scroll:SetPoint("BOTTOMRIGHT", rightPad, 8)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetWidth(450)
+    child:SetHeight(1)
+    local text = T:CreateText(child, "body", T.tokens.text)
+    text:SetPoint("TOPLEFT", 0, 0)
+    text:SetWidth(450)
+    if text.SetJustifyV then text:SetJustifyV("TOP") end
+    if text.SetWordWrap then text:SetWordWrap(true) end
+    scroll:SetScrollChild(child)
+    f.text, f.child = text, child
+    self.whatsNewFrame = f
+  end
+  local f = self.whatsNewFrame
+  f.title:SetText(persona().whatsNewTitle or L.TINKER_WHATS_NEW)
+  f.text:SetText(whatsNewBody())
+  local ok, h = pcall(f.text.GetStringHeight, f.text)
+  f.child:SetHeight((ok and tonumber(h) or 0) + 8)
+  f:Show()
+end
+
+function Window:WhatsNewBlocked()
+  if ns.Bubble and ns.Bubble.InCombat then
+    if ns.Bubble:InCombat() then return true end
+  elseif InCombatLockdown and InCombatLockdown() then
+    return true
+  end
+  if ns.Core and ns.Core.working then return true end
+  if ns.Uplink and ns.Uplink.busy then return true end
+  if ns.Theme and ns.Theme:IsSuppressedOverlay() then return true end
+  return false
+end
+
+-- Opens the What's new dialog once per new addon version. A brand-new player
+-- (no chats, no companion picked) is stamped silently. A blocked attempt
+-- (combat, a running turn, a DaylightUI overlay) leaves seenVersion alone and
+-- retries on PLAYER_REGEN_ENABLED and a slow timer.
+function Window:AutoShowWhatsNew()
+  self.whatsNewTimer = nil
+  if not ns.db or type(ns.WhatsNew) ~= "table" or #ns.WhatsNew == 0 then return end
+  ns.db.prefs = ns.db.prefs or {}
+  local prefs, cur = ns.db.prefs, ns.ADDON_VERSION
+  local seen = prefs.seenVersion
+  if seen == nil then
+    local chats = ns.db.chats
+    local fresh = not (type(chats) == "table" and #chats > 0)
+      and not (ns.Personas and ns.Personas.Chosen and ns.Personas:Chosen())
+    if fresh then
+      prefs.seenVersion = cur
+      return
+    end
+  else
+    local cmp = ns.Live and ns.Live.CompareVersions and ns.Live.CompareVersions(seen, cur)
+    if cmp and cmp >= 0 then
+      self.whatsNewPending = nil
+      return
+    end
+  end
+  if self:WhatsNewBlocked() then
+    self.whatsNewPending = true
+    if not self.whatsNewTimer and C_Timer and C_Timer.After then
+      self.whatsNewTimer = true
+      C_Timer.After(5, function() pcall(Window.AutoShowWhatsNew, Window) end)
+    end
+    return
+  end
+  self.whatsNewPending = nil
+  self:ShowWhatsNew()
+  prefs.seenVersion = cur
+end
+
 -- Copy dialog & /ai data -------------------------------------------------------
 
 function Window:ShowCopy(text, heading)
@@ -2727,6 +2841,8 @@ if events then
       Window:SetCombat(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
       Window:SetCombat(false)
+      -- A beat later, so Bubble's own combat flag has cleared too.
+      if Window.whatsNewPending then C_Timer.After(1, function() pcall(Window.AutoShowWhatsNew, Window) end) end
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
       if arg1 == nil or arg1 == "player" then Window:UpdateHealth() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
