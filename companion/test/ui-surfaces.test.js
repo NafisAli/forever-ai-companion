@@ -1353,6 +1353,65 @@ test('Composer: blinking caret tracks OnCursorChanged while focused and stops wh
   assert.equal(out, 'init=false:false|focus=true:true|pos=31.0:-14:1x11|blinkOff=false|blinkOn=true|moveShow=true|blur=false:false');
 });
 
+test('Composer: UP/DOWN arrows navigate explicit newlines, wrapped lines, links, and UTF-8 (#63)', () => {
+  const out = runLua(composerSetup() + `
+    rawset(box, "SetCursorPosition", function(self, p) CURSOR = p end)
+    local r = {}
+
+    -- 1. Explicit newlines with sticky horizontal column across a short middle line + empty line.
+    TYPE("abcde\\nxy\\n\\n123456")
+    box:SetFocus(); box.scripts.OnEditFocusGained(box)
+    CURSOR = #BOX() -- end of "123456" (pos 16)
+    box.scripts.OnKeyDown(box, "UP")
+    r[#r + 1] = "u1=" .. CURSOR -- empty line at byte 9
+    box.scripts.OnKeyDown(box, "UP")
+    r[#r + 1] = "u2=" .. CURSOR -- end of "xy" at byte 8
+    box.scripts.OnKeyDown(box, "UP")
+    r[#r + 1] = "u3=" .. CURSOR -- end of "abcde" at byte 5 (sticky goalX kept!)
+    box.scripts.OnKeyDown(box, "UP")
+    r[#r + 1] = "uTop=" .. CURSOR -- line 1 UP jumps to 0
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "d1=" .. CURSOR -- start of "xy" at byte 6
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "d2=" .. CURSOR -- empty line at byte 9
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "d3=" .. CURSOR -- start of "123456" at byte 10
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "dEnd=" .. CURSOR -- last line DOWN jumps to #text (16)
+
+    -- 2. Word-wrapped single paragraph (40-char mock wrap): wraps at word boundary and moves cleanly.
+    local wrapText = string.rep("a", 34) .. " elephant tail" -- 34 + 1 + 8 + 1 + 4 = 48 chars; "elephant" wraps to line 2
+    TYPE(wrapText)
+    CURSOR = 37 -- "el|ephant tail" on visual line 2 (2 chars in)
+    box.scripts.OnKeyDown(box, "UP")
+    r[#r + 1] = "wrapUp=" .. CURSOR -- visual line 1, col 2 -> pos 2
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "wrapDn=" .. CURSOR -- back to visual line 2, col 2 -> pos 37
+
+    -- 3. WoW hyperlink stays atomic (never places cursor inside |c...|H...|h|r).
+    local link = "|cff1eff00|Hitem:2996::::::::15:::::::|h[Bolt]|h|r"
+    TYPE("12345\\n" .. link .. " ok")
+    CURSOR = 3 -- middle of "12345"
+    box.scripts.OnKeyDown(box, "DOWN")
+    local linkStart = 6
+    local linkEnd = linkStart + #link
+    r[#r + 1] = "linkAtomic=" .. tostring(CURSOR == linkStart or CURSOR == linkEnd)
+
+    -- 4. Unfocused or Alt-modified UP/DOWN is ignored.
+    CURSOR = 3
+    IsAltKeyDown = function() return true end
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "altSkip=" .. CURSOR
+    IsAltKeyDown = function() return false end
+    box:ClearFocus(); box.scripts.OnEditFocusLost(box)
+    box.scripts.OnKeyDown(box, "DOWN")
+    r[#r + 1] = "blurSkip=" .. CURSOR
+
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'u1=9|u2=8|u3=5|uTop=0|d1=6|d2=9|d3=10|dEnd=16|wrapUp=2|wrapDn=37|linkAtomic=true|altSkip=3|blurSkip=3');
+});
+
 test('Composer: a refused question keeps its text, and shift-click links still insert at the cursor while focused (#63)', () => {
   const out = runLua(composerSetup(`
     HOOKS = {}

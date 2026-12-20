@@ -689,6 +689,8 @@ function Theme:CreateComposer(parent, hint, name)
   e:SetMultiLine(true)
   e:SetAutoFocus(false)
   e:SetMaxLetters(1000)
+  if e.SetHistoryLines then e:SetHistoryLines(0) end
+  if e.SetAltArrowKeyMode then e:SetAltArrowKeyMode(false) end
   if e.SetBlinkSpeed then e:SetBlinkSpeed(0.5) end
   local font = self.fonts.Body or ChatFontNormal
   if font then e:SetFontObject(font) end
@@ -724,6 +726,7 @@ function Theme:CreateComposer(parent, hint, name)
   local blinkElapsed = 0
   local lastCX, lastCY, lastCH
   local curLine, curPad = 14, 5
+  local goalX, goalCol
 
   local function paintCaret()
     if daylight then
@@ -785,6 +788,7 @@ function Theme:CreateComposer(parent, hint, name)
   end)
   e:HookScript("OnEditFocusLost", function(s)
     focused = false
+    goalX, goalCol = nil, nil
     h:SetShown((s:GetText() or "") == "")
     paintDaylight()
     caret:Hide()
@@ -792,6 +796,7 @@ function Theme:CreateComposer(parent, hint, name)
   end)
   e:HookScript("OnHide", function()
     focused = false
+    goalX, goalCol = nil, nil
     caret:Hide()
     holder:SetScript("OnUpdate", nil)
   end)
@@ -849,7 +854,186 @@ function Theme:CreateComposer(parent, hint, name)
     self:SetMaxLines(on and COMPOSER_MAX_LINES or 1)
   end
 
+  local function nextTokenEnd(text, i)
+    local n = #text
+    if text:sub(i, i + 1) == "|c" then
+      local _, fin = text:find("^|c%x%x%x%x%x%x%x%x|H.-|h.-|h|r", i)
+      if fin then return fin end
+    elseif text:sub(i, i + 1) == "|H" then
+      local _, fin = text:find("^|H.-|h.-|h", i)
+      if fin then return fin end
+    end
+    local b = text:byte(i) or 0
+    if b >= 240 then return math.min(n, i + 3)
+    elseif b >= 224 then return math.min(n, i + 2)
+    elseif b >= 192 then return math.min(n, i + 1)
+    end
+    return i
+  end
+
+  local function lineStops(text, s, ePos)
+    local stops = { s }
+    local i = s + 1
+    while i <= ePos do
+      local fin = nextTokenEnd(text, i)
+      if fin > ePos then fin = ePos end
+      stops[#stops + 1] = fin
+      i = fin + 1
+    end
+    return stops
+  end
+
+  -- Multi-line EditBoxes on the Classic 1.x client move left/right natively
+  -- but ignore UP/DOWN; map UP/DOWN across both explicit newlines and wrapped
+  -- visual lines while keeping a sticky horizontal column and intact links.
+  local function moveVertical(dir)
+    if not e.GetCursorPosition or not e.SetCursorPosition then return end
+    local text = e:GetText()
+    if type(text) ~= "string" or text == "" then return end
+    local pos = e:GetCursorPosition() or 0
+    if pos < 0 then pos = 0 elseif pos > #text then pos = #text end
+
+    local innerW = math.max(12, ((holder:GetWidth() or 216) - 16))
+    measure:SetWordWrap(true)
+    measure:SetWidth(innerW)
+    measure:SetText("X")
+    local rawLine = measure:GetStringHeight()
+    local lineH = (type(rawLine) == "number" and rawLine > 0) and math.ceil(rawLine) or curLine
+
+    local lines = {}
+    local n = #text
+    local pStart = 0
+    while true do
+      local nl = text:find("\n", pStart + 1, true)
+      local pEnd = nl and (nl - 1) or n
+      if pStart == pEnd then
+        lines[#lines + 1] = { s = pStart, e = pEnd, wrapped = false }
+      else
+        measure:SetText(text:sub(pStart + 1, pEnd))
+        if (measure:GetStringHeight() or lineH) <= lineH * 1.25 then
+          lines[#lines + 1] = { s = pStart, e = pEnd, wrapped = false }
+        else
+          local stops = lineStops(text, pStart, pEnd)
+          local loIdx = 1
+          while loIdx < #stops do
+            local lo, hi, best = loIdx + 1, #stops, loIdx + 1
+            while lo <= hi do
+              local mid = math.floor((lo + hi) / 2)
+              measure:SetText(text:sub(stops[loIdx] + 1, stops[mid]))
+              if (measure:GetStringHeight() or lineH) <= lineH * 1.25 then
+                best = mid
+                lo = mid + 1
+              else
+                hi = mid - 1
+              end
+            end
+            if best < #stops then
+              local c1 = text:sub(stops[best], stops[best])
+              local c2 = text:sub(stops[best] + 1, stops[best] + 1)
+              if not c1:match("%s") and not c2:match("%s") then
+                for k = best - 1, loIdx + 1, -1 do
+                  if text:sub(stops[k], stops[k]):match("%s") then
+                    best = k
+                    break
+                  end
+                end
+              end
+            end
+            lines[#lines + 1] = { s = stops[loIdx], e = stops[best], wrapped = best < #stops }
+            loIdx = best
+          end
+        end
+      end
+      if not nl then break end
+      pStart = nl
+    end
+
+    local visualRow = (lastCY ~= nil and lineH > 0) and (math.floor((-lastCY / lineH) + 0.5) + 1) or nil
+    local idx
+    for i = 1, #lines do
+      local l = lines[i]
+      if pos >= l.s and pos <= l.e then
+        if not idx then
+          idx = i
+        elseif visualRow then
+          if math.abs(i - visualRow) < math.abs(idx - visualRow) then idx = i end
+        else
+          idx = i
+        end
+      end
+    end
+    if not idx then idx = #lines end
+
+    local targetIdx = idx + dir
+    if targetIdx < 1 then
+      goalX, goalCol = nil, nil
+      e:SetCursorPosition(0)
+      return
+    elseif targetIdx > #lines then
+      goalX, goalCol = nil, nil
+      e:SetCursorPosition(n)
+      return
+    end
+
+    local function measureWidth(str)
+      if str == "" then return 0 end
+      if not measure.GetStringWidth then return nil end
+      measure:SetWordWrap(false)
+      measure:SetWidth(0)
+      measure:SetText(str)
+      local mw = measure:GetStringWidth()
+      return (type(mw) == "number" and mw >= 0) and mw or nil
+    end
+
+    local cur = lines[idx]
+    if goalX == nil and goalCol == nil then
+      goalX = measureWidth(text:sub(cur.s + 1, pos))
+      local cStops = lineStops(text, cur.s, cur.e)
+      goalCol = #cStops
+      for i = 1, #cStops do
+        if cStops[i] >= pos then goalCol = i; break end
+      end
+    end
+
+    local target = lines[targetIdx]
+    local tStops = lineStops(text, target.s, target.e)
+    if target.wrapped and #tStops > 1 then tStops[#tStops] = nil end
+    local bestPos = tStops[1]
+    if goalX ~= nil and measure.GetStringWidth then
+      local bestDiff = math.huge
+      for i = 1, #tStops do
+        local p = tStops[i]
+        local pw = measureWidth(text:sub(target.s + 1, p)) or 0
+        local diff = math.abs(pw - goalX)
+        if diff < bestDiff then
+          bestDiff = diff
+          bestPos = p
+        end
+      end
+    else
+      bestPos = tStops[math.min(goalCol or 1, #tStops)]
+    end
+
+    measure:SetWordWrap(true)
+    measure:SetWidth(innerW)
+    e:SetCursorPosition(bestPos)
+  end
+
+  e:SetScript("OnKeyDown", function(s, key)
+    if not s:HasFocus() then return end
+    if key == "UP" or key == "DOWN" then
+      if (IsAltKeyDown and IsAltKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then
+        return
+      end
+      moveVertical(key == "UP" and -1 or 1)
+    else
+      goalX, goalCol = nil, nil
+    end
+  end)
+  e:HookScript("OnMouseDown", function() goalX, goalCol = nil, nil end)
+
   e:HookScript("OnTextChanged", function(s)
+    goalX, goalCol = nil, nil
     h:SetShown((s:GetText() or "") == "" and not s:HasFocus())
     holder:Fit()
   end)
