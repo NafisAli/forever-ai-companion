@@ -185,6 +185,7 @@ function Theme:EnsureFonts(sizeOverride)
     local f = self.fonts[name]
     if not f and CreateFont then
       f = CreateFont("ForeverAICompanionFont" .. name)
+      if baseObj and f.CopyFontObject then pcall(f.CopyFontObject, f, baseObj) end
       self.fonts[name] = f
     end
     if not f then return nil end
@@ -657,7 +658,7 @@ end
 -- InputBoxTemplate's art is fixed-height and DaylightUI.API.Input is not known
 -- to be multi-line, so blizzard uses the gold-edged backdrop and daylight
 -- styles the holder from Theme.tokens (updating live on StyleChanged).
-local COMPOSER_MIN_H, COMPOSER_PAD, COMPOSER_MAX_LINES = 24, 8, 5
+local COMPOSER_MIN_H, COMPOSER_MAX_LINES = 24, 5
 
 function Theme:CreateComposer(parent, hint, name)
   if not self.initialized then self:Init() end
@@ -681,15 +682,19 @@ function Theme:CreateComposer(parent, hint, name)
   end
 
   local sf = CreateFrame("ScrollFrame", nil, holder)
-  sf:SetPoint("TOPLEFT", 4, -3)
-  sf:SetPoint("BOTTOMRIGHT", -4, 3)
+  sf:SetPoint("TOPLEFT", 4, -5)
+  sf:SetPoint("BOTTOMRIGHT", -4, 5)
+  if sf.SetClipsChildren then sf:SetClipsChildren(true) end
   local e = CreateFrame("EditBox", name, sf)
   e:SetMultiLine(true)
   e:SetAutoFocus(false)
   e:SetMaxLetters(1000)
+  if e.SetBlinkSpeed then e:SetBlinkSpeed(0.5) end
   local font = self.fonts.Body or ChatFontNormal
   if font then e:SetFontObject(font) end
-  e:SetTextInsets(4, 4, 0, 0)
+  local TEXT_INSET_L = 4
+  e:SetTextInsets(TEXT_INSET_L, 4, 0, 0)
+  e:SetWidth(200)
   sf:SetScrollChild(e)
 
   -- Invisible twin of the text, to measure how tall it wraps (an EditBox has no GetStringHeight).
@@ -700,12 +705,35 @@ function Theme:CreateComposer(parent, hint, name)
 
   local h = daylight and self:CreateText(e, "body", self.tokens.off)
     or e:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-  h:SetPoint("TOPLEFT", 8, -2)
+  h:SetPoint("TOPLEFT", TEXT_INSET_L, 0)
   h:SetText(hint or "")
   e.placeholder = h
 
+  -- Multi-line EditBoxes inside a ScrollFrame on the Classic 1.x client compute
+  -- caret geometry (OnCursorChanged, relative to the text-inset origin) reliably
+  -- but can fail to paint the native caret quad; render a theme-tinted blinking
+  -- caret directly at those exact coordinates while focused (zero OnUpdate cost
+  -- when unfocused).
+  local caret = e:CreateTexture(nil, "OVERLAY")
+  caret:SetSize(1, 12)
+  caret:SetPoint("TOPLEFT", e, "TOPLEFT", TEXT_INSET_L + 0.5, 0)
+  caret:Hide()
+  e.caret = caret
+
   local focused = false
+  local blinkElapsed = 0
+  local lastCX, lastCY, lastCH
+  local curLine, curPad = 14, 5
+
+  local function paintCaret()
+    if daylight then
+      Theme.PaintColor(caret, Theme.tokens.text)
+    elseif caret.SetColorTexture then
+      caret:SetColorTexture(1, 0.96, 0.85, 0.95)
+    end
+  end
   local function paintDaylight()
+    paintCaret()
     if not daylight then return end
     local t = Theme.tokens
     Theme.PaintColor(holder.bg, t.control)
@@ -715,21 +743,64 @@ function Theme:CreateComposer(parent, hint, name)
   end
   paintDaylight()
 
-  e:HookScript("OnEditFocusGained", function()
+  local function blinkTick(_, elapsed)
+    blinkElapsed = blinkElapsed + (elapsed or 0)
+    if blinkElapsed >= 0.5 then
+      blinkElapsed = 0
+      if caret:IsShown() then caret:Hide() else caret:Show() end
+    end
+  end
+
+  local function placeCaret(x, y, _, hgt)
+    local cx = (type(x) == "number") and x or 0
+    local cy = (type(y) == "number") and y or 0
+    local ch = (type(hgt) == "number" and hgt > 0) and hgt or curLine
+    if lastCX == nil
+      or math.abs(cx - lastCX) > 0.05
+      or math.abs(cy - lastCY) > 0.05
+      or math.abs(ch - lastCH) > 0.05 then
+      lastCX, lastCY, lastCH = cx, cy, ch
+      caret:ClearAllPoints()
+      caret:SetPoint("TOPLEFT", e, "TOPLEFT", TEXT_INSET_L + cx + 0.5, cy)
+      caret:SetSize(1, ch)
+      if focused then
+        blinkElapsed = 0
+        caret:Show()
+      end
+    end
+  end
+
+  e:HookScript("OnEditFocusGained", function(s)
     focused = true
     h:Hide()
     paintDaylight()
+    blinkElapsed = 0
+    if lastCX == nil or (s:GetText() or "") == "" then
+      lastCX = nil
+      placeCaret(0, 0, 1, curLine)
+    else
+      caret:Show()
+    end
+    holder:SetScript("OnUpdate", blinkTick)
   end)
   e:HookScript("OnEditFocusLost", function(s)
     focused = false
     h:SetShown((s:GetText() or "") == "")
     paintDaylight()
+    caret:Hide()
+    holder:SetScript("OnUpdate", nil)
+  end)
+  e:HookScript("OnHide", function()
+    focused = false
+    caret:Hide()
+    holder:SetScript("OnUpdate", nil)
   end)
 
   e.holder, e.scroll, e.measure = holder, sf, measure
-  holder.edit, holder.grow = e, true
+  holder.edit, holder.grow, holder.maxLines = e, true, COMPOSER_MAX_LINES
 
-  -- Sizes the holder to the text (or to one line while holder.grow is false).
+  -- Sizes the holder to an exact multiple of line height (up to holder.maxLines)
+  -- so the ScrollFrame viewport never slices adjacent wrapped lines in half.
   function holder:Fit()
     local w = (self:GetWidth() or 0) - 8
     if w > 20 then
@@ -737,41 +808,73 @@ function Theme:CreateComposer(parent, hint, name)
       measure:SetWidth(w - 8)
     end
     measure:SetText("X")
-    local line = measure:GetStringHeight()
-    if type(line) ~= "number" or line <= 0 then line = 14 end
+    local rawLine = measure:GetStringHeight()
+    local line = (type(rawLine) == "number" and rawLine > 0) and math.ceil(rawLine) or 14
+    curLine = line
+    local pad = math.max(3, math.floor((COMPOSER_MIN_H - line) / 2))
+    local chrome = pad * 2
+    if pad ~= curPad then
+      curPad = pad
+      sf:ClearAllPoints()
+      sf:SetPoint("TOPLEFT", 4, -pad)
+      sf:SetPoint("BOTTOMRIGHT", -4, pad)
+    end
     local textH = line
     local text = e:GetText()
     if type(text) ~= "string" then text = "" end
-    if text ~= "" then -- the real height, grow or not: the one-line HUD box scrolls over it
+    if text ~= "" then
       measure:SetText(text .. "X") -- the "X" keeps a trailing newline's line
-      textH = math.max(line, measure:GetStringHeight() or line)
+      textH = math.max(line, math.ceil(measure:GetStringHeight() or line))
     end
-    -- One line is always the 24 px row; only extra lines add height.
-    local want = COMPOSER_MIN_H
-    if self.grow and textH > line then
-      want = math.min(math.max(COMPOSER_MIN_H, textH + COMPOSER_PAD), COMPOSER_MAX_LINES * line + COMPOSER_PAD)
+    local lines = math.max(1, math.ceil(textH / line))
+    local cap = self.grow and math.max(1, self.maxLines or COMPOSER_MAX_LINES) or 1
+    local showLines = math.min(lines, cap)
+    local want = (showLines <= 1) and COMPOSER_MIN_H or math.max(COMPOSER_MIN_H, showLines * line + chrome)
+    local prevH = self:GetHeight()
+    if prevH ~= want then
+      self:SetHeight(want)
+      if type(self.onHeightChanged) == "function" then self.onHeightChanged(want) end
     end
-    if self:GetHeight() ~= want then self:SetHeight(want) end
-    e:SetHeight(math.max(textH, want - 6))
-    if textH + COMPOSER_PAD <= want then sf:SetVerticalScroll(0) end
+    e:SetHeight(math.max(textH, want - chrome))
+    if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end
+    if lines <= showLines then sf:SetVerticalScroll(0) end
+  end
+  function holder:SetMaxLines(n)
+    local cap = math.max(1, math.floor(tonumber(n) or COMPOSER_MAX_LINES))
+    self.maxLines = cap
+    self.grow = cap > 1
+    self:Fit()
   end
   function holder:SetGrow(on)
-    self.grow = on and true or false
-    self:Fit()
+    self:SetMaxLines(on and COMPOSER_MAX_LINES or 1)
   end
 
   e:HookScript("OnTextChanged", function(s)
     h:SetShown((s:GetText() or "") == "" and not s:HasFocus())
     holder:Fit()
   end)
-  -- Past the cap the holder scrolls: follow the cursor.
-  e:SetScript("OnCursorChanged", function(_, _, y, _, lineH)
-    local top, view, vs = -(y or 0), (holder:GetHeight() or COMPOSER_MIN_H) - 6, sf:GetVerticalScroll() or 0
-    if top < vs then
-      sf:SetVerticalScroll(top)
-    elseif top + (lineH or 14) > vs + view then
-      sf:SetVerticalScroll(top + (lineH or 14) - view)
+  -- Past the cap the holder scrolls: follow the cursor without slicing lines.
+  e:SetScript("OnCursorChanged", function(_, x, y, w, lineH)
+    placeCaret(x, y, w, lineH)
+    local range = sf:GetVerticalScrollRange() or 0
+    if range <= 0 then
+      if (sf:GetVerticalScroll() or 0) ~= 0 then sf:SetVerticalScroll(0) end
+      return
     end
+    local top = -(y or 0)
+    local view = (holder:GetHeight() or COMPOSER_MIN_H) - curPad * 2
+    local vs = sf:GetVerticalScroll() or 0
+    local lh = lineH or curLine
+    if top < vs then
+      sf:SetVerticalScroll(math.max(0, top))
+    elseif top + lh > vs + view then
+      sf:SetVerticalScroll(math.min(range, top + lh - view))
+    end
+  end)
+  holder:HookScript("OnHide", function()
+    focused = false
+    caret:Hide()
+    holder:SetScript("OnUpdate", nil)
   end)
   local lastW
   holder:HookScript("OnSizeChanged", function(s, w)
@@ -779,10 +882,12 @@ function Theme:CreateComposer(parent, hint, name)
   end)
   holder:EnableMouse(true)
   holder:SetScript("OnMouseDown", function() e:SetFocus() end)
+  sf:EnableMouse(true)
+  sf:SetScript("OnMouseDown", function() e:SetFocus() end)
   sf:EnableMouseWheel(true)
   sf:SetScript("OnMouseWheel", function(s, delta)
     local range = s:GetVerticalScrollRange() or 0
-    s:SetVerticalScroll(math.max(0, math.min(range, (s:GetVerticalScroll() or 0) - delta * 14)))
+    s:SetVerticalScroll(math.max(0, math.min(range, (s:GetVerticalScroll() or 0) - delta * curLine)))
   end)
   self:OnRefresh(function()
     paintDaylight()

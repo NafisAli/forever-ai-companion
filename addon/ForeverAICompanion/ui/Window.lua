@@ -892,6 +892,7 @@ function Window:Build()
   -- Shared composer + Send button parented to main frame `f` so HUD reuses them
   local p = persona()
   local composer, composerHolder = T:CreateComposer(f, p.placeholder, "ForeverAICompanionInput")
+  composerHolder.onHeightChanged = function() Window:SyncHUDHeight() end
   local sendBtn = T:CreateButton(f, L.SEND, 68, 24, true)
   sendBtn:SetScript("OnClick", function() Window:Submit() end)
   composer:SetScript("OnEnterPressed", function(edit) Window:OnComposerEnter(edit) end)
@@ -1131,7 +1132,7 @@ function Window:LayoutFull()
   holder:ClearAllPoints()
   holder:SetPoint("BOTTOMLEFT", self.main, "BOTTOMLEFT", daylight and 8 or 10, 8)
   holder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
-  holder:SetGrow(true) -- the full window lets the composer grow (the HUD keeps one line)
+  holder:SetMaxLines(5) -- the full window grows up to 5 lines (the HUD caps at 3)
   -- The footer rows (and, through them, the conversation) sit on the composer's top.
   local chipsLeft = daylight and 0 or -2
   self.chipsRow:ClearAllPoints()
@@ -1190,18 +1191,33 @@ function Window:LayoutHUD()
   f.sendBtn:ClearAllPoints()
   f.sendBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
   f.composerHolder:ClearAllPoints()
-  f.composerHolder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 10)
+  f.composerHolder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
   f.composerHolder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
-  f.composerHolder:SetGrow(false) -- fixed one line in the 400x118 HUD; it scrolls to the cursor
+  f.composerHolder:SetMaxLines(3) -- compact HUD grows cleanly up to 3 full lines (full width below portrait)
 
   f.health:ClearAllPoints()
-  f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", left, 14)
+  f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 14)
   f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)
 
   if daylight and f.portraitBtn then
     f.portraitBtn:ClearAllPoints()
     f.portraitBtn:SetPoint("TOPLEFT", 12, -12)
     f.portraitBtn:SetSize(44, 44)
+  end
+  self:SyncHUDHeight()
+end
+
+function Window:SyncHUDHeight()
+  local f = self.frame
+  if not f or not self.collapsed then return end
+  local h = H_HUD
+  if not self.inCombat and f.composerHolder and f.composerHolder:IsShown() then
+    local ch = f.composerHolder:GetHeight() or 24
+    if ch > 24 then h = H_HUD + (ch - 24) end
+  end
+  if f:GetHeight() ~= h then
+    f:SetHeight(h)
+    self:RefreshPeek()
   end
 end
 
@@ -1433,6 +1449,7 @@ function Window:ApplyCombatHUD()
   f.sendBtn:SetShown(not fight)
   f.health:SetShown(fight)
   if fight and f.composer.ClearFocus then f.composer:ClearFocus() end
+  self:SyncHUDHeight()
   self:UpdateHealth()
   self:RefreshHUD()
 end
@@ -1507,7 +1524,7 @@ function Window:Collapse()
   end
   f:SetFrameStrata("MEDIUM")
   f:ClearAllPoints()
-  f:SetPoint("CENTER", self.hudAnchor, "CENTER")
+  f:SetPoint("BOTTOM", self.hudAnchor, "BOTTOM")
   f:SetSize(W_HUD, H_HUD)
   self:LayoutHUD()
   self:ApplyCombatHUD()
@@ -2859,7 +2876,19 @@ end
 -- itself on Enter: take back the one it just put before the cursor (only if the
 -- client did insert it) so the question has no stray trailing newline.
 function Window:OnComposerEnter(edit)
-  if IsShiftKeyDown and IsShiftKeyDown() then return end
+  if IsShiftKeyDown and IsShiftKeyDown() then
+    -- On WoW 1.x, hooking OnEnterPressed suppresses the default newline insert:
+    -- insert "\n" ourselves unless the client already inserted one.
+    local text = edit:GetText() or ""
+    local pos = edit.GetCursorPosition and edit:GetCursorPosition() or #text
+    local alreadyInserted = pos >= 1 and pos <= #text and text:sub(pos, pos) == "\n"
+      and text == self.composerNow
+      and (text:sub(1, pos - 1) .. text:sub(pos + 1)) == (self.composerBefore or "")
+    if not alreadyInserted and edit.Insert then
+      edit:Insert("\n")
+    end
+    return
+  end
   local text = edit:GetText() or ""
   local pos = edit.GetCursorPosition and edit:GetCursorPosition() or #text
   if type(pos) ~= "number" or pos < 1 or pos > #text then pos = #text end

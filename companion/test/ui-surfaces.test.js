@@ -1216,10 +1216,10 @@ test('Composer: the holder grows with the wrapped text, caps at 5 lines and shri
     r[#r + 1] = "back=" .. holder.h
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'empty=24|one=24|three=50|wrapped=50|capped=78|sent=24[]|long=78|switched=24[short]|back=78');
+  assert.equal(out, 'empty=24|one=24|three=52|wrapped=52|capped=80|sent=24[]|long=80|switched=24[short]|back=80');
 });
 
-test('Composer: the footer rows and the conversation sit on the composer top and the HUD keeps one line (#63)', () => {
+test('Composer: the footer rows and the conversation sit on the composer top and the HUD grows cleanly up to 3 lines (#63)', () => {
   const out = runLua(composerSetup() + `
     local w = ns.Window
     local function relOf(frame, point)
@@ -1233,19 +1233,24 @@ test('Composer: the footer rows and the conversation sit on the composer top and
     TYPE(LINES(4))
     r[#r + 1] = "grown=" .. holder.h
     w:Collapse()
-    -- One line high, but the EditBox keeps the real wrapped height so the holder can scroll to every line.
-    r[#r + 1] = "hud=" .. holder.h .. ":" .. tostring(holder.grow) .. ":" .. tostring(box.h >= 4 * 14) .. ":" .. tostring(box.h)
+    -- HUD caps the composer at 3 full lines (52 px) and expands the HUD frame height by +28 px (118 -> 146).
+    r[#r + 1] = "hud=" .. holder.h .. ":" .. tostring(holder.maxLines) .. ":" .. tostring(w.frame:GetHeight()) .. ":" .. tostring(box.h >= 4 * 14) .. ":" .. tostring(box.h)
     r[#r + 1] = "hudHit=" .. tostring(w.frame.hudHit ~= nil and #w.frame.hudHit.points)
     r[#r + 1] = "draft=" .. tostring(BOX() == LINES(4))
+    -- Combat hides the composer and snaps the HUD back to 118 px.
+    w:SetCombat(true)
+    r[#r + 1] = "combatH=" .. tostring(w.frame:GetHeight())
+    w:SetCombat(false)
+    r[#r + 1] = "postCombatH=" .. tostring(w.frame:GetHeight())
     w:Expand(true)
-    r[#r + 1] = "expanded=" .. holder.h .. ":" .. tostring(holder.grow) .. ":" .. tostring(BOX() == LINES(4))
+    r[#r + 1] = "expanded=" .. holder.h .. ":" .. tostring(holder.maxLines) .. ":" .. tostring(BOX() == LINES(4))
     r[#r + 1] = tostring(relOf(w.chipsRow, "BOTTOMLEFT") == holder)
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'true|true|true|true|true|grown=64|hud=24:false:true:56|hudHit=2|draft=true|expanded=64:true:true|true');
+  assert.equal(out, 'true|true|true|true|true|grown=66|hud=52:3:146:true:56|hudHit=2|draft=true|combatH=118|postCombatH=146|expanded=66:5:true|true');
 });
 
-test('Composer: Enter sends without the newline the client inserted, Shift+Enter keeps it and does not send (#63)', () => {
+test('Composer: Enter sends without the newline the client inserted, Shift+Enter keeps or inserts it and does not send (#63)', () => {
   const out = runLua(composerSetup() + `
     local r = {}
     local function last() return a.messages[#a.messages] end
@@ -1254,9 +1259,12 @@ test('Composer: Enter sends without the newline the client inserted, Shift+Enter
     r[#r + 1] = "sent=" .. tostring(#a.messages) .. ":[" .. tostring(last().question) .. "][" .. BOX() .. "]"
     ns.Core.working = false; a.messages[#a.messages].status = "done"
     SHIFT = true
-    TYPENL("first")
+    TYPENL("first")                               -- client already inserted newline: keep it, do not double-insert
     box.scripts.OnEnterPressed(box)
-    r[#r + 1] = "shift=" .. tostring(#a.messages) .. "[" .. BOX():gsub("\\n", "~") .. "]"
+    r[#r + 1] = "shiftAuto=" .. tostring(#a.messages) .. "[" .. BOX():gsub("\\n", "~") .. "]:ins=" .. #INSERTED
+    TYPE("line1")                                 -- WoW 1.60.1 suppresses newline when OnEnterPressed is hooked: insert one
+    box.scripts.OnEnterPressed(box)
+    r[#r + 1] = "shiftIns=" .. tostring(#a.messages) .. ":ins=" .. #INSERTED .. ":[" .. tostring(INSERTED[1]):gsub("\\n", "~") .. "]"
     SHIFT = false
     TYPE("first\\nsecond")                          -- Enter with no newline inserted (a client that does not): still sends
     box.scripts.OnEnterPressed(box)
@@ -1268,7 +1276,7 @@ test('Composer: Enter sends without the newline the client inserted, Shift+Enter
     r[#r + 1] = "blank=" .. tostring(#a.messages == n)
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'sent=2:[which trainer?][]|shift=2[first~]|multi=3:first~second[]|blank=true');
+  assert.equal(out, 'sent=2:[which trainer?][]|shiftAuto=2[first~]:ins=0|shiftIns=2:ins=1:[~]|multi=3:first~second[]|blank=true');
 });
 
 test('Composer: Enter strips only the newline it just inserted, wherever the cursor is, and leaves no stray newline behind (#63)', () => {
@@ -1317,6 +1325,34 @@ test('Composer: the placeholder shows only while the box is empty and unfocused 
   assert.equal(out, 'start=true|typed=false|cleared=true|focused=false|focusedEmpty=false|blurred=true');
 });
 
+test('Composer: blinking caret tracks OnCursorChanged while focused and stops when blurred (#63)', () => {
+  const out = runLua(composerSetup() + `
+    local c = box.caret
+    local r = { "init=" .. tostring(c:IsShown()) .. ":" .. tostring(holder.scripts.OnUpdate ~= nil) }
+    box:SetFocus(); box.scripts.OnEditFocusGained(box)
+    r[#r + 1] = "focus=" .. tostring(c:IsShown()) .. ":" .. tostring(holder.scripts.OnUpdate ~= nil)
+    -- OnCursorChanged places caret at exact x/y/h and resets blink to solid ON.
+    box.scripts.OnCursorChanged(box, 26.5, -14, 2, 11)
+    local pt = c.points[1]
+    r[#r + 1] = "pos=" .. tostring(pt.x) .. ":" .. tostring(pt.y) .. ":" .. tostring(c.w) .. "x" .. tostring(c.h)
+    -- Duplicate OnCursorChanged frames (WoW 1.60.1 fires every frame) must not stall blinking.
+    holder.scripts.OnUpdate(holder, 0.3)
+    box.scripts.OnCursorChanged(box, 26.5, -14, 2, 11)
+    holder.scripts.OnUpdate(holder, 0.25)
+    r[#r + 1] = "blinkOff=" .. tostring(c:IsShown())
+    holder.scripts.OnUpdate(holder, 0.5)
+    r[#r + 1] = "blinkOn=" .. tostring(c:IsShown())
+    -- Moving the caret while blinked off immediately shows it again.
+    holder.scripts.OnUpdate(holder, 0.5)
+    box.scripts.OnCursorChanged(box, 32, -14, 2, 11)
+    r[#r + 1] = "moveShow=" .. tostring(c:IsShown())
+    box:ClearFocus(); box.scripts.OnEditFocusLost(box)
+    r[#r + 1] = "blur=" .. tostring(c:IsShown()) .. ":" .. tostring(holder.scripts.OnUpdate ~= nil)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'init=false:false|focus=true:true|pos=31.0:-14:1x11|blinkOff=false|blinkOn=true|moveShow=true|blur=false:false');
+});
+
 test('Composer: a refused question keeps its text, and shift-click links still insert at the cursor while focused (#63)', () => {
   const out = runLua(composerSetup(`
     HOOKS = {}
@@ -1338,7 +1374,7 @@ test('Composer: a refused question keeps its text, and shift-click links still i
     r[#r + 1] = "focused=" .. #INSERTED .. ":" .. tostring(INSERTED[1] == link)
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'kept=true:true:50|hooks=1|unfocused=0|focused=1:true');
+  assert.equal(out, 'kept=true:true:52|hooks=1|unfocused=0|focused=1:true');
 });
 
 test('Composer: builds multi-line holder with backdrop in blizzard and Theme tokens in daylight (#63)', () => {
