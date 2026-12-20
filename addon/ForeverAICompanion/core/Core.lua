@@ -709,8 +709,7 @@ end
 
 -- `extra`: additional request fields (used by the channel probe).
 -- `chatId`: chat the question belongs to (default: the open one).
--- Returns the request id, or nil when nothing was sent (Window:Submit then keeps
--- the player's text in the composer).
+-- Returns the request id, or nil when the question was refused or nothing was sent.
 -- again: a question already asked (its chat entry), sent once more with the same
 -- id (see VOICE_TIMEOUT, and opts.resyncRetry below).
 -- opts.silent: a proactive tip (see Proactive.lua): the window stays closed, the

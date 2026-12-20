@@ -318,6 +318,13 @@ function Chats:Delete(id)
   end
 end
 
+-- The player's unsent question for this chat (what the composer holds while
+-- the chat is open); empty text clears it. Kept in SavedVariables.
+function Chats:SetDraft(id, text)
+  local chat = self:Get(id)
+  if chat then chat.draft = (text and text ~= "") and text or nil end
+end
+
 function Chats:AddMessage(chat, entry)
   table.insert(chat.messages, entry)
   if not chat.renamed and (chat.title == self.DEFAULT_TITLE or DEFAULT_TITLES[chat.title or ""]) then

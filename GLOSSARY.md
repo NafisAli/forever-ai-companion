@@ -76,6 +76,10 @@ _Avoid_: Inbox pool, mailbox array, sig folder
 An account-wide conversation thread stored by the WoW addon and identified by a stable ID across `/reload`, character switches, and game sessions.
 _Avoid_: Thread, conversation, session
 
+**Draft**:
+The player's unsent question kept on a **Chat**, restored in the composer when that chat is open again or after `/reload`, and cleared only once the question is accepted for sending.
+_Avoid_: Pending question, unsent message
+
 **ACP Session**:
 A persistent agent-side conversation bound 1:1 to a (**Chat**, provider) pair, resumed across companion restarts and process recycles and quarantined if corrupted.
 _Avoid_: Native thread, agent thread, session key

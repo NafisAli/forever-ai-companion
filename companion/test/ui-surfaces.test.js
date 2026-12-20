@@ -1119,3 +1119,27 @@ test('Composer: the open chat\'s draft is back after /reload, and follows New ch
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(noChat, '0|nil|hello?');
 });
+
+test('Composer: the draft follows chat changes made in code and while the Compact HUD is already up (#61)', () => {
+  const out = runLua(`
+    ${draftSetup(`{ prefs = {}, currentChat = "fn:Sharp-", chats = {
+      { id = "fn:Sharp-", title = "Field Notes", fieldNotes = true, pinned = true, charKey = "Sharp-", created = 1, updated = 3, draft = "about that tip", messages = {} },
+      { id = "fn:Sharp-Forever", title = "Field Notes", fieldNotes = true, pinned = true, charKey = "Sharp-Forever", created = 1, updated = 2, messages = {} },
+      { id = "B", title = "B", created = 1, updated = 1, draft = "for B", messages = { { id = "q", question = "hi", status = "done", answer = "hello", t = 1 } } },
+    } }`)}
+    local r = { "before=[" .. BOX() .. "]" }
+    -- The character key arrives: the legacy Field Notes merge into the character's own.
+    ns.CharKey.Migrate(ns.db, "Sharp-Forever", "Sharp-")
+    ns.Window:Refresh()
+    r[#r + 1] = tostring(ns.db.currentChat) .. "=[" .. BOX() .. "]"
+    -- The HUD is up; something opens chat B and shows the window without a Refresh.
+    ns.Window:Collapse()
+    local f, show = ns.Window.frame, ns.Window.frame.Show
+    rawset(f, "Show", function(self) if not self.shown then show(self) end end) -- WoW: no OnShow when already shown
+    ns.Chats:Select("B")
+    ns.Window:Show()
+    r[#r + 1] = "hud=[" .. BOX() .. "]"
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, 'before=[about that tip]|fn:Sharp-Forever=[about that tip]|hud=[for B]');
+});

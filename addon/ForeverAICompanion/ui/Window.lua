@@ -2485,22 +2485,20 @@ function Window:Retry(entry, chatData)
   ns.Core:Ask(entry.shown or entry.question, nil, chatData.id)
 end
 
--- The composer holds the unsent draft of one chat (self.draftChat). Each change
--- to its text is kept on that chat (chat.draft, in SavedVariables), so a
+-- The composer holds the unsent draft of one chat (self.draftChatId). Each
+-- change to its text is kept on that chat (see Chats:SetDraft), so a
 -- half-written question stays with its chat across chat switches and /reload.
 function Window:KeepDraft()
-  local chat = self.input and ns.Chats and ns.Chats:Get(self.draftChat)
-  if not chat then return end
-  local text = self.input:GetText() or ""
-  chat.draft = text ~= "" and text or nil
+  if not self.input or not ns.Chats then return end
+  ns.Chats:SetDraft(self.draftChatId, self.input:GetText())
 end
 
 -- When the open chat changed (picked, new, deleted, merged...), the composer
 -- shows that chat's draft. Never creates a chat.
 function Window:SyncDraft()
-  if not self.input or not ns.db or ns.db.currentChat == self.draftChat then return end
-  self.draftChat = ns.db.currentChat
-  local chat = ns.Chats:Get(self.draftChat)
+  if not self.input or not ns.Chats or not ns.db or ns.db.currentChat == self.draftChatId then return end
+  self.draftChatId = ns.db.currentChat
+  local chat = ns.Chats:Get(self.draftChatId)
   self.input:SetText(chat and chat.draft or "")
 end
 
@@ -2537,6 +2535,7 @@ function Window:Show()
   self:Build()
   if self.collapsed then
     self.frame:Show()
+    self:SyncDraft() -- the HUD may already be up (no OnShow, so no Refresh)
     self:Wake(true)
     return
   end

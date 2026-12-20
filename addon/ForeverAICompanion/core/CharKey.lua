@@ -93,6 +93,7 @@ local function mergeFieldNotes(db, into, old)
   local max = ns.Chats and ns.Chats.MAX_MESSAGES or 120
   while #into.messages > max do table.remove(into.messages, 1) end
   if old.unread then into.unread = true end
+  into.draft = into.draft or old.draft
   into.updated = math.max(into.updated or 0, old.updated or 0)
   if db.currentChat == old.id then db.currentChat = into.id end
 end
