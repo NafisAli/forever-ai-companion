@@ -809,9 +809,10 @@ export function resolveAntigravityModel(model, effort, models = catalog) {
   const m = String(model || '').trim();
   const e = String(effort || '').trim().toLowerCase();
   if (!m || m === 'default') return { model: null, effort: e || null };
-  const entry = models.list('antigravity').models.find((x) => x.id === m)
-    || antigravitySource.seed.find((x) => x.id === m);
-  if (entry?.efforts?.length) return { model: e ? `${m}-${e}` : m, effort: null };
+  // A live entry that reports no suffixed slugs for a seed model keeps the seed's efforts (as before).
+  const efforts = models.list('antigravity').models.find((x) => x.id === m)?.efforts
+    || antigravitySource.seed.find((x) => x.id === m)?.efforts;
+  if (efforts?.length) return { model: e ? `${m}-${e}` : m, effort: null };
   return { model: m, effort: null };
 }
 

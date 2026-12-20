@@ -1221,6 +1221,21 @@ test('resolveAntigravityModel reads efforts from the Model Catalog (#70)', async
   assert.deepEqual(resolveAntigravityModel('gemini-5-iridium', 'high', live), { model: 'gemini-5-iridium-high', effort: null });
   assert.deepEqual(resolveAntigravityModel('claude-sonnet-5-5', 'medium', live), { model: 'claude-sonnet-5-5-medium', effort: null });
   assert.deepEqual(resolveAntigravityModel('gemini-pro-orchestrator', 'low', live), { model: 'gemini-pro-orchestrator', effort: null });
+  // Live-catalog rows (fixture list) for each seed model the fixture reports with efforts.
+  const fx = createCatalog();
+  fx.observe('antigravity', fixture.configOptions, fixture.models);
+  for (const [m, e, want] of [
+    ['gemini-4-hydrogen', 'low', 'gemini-4-hydrogen-low'], ['gemini-4-neon', 'high', 'gemini-4-neon-high'],
+    ['gemini-4-neon', 'xhigh', 'gemini-4-neon-xhigh'], ['gemini-4-carbon', 'medium', 'gemini-4-carbon-medium'],
+  ]) assert.deepEqual(resolveAntigravityModel(m, e, fx), { model: want, effort: null }, `live ${m} ${e}`);
+  // The fixture reports no suffixed slugs for argon / flash: the seed's efforts still apply (unchanged behaviour).
+  const noEff = createCatalog();
+  const o2 = JSON.parse(JSON.stringify(fixture.configOptions));
+  o2[0].options.push({ value: 'gemini-4-argon', name: 'Gemini Argon' }, { value: 'gemini-3.8-flash', name: 'Gemini Flash' });
+  noEff.observe('antigravity', o2, fixture.models);
+  assert.equal(noEff.list('antigravity').models.find((x) => x.id === 'gemini-4-argon').efforts, undefined);
+  assert.deepEqual(resolveAntigravityModel('gemini-4-argon', 'low', noEff), { model: 'gemini-4-argon-low', effort: null });
+  assert.deepEqual(resolveAntigravityModel('gemini-3.8-flash', 'high', noEff), { model: 'gemini-3.8-flash-high', effort: null });
   // A stored model the live list dropped still resolves through the seed.
   assert.deepEqual(resolveAntigravityModel('gemini-3.8-flash', 'low', live), { model: 'gemini-3.8-flash-low', effort: null });
 });

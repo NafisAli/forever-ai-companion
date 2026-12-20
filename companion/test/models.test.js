@@ -162,6 +162,11 @@ test('catalog: antigravity seed until observed, then live (and GET /api/models s
   const live = await get();
   assert.equal(live.source, 'live');
   assert.equal(live.models.length, 9);
+  const neon = live.models.find((m) => m.id === 'gemini-4-neon');
+  assert.deepEqual(neon.efforts, ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(neon.isDefault, true);
+  assert.equal(live.models.find((m) => m.id === 'gemini-pro-orchestrator').efforts, undefined);
+  assert.equal(typeof live.fetchedAt, 'number');
   catalog.observe('antigravity', null, null);
   assert.equal(catalog.list('antigravity').models.length, 9);
 });

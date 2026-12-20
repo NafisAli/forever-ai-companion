@@ -8,11 +8,15 @@
 //  - the older-protocol `models.availableModels` lists effort-suffixed slugs
 //    (`gemini-4-neon-high`, `...-xhigh`, names like "Gemini Neon (High)"). They tell which
 //    efforts each base model supports; the orchestrators have no suffixed slug (no adjustable effort).
-// Open question Q1 (#52, agy half), settled from that capture: the catalog comes in the
-// `session/new` result itself, so no extra call is needed. Whether `session/new` persists a
-// session in the isolated profile is not visible in the payload; agy advertises
-// `sessionCapabilities.close` and `.list`, so active discovery (slice 3) must `session/close`
-// the throwaway session it creates. Efforts collapse by stripping the
+// Open question Q1 (#52, agy half). The catalog comes in the `session/new` result itself, so no
+// extra call is needed. Persistence, OBSERVED on this machine (agy 1.6.1, `agy acp --stdio
+// --gemini-dir <agy-profile> --app-data-dir antigravity-acp ...`, `initialize` + `session/new`
+// only, no prompt): `session/new` DOES write to the isolated profile, under
+// `antigravity-acp/`: `brain/<sessionId>/` and `conversations/<sessionId>.db(-shm,-wal)`.
+// `session/list` does NOT show the empty session. `session/close` returns {} but removes
+// nothing on disk. So #71's `discover()` must, after `session/close` and after the agy process
+// has exited, delete `brain/<sessionId>` and `conversations/<sessionId>.db*` itself (or accept a
+// few stub files per refresh). Efforts collapse by stripping the
 // `-low|medium|high|xhigh|max` suffix of `availableModels` ids onto the base entry.
 // Q2: the tier heuristic lives here (below).
 import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';

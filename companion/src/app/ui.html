@@ -1611,13 +1611,13 @@ function liveModels(preset) {
     e.tier === 'smartest' ? t('model.smartest')
       : e.tier === 'fastest' ? t('model.fastest')
       : e.id === 'default' ? (e.description || t('model.planDefault.desc'))
-      : e.isDefault ? (e.description || t('model.planDefault.desc'))
       : (e.description || ''),
     e === rec,
   ]);
 }
 // The reasoning levels the chosen model offers: the live catalog's `efforts` (only the levels the
 // app can store), all three when the catalog says nothing, none for a model that has no adjustable effort.
+// `xhigh` is deliberately not offered: the config's EFFORTS stores low/medium/high only.
 const EFFORT_LEVELS = ['low', 'medium', 'high'];
 function effortChoices(preset, model) {
   const list = LIVE_MODEL_ENTRIES[preset];
