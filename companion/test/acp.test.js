@@ -439,7 +439,7 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
   fs.writeFileSync(logFile, '[]');
   process.env.FAKE_ACP_TEST_MODE = 'hang';
   await assert.rejects(
-    runAcpPrompt({ bin: process.execPath, args: [script], cwd: dir, prompt: 'Hi', timeoutMs: 250 }),
+    runAcpPrompt({ bin: process.execPath, args: [script], cwd: dir, prompt: 'Hi', timeoutMs: 10000, inactivityTimeoutMs: 250 }),
     (e) => e?.code === 'ACP_TIMEOUT',
   );
   const calls3 = JSON.parse(fs.readFileSync(logFile, 'utf8'));
