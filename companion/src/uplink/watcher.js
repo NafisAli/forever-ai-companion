@@ -15,6 +15,7 @@ import { parseBeat } from './rune-halo.js';
 import { createRetransmit } from './retransmit.js';
 import { createDownlink } from '../downlink/pool.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
+import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../prompt.js';
 import { guideFreshness } from '../guide.js';
 import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
@@ -244,12 +245,14 @@ export async function handleRequest(req, {
     const summary = emitter.finish();
     const { text, model, usage } = res;
     afterDelivery = typeof res?.afterDelivery === 'function' ? res.afterDelivery : null;
-    const replyText = cleanAnswer(text) || runInLang(lang, () => t('emptyAnswer'));
+    const split = splitSummary(text);
+    const replyText = cleanAnswer(split.text) || runInLang(lang, () => t('emptyAnswer'));
     answer = {
       id: req.id,
       ok: true,
       text: replyText,
       answer: replyText,
+      summary: split.text ? split.summary : '',
       model,
       ...(summary.sources.length > 0 ? { sources: summary.sources } : {}),
     };
@@ -298,6 +301,7 @@ export async function handleRequest(req, {
     ...(answer.model ? { model: answer.model } : {}),
     ...(answer.tokens ? { tokens: answer.tokens } : {}),
     ...(answer.sources ? { sources: answer.sources } : {}),
+    ...(answer.summary ? { summary: answer.summary } : {}),
   }, { lang });
   if (afterDelivery && answer.ok) {
     Promise.resolve()

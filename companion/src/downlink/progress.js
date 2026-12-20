@@ -2,6 +2,8 @@
 // priority picker, strict ADR-0012 Thought Whisper scrubber, 11-code closed
 // error normalizer, and ack context summary helper.
 
+import { stripSummary } from '../context/summary.js';
+
 export const CUE_CODES = Object.freeze([
   'compacting',
   'web_search',
@@ -602,6 +604,8 @@ export function createTurnProgressEmitter({
 
   let thoughtBuffer = '';
   let currentText = '';
+  // What the player may see: the raw stream minus any <summary> block (#58).
+  const visibleText = () => stripSummary(currentText);
   let emittedText = '';
   let emittedPartial = false;
 
@@ -661,7 +665,7 @@ export function createTurnProgressEmitter({
 
     let best = pickPriorityCue(pendingCues);
     if (!best) {
-      if (currentText !== emittedText) {
+      if (visibleText() !== emittedText) {
         best = { cue: 'streaming' };
       } else if (lastEmittedCue) {
         best = lastEmittedArg ? { cue: lastEmittedCue, arg: lastEmittedArg } : { cue: lastEmittedCue };
@@ -681,13 +685,14 @@ export function createTurnProgressEmitter({
     let thought;
 
     if (tier === 'full') {
-      if (currentText !== emittedText) {
-        if (currentText.startsWith(emittedText)) {
-          delta = currentText.slice(emittedText.length, emittedText.length + MAX_DELTA_CHARS);
+      const shown = visibleText();
+      if (shown !== emittedText) {
+        if (shown.startsWith(emittedText)) {
+          delta = shown.slice(emittedText.length, emittedText.length + MAX_DELTA_CHARS);
           emittedText += delta;
           if (delta.length > 0) emittedPartial = true;
         } else {
-          replace = currentText.slice(0, MAX_DELTA_CHARS);
+          replace = shown.slice(0, MAX_DELTA_CHARS);
           emittedText = replace;
           if (replace.length > 0) emittedPartial = true;
         }
@@ -745,7 +750,7 @@ export function createTurnProgressEmitter({
     pendingCues = [];
     onEmit?.(frame);
 
-    if (tier === 'full' && currentText !== emittedText) {
+    if (tier === 'full' && visibleText() !== emittedText) {
       scheduleAt(lastEmitAt + steadyTickMs);
     }
 
@@ -813,7 +818,7 @@ export function createTurnProgressEmitter({
       const t = nextScrubbedThought();
       return Boolean(t && t !== lastEmittedThought);
     })();
-    const hasPendingText = tier === 'full' && currentText !== emittedText;
+    const hasPendingText = tier === 'full' && visibleText() !== emittedText;
 
     if (!isPhaseChange && !hasPendingText && !hasPendingThought) return;
 

@@ -483,10 +483,21 @@ export function createDownlink({
       if (state.nextSlot > poolSize) {
         return { ok: false, exhausted: true, written: 0, slots: [] };
       }
-      const frames = encodeFrames(FRAME_TYPE.REPLY, payload, {
-        messageId: nextMessageId(),
-        gen: state.poolGen,
-      });
+      let frames;
+      try {
+        frames = encodeFrames(FRAME_TYPE.REPLY, payload, {
+          messageId: nextMessageId(),
+          gen: state.poolGen,
+        });
+      } catch (e) {
+        // Terminal metadata too big: the addon derives the summary itself (#58).
+        if (payload.summary === undefined) throw e;
+        const { summary: _dropped, ...rest } = payload;
+        frames = encodeFrames(FRAME_TYPE.REPLY, rest, {
+          messageId: nextMessageId(),
+          gen: state.poolGen,
+        });
+      }
       const needed = frames.length;
       if (state.nextSlot >= poolSize || state.nextSlot + needed - 1 >= poolSize) {
         return emitExhaustion({ lang });
