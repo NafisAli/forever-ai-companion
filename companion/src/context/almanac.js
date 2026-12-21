@@ -298,16 +298,25 @@ function scoreSections(sections, { question = '', context = null } = {}) {
     }
   }
   return sections.map((s, i) => {
-    let score = 0;
+    let questionScore = 0;
+    let contextScore = 0;
     for (const k of s.keywords) {
-      if (q.includes(k)) score += k.trim().includes(' ') ? 4 : 3;
-      else if (around.includes(k)) score += 1;
+      if (q.includes(k)) questionScore += k.trim().includes(' ') ? 4 : 3;
+      else if (around.includes(k)) contextScore += 1;
     }
-    for (const w of normalizeText(s.title).trim().split(' ')) if (qWords.has(w)) score += 1;
+    let titleScore = 0;
+    for (const w of normalizeText(s.title).trim().split(' ')) if (qWords.has(w)) titleScore += 1;
     let named = 0;
     for (const name of names) if (s.plain.includes(name)) named++;
-    score += Math.min(named, 3) * 3;
-    return { s, i, score };
+    questionScore += Math.min(named, 3) * 3;
+    return {
+      s,
+      i,
+      questionScore,
+      contextScore,
+      titleScore,
+      score: questionScore + contextScore + titleScore,
+    };
   });
 }
 
@@ -551,7 +560,12 @@ export function createForeverAlmanac({
     };
 
     scored.filter((x) => x.s.always).forEach(take);
-    scored.filter((x) => !x.s.always && x.score > 0)
+    // ACP sessions already carry the base guide and `search_forever_guide` MCP.
+    // Require a direct keyword or entity-name hit from the question (`questionScore >= 3`)
+    // so static character `context` (`around`) and stray generic title words ("level", "zone")
+    // do not drain unrelated topics into every follow-up turn (#50).
+    // `contextScore` and `titleScore` still boost and break ties among matching sections.
+    scored.filter((x) => !x.s.always && x.questionScore >= 3)
       .sort((a, b) => b.score - a.score || a.i - b.i)
       .forEach(take);
 

@@ -221,6 +221,65 @@ test('selectPreMatch applies ~6 KB budget, per-topic dedup across turns, metadat
   assert.match(offlineFallback.text, /\[reviewedDate: 2026-12-16, build: 71346, stale: true\]/);
 });
 
+test('selectPreMatch does not bleed ambient context or generic title-word topics into unrelated turns (#50)', () => {
+  const almanac = createForeverAlmanac({ autoStart: false });
+  const freshNow = new Date(`${almanac.getBaseGuide().meta.date}T12:00:00Z`);
+  const client = { build: almanac.getBaseGuide().meta.build, version: '1.60.1' };
+  const ctx = {
+    character: { name: 'Thalor', race: 'Dwarf', raceToken: 'Dwarf', class: 'Hunter', level: 28 },
+    position: { zone: 'Wetlands', subzone: 'Menethil Harbor' },
+    pet: { name: 'Fang', family: 'Wolf' },
+  };
+  const sent = new Set();
+
+  for (const question of [
+    'What level am I and what zone am I in?',
+    'How much money do I have now?',
+    'What is my pet named and what level is it?',
+    'again',
+  ]) {
+    const res = almanac.selectPreMatch({ question, context: ctx, webSearch: true, client, now: freshNow, sentTopics: sent });
+    assert.equal(res.suppressed, false);
+    assert.deepEqual(res.titles, [], `expected no pre-matched topics for "${question}", got: ${res.titles.join(', ')}`);
+    assert.equal(res.text, '');
+  }
+
+  // Genuine Forever questions still pre-match cleanly.
+  const drowned = almanac.selectPreMatch({
+    question: 'Where is The Drowned City?',
+    context: ctx,
+    webSearch: true,
+    client,
+    now: freshNow,
+    sentTopics: sent,
+  });
+  assert.ok(drowned.titles.some((t) => /^The Drowned City/.test(t)));
+
+  // Ambient character context still breaks ties among directly matching sections.
+  const customTopics = parseGuide(makeTopics('2026-12-16', 71346, [
+    '### Alpha dungeon guide',
+    'keywords: dungeon, ashenvale',
+    'Ashenvale dungeon notes.',
+    '### Beta dungeon guide',
+    'keywords: dungeon, wetlands',
+    'Wetlands dungeon notes.',
+  ].join('\n')));
+  const customAlmanac = createForeverAlmanac({
+    autoStart: false,
+    baseGuideOverride: parseGuide(makeGuide('2026-12-16', 71346)),
+    topicsGuideOverride: customTopics,
+  });
+  const tieBreak = customAlmanac.selectPreMatch({
+    question: 'Which dungeon should I run?',
+    context: ctx,
+    webSearch: true,
+    client: { build: 71346 },
+    now: new Date(2026, 11, 18),
+    budget: 140,
+  });
+  assert.deepEqual(tieBreak.titles, ['Beta dungeon guide']);
+});
+
 test('user knowledge/ enforces 32 KB inline cap and indexes overflow into almanac.search()', (t) => {
   const kDir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-uk-'));
   t.after(() => fs.rmSync(kDir, { recursive: true, force: true }));
