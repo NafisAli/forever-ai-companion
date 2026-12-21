@@ -270,7 +270,7 @@ const DUI_MOCK = `
 
 // Detector verifying escaping guards fail on raw unescaped strings.
 function hasUnsafeThoughtMarkup(rendered, expectedBulletCount) {
-  const unescapedPipe = /(?<!\|)\|(?!\|)/.test(rendered);
+  const unescapedPipe = /(?:^|[^|])(?:\|\|)*\|(?!\|)/.test(rendered);
   const bulletLines = rendered.split('\n').filter((line) => line.startsWith('- ')).length;
   return unescapedPipe || bulletLines !== expectedBulletCount;
 }

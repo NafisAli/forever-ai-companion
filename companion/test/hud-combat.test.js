@@ -361,7 +361,7 @@ function runVariant({ theme, buttonFrameTpl = false, fontSize = 12, expectedComb
     end
     local padB = f.padB or (ns.Theme:IsDaylight() and 8 or 10)
     local lineFits = lineBottom <= combatH - padB
-    local hitFits = hitBottom <= combatH - padB and (-hitTopY) >= (-expTopY)
+    local hitFits = hitBottom <= combatH - padB and (-hitTopY) >= expBottom
     local portraitFits = portraitBottom <= combatH
     local shrankRecorded = false
     for _, h in ipairs(f.heightLog) do
@@ -446,15 +446,25 @@ test('Compact HUD combat interactions: hudHit opens Peek, links work in combat, 
       -- Clicking expandBtn in combat expands safely and clears combatCollapsed.
       f.expandBtn:Click()
       local expandedInCombat = (not W:IsCollapsed()) and (W.combatCollapsed == false)
-      -- Hiding before combat ends must not re-open when PLAYER_REGEN_ENABLED fires.
+      -- Hiding an auto-collapsed HUD before combat ends must not re-open when PLAYER_REGEN_ENABLED fires.
       W:Hide()
       INCOMBAT = false
       FIRE("PLAYER_REGEN_ENABLED")
       local stayedHidden = not W:IsShown()
 
+      -- Re-test directly when combatCollapsed is still true (without clicking expandBtn first).
+      W:Show()
+      INCOMBAT = true
+      FIRE("PLAYER_REGEN_DISABLED")
+      local reAutoCollapsed = W:IsCollapsed() and W.combatCollapsed == true
+      W:Hide()
+      INCOMBAT = false
+      FIRE("PLAYER_REGEN_ENABLED")
+      local stayedHiddenFromCombat = reAutoCollapsed and (not W:IsShown()) and (not W.combatCollapsed)
+
       RESULT = table.concat({
         tostring(autoCollapsed), tostring(peekOpen), tostring(#seenLinks),
-        tostring(expandedInCombat), tostring(stayedHidden),
+        tostring(expandedInCombat), tostring(stayedHidden and stayedHiddenFromCombat),
         tostring(#SECURE_TEMPLATES == 0 and PROTECTED_CALLS == 0),
       }, "|")
     `, {}, UI_FILES, LUA_PRELUDE);
@@ -491,10 +501,10 @@ test('SetClickThrough / Sleep / Wake across combat and Hide never leave stale hu
       W:Wake()
       local afterCombatMouse = f.composerHolder:IsMouseEnabled() and f.sendBtn:IsMouseEnabled() and f.hudHit:IsMouseEnabled() and (next(W.hudMouseSaved) == nil)
 
-      -- Sleep -> Hide(): clears hudMouseSaved and asleep flag.
+      -- Sleep -> Hide(): clears hudMouseSaved, click-through, and asleep flag.
       W:Sleep()
       W:Hide()
-      local afterHide = (next(W.hudMouseSaved) == nil) and (W.asleep == false)
+      local afterHide = (next(W.hudMouseSaved) == nil) and (W.asleep == false) and (f.hudHit:IsMouseEnabled() == true)
 
       RESULT = table.concat({
         tostring(asleepBefore), tostring(combatMouse), tostring(peekOpened),

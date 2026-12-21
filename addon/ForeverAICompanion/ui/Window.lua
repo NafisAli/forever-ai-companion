@@ -156,7 +156,7 @@ function Window.FormatPendingText(entry, tick)
   if type(entry) == "table" and not entry.cancelling and type(entry.thought) == "string" and entry.thought ~= "" then
     local showThoughts = not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
     if showThoughts then
-      line = line .. "\n|cff999999" .. escape(entry.thought) .. "|r"
+      line = line .. "\n|cff999999" .. escapeThought(entry.thought) .. "|r"
     end
   end
   return line
@@ -1694,6 +1694,10 @@ end
 
 function Window:SetFontSize(size)
   local clamped = ns.Theme:SetFontSize(size)
+  if self.collapsed and self.frame then
+    self:LayoutHUD()
+    self:SyncHUDHeight()
+  end
   self:Refresh()
   return clamped
 end
@@ -2963,6 +2967,7 @@ function Window:Hide()
   self:ClosePeek()
   self:SetClickThrough(false)
   self.asleep = false
+  self.combatCollapsed = false
   self.frame:Hide()
   if self.esc then
     self.quietEsc = true
