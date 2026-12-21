@@ -4,6 +4,8 @@
 // Voice Uplink, and Pixel Strip / Downlink framing.
 // See docs/adr/0006-fork-edition-isolation.md.
 import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const EDITION = 'next';
 export const EDITION_BADGE = 'NEXT';
@@ -61,4 +63,14 @@ export function readDevBuildInfo(cwd) {
     cachedDevBuild = null;
   }
   return cachedDevBuild;
+}
+
+const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export function getBuildGitSha(cwd = DEFAULT_ROOT) {
+  if (typeof globalThis.__FAIC_GIT_SHA__ === 'string' && globalThis.__FAIC_GIT_SHA__.trim()) {
+    return globalThis.__FAIC_GIT_SHA__.trim();
+  }
+  if (globalThis.__FAIC_GIT_SHA__ === null) return null;
+  return readDevBuildInfo(cwd)?.sha || null;
 }

@@ -253,7 +253,8 @@
   .section-head .count.muted { color: var(--faint); }
   .feed .a.wait .spin { border-color: rgba(20,184,138,.3); border-top-color: var(--accent); }
   .empty { text-align: center; padding: 26px 16px; color: var(--muted); }
-  .mem-panel { padding: 14px 18px 16px; border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); }
+  .mem-panel { padding: 14px 18px 16px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .mem-panel:last-child { border-radius: 0 0 var(--radius) var(--radius); }
   .mem-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .mem-bar .select { flex: 1 1 200px; min-width: 0; }
   .mem-custom { display: flex; gap: 8px; margin-bottom: 10px; }
@@ -272,6 +273,37 @@
   .mem-form .select { flex: 0 0 auto; }
   .mem-form input[type=text] { flex: 1 1 220px; width: auto; padding: 7px 10px; font-size: 13.5px; }
   .mem-count { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .usage-panel { padding: 14px 18px 16px; border-top: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); }
+  .usage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+  .usage-seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 9px; overflow: hidden; background: var(--bg); }
+  .usage-seg button { background: none; border: 0; border-left: 1px solid var(--line); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 11px; cursor: pointer; }
+  .usage-seg button:first-child { border-left: 0; }
+  .usage-seg button:hover { color: var(--text); background: var(--surface-3); }
+  .usage-seg button.sel { background: var(--accent); color: #041d15; }
+  .usage-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .usage-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; min-width: 0; }
+  .usage-kpi-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); font-weight: 650; }
+  .usage-kpi-val { font-size: 20px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .usage-kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .usage-chart { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  .usage-chart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin-bottom: 8px; }
+  .usage-legend { display: inline-flex; align-items: center; gap: 10px; }
+  .usage-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+  .usage-svg { width: 100%; height: 92px; display: block; }
+  .usage-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .usage-table-wrap { overflow-x: auto; margin-bottom: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .usage-table th, .usage-table td { padding: 8px 10px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+  .usage-table thead th { border-top: 0; color: var(--faint); font-weight: 650; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .usage-table th:first-child, .usage-table td:first-child { text-align: left; }
+  .usage-table td.usage-model { color: var(--text); font-weight: 600; }
+  .usage-table td.usage-prov { color: var(--faint); font-weight: 400; font-size: 11.5px; }
+  .usage-empty { color: var(--muted); font-size: 13.5px; padding: 10px 2px 14px; }
+  .usage-warn { font-size: 12px; color: var(--warn); margin-bottom: 10px; }
+  .usage-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .usage-cost { font-size: 12px; color: var(--muted); }
+  .usage-foot-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  @media (max-width: 640px) { .usage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
   /* Toasts and dialogs --------------------------------------------------------- */
   #toasts { position: fixed; right: 20px; bottom: 84px; display: flex; flex-direction: column; gap: 8px; z-index: 50; max-width: min(380px, calc(100vw - 40px)); }
@@ -763,6 +795,52 @@ const I18N = {
     'mem.toastSaved': 'Memory note saved.',
     'mem.toastDeleted': 'Memory note removed.',
     'mem.toastCleared': 'Memory scope cleared.',
+    'usage.title': 'Token usage',
+    'usage.sub': 'Today: {turns} turns · {tokens} tokens · {cache} cache hit',
+    'usage.subNoCache': 'Today: {turns} turns · {tokens} tokens',
+    'usage.subTotal': '{total} turns recorded locally (none today)',
+    'usage.subEmpty': 'Local, prose-free token and context history',
+    'usage.view': 'View',
+    'usage.hide': 'Hide',
+    'usage.range.today': 'Today',
+    'usage.range.7d': '7d',
+    'usage.range.30d': '30d',
+    'usage.range.all': 'All time',
+    'usage.kind.all': 'All turns',
+    'usage.kind.manual': 'Manual',
+    'usage.kind.proactive': 'Tips',
+    'usage.kind.compaction': 'Compaction',
+    'usage.kpi.turns': 'Turns',
+    'usage.kpi.turnsSub': '{ok} ok · {other} non-ok',
+    'usage.kpi.input': 'Input tokens',
+    'usage.kpi.cacheSub': '{pct} cache hit',
+    'usage.kpi.output': 'Output tokens',
+    'usage.kpi.thoughtSub': '{n} thought',
+    'usage.kpi.avgTurn': 'Avg / turn',
+    'usage.kpi.totalSub': '{n} total',
+    'usage.kpi.context': 'Context fill',
+    'usage.kpi.contextSub': 'Peak {pct}',
+    'usage.kpi.latency': 'Avg latency',
+    'usage.kpi.latencySub': 'Per AI call',
+    'usage.trend': 'Token trend',
+    'usage.legendCached': 'Cached read',
+    'usage.legendFresh': 'Uncached & output',
+    'usage.table.model': 'Provider / model',
+    'usage.table.turns': 'Turns',
+    'usage.table.input': 'Input',
+    'usage.table.cache': 'Cache',
+    'usage.table.output': 'Output',
+    'usage.table.total': 'Total',
+    'usage.table.ctx': 'Ctx avg',
+    'usage.table.latency': 'Avg ms',
+    'usage.empty': 'No AI invocations recorded for this filter yet.',
+    'usage.skipped': '{n} malformed ledger line(s) skipped during read.',
+    'usage.cost': 'Provider-reported cost: {cost}',
+    'usage.open': 'Open folder',
+    'usage.clear': 'Clear history',
+    'usage.clearTitle': 'Clear token usage history?',
+    'usage.clearText': 'Delete all monthly usage ledger files stored on this PC? This cannot be undone.',
+    'usage.toastCleared': 'Token usage history cleared.',
   },
   es: {
     'nav.steps': 'Pasos de la configuración',
@@ -1829,6 +1907,7 @@ const ICON = {
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
   notes: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h5"/></svg>',
   memory: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 00-3 3v1a2 2 0 00-2 2v2a2 2 0 002 2v1a3 3 0 003 3h1V4H9z"/><path d="M15 4a3 3 0 013 3v1a2 2 0 012 2v2a2 2 0 01-2 2v1a3 3 0 01-3 3h-1V4h1z"/></svg>',
+  usage: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><rect x="6" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="15" y="10" width="3" height="8" rx="1"/></svg>',
   book: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 016.5 18H20v3H6.5A2.5 2.5 0 014 20.5z"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="#a3abb9" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v8M6.3 6.3a8 8 0 1011.4 0"/></svg>',
 };
@@ -1861,12 +1940,17 @@ let memoryEditId = null;
 let memoryCategory = 'preference';
 let memoryDraftText = '';
 let memoryLoading = false;
+let usageOpen = false;
+let usageData = null;
+let usageRange = '7d';
+let usageKind = 'all';
+let usageLoading = false;
 
 // Identifies this window to the app (to tell a closed window from a reload).
 const PAGE_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 async function api(path, body) {
-  const opts = body === undefined && (path === 'status' || path === 'memory')
+  const opts = body === undefined && (path === 'status' || path === 'memory' || path === 'usage' || path.startsWith('usage?'))
     ? {}
     : { method: 'POST', headers: { 'content-type': 'application/json', 'x-forever-ai-companion': '1' }, body: JSON.stringify(body || {}) };
   const url = path === 'status' ? `/api/status?page=${PAGE_ID}` : `/api/${path}`;
@@ -2449,6 +2533,127 @@ function renderMemoryPanel() {
   </div>`;
 }
 
+function fmtMs(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toLocaleString(LOCALES[lang] || 'en-US', { maximumFractionDigits: 1 })} s`;
+}
+
+function fmtPct(v) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  return `${v.toLocaleString(LOCALES[lang] || 'en-US', { maximumFractionDigits: 1 })}%`;
+}
+
+function usageSummaryText(u) {
+  if (!u || (!u.todayTurns && !u.totalRecords)) return t('usage.subEmpty');
+  if (!u.todayTurns) return t('usage.subTotal', { total: fmtNum(u.totalRecords) });
+  if (u.todayCachePct !== null && u.todayCachePct !== undefined) {
+    return t('usage.sub', { turns: fmtNum(u.todayTurns), tokens: fmtTokens(u.todayTokens), cache: fmtPct(u.todayCachePct) });
+  }
+  return t('usage.subNoCache', { turns: fmtNum(u.todayTurns), tokens: fmtTokens(u.todayTokens) });
+}
+
+function renderUsageTrendSvg(trend) {
+  if (!Array.isArray(trend) || !trend.length) return '';
+  const maxVal = Math.max(1, ...trend.map((b) => Number(b.total) || 0));
+  const w = 600;
+  const h = 84;
+  const gap = trend.length > 20 ? 2 : 5;
+  const bw = Math.max(2, (w - gap * (trend.length - 1)) / trend.length);
+  const bars = trend.map((b, i) => {
+    const total = Number(b.total) || 0;
+    const cached = Math.min(total, Number(b.cached) || 0);
+    const fresh = Math.max(0, total - cached);
+    const x = i * (bw + gap);
+    const cachedH = total > 0 ? Math.max(cached > 0 ? 1 : 0, (cached / maxVal) * h) : 0;
+    const freshH = total > 0 ? Math.max(fresh > 0 ? 1 : 0, (fresh / maxVal) * h) : 0;
+    const sumH = cachedH + freshH;
+    const scale = sumH > h ? h / sumH : 1;
+    const cH = cachedH * scale;
+    const fH = freshH * scale;
+    const tip = `${b.label}: ${fmtNum(b.turns)} turns · ${fmtTokens(total)} tokens (${fmtTokens(cached)} cached)`;
+    return `<g><title>${esc(tip)}</title>`
+      + `<rect x="${x.toFixed(1)}" y="${(h - cH).toFixed(1)}" width="${bw.toFixed(1)}" height="${cH.toFixed(1)}" rx="1.5" fill="var(--accent)" />`
+      + `<rect x="${x.toFixed(1)}" y="${(h - cH - fH).toFixed(1)}" width="${bw.toFixed(1)}" height="${fH.toFixed(1)}" rx="1.5" fill="#5a78b8" />`
+      + `</g>`;
+  }).join('');
+  return `<div class="usage-chart">
+    <div class="usage-chart-head">
+      <span>${t('usage.trend')}</span>
+      <span class="usage-legend"><span><i class="usage-dot" style="background:var(--accent)"></i>${t('usage.legendCached')}</span><span><i class="usage-dot" style="background:#5a78b8"></i>${t('usage.legendFresh')}</span></span>
+    </div>
+    <svg class="usage-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>
+    <div class="usage-axis"><span>${esc(trend[0].label)}</span><span>${esc(fmtTokens(maxVal))}</span><span>${esc(trend[trend.length - 1].label)}</span></div>
+  </div>`;
+}
+
+function renderUsagePanel() {
+  if (!usageOpen) return '';
+  const ranges = ['today', '7d', '30d', 'all'];
+  const kinds = ['all', 'manual', 'proactive', 'compaction'];
+  const toolbar = `<div class="usage-bar">
+    <div class="usage-seg" role="group" aria-label="${esc(t('usage.title'))}">
+      ${ranges.map((r) => `<button type="button" data-usage-range="${r}" class="${usageRange === r ? 'sel' : ''}">${esc(t(`usage.range.${r}`))}</button>`).join('')}
+    </div>
+    <select class="select" id="usage-kind" aria-label="${esc(t('usage.kind.all'))}">
+      ${kinds.map((k) => `<option value="${k}" ${usageKind === k ? 'selected' : ''}>${esc(t(`usage.kind.${k}`))}</option>`).join('')}
+    </select>
+  </div>`;
+  const data = usageData;
+  let body = '';
+  if (usageLoading && !data) {
+    body = `<div class="usage-empty"><span class="spin"></span></div>`;
+  } else if (!data || !data.kpis?.turns) {
+    body = `<div class="usage-empty">${t('usage.empty')}</div>`;
+  } else {
+    const k = data.kpis;
+    const nonOk = (k.errors || 0) + (k.cancelled || 0) + (k.timeouts || 0) + (k.overflowRetries || 0);
+    const ctxVal = k.avgContextPct !== null && k.avgContextPct !== undefined ? fmtPct(k.avgContextPct) : '—';
+    const ctxSub = k.peakContextPct !== null && k.peakContextPct !== undefined ? t('usage.kpi.contextSub', { pct: fmtPct(k.peakContextPct) }) : '—';
+    const outSub = k.thought > 0 ? t('usage.kpi.thoughtSub', { n: fmtTokens(k.thought) }) : '—';
+    const kpis = `<div class="usage-kpis">
+      <div class="usage-kpi"><div class="usage-kpi-label">${t('usage.kpi.turns')}</div><div class="usage-kpi-val">${fmtNum(k.turns)}</div><div class="usage-kpi-sub">${esc(t('usage.kpi.turnsSub', { ok: fmtNum(k.ok), other: fmtNum(nonOk) }))}</div></div>
+      <div class="usage-kpi"><div class="usage-kpi-label">${t('usage.kpi.input')}</div><div class="usage-kpi-val">${esc(fmtTokens(k.input))}</div><div class="usage-kpi-sub">${esc(t('usage.kpi.cacheSub', { pct: fmtPct(k.cacheHitPct) }))}</div></div>
+      <div class="usage-kpi"><div class="usage-kpi-label">${t('usage.kpi.output')}</div><div class="usage-kpi-val">${esc(fmtTokens(k.output))}</div><div class="usage-kpi-sub">${esc(outSub)}</div></div>
+      <div class="usage-kpi"><div class="usage-kpi-label">${t('usage.kpi.avgTurn')}</div><div class="usage-kpi-val">${k.avgTokensPerTurn !== null ? esc(fmtTokens(k.avgTokensPerTurn)) : '—'}</div><div class="usage-kpi-sub">${esc(t('usage.kpi.totalSub', { n: fmtTokens(k.total) }))}</div></div>
+      <div class="usage-kpi"><div class="usage-kpi-label">${t('usage.kpi.context')}</div><div class="usage-kpi-val">${esc(ctxVal)}</div><div class="usage-kpi-sub">${esc(ctxSub)}</div></div>
+      <div class="usage-kpi"><div class="usage-kpi-label">${t('usage.kpi.latency')}</div><div class="usage-kpi-val">${esc(fmtMs(k.avgDurationMs))}</div><div class="usage-kpi-sub">${t('usage.kpi.latencySub')}</div></div>
+    </div>`;
+    const tableRows = (data.byProviderModel || []).map((row) => `<tr>
+      <td><div class="usage-model">${esc(row.model)}</div><div class="usage-prov">${esc(row.provider)}</div></td>
+      <td>${fmtNum(row.turns)}</td>
+      <td>${esc(fmtTokens(row.input))}</td>
+      <td>${esc(fmtPct(row.cacheHitPct))}</td>
+      <td>${esc(fmtTokens(row.output))}</td>
+      <td>${esc(fmtTokens(row.total))}</td>
+      <td>${esc(fmtPct(row.avgContextPct))}</td>
+      <td>${esc(fmtMs(row.avgDurationMs))}</td>
+    </tr>`).join('');
+    const table = tableRows ? `<div class="usage-table-wrap"><table class="usage-table">
+      <thead><tr><th>${t('usage.table.model')}</th><th>${t('usage.table.turns')}</th><th>${t('usage.table.input')}</th><th>${t('usage.table.cache')}</th><th>${t('usage.table.output')}</th><th>${t('usage.table.total')}</th><th>${t('usage.table.ctx')}</th><th>${t('usage.table.latency')}</th></tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table></div>` : '';
+    body = kpis + renderUsageTrendSvg(data.trend) + table;
+  }
+  const skippedWarn = data?.skippedLines > 0 ? `<div class="usage-warn">${esc(t('usage.skipped', { n: fmtNum(data.skippedLines) }))}</div>` : '';
+  const costText = data?.kpis?.providerCost?.byCurrency
+    ? Object.entries(data.kpis.providerCost.byCurrency).map(([cur, amt]) => `${amt} ${cur}`).join(' · ')
+    : '';
+  const hasAny = Boolean(status?.usage?.totalRecords || data?.kpis?.turns);
+  return `<div class="usage-panel" id="usage-panel">
+    ${toolbar}
+    ${skippedWarn}
+    ${body}
+    <div class="usage-foot">
+      ${costText ? `<span class="usage-cost">${esc(t('usage.cost', { cost: costText }))}</span>` : ''}
+      <div class="usage-foot-acts">
+        <button class="btn small" id="usage-open">${t('usage.open')}</button>
+        <button class="btn small danger" id="usage-clear" ${hasAny ? '' : 'disabled'}>${t('usage.clear')}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function renderDash() {
   const s = status;
   const ok = setupComplete() && s.running;
@@ -2504,6 +2709,8 @@ function renderDash() {
       ${row(ICON.notes, t('dash.notesTitle'), t('dash.notesText'), `<button class="btn small" data-act="knowledge">${t('dash.notesOpen')}</button>`)}
       ${row(ICON.memory, t('mem.title'), s.memory?.total ? t('mem.sub', { total: s.memory.total, account: s.memory.account, chars: s.memory.characters }) : t('mem.subEmpty'), `<button class="btn small" data-act="toggleMemory">${memoryOpen ? t('mem.hide') : t('mem.manage')}</button>`)}
       ${renderMemoryPanel()}
+      ${row(ICON.usage, t('usage.title'), usageSummaryText(s.usage), `<button class="btn small" data-act="toggleUsage">${usageOpen ? t('usage.hide') : t('usage.view')}</button>`)}
+      ${renderUsagePanel()}
     </div>
     <div class="section-title">${t('sec.app')}</div>
     <div class="rows">
@@ -2542,6 +2749,7 @@ function renderDash() {
   bindAutostart();
   bindWebSearch();
   bindMemoryPanel();
+  bindUsagePanel();
   if (focusId && $(focusId)) {
     $(focusId).focus();
     if (focusSel && typeof $(focusId).setSelectionRange === 'function') {
@@ -2701,6 +2909,56 @@ function bindMemoryPanel() {
   });
 }
 
+async function loadUsage(redraw = true) {
+  usageLoading = true;
+  try {
+    usageData = await api(`usage?range=${encodeURIComponent(usageRange)}&kind=${encodeURIComponent(usageKind)}`);
+  } catch (e) {
+    toast('bad', esc(e.message));
+  } finally {
+    usageLoading = false;
+    if (redraw && mode === 'dash') renderDash();
+  }
+}
+
+function bindUsagePanel() {
+  if (!usageOpen) return;
+  document.querySelectorAll('[data-usage-range]').forEach((b) => {
+    b.onclick = () => {
+      const next = b.dataset.usageRange;
+      if (!next || next === usageRange) return;
+      usageRange = next;
+      renderDash();
+      loadUsage(true);
+    };
+  });
+  const kindEl = $('usage-kind');
+  if (kindEl) {
+    kindEl.onchange = () => {
+      usageKind = kindEl.value || 'all';
+      renderDash();
+      loadUsage(true);
+    };
+  }
+  const openEl = $('usage-open');
+  if (openEl) {
+    openEl.onclick = () => api('usage-open').catch((e) => toast('bad', esc(e.message)));
+  }
+  const clearEl = $('usage-clear');
+  if (clearEl) {
+    clearEl.onclick = async () => {
+      if (!(await confirmBox(t('usage.clearTitle'), t('usage.clearText'), t('usage.clear'), true))) return;
+      try {
+        await api('usage-clear');
+        toast('ok', t('usage.toastCleared'));
+        await loadUsage(false);
+        await refresh(true);
+        renderDash();
+      } catch (e) { toast('bad', esc(e.message)); }
+    };
+  }
+}
+
 function bindAutostart() {
   const el = $('autostart');
   if (!el) return;
@@ -2854,6 +3112,11 @@ const ACTIONS = {
     renderDash();
     if (memoryOpen) loadMemory(true);
   },
+  toggleUsage: () => {
+    usageOpen = !usageOpen;
+    renderDash();
+    if (usageOpen) loadUsage(true);
+  },
   updateCheck: () => run('updateCheck', async () => {
     const r = await api('update-check');
     toast('ok', ['available', 'ready'].includes(r.status) ? t('toast.updAvailable', { v: esc(r.latest) }) : r.status === 'latest' ? t('toast.updLatest') : esc(r.error || t('upd.error')));
@@ -2998,6 +3261,9 @@ async function refresh(force = false) {
   if (mode === 'wizard' && !force && wizardKey() === lastWizardKey) return;
   if (memoryOpen && status?.memory && (!memoryData || status.memory.rev !== memoryData.memoryRev) && !memoryLoading) {
     loadMemory(true);
+  }
+  if (usageOpen && status?.usage && (!usageData || status.usage.rev !== usageData.rev) && !usageLoading) {
+    loadUsage(true);
   }
   render();
 }

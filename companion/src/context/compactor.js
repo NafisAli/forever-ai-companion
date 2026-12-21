@@ -5,6 +5,7 @@ import { ACP_TOPICS_BUDGET, createForeverAlmanac } from './almanac.js';
 import { PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from './prompt.js';
 import { proactiveQuestion, proactiveTopicQuery } from './proactive.js';
 import { extractMcpToolCall, isAllowedMcpTool, isWebLookupTool } from '../acp/rpc.js';
+import { normalizeErrorCode } from '../downlink/progress.js';
 import { WOW_MCP_ALLOWED_TOOLS } from './wow-mcp.js';
 
 export const SOFT_CONTEXT_RATIO = 0.6;
@@ -668,12 +669,22 @@ export function createCompactionCoordinator({
   engine,
   memory = null,
   onCompactionSummary = null,
+  usageLedger = null,
+  onUsageRecord = null,
   log = () => {},
   defaultBackgroundDelayMs = 250,
 } = {}) {
   const scheduled = new Map(); // chatKey -> { timer, preempted, provider, chatId }
   const inFlight = new Map();  // chatKey -> { preempted, promise, provider, chatId }
   const chatKeyFor = (provider, chatId) => `${String(provider || 'generic')}::${String(chatId)}`;
+
+  function emitUsage(rec, perCallLedger = null, perCallHook = null) {
+    try {
+      const fn = perCallHook || onUsageRecord;
+      if (typeof fn === 'function') fn(rec);
+      else (perCallLedger || usageLedger)?.record?.(rec);
+    } catch { /* fail-open telemetry */ }
+  }
 
   async function invokeHook(hook, payload) {
     const fn = hook || onCompactionSummary;
@@ -708,7 +719,18 @@ export function createCompactionCoordinator({
     });
   }
 
-  async function generateHandoffSummary({ provider, chatId, enginePromptOpts, history, allowEmergencyCompact }) {
+  async function generateHandoffSummary({
+    provider,
+    chatId,
+    charKey = null,
+    enginePromptOpts,
+    history,
+    allowEmergencyCompact,
+    isBackground = false,
+    meta = {},
+    perCallLedger = null,
+    perCallUsageHook = null,
+  }) {
     const safeOpts = {
       ...enginePromptOpts,
       sessionKey: chatId,
@@ -720,8 +742,102 @@ export function createCompactionCoordinator({
       validateResult: null,
     };
 
+    const runCompactionPrompt = async (promptText, compactionStage) => {
+      const startedAt = Date.now();
+      const baseProvider = {
+        id: provider,
+        preset: meta.preset || provider,
+        requestedModel: meta.requestedModel || enginePromptOpts?.model || null,
+        effort: meta.effort || enginePromptOpts?.effort || null,
+        webSearchEnabled: false,
+      };
+      const extras = {
+        compactionStage,
+        ...(meta.triggerBand ? { compactionBand: meta.triggerBand } : {}),
+        ...(meta.triggerReason ? { triggerReason: meta.triggerReason } : {}),
+        background: Boolean(isBackground),
+      };
+      try {
+        const res = await engine.prompt({ ...safeOpts, prompt: promptText });
+        emitUsage({
+          kind: 'compaction',
+          outcome: 'ok',
+          attempt: 1,
+          turnId: meta.turnId || null,
+          chatId,
+          sessionId: res?.sessionId || null,
+          charKey,
+          provider: {
+            ...baseProvider,
+            resolvedModel: res?.model || null,
+            effort: res?.effort ?? baseProvider.effort,
+            protocolGen: res?.protocolGen || null,
+          },
+          usage: res?.usage || null,
+          contextUsage: res?.contextUsage || null,
+          rawUsage: res?.rawUsage ?? null,
+          timing: { durationMs: Math.max(0, Date.now() - startedAt) },
+          replyChars: String(res?.text || '').length,
+          errCode: null,
+          proactiveKind: null,
+          session: {
+            isNew: Boolean(res?.isNewSession),
+            reused: Boolean(res?.reusedSession),
+            resumed: Boolean(res?.resumedSession),
+            turnIndex: res?.turnCount ?? null,
+            compactionSource: null,
+          },
+          context: null,
+          tools: res?.toolTelemetry || null,
+          extras,
+        }, perCallLedger, perCallUsageHook);
+        return res;
+      } catch (e) {
+        const ut = e?.usageTelemetry || null;
+        const outcome = e?.code === 'ACP_CANCELLED'
+          ? 'cancelled'
+          : (e?.code === 'ACP_TIMEOUT' ? 'timeout' : 'error');
+        const errCode = outcome === 'cancelled'
+          ? 'cancelled'
+          : (normalizeErrorCode(e).errCode || null);
+        emitUsage({
+          kind: 'compaction',
+          outcome,
+          attempt: 1,
+          turnId: meta.turnId || null,
+          chatId,
+          sessionId: ut?.sessionId || null,
+          charKey,
+          provider: {
+            ...baseProvider,
+            resolvedModel: ut?.resolvedModel || null,
+            effort: ut?.effort ?? baseProvider.effort,
+            protocolGen: ut?.protocolGen || null,
+          },
+          usage: ut?.usage || null,
+          contextUsage: ut?.contextUsage || null,
+          rawUsage: ut?.rawUsage ?? null,
+          timing: { durationMs: Math.max(0, Date.now() - startedAt) },
+          replyChars: ut?.replyChars ?? 0,
+          errCode,
+          proactiveKind: null,
+          session: ut ? {
+            isNew: Boolean(ut.isNewSession),
+            reused: Boolean(ut.reusedSession),
+            resumed: Boolean(ut.resumedSession),
+            turnIndex: ut.turnIndex ?? null,
+            compactionSource: null,
+          } : null,
+          context: null,
+          tools: ut?.tools || null,
+          extras,
+        }, perCallLedger, perCallUsageHook);
+        throw e;
+      }
+    };
+
     try {
-      const res = await engine.prompt({ ...safeOpts, prompt: HANDOFF_SUMMARY_PROMPT });
+      const res = await runCompactionPrompt(HANDOFF_SUMMARY_PROMPT, 'handoff');
       if (String(res?.text || '').trim()) {
         const parsed = parseHandoffOutput(res.text);
         if (parsed.summary) {
@@ -742,9 +858,9 @@ export function createCompactionCoordinator({
 
     if (allowEmergencyCompact) {
       try {
-        const rescue = await engine.prompt({ ...safeOpts, prompt: '/compact' });
+        const rescue = await runCompactionPrompt('/compact', 'compact_rescue');
         try {
-          const retry = await engine.prompt({ ...safeOpts, prompt: HANDOFF_SUMMARY_PROMPT });
+          const retry = await runCompactionPrompt(HANDOFF_SUMMARY_PROMPT, 'compact_retry');
           if (String(retry?.text || '').trim()) {
             const parsed = parseHandoffOutput(retry.text);
             return {
@@ -776,6 +892,14 @@ export function createCompactionCoordinator({
     memory: perCallMemory = null,
     onUpdate = null,
     onCompactionSummary: perCallHook = null,
+    turnId = null,
+    preset = null,
+    requestedModel = null,
+    effort = null,
+    triggerBand = 'hard',
+    triggerReason = null,
+    usageLedger: perCallLedger = null,
+    onUsageRecord: perCallUsageHook = null,
   }) {
     if (!chatId) return null;
     await preemptBackground({ provider, chatId });
@@ -792,9 +916,14 @@ export function createCompactionCoordinator({
       const { summary, memoryDeltas, source } = await generateHandoffSummary({
         provider,
         chatId,
+        charKey,
         enginePromptOpts,
         history,
         allowEmergencyCompact: true,
+        isBackground: false,
+        meta: { turnId, preset, requestedModel, effort, triggerBand, triggerReason },
+        perCallLedger,
+        perCallUsageHook,
       });
       engine.setPendingHandoff?.(provider, chatId, {
         summary,
@@ -831,6 +960,14 @@ export function createCompactionCoordinator({
     memory: perCallMemory = null,
     onCompactionSummary: perCallHook = null,
     delayMs = defaultBackgroundDelayMs,
+    turnId = null,
+    preset = null,
+    requestedModel = null,
+    effort = null,
+    triggerBand = 'soft',
+    triggerReason = null,
+    usageLedger: perCallLedger = null,
+    onUsageRecord: perCallUsageHook = null,
   }) {
     if (!chatId) return false;
     const key = chatKeyFor(provider, chatId);
@@ -847,9 +984,14 @@ export function createCompactionCoordinator({
           const { summary, memoryDeltas, source } = await generateHandoffSummary({
             provider,
             chatId,
+            charKey,
             enginePromptOpts,
             history,
             allowEmergencyCompact: false,
+            isBackground: true,
+            meta: { turnId, preset, requestedModel, effort, triggerBand, triggerReason },
+            perCallLedger,
+            perCallUsageHook,
           });
           if (flight.preempted || entry.preempted) return;
           engine.setPendingHandoff?.(provider, chatId, {
@@ -948,6 +1090,7 @@ export function createCompactionCoordinator({
     runInlineCompaction,
     preemptBackground,
     cancelAll,
+    recordUsage: (rec) => emitUsage(rec),
   };
 }
 
@@ -1028,6 +1171,14 @@ export async function runHybridAcpTurn({
   });
 
   const baseEngineOpts = buildBaseEngineOpts({ anchoredPrefix, webSearch: sessionWebSearch, sessionKey });
+  const compactionMeta = {
+    turnId: req?.id || null,
+    preset: cfg?.preset || provider,
+    requestedModel: baseEngineOpts.model || null,
+    effort: baseEngineOpts.effort || null,
+    usageLedger: opts?.usageLedger || null,
+    onUsageRecord: opts?.onUsageRecord || null,
+  };
 
   // Pre-turn Hard Band Auto-Compaction check (strictly Chat-scoped).
   if (compactor && sessionKey && !engine.getPendingHandoff?.(provider, sessionKey)) {
@@ -1048,6 +1199,9 @@ export async function runHybridAcpTurn({
           memory: mem,
           onUpdate: opts?.onUpdate || null,
           onCompactionSummary: opts?.onCompactionSummary || null,
+          ...compactionMeta,
+          triggerBand: 'hard',
+          triggerReason: preEval.reason || 'tokens',
         });
       }
     }
@@ -1083,6 +1237,22 @@ export async function runHybridAcpTurn({
   // HTTP `/mcp` (Antigravity) the binding carries this one.
   const turnToolPolicy = { allowWeb: turnWebSearch, allowTool, allowedMcpTools };
 
+  const createMcpStats = () => ({ totalCalls: 0, byName: {}, denialCount: 0 });
+  let currentMcpStats = createMcpStats();
+  let lastContextTelemetry = null;
+  let attempt = 1;
+  let attemptStarted = Date.now();
+  const recordMcpTelemetry = (ev) => {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.type === 'denial') {
+      currentMcpStats.denialCount += 1;
+    } else if (ev.type === 'call') {
+      currentMcpStats.totalCalls += 1;
+      const name = String(ev.name || 'mcp_tool');
+      currentMcpStats.byName[name] = (currentMcpStats.byName[name] || 0) + 1;
+    }
+  };
+
   let activeWorkingState = null;
   const makeMcpTurnCtx = (sessionId = null, extra = {}) => ({
     ...extra,
@@ -1096,6 +1266,7 @@ export async function runHybridAcpTurn({
     proactive: isProactive,
     client: req.context?.client || null,
     onUpdate: opts?.onUpdate || null,
+    onToolTelemetry: recordMcpTelemetry,
     onMemoryMutated: (rev) => {
       if (activeWorkingState && typeof rev === 'number') {
         activeWorkingState.lastMemoryRev = rev;
@@ -1141,6 +1312,8 @@ export async function runHybridAcpTurn({
     webSearch: turnWebSearch,
     allowTool,
     allowedMcpTools,
+    mcpAuthoritative: Boolean(wowMcp),
+    externalToolTelemetry: currentMcpStats,
     onMcpMessage: wowMcp && transport === 'acp'
       ? (params, turnCtx) => wowMcp.handleMcpMessage(params, makeMcpTurnCtx(turnCtx?.sessionId || null, turnCtx))
       : undefined,
@@ -1179,6 +1352,7 @@ export async function runHybridAcpTurn({
       }
 
       // 2. Continuity on new session: Handoff Summary from Auto-Compaction, else addon history.
+      let historyTurns = 0;
       if (isNewSession) {
         if (pendingHandoff?.summary) {
           parts.push(`## Previous adventure summary\n${pendingHandoff.summary}`);
@@ -1187,6 +1361,7 @@ export async function runHybridAcpTurn({
           for (const turn of req.history) {
             if (turn && turn.q && turn.a) {
               historyLines.push(`PLAYER:\n${String(turn.q)}\n\nASSISTANT:\n${String(turn.a)}`);
+              historyTurns += 1;
             }
           }
           if (historyLines.length) parts.push(historyLines.join('\n\n'));
@@ -1220,6 +1395,7 @@ export async function runHybridAcpTurn({
       state.compactSnapshot = ctxTurn.snapshot;
 
       // 4b. Cross-Chat Companion Memory (user-side outside anchored prefix; Turn 1, alt switch, or out-of-band rev change).
+      let memoryIncluded = false;
       if (mem) {
         const currentMemRev = mem.getRev();
         const altSwitched = Boolean(
@@ -1236,6 +1412,7 @@ export async function runHybridAcpTurn({
           const memText = mem.formatForTurn({ charKey, now: nowVal, reason });
           if (memText) parts.push(memText);
           state.lastMemoryHadNotes = Boolean(memText && memText.startsWith('## Companion memory'));
+          memoryIncluded = state.lastMemoryHadNotes;
         }
         state.lastMemoryRev = currentMemRev;
         state.lastMemoryCharKey = charKey ?? null;
@@ -1248,6 +1425,20 @@ export async function runHybridAcpTurn({
       parts.push(`Question: ${lastQuestion}`);
 
       const userPayload = parts.filter(Boolean).join('\n\n');
+      lastContextTelemetry = {
+        mode: ctxTurn.mode,
+        sentSections: Array.isArray(opts.sentSections) ? [...opts.sentSections] : Object.keys(ctxTurn.snapshot?.sections || {}),
+        changedSections: [...(ctxTurn.changedSections || [])],
+        anchoredPrefixChars: anchoredPrefix.length,
+        userPayloadChars: userPayload.length,
+        almanacTopics: {
+          titles: pre.suppressed ? [] : [...(pre.titles || [])],
+          chars: pre.suppressed ? 0 : String(pre.text || '').length,
+          suppressed: Boolean(pre.suppressed),
+        },
+        memoryIncluded,
+        historyTurns,
+      };
       if (
         isNewSession
         && transport === 'http'
@@ -1261,12 +1452,57 @@ export async function runHybridAcpTurn({
     onUpdate: opts?.onUpdate || null,
   });
 
+  const emitOverflowRetry = (e) => {
+    const ut = e?.usageTelemetry || null;
+    const rec = {
+      kind: isProactive ? 'proactive' : 'manual',
+      outcome: 'overflow_retry',
+      attempt: 1,
+      turnId: req?.id || null,
+      chatId: sessionKey,
+      sessionId: ut?.sessionId || null,
+      charKey,
+      provider: {
+        id: provider,
+        preset: cfg?.preset || provider,
+        requestedModel: baseEngineOpts.model || null,
+        resolvedModel: ut?.resolvedModel || null,
+        effort: ut?.effort ?? baseEngineOpts.effort ?? null,
+        protocolGen: ut?.protocolGen || null,
+        webSearchEnabled: turnWebSearch,
+      },
+      usage: ut?.usage || null,
+      contextUsage: ut?.contextUsage || null,
+      rawUsage: ut?.rawUsage ?? null,
+      timing: { durationMs: Math.max(0, Date.now() - attemptStarted) },
+      replyChars: ut?.replyChars ?? 0,
+      errCode: 'context_overflow',
+      proactiveKind: req?.proactive?.kind || null,
+      session: ut ? {
+        isNew: Boolean(ut.isNewSession),
+        reused: Boolean(ut.reusedSession),
+        resumed: Boolean(ut.resumedSession),
+        turnIndex: ut.turnIndex ?? null,
+        compactionSource: ut.compactionSource || null,
+      } : null,
+      context: lastContextTelemetry,
+      tools: ut?.tools || { totalCalls: currentMcpStats.totalCalls, byName: { ...currentMcpStats.byName }, webSearchCalls: 0, denialCount: currentMcpStats.denialCount },
+      extras: {},
+    };
+    try {
+      if (typeof opts?.onUsageRecord === 'function') opts.onUsageRecord(rec);
+      else if (opts?.usageLedger?.record) opts.usageLedger.record(rec);
+      else compactor?.recordUsage?.(rec);
+    } catch { /* fail-open telemetry */ }
+  };
+
   try {
     let result;
     try {
       result = await engine.prompt(makeTurnPromptOpts());
     } catch (e) {
       if (shouldRetryOverflow && sessionKey && compactor && isContextOverflowError(e)) {
+        emitOverflowRetry(e);
         await compactor.runInlineCompaction({
           provider,
           chatId: sessionKey,
@@ -1276,14 +1512,76 @@ export async function runHybridAcpTurn({
           memory: mem,
           onUpdate: opts?.onUpdate || null,
           onCompactionSummary: opts?.onCompactionSummary || null,
+          ...compactionMeta,
+          triggerBand: 'overflow',
+          triggerReason: 'overflow',
         });
+        attempt = 2;
+        currentMcpStats = createMcpStats();
+        lastContextTelemetry = null;
+        attemptStarted = Date.now();
         result = await engine.prompt(makeTurnPromptOpts());
       } else {
+        if (e && typeof e === 'object') {
+          e.usageTelemetry = {
+            ...(e.usageTelemetry || {}),
+            attempt,
+            durationMs: Math.max(0, Date.now() - attemptStarted),
+            webSearchEnabled: turnWebSearch,
+            context: lastContextTelemetry,
+          };
+        }
         throw e;
       }
     }
 
-    const formatted = formatAnswer(result);
+    const durationMs = Math.max(0, Date.now() - attemptStarted);
+    const telemetry = {
+      attempt,
+      durationMs,
+      effort: result.effort ?? baseEngineOpts.effort ?? null,
+      protocolGen: result.protocolGen || null,
+      sessionId: result.sessionId || null,
+      webSearchEnabled: turnWebSearch,
+      session: {
+        isNew: Boolean(result.isNewSession),
+        reused: Boolean(result.reusedSession),
+        resumed: Boolean(result.resumedSession),
+        turnIndex: result.turnCount ?? null,
+        compactionSource: result.compactionSource || null,
+      },
+      context: lastContextTelemetry,
+      tools: result.toolTelemetry || null,
+    };
+
+    let formatted;
+    try {
+      formatted = formatAnswer(result);
+    } catch (formatErr) {
+      if (formatErr && typeof formatErr === 'object') {
+        formatErr.usageTelemetry = {
+          usage: result.usage || null,
+          rawUsage: result.rawUsage ?? null,
+          contextUsage: result.contextUsage || null,
+          resolvedModel: result.model || null,
+          effort: telemetry.effort,
+          protocolGen: telemetry.protocolGen,
+          sessionId: telemetry.sessionId,
+          webSearchEnabled: turnWebSearch,
+          attempt,
+          durationMs,
+          isNewSession: telemetry.session.isNew,
+          reusedSession: telemetry.session.reused,
+          resumedSession: telemetry.session.resumed,
+          turnIndex: telemetry.session.turnIndex,
+          compactionSource: telemetry.session.compactionSource,
+          context: lastContextTelemetry,
+          tools: telemetry.tools,
+          replyChars: String(result.text || '').length,
+        };
+      }
+      throw formatErr;
+    }
 
     // Post-turn Soft Band (and post-response Hard Band) background Auto-Compaction hook.
     let afterDelivery = null;
@@ -1303,6 +1601,9 @@ export async function runHybridAcpTurn({
             history: req?.history || [],
             memory: mem,
             onCompactionSummary: opts?.onCompactionSummary || null,
+            ...compactionMeta,
+            triggerBand: postEval.band,
+            triggerReason: postEval.reason || 'tokens',
           });
         };
       }
@@ -1311,7 +1612,10 @@ export async function runHybridAcpTurn({
     return {
       ...formatted,
       usage: result.usage,
+      rawUsage: result.rawUsage ?? null,
+      resolvedModel: result.model || null,
       contextUsage: result.contextUsage || null,
+      telemetry,
       ...(afterDelivery ? { afterDelivery } : {}),
     };
   } finally {

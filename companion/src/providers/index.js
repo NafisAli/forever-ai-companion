@@ -20,6 +20,7 @@ import { askClaudeCode, claudeCodeArgs, claudeCodeUsage } from '../acp/claude.js
 import { createCompactionCoordinator } from '../context/compactor.js';
 import { createCompanionMemory } from '../context/memory.js';
 import { createWowMcpServer } from '../context/wow-mcp.js';
+import { getUsageLedger } from '../usage/index.js';
 
 export {
   BUSY_RETRY_MS,
@@ -138,7 +139,26 @@ async function codex(cfg, system, messages) {
     const parsed = parseCodexEvents(out);
     if (parsed.error) {
       if (/401|unauthori[sz]ed/i.test(parsed.error)) codexLogin = { ok: false, at: 0 };
-      throw new Error(friendlyCodexError(parsed.error));
+      const wrapped = new Error(friendlyCodexError(parsed.error));
+      if (parsed.usage) {
+        wrapped.usageTelemetry = {
+          usage: tokenUsage(parsed.usage.input_tokens, parsed.usage.cached_input_tokens, parsed.usage.output_tokens),
+          rawUsage: parsed.usage,
+          resolvedModel: c.model && c.model !== 'default' ? c.model : null,
+          effort: c.effort || null,
+          webSearchEnabled: canSearch(cfg),
+        };
+      }
+      throw wrapped;
+    }
+    if (parsed.usage && e && typeof e === 'object') {
+      e.usageTelemetry = {
+        usage: tokenUsage(parsed.usage.input_tokens, parsed.usage.cached_input_tokens, parsed.usage.output_tokens),
+        rawUsage: parsed.usage,
+        resolvedModel: c.model && c.model !== 'default' ? c.model : null,
+        effort: c.effort || null,
+        webSearchEnabled: canSearch(cfg),
+      };
     }
     throw e;
   } finally {
@@ -148,13 +168,32 @@ async function codex(cfg, system, messages) {
   let text = parsed.text;
   try { text = fs.readFileSync(outFile, 'utf8') || text; } catch { /* use the event stream */ }
   fs.rmSync(outFile, { force: true });
-  if (!text.trim()) throw new Error(parsed.error ? friendlyCodexError(parsed.error) : t('codexNoAnswer'));
-  const name = CODEX_MODELS[c.model];
   const u = parsed.usage;
+  const resolvedModel = c.model && c.model !== 'default' ? c.model : null;
+  if (!text.trim()) {
+    const emptyErr = new Error(parsed.error ? friendlyCodexError(parsed.error) : t('codexNoAnswer'));
+    if (u) {
+      emptyErr.usageTelemetry = {
+        usage: tokenUsage(u.input_tokens, u.cached_input_tokens, u.output_tokens),
+        rawUsage: u,
+        resolvedModel,
+        effort: c.effort || null,
+        webSearchEnabled: canSearch(cfg),
+      };
+    }
+    throw emptyErr;
+  }
+  const name = CODEX_MODELS[c.model];
   return {
     text,
     model: `${name || 'ChatGPT'} · ${t('yourSubscription')}`,
+    resolvedModel,
     usage: u ? tokenUsage(u.input_tokens, u.cached_input_tokens, u.output_tokens) : null,
+    rawUsage: u || null,
+    telemetry: {
+      effort: c.effort || null,
+      webSearchEnabled: canSearch(cfg),
+    },
   };
 }
 
@@ -165,6 +204,7 @@ let compactionSummaryHook = null;
 const acpCompactor = createCompactionCoordinator({
   engine: acpEngine,
   memory: companionMemory,
+  usageLedger: getUsageLedger(),
   onCompactionSummary: (payload) => {
     if (payload?.memoryDeltas && !payload.memoryApplied) {
       try {
@@ -221,6 +261,7 @@ const PROVIDERS = {
     wowMcp: wowMcpServer,
     compactor: acpCompactor,
     memory: companionMemory,
+    usageLedger: getUsageLedger(),
     ...opts,
   }),
   codex,
@@ -228,6 +269,7 @@ const PROVIDERS = {
     wowMcp: wowMcpServer,
     compactor: acpCompactor,
     memory: companionMemory,
+    usageLedger: getUsageLedger(),
     ...opts,
   }),
   echo,

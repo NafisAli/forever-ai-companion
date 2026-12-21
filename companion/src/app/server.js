@@ -63,6 +63,8 @@ export function createServer(controller, {
     'memory-upsert': (body) => controller.upsertMemory(body || {}),
     'memory-remove': (body) => controller.removeMemory(body || {}),
     'memory-clear': (body) => controller.clearMemory(body || {}),
+    'usage-open': () => controller.openUsageDir(),
+    'usage-clear': () => controller.clearUsage(),
     'close-action': (body) => controller.setCloseAction(body),
     'web-search': (body) => controller.setWebSearch(body),
     'window-closed': (body) => {
@@ -122,6 +124,12 @@ export function createServer(controller, {
         return send(200, await controller.listMemory({
           scope: url.searchParams.get('scope') || 'all',
           charKey: url.searchParams.get('charKey') || null,
+        }));
+      }
+      if (req.method === 'GET' && url.pathname === '/api/usage') {
+        return send(200, await controller.getUsage({
+          range: url.searchParams.get('range') || '7d',
+          kind: url.searchParams.get('kind') || 'all',
         }));
       }
 
