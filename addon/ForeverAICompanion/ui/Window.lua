@@ -16,6 +16,8 @@ local DEFAULTS = { width = 720, height = 500, fontSize = 13, sidebar = true }
 local MIN_W, MIN_H = 580, 420
 local SIDEBAR_W = 186
 local W_HUD, H_HUD = 400, 118
+local H_HUD_COMBAT_DAYLIGHT = 78
+local H_HUD_COMBAT_BLIZZARD = 92
 local IDLE_SECONDS, IDLE_ALPHA = 8, 0.4
 local MAX_CHIPS = 3
 local ROW_H = 42
@@ -946,9 +948,6 @@ function Window:Build()
     if ns.Core then ns.Core:CancelPending() end
   end)
   local expandBtn = T:CreateToolButton(f, "expand", L.HUD_EXPAND_TIP, function() Window:Expand() end)
-  local health = T:CreateStatusBar(f)
-  health:SetHeight(8)
-  health:Hide()
 
   -- Transparent, unprotected button over the reply line: click toggles the peek (#49).
   local hudHit = CreateFrame("Button", nil, f)
@@ -962,7 +961,7 @@ function Window:Build()
   end)
   hudHit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
-  f.hudSpin, f.hudCue, f.hudLine, f.hudStop, f.expandBtn, f.health = hudSpin, hudCue, hudLine, hudStop, expandBtn, health
+  f.hudSpin, f.hudCue, f.hudLine, f.hudStop, f.expandBtn = hudSpin, hudCue, hudLine, hudStop, expandBtn
   f.hudHit = hudHit
   f.hudOnly = { hudSpin, hudCue, hudLine, hudStop, expandBtn, hudHit }
   f.fullOnly = {}
@@ -1169,14 +1168,16 @@ function Window:LayoutHUD()
   f.hudLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 18)
   if f.hudLine.SetJustifyV then f.hudLine:SetJustifyV("TOP") end
   local _, lineSize = f.hudLine:GetFont()
-  f.hudLine:SetHeight(math.ceil((tonumber(lineSize) or 13) * 2.5))
+  local lineH = math.ceil((tonumber(lineSize) or 13) * 2.5)
+  f.hudLine:SetHeight(lineH)
+  f.hudLineH = lineH
 
   -- Click target for the peek: the reply line below the cue / button row.
   f.hudHit:ClearAllPoints()
   -- Starts 24 px down so it clears the Stop / Expand buttons in both themes.
   f.hudHit:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 24)
   f.hudHit:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 24)
-  f.hudHit:SetHeight(math.max(1, f.hudLine:GetHeight() - 6))
+  f.hudHit:SetHeight(math.max(1, lineH - 6))
 
   f.expandBtn:ClearAllPoints()
   if daylight then
@@ -1195,10 +1196,6 @@ function Window:LayoutHUD()
   f.composerHolder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
   f.composerHolder:SetMaxLines(3) -- compact HUD grows cleanly up to 3 full lines (full width below portrait)
 
-  f.health:ClearAllPoints()
-  f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 14)
-  f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)
-
   if daylight and f.portraitBtn then
     f.portraitBtn:ClearAllPoints()
     f.portraitBtn:SetPoint("TOPLEFT", 12, -12)
@@ -1207,13 +1204,30 @@ function Window:LayoutHUD()
   self:SyncHUDHeight()
 end
 
+-- Compact combat height: keeps the 2-line hudLine (with bottom padding) and portrait unclipped in both themes.
+function Window:CombatHUDHeight()
+  local f = self.frame
+  local daylight = ns.Theme:IsDaylight()
+  local top = (f and type(f.hudTop) == "number") and f.hudTop or (daylight and -10 or -26)
+  local lineH = (f and type(f.hudLineH) == "number" and f.hudLineH > 0) and f.hudLineH or 33
+  local padBottom = ((f and type(f.padB) == "number") and f.padB or (daylight and 8 or 10)) + 8
+  local lineBottom = (-top) + 18 + lineH
+  local floorH = daylight and H_HUD_COMBAT_DAYLIGHT or H_HUD_COMBAT_BLIZZARD
+  return max(floorH, lineBottom + padBottom)
+end
+
 function Window:SyncHUDHeight()
   local f = self.frame
   if not f or not self.collapsed then return end
-  local h = H_HUD
-  if not self.inCombat and f.composerHolder and f.composerHolder:IsShown() then
-    local ch = f.composerHolder:GetHeight() or 24
-    if ch > 24 then h = H_HUD + (ch - 24) end
+  local h
+  if self.inCombat then
+    h = self:CombatHUDHeight()
+  else
+    h = H_HUD
+    if f.composerHolder and f.composerHolder:IsShown() then
+      local ch = f.composerHolder:GetHeight() or 24
+      if ch > 24 then h = H_HUD + (ch - 24) end
+    end
   end
   if f:GetHeight() ~= h then
     f:SetHeight(h)
@@ -1430,27 +1444,15 @@ function Window:RefreshPeek()
   end
 end
 
--- Secret-safe combat health StatusBar (ZERO arithmetic or comparisons on secret values)
-function Window:UpdateHealth()
-  local f = self.frame
-  if not (f and f.health and f.health:IsShown()) then return end
-  if not (UnitHealthMax and UnitHealth) then return end
-  pcall(function()
-    f.health:SetMinMaxValues(0, UnitHealthMax("player"))
-    f.health:SetValue(UnitHealth("player"))
-  end)
-end
-
 function Window:ApplyCombatHUD()
   local f = self.frame
   if not f or not self.collapsed then return end
   local fight = self.inCombat and true or false
   f.composerHolder:SetShown(not fight)
   f.sendBtn:SetShown(not fight)
-  f.health:SetShown(fight)
   if fight and f.composer.ClearFocus then f.composer:ClearFocus() end
+  if f.hudHit then f.hudHit:Show() end
   self:SyncHUDHeight()
-  self:UpdateHealth()
   self:RefreshHUD()
 end
 
@@ -1536,6 +1538,7 @@ function Window:Expand(silent)
   local was = self.collapsed
   local s = settings()
   self.collapsed = false
+  self.combatCollapsed = false
   self:ClosePeek()
   self:SetClickThrough(false)
   self.asleep = false
@@ -1546,7 +1549,6 @@ function Window:Expand(silent)
   for _, r in ipairs(f.fullOnly or {}) do
     if type(r) == "table" and r.Show then r:Show() end
   end
-  f.health:Hide()
   f.composerHolder:Show()
   f.sendBtn:Show()
   f:SetFrameStrata("DIALOG")
@@ -2942,6 +2944,8 @@ end
 function Window:Hide()
   if not self.frame then return end
   self:ClosePeek()
+  self:SetClickThrough(false)
+  self.asleep = false
   self.frame:Hide()
   if self.esc then
     self.quietEsc = true
@@ -3137,7 +3141,7 @@ function Window:ShowContext()
   self:ShowCopy(json, string.format(L.CONTEXT_TITLE, persona().name))
 end
 
--- Events (combat auto-collapse, health bar, items loaded, open game windows) --
+-- Events (combat auto-collapse, items loaded, open game windows) --
 
 function Window:OnGameWindow()
   if not (self.frame and self.frame:IsShown() and ns.db) then return end
@@ -3155,22 +3159,13 @@ if events then
   }) do
     pcall(events.RegisterEvent, events, e)
   end
-  if events.RegisterUnitEvent then
-    pcall(events.RegisterUnitEvent, events, "UNIT_HEALTH", "player")
-    pcall(events.RegisterUnitEvent, events, "UNIT_MAXHEALTH", "player")
-  else
-    pcall(events.RegisterEvent, events, "UNIT_HEALTH")
-    pcall(events.RegisterEvent, events, "UNIT_MAXHEALTH")
-  end
-  events:SetScript("OnEvent", function(_, event, arg1)
+  events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
       Window:SetCombat(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
       Window:SetCombat(false)
       -- A beat later, so Bubble's own combat flag has cleared too.
       if Window.whatsNewPending then Window:ScheduleWhatsNew(1) end
-    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
-      if arg1 == nil or arg1 == "player" then Window:UpdateHealth() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
       if ns.RichText then return end
       if not Window.waitingItems or Window.itemRefreshQueued then return end

@@ -6,7 +6,7 @@
 //   - ui/Bubble.lua (queue +N badge, combat hold & resume pump, DaylightUI-presence IsVisible() anchoring)
 //   - ui/Button.lua (b.icon/border/background, 24x24 drawer badge bounds, DataText registration)
 //   - ui/Window.lua (single frame tree Window <-> Compact HUD, TOP* HUD anchors, Sleep click-through,
-//     combat auto-collapse + secret-safe health StatusBar, flat Tinker menu / MenuUtil / API.Menu,
+//     combat auto-collapse + slimmer combat HUD, flat Tinker menu / MenuUtil / API.Menu,
 //     escapeStandIn Alt+Z guard, RichText hook, Context Pills, <=3 Chips, Consulted Drawer, neutral ink)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -692,7 +692,7 @@ test('Window.lua context pills on DaylightUI chips: label sits right of the icon
   for (const row of out.split(',')) assert.match(row, /=true\/true$/, out);
 });
 
-test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, Tinker menu, RichText hook, and live turn UX', () => {
+test('Window.lua single frame tree, Compact HUD, slimmer combat HUD, Tinker menu, RichText hook, and live turn UX', () => {
   const out = runLua(`
     MENU_OWNER = nil
     MenuUtil = {
@@ -766,21 +766,11 @@ test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, T
     local wakeMouse = tostring(f:IsMouseEnabled())
     ns.Window:Expand()
 
-    -- 4. Combat auto-collapse + secret-safe health StatusBar + restore
-    local function secret(n)
-      return setmetatable({ raw = n }, {
-        __add = function() error("secret math") end,
-        __sub = function() error("secret math") end,
-        __lt  = function() error("secret cmp") end,
-      })
-    end
-    issecretvalue = function(v) return type(v) == "table" and rawget(v, "raw") ~= nil end
-    UnitHealth = function() return secret(420) end
-    UnitHealthMax = function() return secret(1000) end
+    -- 4. Combat auto-collapse + slimmer combat HUD + restore
     INCOMBAT = true
     FIRE("PLAYER_REGEN_DISABLED")
-    FIRE("UNIT_HEALTH", "player")
-    local combatState = tostring(ns.Window:IsCollapsed()) .. ":" .. tostring(f.health:IsShown()) .. ":" .. tostring(f.composerHolder:IsShown()) .. ":" .. tostring(f.health.val.raw) .. "/" .. tostring(f.health.maxV.raw)
+    local combatH = f:GetHeight()
+    local combatState = tostring(ns.Window:IsCollapsed()) .. ":" .. tostring(rawget(f, "health") == nil) .. ":" .. tostring(f.composerHolder:IsShown()) .. ":" .. tostring(f.sendBtn:IsShown()) .. ":" .. tostring(f.hudHit:IsShown()) .. ":" .. tostring(combatH == ns.Window:CombatHUDHeight() and combatH < 118)
     INCOMBAT = false
     FIRE("PLAYER_REGEN_ENABLED")
     local postCombatCollapsed = ns.Window:IsCollapsed()
@@ -812,7 +802,7 @@ test('Window.lua single frame tree, Compact HUD, combat secret-safe StatusBar, T
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(
     out,
-    'true|true|true|true|RICH:Buy {{item:19019|Thunderfury}}|PLAIN:Test|true|true|true|400x118|TOPLEFT|TOPLEFT|false:true|true|true:true:false:420/1000|false|MenuUtil|true',
+    'true|true|true|true|RICH:Buy {{item:19019|Thunderfury}}|PLAIN:Test|true|true|true|400x118|TOPLEFT|TOPLEFT|false:true|true|true:true:false:false:true:true|false|MenuUtil|true',
   );
 });
 
@@ -1237,7 +1227,7 @@ test('Composer: the footer rows and the conversation sit on the composer top and
     r[#r + 1] = "hud=" .. holder.h .. ":" .. tostring(holder.maxLines) .. ":" .. tostring(w.frame:GetHeight()) .. ":" .. tostring(box.h >= 4 * 14) .. ":" .. tostring(box.h)
     r[#r + 1] = "hudHit=" .. tostring(w.frame.hudHit ~= nil and #w.frame.hudHit.points)
     r[#r + 1] = "draft=" .. tostring(BOX() == LINES(4))
-    -- Combat hides the composer and snaps the HUD back to 118 px.
+    -- Combat hides the composer and shrinks the HUD to combat height.
     w:SetCombat(true)
     r[#r + 1] = "combatH=" .. tostring(w.frame:GetHeight())
     w:SetCombat(false)
@@ -1247,7 +1237,7 @@ test('Composer: the footer rows and the conversation sit on the composer top and
     r[#r + 1] = tostring(relOf(w.chipsRow, "BOTTOMLEFT") == holder)
     RESULT = table.concat(r, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'true|true|true|true|true|grown=66|hud=52:3:146:true:56|hudHit=2|draft=true|combatH=118|postCombatH=146|expanded=66:5:true|true');
+  assert.equal(out, 'true|true|true|true|true|grown=66|hud=52:3:146:true:56|hudHit=2|draft=true|combatH=94|postCombatH=146|expanded=66:5:true|true');
 });
 
 test('Composer: Enter sends without the newline the client inserted, Shift+Enter keeps or inserts it and does not send (#63)', () => {

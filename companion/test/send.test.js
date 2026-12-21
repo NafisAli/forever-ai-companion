@@ -930,7 +930,7 @@ const IN_COMBAT = RECORD_TEXT + PRELUDE_DRIVE + `
   end
 `;
 
-test('in combat the window auto-collapses to Compact HUD with combat-hold cue and health StatusBar', () => {
+test('in combat the window auto-collapses to Compact HUD with combat-hold cue and hides composer row', () => {
   const out = runLua(`
     START()
     ns.Personas:Set("fizzi")
@@ -941,52 +941,42 @@ test('in combat the window auto-collapses to Compact HUD with combat-hold cue an
     local chat = ns.Chats:Current()
     local asked = id and chat.messages[#chat.messages].status or "blocked"
     local f = ns.UI.frame
-    f.health.SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end
-    f.health.SetValue = function(self, v) self.val = v end
-    FIRE("UNIT_HEALTH", "player")
-    local inCombatState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composerHolder.shown) .. ":" .. tostring(f.health.val) .. ":" .. tostring(f.health.maxV)
+    local inCombatState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(rawget(f, "health") == nil) .. ":" .. tostring(f.composerHolder.shown) .. ":" .. tostring(f.sendBtn.shown) .. ":" .. tostring(f.hudHit.shown)
     INCOMBAT = false
     FIRE("PLAYER_REGEN_ENABLED")
-    local afterState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.health.shown) .. ":" .. tostring(f.composerHolder.shown)
+    local afterState = tostring(ns.UI:IsCollapsed()) .. ":" .. tostring(f.composerHolder.shown) .. ":" .. tostring(f.sendBtn.shown)
     RESULT = table.concat({ asked, inCombatState, afterState }, "#")
   `, {}, ALL_FILES, IN_COMBAT);
   const [asked, inCombatState, afterState] = out.split('#');
   assert.equal(asked, 'pending', 'the question is sent in combat');
-  assert.equal(inCombatState, 'true:true:false:800:1000', 'auto-collapses to Compact HUD and swaps composer for health StatusBar');
-  assert.equal(afterState, 'false:false:true', 'auto-expands back after combat');
+  assert.equal(inCombatState, 'true:true:false:false:true', 'auto-collapses to Compact HUD without health bar and hides composer row while keeping hudHit clickable');
+  assert.equal(afterState, 'false:true:true', 'auto-expands back after combat');
 });
 
-test('in combat with secret health values: StatusBar receives raw secret numbers with zero arithmetic errors', () => {
+test('in combat with throwing UnitHealth/UnitHealthMax: zero health calls, zero UNIT_HEALTH registrations, combat-hold cue shows', () => {
   const out = runLua(`
-    local function secret(n)
-      return setmetatable({ raw = n }, {
-        __add = function() error("secret arithmetic!") end,
-        __sub = function() error("secret arithmetic!") end,
-        __mul = function() error("secret arithmetic!") end,
-        __div = function() error("secret arithmetic!") end,
-        __lt  = function() error("secret comparison!") end,
-        __le  = function() error("secret comparison!") end,
-      })
-    end
-    issecretvalue = function(v) return type(v) == "table" and rawget(v, "raw") ~= nil end
-    UnitHealth = function() return secret(650) end
-    UnitHealthMax = function() return secret(1000) end
+    local healthCalls = 0
+    UnitHealth = function() healthCalls = healthCalls + 1; error("UnitHealth must not be called") end
+    UnitHealthMax = function() healthCalls = healthCalls + 1; error("UnitHealthMax must not be called") end
     START()
     ns.UI:Show()
     local f = ns.UI.frame
-    f.health.SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end
-    f.health.SetValue = function(self, v) self.val = v end
+    local regCount = 0
+    for _, fr in ipairs(FRAMES) do
+      local evs = rawget(fr, "events")
+      if type(evs) == "table" and (evs.UNIT_HEALTH or evs.UNIT_MAXHEALTH) then regCount = regCount + 1 end
+    end
     INCOMBAT = true
     FIRE("PLAYER_REGEN_DISABLED")
-    FIRE("UNIT_HEALTH", "player")
     local cue = f.hudCue.textValue or ""
-    RESULT = tostring(ns.UI:IsCollapsed()) .. "#" .. tostring(f.health.shown) .. "#" .. tostring(f.health.val.raw) .. "#" .. tostring(f.health.maxV.raw) .. "#" .. cue
+    RESULT = tostring(ns.UI:IsCollapsed()) .. "#" .. tostring(rawget(f, "health") == nil) .. "#" .. tostring(ns.Window.UpdateHealth == nil) .. "#" .. tostring(healthCalls) .. "#" .. tostring(regCount) .. "#" .. cue
   `, {}, ALL_FILES, 'LOCALE = "enUS"\n' + IN_COMBAT);
-  const [collapsed, shown, val, maxV, cue] = out.split('#');
+  const [collapsed, noHealth, noFn, calls, regs, cue] = out.split('#');
   assert.equal(collapsed, 'true');
-  assert.equal(shown, 'true');
-  assert.equal(val, '650');
-  assert.equal(maxV, '1000');
+  assert.equal(noHealth, 'true');
+  assert.equal(noFn, 'true');
+  assert.equal(calls, '0');
+  assert.equal(regs, '0');
   assert.match(cue, /hold my tips/i);
 });
 
