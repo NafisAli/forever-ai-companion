@@ -10,3 +10,5 @@ companion/agy-profile/
 companion/tools/
 companion/smoke-out/
 companion/usage/
+companion/transcripts.json
+companion/transcripts.json.tmp-*

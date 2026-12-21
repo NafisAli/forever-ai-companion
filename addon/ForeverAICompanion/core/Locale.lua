@@ -617,6 +617,12 @@ local EN = {
   CHAT_ICON_RESET = "Reset to automatic",
   CHAT_ICON_RENAME = "Rename",
   CHAT_ICON_TITLE = "Choose chat icon",
+
+  -- Chat restore notice (#54, EN-only on next)
+  FIZZI_RESTORED_ONE = "Good news! I recovered your recent conversation from my workshop backup.",
+  FIZZI_RESTORED_MANY = "Good news! I recovered %d recent conversations from my workshop backup.",
+  RIZZIK_RESTORED_ONE = "Relax, pal — I pulled your recent conversation straight out of my back-room ledger.",
+  RIZZIK_RESTORED_MANY = "Relax, pal — I pulled %d recent conversations straight out of my back-room ledger.",
 }
 
 local ES = {

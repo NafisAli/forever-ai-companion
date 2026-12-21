@@ -139,6 +139,23 @@ export const ICON_KINDS = Object.freeze([
 ]);
 
 export const ICON_KIND_IDS = Object.freeze(new Set(ICON_KINDS.map((k) => k.id)));
+const ICON_KIND_BY_ID = new Map(ICON_KINDS.map((k) => [k.id, k]));
+
+// Deterministic hash mirroring `hashSeed` in addon/ForeverAICompanion/core/Chats.lua.
+function hashSeed(s) {
+  let h = 5381;
+  const bytes = Buffer.from(String(s ?? ''), 'utf8');
+  for (let i = 0; i < bytes.length; i++) {
+    h = (h * 33 + bytes[i]) % 65521;
+  }
+  return h;
+}
+
+export function iconForKind(kindId, chatId) {
+  const entry = typeof kindId === 'string' ? ICON_KIND_BY_ID.get(kindId) : null;
+  if (!entry || !entry.icons || entry.icons.length === 0) return null;
+  return entry.icons[hashSeed(chatId) % entry.icons.length];
+}
 
 const SCREEN_TO_KIND = Object.freeze({
   auction: 'gold',

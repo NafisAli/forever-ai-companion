@@ -9,12 +9,28 @@ ns.Chats = Chats
 
 Chats.MAX_CHATS = 60
 Chats.MAX_MESSAGES = 120
+Chats.MAX_FORGOTTEN = 200
+Chats.MAX_PENDING_FORGET = 100
 Chats.DEFAULT_TITLE = L.NEW_CHAT
 -- Empty chats created in either language still get their title from the first question.
 local DEFAULT_TITLES = { [""] = true, ["New chat"] = true, ["Nuevo chat"] = true, [L.NEW_CHAT] = true }
 
 local function newId()
   return string.format("c%d%04d", time(), math.random(0, 9999))
+end
+
+local function newDbToken()
+  return string.format("db-%.0f-%04x%04x", time(), math.random(0, 65535), math.random(0, 65535))
+end
+
+local function appendUniqueCapped(list, value, cap)
+  for _, v in ipairs(list) do
+    if v == value then return end
+  end
+  list[#list + 1] = value
+  while #list > cap do
+    table.remove(list, 1)
+  end
 end
 
 -- Topic icons (#57). Mirrors companion/src/context/topic.js exactly
@@ -328,6 +344,10 @@ function Chats:Init()
     })
   end
   db.history = nil
+  if type(db.dbToken) ~= "string" or db.dbToken == "" then
+    db.dbToken = newDbToken()
+    db.dbFresh = (#db.chats == 0)
+  end
 end
 
 -- Once the character key is known (see Core:OnCharacterKey): what depends
@@ -403,7 +423,7 @@ function Chats:DropOldest(keepId)
     end
   end
   if not victim then return false end
-  self:Delete(victim.id)
+  self:Delete(victim.id, true)
   return true
 end
 
@@ -433,7 +453,7 @@ function Chats:RemoveEntry(id)
         table.remove(chat.messages, i)
         -- A non-pinned tip chat that never got an answer should not leave an empty chat behind.
         if chat.proactive and not chat.fieldNotes and #chat.messages == 0 and chat.id ~= ns.db.currentChat then
-          self:Delete(chat.id)
+          self:Delete(chat.id, true)
         end
         return true
       end
@@ -459,17 +479,149 @@ function Chats:Rename(id, title)
   end
 end
 
-function Chats:Delete(id)
+function Chats:Delete(id, skipForget)
+  local removed = false
   for i, chat in ipairs(ns.db.chats) do
     if chat.id == id then
       table.remove(ns.db.chats, i)
+      removed = true
       break
     end
+  end
+  if not skipForget and removed and ns.db and type(id) == "string" and id ~= "" and not id:match("^fn:") then
+    ns.db.forgotten = type(ns.db.forgotten) == "table" and ns.db.forgotten or {}
+    ns.db.pendingForget = type(ns.db.pendingForget) == "table" and ns.db.pendingForget or {}
+    appendUniqueCapped(ns.db.forgotten, id, self.MAX_FORGOTTEN)
+    appendUniqueCapped(ns.db.pendingForget, id, self.MAX_PENDING_FORGET)
   end
   if ns.db.currentChat == id then
     local all = self:All()
     ns.db.currentChat = all[1] and all[1].id or nil
   end
+end
+
+-- Imports chats carried in a CONTROL(restore) frame (#54) without overwriting
+-- existing conversations or reviving explicitly forgotten chat IDs.
+function Chats:ImportRestored(ctrl)
+  if type(ctrl) ~= "table" or type(ctrl.chats) ~= "table" or not ns.db then return 0 end
+  ns.db.chats = ns.db.chats or {}
+  local forgottenSet = {}
+  if type(ns.db.forgotten) == "table" then
+    for _, fid in ipairs(ns.db.forgotten) do
+      if type(fid) == "string" then forgottenSet[fid] = true end
+    end
+  end
+  local byId = {}
+  for _, existing in ipairs(ns.db.chats) do
+    if existing.id then byId[existing.id] = existing end
+  end
+
+  local imported = 0
+  for _, c in ipairs(ctrl.chats) do
+    if type(c) == "table" and type(c.id) == "string" and c.id ~= "" and not forgottenSet[c.id] and type(c.messages) == "table" then
+      local msgs = {}
+      for _, m in ipairs(c.messages) do
+        if type(m) == "table" and type(m.id) == "string" and m.id ~= "" and type(m.question) == "string" then
+          local status = m.status == "cancelled" and "cancelled" or "done"
+          local clean = {
+            id = m.id,
+            question = m.question,
+            status = status,
+            phase = status,
+            t = tonumber(m.t) or time(),
+          }
+          if type(m.answer) == "string" then clean.answer = m.answer end
+          if type(m.summary) == "string" and m.summary ~= "" then clean.summary = m.summary end
+          if type(m.proactive) == "table" then clean.proactive = m.proactive end
+          if type(m.milestone) == "string" and m.milestone ~= "" then clean.milestone = m.milestone end
+          msgs[#msgs + 1] = clean
+        end
+      end
+      while #msgs > self.MAX_MESSAGES do table.remove(msgs, 1) end
+
+      if #msgs > 0 then
+        local existing = byId[c.id]
+        if existing then
+          if existing.fieldNotes and type(existing.messages) == "table" then
+            local seenMsg = {}
+            for _, em in ipairs(existing.messages) do
+              if em.id then seenMsg[em.id] = true end
+            end
+            local added = 0
+            for _, nm in ipairs(msgs) do
+              if not seenMsg[nm.id] then
+                seenMsg[nm.id] = true
+                existing.messages[#existing.messages + 1] = nm
+                added = added + 1
+              end
+            end
+            if added > 0 then
+              table.sort(existing.messages, function(a, b) return (a.t or 0) < (b.t or 0) end)
+              while #existing.messages > self.MAX_MESSAGES do table.remove(existing.messages, 1) end
+              existing.updated = math.max(tonumber(existing.updated) or 0, tonumber(c.updated) or time())
+              imported = imported + 1
+            end
+          end
+        else
+          local isFieldNotes = (c.fieldNotes == true) or (c.id:match("^fn:") ~= nil)
+          local title = (type(c.title) == "string" and c.title ~= "") and c.title or (isFieldNotes and L.FIELD_NOTES or self.DEFAULT_TITLE)
+          local chat = {
+            id = c.id,
+            title = title,
+            created = tonumber(c.created) or time(),
+            updated = tonumber(c.updated) or time(),
+            messages = msgs,
+          }
+          if isFieldNotes then
+            chat.fieldNotes = true
+            chat.pinned = true
+            chat.proactive = true
+            chat.charKey = (type(c.charKey) == "string" and c.charKey ~= "") and c.charKey or self.CharKey()
+            chat.renamed = true
+          elseif not DEFAULT_TITLES[title] then
+            chat.renamed = true
+          end
+          if type(c.icon) == "string" and c.icon:match("^Interface\\Icons\\") then
+            chat.icon = c.icon
+          end
+          if type(c.iconAuto) == "string" and c.iconAuto:match("^Interface\\Icons\\") then
+            chat.iconAuto = c.iconAuto
+          end
+          if c.iconManual then chat.iconManual = true end
+          table.insert(ns.db.chats, chat)
+          byId[chat.id] = chat
+          while #ns.db.chats > self.MAX_CHATS do
+            if not self:DropOldest(chat.id) then break end
+          end
+          imported = imported + 1
+        end
+      end
+    end
+  end
+
+  if imported > 0 then
+    for i = #ns.db.chats, 1, -1 do
+      local ch = ns.db.chats[i]
+      if type(ch.messages) == "table" and #ch.messages == 0
+        and not ch.renamed and not ch.fieldNotes and not ch.draft
+        and DEFAULT_TITLES[ch.title or ""] then
+        if ns.db.currentChat == ch.id then ns.db.currentChat = nil end
+        table.remove(ns.db.chats, i)
+      end
+    end
+    local cur = self:Get(ns.db.currentChat)
+    if not cur then
+      local all = self:All()
+      local pick
+      for _, ch in ipairs(all) do
+        if not ch.fieldNotes then pick = ch break end
+      end
+      pick = pick or all[1]
+      ns.db.currentChat = pick and pick.id or nil
+    end
+  end
+
+  return imported
 end
 
 -- The player's unsent question for this chat (what the composer holds while

@@ -3273,6 +3273,12 @@ function Window:AutoShowWhatsNew()
       prefs.seenVersion = cur
       return
     end
+    -- A wiped DB where the player opened the UI before Ambient Sync/hello restored chats.
+    if ns.db.dbFresh == true and (self.whatsNewFreshRetries or 0) < 4 then
+      self.whatsNewFreshRetries = (self.whatsNewFreshRetries or 0) + 1
+      self:ScheduleWhatsNew(5)
+      return
+    end
   else
     local cmp = ns.Live and ns.Live.CompareVersions and ns.Live.CompareVersions(seen, cur)
     if cmp and cmp >= 0 then

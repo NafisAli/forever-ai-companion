@@ -80,6 +80,8 @@ Personas.list = {
     cancelling = L.FIZZI_CANCELLING,
     cancelledPartial = L.FIZZI_CANCELLED_PARTIAL,
     cancelledEmpty = L.FIZZI_CANCELLED_EMPTY,
+    restoredOne = L.FIZZI_RESTORED_ONE,
+    restoredMany = L.FIZZI_RESTORED_MANY,
     cues = L.FIZZI_CUES,
     errors = L.FIZZI_ERRORS,
     colors = {
@@ -135,6 +137,8 @@ Personas.list = {
     cancelling = L.RIZZIK_CANCELLING,
     cancelledPartial = L.RIZZIK_CANCELLED_PARTIAL,
     cancelledEmpty = L.RIZZIK_CANCELLED_EMPTY,
+    restoredOne = L.RIZZIK_RESTORED_ONE,
+    restoredMany = L.RIZZIK_RESTORED_MANY,
     cues = L.RIZZIK_CUES,
     errors = L.RIZZIK_ERRORS,
     colors = {
@@ -288,4 +292,11 @@ end
 function Personas:CancelledCopy(hadPartial)
   local p = self:Current()
   return hadPartial and p.cancelledPartial or p.cancelledEmpty
+end
+
+function Personas:RestoredCopy(count)
+  local p = self:Current()
+  local n = tonumber(count) or 0
+  if n == 1 then return p.restoredOne end
+  return string.format(p.restoredMany, n)
 end

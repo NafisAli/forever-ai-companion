@@ -16,10 +16,11 @@ import { createRetransmit } from './retransmit.js';
 import { createDownlink } from '../downlink/pool.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
 import { splitSummary } from '../context/summary.js';
-import { classifyChatTopic } from '../context/topic.js';
+import { classifyChatTopic, iconForKind } from '../context/topic.js';
+import { getTranscriptStore, packRestoreFrames } from '../context/transcripts.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../prompt.js';
 import { guideFreshness } from '../guide.js';
-import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
+import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getAcpEngine, getCompanionMemory } from '../providers/index.js';
 import { resolveCharKey } from '../context/compactor.js';
 import { extractProviderMeta, getUsageLedger } from '../usage/index.js';
 import { migrateCharKey } from '../context/charkey.js';
@@ -39,8 +40,8 @@ export function parseRequest(payload) {
   }
   if (req.cancel === true) return req;
   if (typeof req.question !== 'string') {
-    // A structured tip carries its subject in `proactive`; an Ambient Sync has no question at all.
-    if (req.proactive === undefined && req.op !== 'sync') throw new Error('Request without id or question');
+    // A structured tip carries its subject in `proactive`; Ambient Sync and quiet hello have no question.
+    if (req.proactive === undefined && req.op !== 'sync' && req.op !== 'hello') throw new Error('Request without id or question');
     req.question = '';
   }
   return withProactiveQuestion(req);
@@ -51,7 +52,82 @@ export function parseRequest(payload) {
 // because resolving fills `req.context` from the cache.
 const sentSections = new WeakMap();
 const syncResolved = new WeakSet();
+const restoreProcessed = new WeakSet();
 const RESYNC_RETRY_IDS_MAX = 256;
+
+// Processes deleted-chat tombstones, optional icon metadata, and SavedVariables-wipe
+// Chat Restore (#54, ADR-0020). Runs once per request BEFORE resolveSyncRequest so a
+// wiped DB recovers immediately even if context-cache.json still holds pre-wipe sections.
+function processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, log }) {
+  if (!req || !transcripts || restoreProcessed.has(req)) return { forgotten: 0, restored: 0, deferred: false };
+  restoreProcessed.add(req);
+
+  const charKey = resolveCharKey(req.context, req.charKey);
+  if (!charKey) return { forgotten: 0, restored: 0, deferred: false };
+  const legacyCharKey = (typeof req.legacyCharKey === 'string' && req.legacyCharKey && req.legacyCharKey !== charKey)
+    ? req.legacyCharKey
+    : null;
+
+  let forgotten = 0;
+  if (Array.isArray(req.forget) && req.forget.length > 0) {
+    const ids = transcripts.recordForget(charKey, req.forget, legacyCharKey);
+    forgotten = ids.length;
+    for (const cid of ids) {
+      try {
+        forgetSessionFn?.(cid);
+      } catch (e) {
+        log(`Could not purge session for deleted chat ${cid}: ${e.message}`);
+      }
+    }
+    if (forgotten > 0) log(`Forgot ${forgotten} deleted chat(s) for ${charKey}.`);
+  }
+
+  if (Array.isArray(req.chatMeta) && req.chatMeta.length > 0) {
+    transcripts.recordChatMeta(charKey, req.chatMeta, legacyCharKey);
+  }
+
+  const dbToken = typeof req.dbToken === 'string' ? req.dbToken.trim() : '';
+  if (req.dbFresh !== true || !dbToken || !transcripts.shouldRestore(charKey, legacyCharKey, dbToken, true)) {
+    return { forgotten, restored: 0, deferred: false };
+  }
+
+  const tier = typeof downlink?.getBudgetTier === 'function' ? downlink.getBudgetTier() : 'full';
+  if (tier === 'final-only') {
+    log(`Chat restore deferred for ${charKey}: Downlink budget tier is final-only.`);
+    return { forgotten, restored: 0, deferred: true };
+  }
+
+  const limits = tier === 'phase-only'
+    ? { maxChats: 6, maxSlots: 4 }
+    : { maxChats: 16, maxSlots: 16 };
+  const bundle = transcripts.getRestoreBundle(charKey, legacyCharKey, { maxChats: limits.maxChats });
+  const frames = packRestoreFrames(bundle, { dbToken, maxSlots: limits.maxSlots });
+  if (!frames.length) return { forgotten, restored: 0, deferred: false };
+
+  let sent = 0;
+  let failed = false;
+  let restoredChats = 0;
+  for (const frame of frames) {
+    try {
+      const res = downlink.sendControl({ ...frame, id: req.id });
+      if (res && res.ok === false) {
+        failed = true;
+        break;
+      }
+      sent++;
+      restoredChats += frame.chats.length;
+    } catch (e) {
+      log(`Could not send restore frame ${frame.part}/${frame.total}: ${e.message}`);
+      failed = true;
+      break;
+    }
+  }
+  if (sent > 0 && !failed) {
+    transcripts.markTokenRestored(charKey, legacyCharKey, dbToken);
+    log(`Restored ${restoredChats} chat(s) in ${sent} frame(s) for ${charKey} (tier=${tier}).`);
+  }
+  return { forgotten, restored: failed ? 0 : restoredChats, deferred: false };
+}
 
 // Returns true when the turn may go on. A mismatched request is not acked,
 // queued or marked processed: the addon is asked to resend (the same id for a
@@ -115,6 +191,8 @@ export async function handleRequest(req, {
   contextCache = {}, saveCache = () => {}, probeMonitor = null, almanac = null,
   askFn = ask, turnControl = null, progressOpts = null, memory = getCompanionMemory(),
   retryIds = new Set(), usageLedger = getUsageLedger(),
+  transcripts = getTranscriptStore(),
+  forgetSessionFn = (chatId) => getAcpEngine().resetSession(chatId),
 }) {
   if (turnControl?.cancelled) {
     downlink.markProcessed(req.id);
@@ -127,6 +205,19 @@ export async function handleRequest(req, {
   }
 
   const moved = moveLegacyCharKey(req, { contextCache, memory, log });
+  processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, log });
+
+  // Quiet wipe-check hello: zero LLM cost, acks so the addon clears pendingForget (#54).
+  if (req.op === 'hello') {
+    downlink.markProcessed(req.id);
+    try {
+      downlink.sendControl({ kind: 'ack', id: req.id, op: 'hello' });
+    } catch (e) {
+      log(`Could not send hello ack: ${e.message}`);
+    }
+    return { id: req.id, ok: true, hello: true };
+  }
+
   // A Context Sync request is normally resolved at enqueue, before the ack.
   // One handed straight here is resolved now; a mismatch is not marked processed.
   if (!resolveSyncRequest(req, { contextCache, downlink, log, saveCache, retryIds })) return null;
@@ -184,6 +275,38 @@ export async function handleRequest(req, {
   const isProbe = Boolean((req.probeStart || req.probe) && probeMonitor);
   const isProactive = req.proactive !== undefined;
   const shouldRecordUsage = Boolean(usageLedger && !isProbe && cfg?.provider !== 'echo' && cfg?.preset !== 'echo');
+  const shouldRecordTranscript = Boolean(transcripts && !isProbe && cfg?.provider !== 'echo' && cfg?.preset !== 'echo');
+  const recordTurnTranscript = ({ status, answerText, summaryText = '', topic = null }) => {
+    if (!shouldRecordTranscript) return;
+    const chatId = req.chat?.id ? String(req.chat.id) : null;
+    const charKey = resolveCharKey(req.context, req.charKey);
+    if (!chatId || !charKey) return;
+    const legacyCharKey = (typeof req.legacyCharKey === 'string' && req.legacyCharKey && req.legacyCharKey !== charKey)
+      ? req.legacyCharKey
+      : null;
+    const topicIcon = topic ? iconForKind(topic, chatId) : null;
+    transcripts.recordTurn({
+      charKey,
+      legacyCharKey,
+      chatId,
+      title: req.chat?.title || null,
+      fieldNotes: isProactive || chatId.startsWith('fn:'),
+      assistant: req.assistant || null,
+      icon: req.chat?.iconManual === true ? req.chat.icon : null,
+      iconAuto: (req.chat?.iconManual !== true && req.chat?.icon) ? req.chat.icon : null,
+      iconManual: req.chat?.iconManual === true ? true : (req.chat?.iconManual === false ? false : null),
+      topicIcon,
+      message: {
+        id: req.id,
+        question: req.question || '',
+        answer: answerText || '',
+        summary: summaryText || '',
+        status,
+        t: Math.floor(started / 1000),
+        ...(req.proactive ? { proactive: req.proactive } : {}),
+      },
+    });
+  };
   const cleanSentSections = sentNow.filter((k) => k !== 'diagnostics');
   const recordTurnUsage = ({ outcome, res = null, error = null, errCode = null, replyChars = null }) => {
     if (!shouldRecordUsage) return;
@@ -287,6 +410,9 @@ export async function handleRequest(req, {
     if (turnControl?.cancelled) {
       const summary = emitter.cancel();
       recordTurnUsage({ outcome: 'cancelled', res, errCode: 'cancelled' });
+      if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
+        recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
+      }
       if (!turnControl.cancelledEmitted) {
         turnControl.cancelledEmitted = true;
         downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
@@ -323,12 +449,21 @@ export async function handleRequest(req, {
     // Tokens the answer used, shown in the game under the answer.
     if (usage) answer.tokens = { i: usage.input, c: usage.cached, o: usage.output };
     recordTurnUsage({ outcome: 'ok', res, replyChars: answer.answer.length });
+    recordTurnTranscript({
+      status: 'done',
+      answerText: answer.answer,
+      summaryText: answer.summary || '',
+      topic: answer.topic || null,
+    });
     const spent = usage ? `, ${usage.input + usage.output} tokens (${usage.input} read, ${usage.cached} cached, ${usage.output} written)` : '';
     log(`Reply (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
   } catch (e) {
     if (turnControl?.cancelled || e?.code === 'ACP_CANCELLED') {
       const summary = emitter.cancel();
       recordTurnUsage({ outcome: 'cancelled', error: e, errCode: 'cancelled' });
+      if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
+        recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
+      }
       if (!turnControl?.cancelledEmitted) {
         if (turnControl) turnControl.cancelledEmitted = true;
         try {
@@ -388,6 +523,8 @@ export function startWatcher({
   askFn = ask, cancelTurnFn = cancelActiveTurn, progressOpts = null,
   startScreenReaderFn = startScreenReader, retransmitOpts = null,
   usageLedger = getUsageLedger(),
+  transcripts = getTranscriptStore(),
+  forgetSessionFn = (chatId) => getAcpEngine().resetSession(chatId),
 }) {
   const paths = wowPaths(wowDir);
   fs.mkdirSync(paths.screenshots, { recursive: true });
@@ -433,6 +570,8 @@ export function startWatcher({
     progressOpts,
     retryIds,
     usageLedger,
+    transcripts,
+    forgetSessionFn,
   });
 
   // A manual ask preempts every proactive tip on the companion (contract §6):
@@ -525,10 +664,14 @@ export function startWatcher({
 
     let rec = pendingTurns.get(req.id);
     const fresh = !downlink.isProcessed(req.id) && !queuedIds.has(req.id);
-    if (req.op === 'sync' && !fresh) return Promise.resolve(null);
+    if ((req.op === 'sync' || req.op === 'hello') && !fresh) return Promise.resolve(null);
+    if (fresh && req.op === 'hello') return handleRequest(req, turnDeps(null));
+    if (fresh) {
+      moveLegacyCharKey(req, { contextCache, memory: getCompanionMemory(), log });
+      processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, log });
+    }
     if (fresh && typeof req.sync === 'string') {
       // Resolve the Context Sync Token before the ack and the queue (contract §2).
-      moveLegacyCharKey(req, { contextCache, memory: getCompanionMemory(), log });
       if (!resolveSyncRequest(req, { contextCache, downlink, log, saveCache: saveContextCache, retryIds })) {
         return Promise.resolve(null);
       }

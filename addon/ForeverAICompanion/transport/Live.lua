@@ -485,6 +485,14 @@ function Live:DispatchFrame(frame)
       -- With an id it answers one request: no retransmit round is owed for it any more.
       if payload.id ~= nil then self:NoteTerminal(payload) end
       if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
+    elseif kind == "restore" then
+      if isFresh then
+        self.lastActivityAt = self:Now()
+        if self.app and (self.app.state == "checking" or self.app.state == "closed" or self.app.state == "stuck") then
+          self:SetAppState("ready", nil)
+        end
+      end
+      if ns.Core and ns.Core.ApplyControl then ns.Core:ApplyControl(payload) end
     end
     -- Unknown Control Frame kinds are safely ignored while keeping lastFrameTs & nextSlot updated.
   elseif frame.type == typeReply then

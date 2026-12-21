@@ -267,6 +267,7 @@ function Core:DropTip(entry, result)
   if type(entry) ~= "table" then return false end
   local id = entry.id
   local key = entry.proactive and entry.proactive.key
+  self.inflightForget[id] = nil
   local first = claimReport("tip:" .. tostring(id))
   ns.Uplink:Release(id, "dropped") -- (the claim above keeps its onAbort quiet)
   ns.Chats:RemoveEntry(id)
@@ -287,7 +288,12 @@ function Core:FinishSync(id, result)
   local rec = self.syncs[id]
   if not rec then return false end
   self.syncs[id] = nil
-  if result == "acked" then mergeAcked(self:CharData(), rec) end
+  if result == "acked" then
+    mergeAcked(self:CharData(), rec)
+    self:AckPendingForget(id)
+  else
+    self.inflightForget[id] = nil
+  end
   ns.Uplink:Release(id, result == "acked" and "ack" or "dropped")
   if claimReport("sync:" .. tostring(id)) then fireSync(id, result) end
   return true
@@ -850,6 +856,7 @@ function Core:Ask(question, extra, chatId, again, opts)
       retention = self:RetentionMode(),
     },
   }
+  self:AttachRestoreFields(req)
   for k, v in pairs(extra or {}) do req[k] = v end
 
   local entry = again or {
@@ -871,10 +878,22 @@ function Core:Ask(question, extra, chatId, again, opts)
       ns.Chats:SetIcon(chatData.id, ns.Chats.GuessIcon(question, chatData.id), false)
     end
   end
-  req.chat = { id = chatData.id, title = chatData.title }
+  local chatIconManual
+  if chatData.iconManual then
+    chatIconManual = true
+  elseif chatData.icon then
+    chatIconManual = false
+  end
+  req.chat = {
+    id = chatData.id,
+    title = chatData.title,
+    icon = chatData.icon,
+    iconManual = chatIconManual,
+  }
 
   local function fail(msg, errCode)
     Core.working, Core.bgWork = false, false
+    Core.inflightForget[id] = nil
     -- A tip that could not be prepared is dropped, not shown as an error.
     if entry.proactive then
       Core:DropTip(entry, "failed")
@@ -920,7 +939,12 @@ function Core:Ask(question, extra, chatId, again, opts)
     return ns.Uplink:Prepare(frame, Core.step, {
       id = id,
       background = silent and true or false,
-      onAbort = silent and function() Core:TipAborted(entry) end or nil,
+      onAbort = silent and function()
+        Core.inflightForget[id] = nil
+        Core:TipAborted(entry)
+      end or function()
+        Core.inflightForget[id] = nil
+      end,
       -- The companion never confirmed the burst (ADR-0017): fail like CONTROL(failed).
       onFail = (not silent) and function(errCode) Core:FailUnreadable(id, errCode) end or nil,
     })
@@ -951,6 +975,7 @@ function Core:Ask(question, extra, chatId, again, opts)
     ns.Uplink:Reveal(function(ok)
       Core.working, Core.bgWork = false, false
       if not ok then
+        Core.inflightForget[id] = nil
         status("") -- stopped or aborted: whoever did it says what happened
         return
       end
@@ -959,7 +984,121 @@ function Core:Ask(question, extra, chatId, again, opts)
       ns.Live:OnSent()
     end)
   end, function()
+    Core.inflightForget[id] = nil
     if silent then Core:TipAborted(entry) end
+  end)
+  return id
+end
+
+Core.inflightForget = {}
+
+-- Attaches DB Token, dbFresh flag, and pending deleted-chat tombstones (#54, ADR-0020).
+function Core:AttachRestoreFields(req)
+  if not ns.db or type(req) ~= "table" then return end
+  if type(ns.db.dbToken) == "string" and ns.db.dbToken ~= "" then
+    req.dbToken = ns.db.dbToken
+  end
+  if ns.db.dbFresh == true then
+    req.dbFresh = true
+  end
+  if type(ns.db.pendingForget) == "table" and #ns.db.pendingForget > 0 then
+    local copy = {}
+    for _, fid in ipairs(ns.db.pendingForget) do
+      if type(fid) == "string" and fid ~= "" then copy[#copy + 1] = fid end
+    end
+    if #copy > 0 then
+      req.forget = copy
+      if req.id then self.inflightForget[req.id] = copy end
+    end
+  end
+end
+
+function Core:AckPendingForget(id)
+  if not id then return end
+  local sent = self.inflightForget[id]
+  self.inflightForget[id] = nil
+  if not sent or not ns.db or type(ns.db.pendingForget) ~= "table" then return end
+  local drop = {}
+  for _, fid in ipairs(sent) do drop[fid] = true end
+  local keep = {}
+  for _, fid in ipairs(ns.db.pendingForget) do
+    if not drop[fid] then keep[#keep + 1] = fid end
+  end
+  ns.db.pendingForget = #keep > 0 and keep or nil
+end
+
+-- One-shot quiet hello after a fresh/wiped SavedVariables DB when Ambient Sync
+-- is disabled or paused (#54). Zero AI cost; returns request id or nil, why.
+-- Optional onFail() fires on async prep/reveal failure so callers can retry.
+function Core:SendHello(onFail)
+  if not ns.db then return nil, "no-db" end
+  if ns.db.dbFresh ~= true then return nil, "not-fresh" end
+  if self.helloSent then return nil, "already-sent" end
+  local charKey = ns.CharKey.Current()
+  if not charKey then return nil, "no-key" end
+  if self.working or ns.Uplink.busy or (ns.Uplink.IsBusy and ns.Uplink:IsBusy()) or self:BackgroundInFlight() then return nil, "busy" end
+  if ns.Uplink.BackgroundMustWait and ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
+  self:AbortCheck()
+
+  local id = string.format("%d%04d", time(), math.random(0, 9999))
+  local req = {
+    v = 2,
+    id = id,
+    op = "hello",
+    charKey = charKey,
+    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey),
+    downlink = ns.Live:RequestFields(),
+    lang = L.code,
+  }
+  self:AttachRestoreFields(req)
+  local json = ns.Json.Encode(req)
+  self.working, self.bgWork = true, true
+
+  local co = coroutine.create(function()
+    if ns.Voice:Available() then
+      local frame = ns.Uplink.Frame(json, Core.step)
+      if frame and ns.Voice:Send(frame, id, Core.step) then
+        Core.lastChannel = "voice"
+        return true, "voice"
+      end
+    end
+    Core.lastChannel = "strip"
+    local frame = ns.Uplink.Frame(json, Core.step)
+    if not frame then return false, "no-frame" end
+    return ns.Uplink:Prepare(frame, Core.step, {
+      id = id,
+      background = true,
+      onAbort = function() Core.inflightForget[id] = nil end,
+    })
+  end)
+  self:RunPrep(co, function(resumed, ok, err)
+    if not (resumed and ok) then
+      Core.working, Core.bgWork = false, false
+      Core.inflightForget[id] = nil
+      ns.Uplink:CancelPrepare()
+      if type(onFail) == "function" then onFail() end
+      return
+    end
+    if err == "voice" then
+      Core.working, Core.bgWork = false, false
+      Core.helloSent = true
+      Core.lastUplinkAt = GetTime()
+      ns.Live:OnSent()
+      return
+    end
+    ns.Uplink:Reveal(function(played)
+      Core.working, Core.bgWork = false, false
+      if not played then
+        Core.inflightForget[id] = nil
+        if type(onFail) == "function" then onFail() end
+        return
+      end
+      Core.helloSent = true
+      Core.lastUplinkAt = GetTime()
+      ns.Live:OnSent()
+    end)
+  end, function()
+    Core.inflightForget[id] = nil
   end)
   return id
 end
@@ -989,6 +1128,7 @@ function Core:Sync(reason)
     downlink = ns.Live:RequestFields(),
     lang = L.code,
   }
+  self:AttachRestoreFields(req)
   local rec = { id = id, t = time(), reason = reason }
   self.syncs[id] = rec
   self.working, self.bgWork = true, true
@@ -1007,12 +1147,16 @@ function Core:Sync(reason)
     return ns.Uplink:Prepare(frame, Core.step, {
       id = id,
       background = true,
-      onAbort = function() Core:FinishSync(id, "aborted") end,
+      onAbort = function()
+        Core.inflightForget[id] = nil
+        Core:FinishSync(id, "aborted")
+      end,
     })
   end)
   self:RunPrep(co, function(resumed, ok, err, frames)
     if not (resumed and ok) then
       Core.working, Core.bgWork = false, false
+      Core.inflightForget[id] = nil
       Core:FinishSync(id, "failed") -- silently: nobody asked for a sync
       ns.Uplink:CancelPrepare()
       return
@@ -1028,11 +1172,15 @@ function Core:Sync(reason)
     rec.burstId = ns.Uplink.last.burstId
     ns.Uplink:Reveal(function(played)
       Core.working, Core.bgWork = false, false
-      if not played then return end -- aborted: onAbort told the owner
+      if not played then
+        Core.inflightForget[id] = nil
+        return
+      end -- aborted: onAbort told the owner
       Core.lastUplinkAt = GetTime()
       ns.Live:OnSent()
     end)
   end, function()
+    Core.inflightForget[id] = nil
     Core:FinishSync(id, "aborted")
   end)
   return id
@@ -1096,6 +1244,7 @@ end
 
 function Core:OnAck(id, ctrl)
   if not id then return end
+  self:AckPendingForget(id)
   ns.Uplink:Release(id, "ack") -- the companion has the burst: no more replays, the lock is free
   if self.syncs[id] then self:FinishSync(id, "acked") end
   local entry = self:FindEntry(id)
@@ -1290,6 +1439,7 @@ end
 
 function Core:ApplyReply(reply)
   if type(reply) ~= "table" then return end
+  self:AckPendingForget(reply.id)
   ns.Uplink:Release(reply.id, "reply") -- an answer is the best ack there is
   local data = self:CharData()
   if reply.resync then applyResync(data, reply.resync) end
@@ -1471,6 +1621,46 @@ function Core:ApplyControl(ctrl)
     return true
   elseif ctrl.kind == "resync_retry" then
     return self:ResyncRetry(ctrl)
+  elseif ctrl.kind == "restore" then
+    if not ns.db or type(ctrl.dbToken) ~= "string" or ctrl.dbToken == "" or ctrl.dbToken ~= ns.db.dbToken then
+      return false
+    end
+    if ctrl.id then
+      self:AckPendingForget(ctrl.id)
+    end
+    if (ctrl.assistant == "fizzi" or ctrl.assistant == "rizzik") and ns.Personas then
+      if ns.CharKey and ns.CharKey.Current and ns.CharKey.Current() then
+        if not ns.Personas:Chosen() then ns.Personas:Set(ctrl.assistant) end
+      else
+        self.pendingRestorePersona = ctrl.assistant
+      end
+    end
+    local st = self.restoreState
+    if not st or st.dbToken ~= ctrl.dbToken then
+      st = { dbToken = ctrl.dbToken, imported = 0, announced = false }
+      self.restoreState = st
+    end
+    local count = (ns.Chats and ns.Chats.ImportRestored) and ns.Chats:ImportRestored(ctrl) or 0
+    st.imported = st.imported + count
+    local part = tonumber(ctrl.part) or 1
+    local total = tonumber(ctrl.total) or 1
+    if part >= total then
+      ns.db.dbFresh = nil
+      ns.db.prefs = ns.db.prefs or {}
+      if ns.db.prefs.seenVersion == nil and ns.ADDON_VERSION then
+        ns.db.prefs.seenVersion = ns.ADDON_VERSION
+      end
+    end
+    if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+    if ns.Button and ns.Button.Update then ns.Button:Update() end
+    if part >= total and st.imported > 0 and not st.announced then
+      st.announced = true
+      local copy = (ns.Personas and ns.Personas.RestoredCopy)
+        and ns.Personas:RestoredCopy(st.imported)
+        or (st.imported == 1 and L.FIZZI_RESTORED_ONE or string.format(L.FIZZI_RESTORED_MANY, st.imported))
+      chat(copy)
+    end
+    return true
   end
 end
 
@@ -1509,8 +1699,30 @@ end
 function Core:OnCharacterKey(key)
   if not ns.db then return end
   ns.CharKey.Migrate(ns.db, key, ns.CharKey.Legacy())
+  if self.pendingRestorePersona and ns.Personas and not ns.Personas:Chosen() then
+    ns.Personas:Set(self.pendingRestorePersona)
+    self.pendingRestorePersona = nil
+  end
   ns.Chats:InitCharacter()
   self.characterReady = true -- keyed data is where it belongs now (see CharacterReady)
+  if ns.db.dbFresh == true and not self.helloScheduled and C_Timer and C_Timer.After then
+    self.helloScheduled = true
+    local function attempt(tries)
+      if not ns.db or ns.db.dbFresh ~= true or self.helloSent then return end
+      local ambientOff = (ns.AmbientSync and ns.AmbientSync.Enabled and not ns.AmbientSync:Enabled())
+        or (ns.Proactive and ns.Proactive.Paused and ns.Proactive:Paused())
+      if not ambientOff then return end
+      local retry = function()
+        if tries < 3 then C_Timer.After(6, function() attempt(tries + 1) end) end
+      end
+      if ns.Proactive and ns.Proactive.AppReady and not ns.Proactive:AppReady() then
+        retry()
+        return
+      end
+      if not Core:SendHello(retry) then retry() end
+    end
+    C_Timer.After(4, function() attempt(1) end)
+  end
   if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, ns.UI) end
   if ns.Button and ns.Button.Update then pcall(ns.Button.Update, ns.Button) end
 end
