@@ -2913,15 +2913,25 @@ function bindMemoryPanel() {
   });
 }
 
-async function loadUsage(redraw = true) {
+let usageReqSeq = 0;
+let usageLastFailedRev = null;
+async function loadUsage(redraw = true, { silent = false } = {}) {
+  const seq = ++usageReqSeq;
   usageLoading = true;
   try {
-    usageData = await api(`usage?range=${encodeURIComponent(usageRange)}&kind=${encodeURIComponent(usageKind)}`);
+    const data = await api(`usage?range=${encodeURIComponent(usageRange)}&kind=${encodeURIComponent(usageKind)}`);
+    if (seq !== usageReqSeq) return;
+    usageData = data;
+    usageLastFailedRev = null;
   } catch (e) {
-    toast('bad', esc(e.message));
+    if (seq !== usageReqSeq) return;
+    usageLastFailedRev = status?.usage?.rev ?? -1;
+    if (!silent) toast('bad', esc(e.message));
   } finally {
-    usageLoading = false;
-    if (redraw && mode === 'dash') renderDash();
+    if (seq === usageReqSeq) {
+      usageLoading = false;
+      if (redraw && mode === 'dash') renderDash();
+    }
   }
 }
 
@@ -3282,8 +3292,8 @@ async function refresh(force = false) {
   if (memoryOpen && status?.memory && (!memoryData || status.memory.rev !== memoryData.memoryRev) && !memoryLoading) {
     loadMemory(true);
   }
-  if (usageOpen && status?.usage && (!usageData || status.usage.rev !== usageData.rev) && !usageLoading) {
-    loadUsage(true);
+  if (usageOpen && status?.usage && (!usageData || status.usage.rev !== usageData.rev) && !usageLoading && usageLastFailedRev !== status.usage.rev) {
+    loadUsage(true, { silent: Boolean(usageData) });
   }
   render();
 }

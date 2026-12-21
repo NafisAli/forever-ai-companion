@@ -40,12 +40,20 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
   function classify(tc) {
     const extracted = extractMcpToolCall(tc);
     const rawName = String(tc?.name || tc?.toolName || '').trim().toLowerCase();
+    const rawTitle = String(tc?.title || '').trim().toLowerCase();
     const strippedName = rawName.replace(/^[a-z0-9_.-]+:/i, '').trim().toLowerCase();
+    const isCallWrapper = rawName === 'call_mcp_tool' || rawName === '';
+    const titleMatchesWowMcp = isCallWrapper && (
+      rawTitle.startsWith(`${srvLower}/`)
+      || rawTitle.startsWith(`${srvLower}:`)
+      || new RegExp(`^${srvPrefix}[0-9a-f]{8}[:/]`).test(rawTitle)
+    );
     const isWowMcp = Boolean(
       extracted.serverName === srvLower
       || (extracted.serverName.startsWith(srvPrefix) && /^[0-9a-f]{8}$/.test(extracted.serverName.slice(srvPrefix.length)))
       || rawName.startsWith(`mcp__${srvLower}__`)
-      || rawName.startsWith(`mcp_${srvPrefix}`),
+      || rawName.startsWith(`mcp_${srvPrefix}`)
+      || titleMatchesWowMcp,
     );
     const isWeb = Boolean(isWebLookupTool(tc) || WEB_TOOL_NAMES.has(strippedName));
     const kindFallback = typeof tc?.kind === 'string' && tc.kind.trim() ? tc.kind.trim().toLowerCase() : 'tool';
@@ -86,7 +94,7 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
       }
     },
     summarize(externalMcpStats = null) {
-      const byName = {};
+      const byName = Object.create(null);
       let totalCalls = 0;
       let webSearchCalls = 0;
       let denialCount = permissionDenials;
@@ -95,6 +103,7 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
         denialCount += Math.max(0, Math.round(Number(externalMcpStats.denialCount) || 0));
         if (externalMcpStats.byName && typeof externalMcpStats.byName === 'object') {
           for (const [k, v] of Object.entries(externalMcpStats.byName)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
             const n = Math.max(0, Math.round(Number(v) || 0));
             if (n > 0) byName[k] = (byName[k] || 0) + n;
           }
@@ -105,7 +114,9 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
         if (entry.denied) continue;
         if (entry.isWowMcp && skipWowMcp) continue;
         totalCalls += 1;
-        byName[entry.name] = (byName[entry.name] || 0) + 1;
+        if (entry.name !== '__proto__' && entry.name !== 'constructor' && entry.name !== 'prototype') {
+          byName[entry.name] = (byName[entry.name] || 0) + 1;
+        }
         if (entry.isWeb) webSearchCalls += 1;
       }
       return { totalCalls, byName, webSearchCalls, denialCount };
@@ -1268,6 +1279,7 @@ export function createAcpEngine({
         inputMode = 'auto',
         mcpAuthoritative = false,
         externalToolTelemetry = null,
+        onAttemptReset = null,
         supportsResume = true,
         recycleOnCancel = false,
         cancelGraceMs = defaultCancelGraceMs,
@@ -1667,6 +1679,7 @@ export function createAcpEngine({
               if (isSessionCorruptionError(e) && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
                 quarantineSession(provider, sessionKey, warmEntry.sessionId, e.message);
                 server.sessions.delete(sessionKey);
+                onAttemptReset?.();
                 return await runTurn('new');
               }
               throw e;
@@ -1683,6 +1696,7 @@ export function createAcpEngine({
             if (isSessionCorruptionError(e) && current && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
               quarantineSession(provider, sessionKey, current.sessionId, e.message);
               server.sessions.delete(sessionKey);
+              onAttemptReset?.();
               return await runTurn('new');
             }
             throw e;

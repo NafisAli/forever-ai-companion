@@ -13,9 +13,9 @@ const OUTCOME_SET = new Set(VALID_OUTCOMES);
 const SAFE_TOKEN_RE = /^[A-Za-z0-9_.:/+@-]{1,64}$/;
 const SAFE_ID_RE = /^[A-Za-z0-9_.:/+@-]{1,128}$/;
 const SAFE_TOOL_NAME_RE = /^[a-z][a-z0-9_.:/-]{0,63}$/;
-const SAFE_CHAR_KEY_RE = /^[\p{L}\p{N}_.-]{1,64}$/u;
-const SECRET_PREFIX_RE = /^(?:sk-|sk-ant-|AIza|gh[pousr]_|xox[baprs]-|ya29\.|bearer\b)/i;
-const SECRET_VALUE_RE = /(?:sk-ant-[A-Za-z0-9_-]{4,}|sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9_-]{8,}|ya29\.[A-Za-z0-9_.-]{8,}|bearer\s+[A-Za-z0-9._-]+)/i;
+const SAFE_CHAR_KEY_RE = /^[\p{L}\p{N}_. -]{1,64}$/u;
+const SECRET_PREFIX_RE = /^(?:sk-|sk-ant-|AIza|gh[pousr]_|xox[baprs]-|ya29\.|xai-|gsk_|pplx-|hf_|AKIA|eyJ|bearer\b)/i;
+const SECRET_VALUE_RE = /(?:sk-ant-[A-Za-z0-9_-]{4,}|sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|xox[baprs]-[A-Za-z0-9_-]{8,}|ya29\.[A-Za-z0-9_.-]{8,}|xai-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,}|pplx-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|bearer\s+[A-Za-z0-9._-]+)/i;
 const FORBIDDEN_KEY_RE = /^(?:text|content|prompt|question|answer|reply|result|messages|arguments|rawInput|rawOutput|apiKey|api_key|key|token|secret|password|authorization|cookie|memory|memories|note|notes|summary|toolResult|tool_result|body|input_text|output_text)$/i;
 const SECRET_KEY_RE = /(?:api[_-]?key|secret|password|auth(?:orization)?|cookie|credential)/i;
 const COST_KEYS = Object.freeze(['amount', 'currency', 'total', 'input', 'output', 'unit']);
@@ -42,7 +42,11 @@ function sanitizeId(val) {
 }
 
 function sanitizeCharKey(val) {
-  return sanitizeSafeToken(val, 64, SAFE_CHAR_KEY_RE);
+  if (typeof val !== 'string') return null;
+  const s = val.replace(/\s+/g, ' ').trim();
+  if (!s || s.length > 64) return null;
+  if (/[\x00-\x1f\x7f]/.test(val) || SECRET_PREFIX_RE.test(s) || SECRET_VALUE_RE.test(s)) return null;
+  return SAFE_CHAR_KEY_RE.test(s) ? s : null;
 }
 
 function sanitizeTitle(val) {
@@ -75,7 +79,7 @@ export function sanitizeRawUsage(val, depth = 0) {
     for (const item of val) {
       if (out.length >= 32) break;
       const clean = sanitizeRawUsage(item, depth + 1);
-      if (clean !== undefined) out.push(clean);
+      if (clean !== null && clean !== undefined) out.push(clean);
     }
     return out;
   }
@@ -159,12 +163,13 @@ export function sanitizeContextTelemetry(ctx) {
 
 export function sanitizeToolsTelemetry(tools) {
   if (!isPlainObject(tools)) return null;
-  const byName = {};
+  const byName = Object.create(null);
   if (isPlainObject(tools.byName)) {
     let count = 0;
     for (const [k, v] of Object.entries(tools.byName)) {
       if (count >= 64) break;
-      const name = sanitizeSafeToken(k, 80, SAFE_TOOL_NAME_RE);
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const name = sanitizeSafeToken(k, 64, SAFE_TOOL_NAME_RE);
       const n = nonNegInt(v);
       if (name && n !== null && n > 0) {
         byName[name] = n;
@@ -258,7 +263,7 @@ function extractEntryTokens(e) {
     const excl = rawIn + cached + write;
     let input = rawIn;
     if (cached > 0 || write > 0) {
-      if (Object.hasOwn(e, 'cacheCreationInputTokens') || Object.hasOwn(e, 'cache_creation_input_tokens') || Object.hasOwn(e, 'cache_read_input_tokens')) {
+      if (Object.hasOwn(e, 'cacheCreationInputTokens') || Object.hasOwn(e, 'cache_creation_input_tokens') || Object.hasOwn(e, 'cacheReadInputTokens') || Object.hasOwn(e, 'cache_read_input_tokens')) {
         input = excl;
       } else if (Object.hasOwn(e, 'cached_input_tokens')) {
         input = rawIn;

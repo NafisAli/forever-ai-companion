@@ -104,7 +104,7 @@ function createAccumulator() {
     durSum: 0,
     durCount: 0,
     costCount: 0,
-    costByCurrency: {},
+    costByCurrency: Object.create(null),
   };
 }
 
@@ -135,13 +135,15 @@ function addToAccumulator(acc, rec) {
 
   const cost = rec.contextUsage?.cost;
   if (cost !== null && cost !== undefined) {
-    acc.costCount += 1;
     if (typeof cost === 'number' && Number.isFinite(cost)) {
+      acc.costCount += 1;
       acc.costByCurrency.unknown = round6((acc.costByCurrency.unknown || 0) + cost);
     } else if (typeof cost === 'object') {
-      const currency = cost.currency || cost.unit || 'unknown';
+      const rawCurrency = String(cost.currency || cost.unit || 'unknown');
+      const currency = (rawCurrency === '__proto__' || rawCurrency === 'constructor' || rawCurrency === 'prototype') ? 'unknown' : rawCurrency;
       const amount = typeof cost.amount === 'number' ? cost.amount : (typeof cost.total === 'number' ? cost.total : null);
       if (amount !== null && Number.isFinite(amount)) {
+        acc.costCount += 1;
         acc.costByCurrency[currency] = round6((acc.costByCurrency[currency] || 0) + amount);
       }
     }
@@ -172,7 +174,7 @@ function finalizeAccumulator(acc) {
     avgContextPct: acc.ctxCount > 0 ? round1(acc.ctxSum / acc.ctxCount) : null,
     peakContextPct: acc.ctxPeak !== null ? round1(acc.ctxPeak) : null,
     avgDurationMs: acc.durCount > 0 ? Math.round(acc.durSum / acc.durCount) : null,
-    providerCost: acc.costCount > 0 ? { count: acc.costCount, byCurrency: acc.costByCurrency } : null,
+    providerCost: acc.costCount > 0 ? { count: acc.costCount, byCurrency: { ...acc.costByCurrency } } : null,
   };
 }
 
@@ -300,7 +302,7 @@ export function createUsageLedger({
       }
       entries.push({ rec: norm, tsMs: Date.parse(norm.ts) });
     }
-    if (cached) rev += 1;
+    if (cached || entries.length > 0 || skippedLines > 0) rev += 1;
     const entry = { mtimeMs: st.mtimeMs, size: st.size, entries, skippedLines };
     monthCache.set(filePath, entry);
     return entry;
@@ -447,12 +449,15 @@ export function createUsageLedger({
     if (blockedByTestGuard()) return { cleared: 0, rev };
     const files = listMonthlyFiles(resolveDir());
     let cleared = 0;
-    for (const file of files) {
-      fs.rmSync(file, { force: true, maxRetries: 5, retryDelay: 100 });
-      cleared += 1;
+    try {
+      for (const file of files) {
+        fs.rmSync(file, { force: true, maxRetries: 5, retryDelay: 100 });
+        cleared += 1;
+      }
+    } finally {
+      monthCache.clear();
+      rev += 1;
     }
-    monthCache.clear();
-    rev += 1;
     return { cleared, rev };
   }
 

@@ -634,15 +634,17 @@ test('ACP hybrid turn deduplicates MCP vs ACP tools, logs proactive denials, ove
 
   // 4. Soft-band background compaction emits kind: 'compaction' with background: true.
   setMode('soft_compact');
+  let markSoftDone;
+  const softDone = new Promise((resolve) => { markSoftDone = resolve; });
   const r4 = await runTurn({
     id: 'req-soft',
     chat: { id: 'c-soft' },
     question: 'Trigger soft band',
     context: { character: { name: 'Thrall', realm: 'Forever', class: 'Shaman', level: 31 } },
-  });
+  }, { onCompactionSummary: () => markSoftDone() });
   assert.equal(typeof r4.afterDelivery, 'function');
   r4.afterDelivery();
-  await new Promise((r) => setTimeout(r, 250));
+  await softDone;
 
   // 5. Error, timeout, and cancel preserve partial usageTelemetry.
   setMode('error_partial');
@@ -666,8 +668,12 @@ test('ACP hybrid turn deduplicates MCP vs ACP tools, logs proactive denials, ove
   );
 
   setMode('cancel_partial');
-  const cancelPromise = runTurn({ id: 'req-can', chat: { id: 'c-can' }, question: 'stop', context: { character: { name: 'Thrall' } } });
-  await new Promise((r) => setTimeout(r, 120));
+  let markCancelStreaming;
+  const cancelStreaming = new Promise((resolve) => { markCancelStreaming = resolve; });
+  const cancelPromise = runTurn({ id: 'req-can', chat: { id: 'c-can' }, question: 'stop', context: { character: { name: 'Thrall' } } }, {
+    onUpdate: (ev) => { if (ev?.type === 'text_delta') markCancelStreaming(); },
+  });
+  await cancelStreaming;
   await engine.cancelActiveTurn({ provider: 'claude-code', sessionKey: 'c-can' });
   await assert.rejects(cancelPromise, (e) => {
     assert.equal(e.code, 'ACP_CANCELLED');
@@ -932,4 +938,120 @@ test('ui.html has single <script>, zero orphan es/de keys, and renders cleanly w
   assert.match(withUsage.expandedHtml, /0\.005 USD/);
   assert.match(withUsage.expandedHtml, /Open folder/);
   assert.match(withUsage.expandedHtml, /Clear history/);
+});
+
+test('usage ledger review regressions: charKey spaces, secrets, prototype keys, rev bump, call_mcp_tool dedup, noText/attempt2/XSS (#79)', async (t) => {
+  const dir = tmp('faic-usage-reg-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ledger = createUsageLedger({ dir });
+
+  // Multi-word charKey kept; control chars dropped; new secret prefixes redacted.
+  ledger.record({
+    ts: '2026-12-21T12:00:00.000Z',
+    kind: 'manual',
+    outcome: 'ok',
+    charKey: 'Thrall-Twisting Nether',
+    provider: { id: 'antigravity', preset: 'antigravity', resolvedModel: 'gemini-4-hydrogen' },
+    usage: { input: 100, cached: 50, output: 20 },
+    contextUsage: { used: 100, size: 1000, cost: { amount: 0.01, currency: '__proto__' } },
+    rawUsage: {
+      input_tokens: 100,
+      cache_read_input_tokens: 50,
+      output_tokens: 20,
+      x: 'xai-1234567890',
+      g: 'gsk_1234567890',
+      a: 'AKIAIOSFODNN7EXAMPLE',
+      j: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+    },
+  });
+  ledger.record({
+    ts: '2026-12-21T12:05:00.000Z',
+    kind: 'manual',
+    outcome: 'ok',
+    charKey: 'Bad\nName',
+    provider: { id: 'antigravity', preset: 'antigravity', resolvedModel: 'gemini-4-hydrogen' },
+    usage: { input: 10, cached: 0, output: 5 },
+    contextUsage: { used: 10, size: 1000, cost: { currency: 'USD' } }, // no amount/total
+  });
+  const q = ledger.query({ range: 'all', kind: 'all' });
+  assert.equal(q.kpis.providerCost.count, 1, 'cost without numeric amount/total must not inflate costCount');
+  assert.equal(Object.hasOwn(q.kpis.providerCost.byCurrency, '__proto__'), false);
+  assert.equal(Object.hasOwn(q.kpis.providerCost.byCurrency, 'toString'), false);
+  assert.equal(({}).polluted, undefined);
+  assert.equal(q.kpis.providerCost.byCurrency.unknown, 0.01);
+
+  const rawJson = fs.readFileSync(path.join(dir, '2026-12.jsonl'), 'utf8');
+  assert.equal(rawJson.includes('Thrall-Twisting Nether'), true);
+  assert.equal(rawJson.includes('Bad\\nName'), false);
+  for (const leaked of ['xai-1234567890', 'gsk_1234567890', 'AKIAIOSFODNN7EXAMPLE', 'eyJhbGciOiJIUzI1NiJ9']) {
+    assert.equal(rawJson.includes(leaked), false, `secret prefix leaked: ${leaked}`);
+  }
+
+  // Fresh ledger reader bumps rev on first read of an externally created monthly file.
+  const reader = createUsageLedger({ dir });
+  assert.equal(reader.getRev(), 0);
+  const sum = reader.summary(new Date('2026-12-21T15:00:00.000Z'));
+  assert.equal(sum.totalRecords, 2);
+  assert.ok(reader.getRev() > 0, 'first read of external monthly file must bump rev');
+
+  // OpenAI-compatible noText error retains usageTelemetry when json.usage exists.
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    model: 'gemini-4-hydrogen',
+    choices: [{ message: { content: '' } }],
+    usage: { prompt_tokens: 42, completion_tokens: 0, total_tokens: 42 },
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+  try {
+    await assert.rejects(
+      runInLang('en', () => openaiCompatible({
+        timeoutMs: 5000,
+        openai: { baseUrl: 'https://example.test/v1', model: 'gemini-4-hydrogen', apiKey: 'k' },
+      }, 'sys', [{ role: 'user', content: 'hi' }])),
+      (e) => {
+        assert.deepEqual(e.usageTelemetry?.usage, { input: 42, cached: 0, output: 0 });
+        assert.equal(e.usageTelemetry?.resolvedModel, 'gemini-4-hydrogen');
+        return true;
+      },
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+
+  // Antigravity call_mcp_tool wrapper with kind: 'execute' and title prefix must not double-count.
+  const { createTurnToolTracker } = await import('../src/acp/engine.js');
+  const tracker = createTurnToolTracker({ mcpAuthoritative: true });
+  tracker.observeAcpToolCall({ toolCallId: 't1', kind: 'execute', name: 'call_mcp_tool', title: 'forever_ai_companion_wow:get_storage' });
+  tracker.observeAcpToolCall({ toolCallId: 't2', kind: 'execute', name: 'run_command', title: 'echo forever_ai_companion_wow:get_storage' });
+  const toolsSum = tracker.summarize({ totalCalls: 1, byName: { get_storage: 1 }, denialCount: 0 });
+  assert.equal(toolsSum.totalCalls, 2, 'only real MCP call (1) + non-MCP command (1) counted');
+  assert.equal(toolsSum.byName.get_storage, 1);
+
+  // ui.html escapes provider, model, and cost.currency in expanded usage panel.
+  const html = fs.readFileSync(new URL('../src/app/ui.html', import.meta.url), 'utf8');
+  const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+  const byId = new Map();
+  const makeEl = () => ({ innerHTML: '', textContent: '', className: '', style: {}, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, classList: { toggle() {}, add() {}, remove() {} } });
+  const ctx = {
+    document: { documentElement: { lang: 'en' }, activeElement: null, getElementById: (id) => { if (!byId.has(id)) byId.set(id, makeEl()); return byId.get(id); }, querySelector: () => makeEl(), querySelectorAll: () => [], addEventListener() {} },
+    window: { addEventListener() {}, location: { search: '' } },
+    navigator: { platform: 'Win32', language: 'en-US' },
+    fetch: async () => ({ ok: false, json: async () => ({}) }),
+    setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {},
+    Date, Math, JSON, Object, Array, Set, Map, Number, String, Boolean, RegExp, Error, Promise, encodeURIComponent, console,
+  };
+  vm.runInNewContext(`${script}\n;stopped = true; globalThis.__t = { renderUsagePanel, set: (d) => { usageOpen = true; usageData = d; } };`, ctx);
+  ctx.__t.set({
+    rev: 1,
+    range: '7d',
+    kind: 'all',
+    kpis: { turns: 1, ok: 1, errors: 0, cancelled: 0, timeouts: 0, overflowRetries: 0, input: 10, cached: 0, cacheWrite: 0, cacheHitPct: 0, output: 5, thought: 0, total: 15, avgTokensPerTurn: 15, avgContextPct: 10, peakContextPct: 10, avgDurationMs: 100, providerCost: { count: 1, byCurrency: { '<img src=x onerror=1>': 0.5 } } },
+    byProviderModel: [{ provider: '<script>bad</script>', model: 'm"evil', turns: 1, input: 10, cached: 0, cacheHitPct: 0, output: 5, total: 15, avgContextPct: 10, avgDurationMs: 100 }],
+    trend: [],
+    skippedLines: 0,
+  });
+  const panel = ctx.__t.renderUsagePanel();
+  assert.equal(panel.includes('<script>bad</script>'), false);
+  assert.equal(panel.includes('<img src=x'), false);
+  assert.equal(panel.includes('&lt;script&gt;bad&lt;/script&gt;'), true);
+  assert.equal(panel.includes('m&quot;evil'), true);
 });

@@ -44,8 +44,20 @@ export async function openaiCompatible(cfg, system, messages) {
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${failure.slice(0, 300)}`);
   const json = await res.json();
   const text = json.choices?.[0]?.message?.content;
-  if (!text) throw err('noText');
   const resolvedModel = json.model || c.model;
+  if (!text) {
+    const emptyErr = err('noText');
+    if (json.usage) {
+      emptyErr.usageTelemetry = {
+        usage: openaiUsage(json.usage),
+        rawUsage: json.usage,
+        resolvedModel,
+        effort: c.params?.reasoning_effort || null,
+        webSearchEnabled: false,
+      };
+    }
+    throw emptyErr;
+  }
   return {
     text,
     model: resolvedModel,

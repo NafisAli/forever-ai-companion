@@ -1237,7 +1237,7 @@ export async function runHybridAcpTurn({
   // HTTP `/mcp` (Antigravity) the binding carries this one.
   const turnToolPolicy = { allowWeb: turnWebSearch, allowTool, allowedMcpTools };
 
-  const createMcpStats = () => ({ totalCalls: 0, byName: {}, denialCount: 0 });
+  const createMcpStats = () => ({ totalCalls: 0, byName: Object.create(null), denialCount: 0 });
   let currentMcpStats = createMcpStats();
   let lastContextTelemetry = null;
   let attempt = 1;
@@ -1249,7 +1249,9 @@ export async function runHybridAcpTurn({
     } else if (ev.type === 'call') {
       currentMcpStats.totalCalls += 1;
       const name = String(ev.name || 'mcp_tool');
-      currentMcpStats.byName[name] = (currentMcpStats.byName[name] || 0) + 1;
+      if (name !== '__proto__' && name !== 'constructor' && name !== 'prototype') {
+        currentMcpStats.byName[name] = (currentMcpStats.byName[name] || 0) + 1;
+      }
     }
   };
 
@@ -1496,10 +1498,27 @@ export async function runHybridAcpTurn({
     } catch { /* fail-open telemetry */ }
   };
 
+  const attachAttemptTelemetry = (e) => {
+    if (e && typeof e === 'object') {
+      e.usageTelemetry = {
+        ...(e.usageTelemetry || {}),
+        attempt,
+        durationMs: Math.max(0, Date.now() - attemptStarted),
+        webSearchEnabled: turnWebSearch,
+        context: lastContextTelemetry,
+      };
+    }
+  };
+
+  const resetAttemptTelemetry = () => {
+    currentMcpStats = createMcpStats();
+    lastContextTelemetry = null;
+  };
+
   try {
     let result;
     try {
-      result = await engine.prompt(makeTurnPromptOpts());
+      result = await engine.prompt({ ...makeTurnPromptOpts(), onAttemptReset: resetAttemptTelemetry });
     } catch (e) {
       if (shouldRetryOverflow && sessionKey && compactor && isContextOverflowError(e)) {
         emitOverflowRetry(e);
@@ -1517,20 +1536,16 @@ export async function runHybridAcpTurn({
           triggerReason: 'overflow',
         });
         attempt = 2;
-        currentMcpStats = createMcpStats();
-        lastContextTelemetry = null;
+        resetAttemptTelemetry();
         attemptStarted = Date.now();
-        result = await engine.prompt(makeTurnPromptOpts());
-      } else {
-        if (e && typeof e === 'object') {
-          e.usageTelemetry = {
-            ...(e.usageTelemetry || {}),
-            attempt,
-            durationMs: Math.max(0, Date.now() - attemptStarted),
-            webSearchEnabled: turnWebSearch,
-            context: lastContextTelemetry,
-          };
+        try {
+          result = await engine.prompt({ ...makeTurnPromptOpts(), onAttemptReset: resetAttemptTelemetry });
+        } catch (retryErr) {
+          attachAttemptTelemetry(retryErr);
+          throw retryErr;
         }
+      } else {
+        attachAttemptTelemetry(e);
         throw e;
       }
     }

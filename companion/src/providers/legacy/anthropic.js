@@ -62,18 +62,28 @@ export async function anthropic(cfg, system, messages) {
       count(response);
     }
   } catch (error) {
+    let outErr = error;
     if (error instanceof Anthropic.AuthenticationError) {
-      throw err('claudeBadKey');
+      outErr = err('claudeBadKey');
     } else if (error instanceof Anthropic.PermissionDeniedError) {
-      throw err('claudeNoPermission');
+      outErr = err('claudeNoPermission');
     } else if (error instanceof Anthropic.RateLimitError) {
-      throw err('apiRateLimit');
+      outErr = err('apiRateLimit');
     } else if (error instanceof Anthropic.BadRequestError) {
-      throw err('apiRejected', { error: error.message });
+      outErr = err('apiRejected', { error: error.message });
     } else if (error instanceof Anthropic.APIError) {
-      throw err('anthropicError', { status: error.status ?? 'network', error: error.message });
+      outErr = err('anthropicError', { status: error.status ?? 'network', error: error.message });
     }
-    throw error;
+    if ((usage || rawUsages.length > 0) && outErr && typeof outErr === 'object') {
+      outErr.usageTelemetry = {
+        usage,
+        rawUsage: rawUsages.length === 0 ? null : rawUsages.length === 1 ? rawUsages[0] : rawUsages,
+        resolvedModel: response?.model || null,
+        effort: c.effort || null,
+        webSearchEnabled: canSearch(cfg),
+      };
+    }
+    throw outErr;
   }
   const rawUsage = rawUsages.length === 0 ? null : rawUsages.length === 1 ? rawUsages[0] : rawUsages;
   if (response.stop_reason === 'refusal') {
