@@ -1,37 +1,29 @@
 > [!IMPORTANT]
 > **Personal Fork — Forever AI Companion Next**
 >
-> This is an unofficial personal fork of [**Forever AI Companion**](https://github.com/lucasmenares/forever-ai-companion), originally created and authored by [@lucasmenares](https://github.com/lucasmenares). It is maintained strictly for my own daily use (Windows-first, English-first), may change or break at any time, and comes with no support—if you stumble across this fork, you are welcome to try it **at your own risk**.
+> This is an unofficial personal fork (`next`) of [**Forever AI Companion**](https://github.com/lucasmenares/forever-ai-companion), originally created and authored by [@lucasmenares](https://github.com/lucasmenares). It is maintained for daily Windows-first, English-first use, may change or break at any time, and comes with no support—you are welcome to try it **at your own risk**.
 >
-> The documentation and download links below are kept from the upstream project; most players should use the [official upstream releases](https://github.com/lucasmenares/forever-ai-companion/releases) instead.
+> Most players looking for a supported release or CurseForge install should use the [official upstream project](https://github.com/lucasmenares/forever-ai-companion/releases) instead.
 
 <p align="center">
-  <img src="companion/assets/icon-256.png" width="128" alt="Forever AI Companion">
+  <img src="companion/assets/icon-256.png" width="128" alt="Forever AI Companion Next">
 </p>
 
-<h1 align="center">Forever AI Companion</h1>
+<h1 align="center">Forever AI Companion Next</h1>
 
 <p align="center">
   Your AI assistant inside <b>World of Warcraft: Forever</b>.<br>
-  Ask anything without leaving the game: the AI already knows your character.
+  Ask anything without leaving the game—the AI already knows your character, streams live progress, and keeps your Chats intact.
 </p>
 
-<p align="center">
-  <a href="https://github.com/lucasmenares/forever-ai-companion/releases/latest/download/ForeverAICompanion.exe"><b>⬇ Download for Windows</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/lucasmenares/forever-ai-companion/releases/latest/download/ForeverAICompanion-mac.zip"><b>⬇ Download for Mac</b></a>
-</p>
-
-<p align="center"><sub>The addon is also on <a href="https://www.curseforge.com/wow/addons/forever-ai-companion">CurseForge</a>, but you still need the app: it's the one that talks to the AI.</sub></p>
-
-<p align="center"><sub>English, Spanish and German · Inglés, español y alemán · Englisch, Spanisch und Deutsch</sub></p>
+<p align="center"><sub>Windows-first &amp; English-first fork · Existing <code>es</code>/<code>de</code> translations inherited · Runs side-by-side with upstream</sub></p>
 
 <p align="center"><sub>Unofficial fan project, not affiliated with Blizzard. Use it at your own risk: <a href="#blizzards-rules-and-your-own-risk">read the risks</a>.</sub></p>
 
 <p align="center">
   <img src="docs/in-game-item-links.webp" width="900" alt="The Forever AI Companion window in WoW Forever: the player links the Naga Heartpiercer and asks if their equipped weapon is better; Fizzi answers with clickable item links, compares weapon DPS and stats, and suggests the Shrapnel Blaster quest reward">
   <br>
-  <sub>Ask Fizzi anything: the answer uses your own level, quests, location, bags and gear. Link items with shift-click, and the assistant links items back in its answers.</sub>
+  <sub>Upstream screenshot shown while updated v2 screenshots are pending: ask Fizzi or Rizzik using your live level, quests, location, bags, gear, and open windows. Shift-click items to link them, and hover or click links in replies.</sub>
 </p>
 
 ---
@@ -39,12 +31,15 @@
 ## Contents
 
 - [What it is](#what-it-is)
-- [Installation (3 minutes)](#installation-3-minutes)
+- [Side-by-side fork isolation](#side-by-side-fork-isolation)
+- [Getting started (Windows)](#getting-started-windows)
 - [Using it in the game](#using-it-in-the-game)
+- [Slash commands](#slash-commands)
 - [Which AI to choose](#which-ai-to-choose)
-- [Languages](#languages)
+- [Companion app dashboard & telemetry](#companion-app-dashboard--telemetry)
 - [How it works](#how-it-works)
-- [The WoW Forever guide and its updates](#the-wow-forever-guide-and-its-updates)
+- [The Forever Almanac & live knowledge](#the-forever-almanac--live-knowledge)
+- [Languages & macOS status](#languages--macos-status)
 - [Privacy and safety](#privacy-and-safety)
 - [Blizzard's rules and your own risk](#blizzards-rules-and-your-own-risk)
 - [FAQ and troubleshooting](#faq-and-troubleshooting)
@@ -55,354 +50,293 @@
 
 ## What it is
 
-Forever AI Companion has two parts that work together:
+**Forever AI Companion Next** connects **World of Warcraft: Forever** (`Interface 16001`, client `1.60.1`) to an external AI assistant with **zero `/reload` between messages**. It has two halves:
 
 | Part | Where it lives | What it does |
 |---|---|---|
-| **The addon** | Inside WoW Forever | The minimap button, the chat window and your assistant. It reads your character's data and shows the answers. Also on [CurseForge](https://www.curseforge.com/wow/addons/forever-ai-companion). |
-| **The app** (`ForeverAICompanion.exe` / `Forever AI Companion.app`) | On your Windows PC or your Mac | Receives your question, asks the AI you chose and sends the answer back to the game. |
+| **The addon** (`ForeverAICompanionNext`) | `Interface\AddOns\ForeverAICompanionNext\` | The minimap button, **Companion Window**, **Compact HUD**, **Companion Bubble**, **Rune Halo** **Visual Uplink**, and **Metric Font** **Downlink** reader. Source stays under `addon/ForeverAICompanion/` for clean upstream merges. |
+| **The companion app** (`ForeverAICompanionNext.exe`) | On your Windows PC | Receives your question via **Voice Uplink** or **Visual Uplink**, manages persistent **ACP Sessions** (or legacy API providers), records local token usage and chat backups, and streams answers back over `.ttf` **Metric Font** **Slots**. |
 
-With every question the AI receives, without you having to explain anything:
+With every question (incremental **Context Deltas** on follow-up turns), the AI can inspect:
 
-- your **character**: race, class, level, experience (rested XP in points and as a share of the level), talents and stats;
-- your **gear** slot by slot with its effects ("Equip:", "Use:", set bonuses), what's in your **bags** and your bank;
-- your **pet**: its abilities with rank and autocast, stance, loyalty, training points, diet and stats, plus what **Beast Training** can teach it;
-- your **spells**, which ones are not on your **action bars** yet, and your weapon skills;
-- **where you are**: zone and coordinates, and the flight paths you know;
-- your **quests** with progress, rewards and the real coordinates of where to do them;
-- your **target** (family, whether it counts for a quest, its tooltip), recent error messages and deaths;
-- **professions**, reputations, dungeon lockouts and group;
-- the **items you link** in the question, the **window you have open** (a quest, a vendor, a trainer, Beast Training, the flight map, the auction house, loot), your **recipes** and the **auction prices** you have seen for the items you own.
+- **Character:** race, class, level, XP / rested XP, talents, specialization, stats, buffs, debuffs, weapon skills, recent deaths, and error messages;
+- **Gear, bags & bank:** equipped items with tooltip stats/effects/set bonuses, bag items, ammo, and remembered bank contents;
+- **Pet & spells:** pet abilities, rank, autocast, loyalty, training points, **Beast Training** options, stable pets, spellbook, and spells missing from action bars;
+- **World & quests:** zone, subzone, coordinates, instance type, known flight paths, active quests with progress/rewards, target details, reputations, dungeon lockouts, group, and currencies;
+- **Open windows & remembered data:** merchant, auction house, trainer, Beast Training, flight map, quest offer/turn-in, loot, shift-clicked item links, remembered crafting recipes, and seen auction prices (per realm and faction).
 
-So you can ask things like *"What should I do now?"*, *"Is this ring better?"* or *"Which dungeon should I run?"* and get an answer for **your** character.
-
-You get an assistant with personality: **Fizzi**, a gnome inventor, for the Alliance, or **Rizzik**, a goblin dealer, for the Horde.
+Choose between **Fizzi Sparkwrench** (gnome inventor, Alliance) and **Rizzik Fastfuse** (goblin engineer and dealer, Horde).
 
 ---
 
-## Installation (3 minutes)
+## Side-by-side fork isolation
 
-**Requirements:** Windows 10 or 11, or a Mac with macOS 13 Ventura or later ([Mac steps](#on-a-mac)), WoW Forever installed, and an AI (see [Which AI to choose](#which-ai-to-choose): with Claude Pro/Max, ChatGPT Plus/Pro, or a Google account / Google AI plan you pay nothing extra).
+`next` is designed to coexist safely alongside an upstream **Forever AI Companion** installation on the same PC and WoW client (see [`docs/adr/0006-fork-edition-isolation.md`](docs/adr/0006-fork-edition-isolation.md)):
 
-### 1. Download and open the app
+| Surface | Upstream | Forever AI Companion Next |
+|---|---|---|
+| Addon folder & SavedVariables | `ForeverAICompanion` / `ForeverAICompanion_DB` | `ForeverAICompanionNext` / `ForeverAICompanionNext_DB` |
+| Install & data folders | `ForeverAICompanion` | `%LOCALAPPDATA%\Programs\ForeverAICompanionNext` & `%APPDATA%\ForeverAICompanionNext` |
+| Localhost port range | Upstream default | `47465+` |
+| Framing magic | `FAIC` | `FAIN` (other editions' frames are ignored silently) |
+| **Voice Uplink** | `ForeverAICompanion` SAPI voice | `ForeverAICompanionNext` SAPI voice (distinct COM CLSID) |
+| Upstream auto-updater & legacy cleanup | Enabled | **Disabled** (never overwrites itself with upstream or deletes upstream folders) |
 
-1. Download [**ForeverAICompanion.exe**](https://github.com/lucasmenares/forever-ai-companion/releases/latest/download/ForeverAICompanion.exe).
-2. Double-click the file.
+---
 
-> **Does "Windows protected your PC" appear?** That's normal for new programs that don't have a digital signature yet. Click **More info** and then **Run anyway**.
+## Getting started (Windows)
 
-The app installs itself for your user (no permissions needed), creates a **Forever AI Companion** shortcut on the desktop and in the Start menu, and opens its window. You can delete the downloaded file afterwards.
+**Requirements:** Windows 10 or 11, WoW Forever installed, an AI provider or subscription (see [Which AI to choose](#which-ai-to-choose)), and **Node.js `>=25.5`** if building `ForeverAICompanionNext.exe` from source (Node `>=22` is enough to run from source in dev mode).
 
-### 2. Follow the app's setup
+### Option A: Build and run the Windows SEA executable
 
-The window guides you step by step:
+```powershell
+cd companion
+npm ci
+npm run build       # produces dist/ForeverAICompanionNext.exe
+```
 
-| Step | What to do |
-|---|---|
-| **Your game** | It usually finds WoW Forever by itself. If not, click **Choose folder…** and pick the *World of Warcraft* folder. |
-| **The addon** | Click **Install the addon**. |
-| **Your AI** | Choose who answers (see [Which AI to choose](#which-ai-to-choose)), follow the steps shown and click **Save and test**: you'll see a sample answer. |
-| **Invisible sending** (optional, recommended) | Choose how your question travels from the game to the app ([explained below](#how-your-question-travels-invisible-or-on-screen-line)). |
-| **Done** | Leave **Open when Windows starts** on so you never have to remember to open the app. |
+Double-click `companion/dist/ForeverAICompanionNext.exe`. On unsigned builds, Windows SmartScreen may show **Windows protected your PC** → **More info** → **Run anyway**.
 
-> **Got the addon from CurseForge?** You still need the app: addons can't use the internet, so without the app nobody answers your questions. Install the app as above and click **Install the addon** in it anyway: it creates the inboxes the answers arrive through (the app makes them on your PC). The app keeps the addon up to date by itself.
+### Option B: Run from source (dev mode)
 
-### 3. Restart WoW
+```powershell
+cd companion
+npm ci
+npm run app         # opens the companion dashboard from source
+```
 
-If the game was open, **close it completely and open it again** (`/reload` is not enough the first time).
+### Complete setup in the app
 
-### On a Mac
-
-The Mac app works exactly like the Windows one, invisible sending included. Requirements: macOS 13 Ventura or later, on Apple silicon or Intel.
-
-1. Download [**ForeverAICompanion-mac.zip**](https://github.com/lucasmenares/forever-ai-companion/releases/latest/download/ForeverAICompanion-mac.zip) and double-click it: you get **Forever AI Companion**.
-2. Open it. The first time macOS says it can't check it for malware (the app isn't notarized by Apple yet): click **Done**, then go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to *Forever AI Companion*. You only do this once.
-3. The app moves itself to the **Applications** folder of your user (no password needed) and opens its window. Follow the same setup as on Windows.
-
-Differences from Windows:
-
-| | Mac |
-|---|---|
-| Where the app lives | In your Applications folder, and **in the menu bar** (top right) while it runs, instead of next to the clock |
-| Invisible sending | Already on: the silent voice comes inside the app and needs **no permission**. You can turn it off in the setup or the dashboard |
-| On-screen line | Needs the **Screen Recording** permission (macOS asks once). WoW must not be minimized when you ask |
-| Open when you log in | The **Open when you log in to your Mac** switch (it shows up in *System Settings › General › Login Items*) |
-| Signing in to Claude Code / Codex | Happens in a **Terminal** window the app opens |
-
-### Updating
-
-**From version 1.7.0 on, the app updates itself.** Every few hours it checks this repository for a new release. When there is one, you get a notice next to the Windows clock and an **Update now** button in the app's dashboard: one click downloads it, checks that it is exactly the file published here (SHA-256), and restarts the app with the new version, keeping your chats, settings and keys. The addon is updated with it (restart WoW or `/reload` afterwards).
-
-For older versions, download the new `.exe` and open it: it replaces the old version in the same way.
-
-**Updating to 1.10.1 with invisible sending on:** it keeps working, but this version moves the silent voice to a protected Windows folder. You get a notice next to the clock and at the top of the dashboard: click **Update invisible sending**, accept the Windows prompt, and restart WoW.
-
-The WoW Forever guide the AI uses updates by itself from the internet, with nothing to download.
-
-Coming from version 1.5.0 or earlier, the app and the addon move to new folder names on their own: your chats, settings and API keys come along. Restart WoW once afterwards. If you use invisible sending, the app window will offer **Update invisible sending** (Windows asks for permission once); until then it keeps working as before.
+1. **Your game:** the app auto-detects `World of Warcraft\_forever_`, or lets you pick it manually.
+2. **The addon:** click **Install the addon** to install `ForeverAICompanionNext` and pre-create the 10,000-slot **Metric Font** **Slot Pool** plus `sentinel.ttf`.
+3. **Your AI:** pick a subscription or API provider, sign in or paste your key, and click **Save and test**.
+4. **Voice Uplink** (optional, recommended): install the isolated silent `ForeverAICompanionNext` voice (one administrator UAC prompt) so questions travel invisibly with no screen capture needed.
+5. **Restart WoW completely** once after installing the addon or Voice Uplink (`/reload` is not enough the first time because WoW only discovers files that existed at launch).
 
 ---
 
 ## Using it in the game
 
-1. **Click the minimap button**: the circle with your assistant's portrait, on the edge of the minimap like other addons' buttons. Drag it to slide it around the minimap.
-2. **The first time, choose your assistant**: Fizzi (Alliance) or Rizzik (Horde). It suggests the one for your faction.
-3. **Type your question** and click Send. The answer arrives in a few seconds; if the window was closed, you get a notification.
+### Dual Theme Mode & surfaces
 
-- **Chats by topic**: each chat remembers its conversation (gear, quests, dungeons…). Right-click the minimap button to start a new chat.
-- **Ask about a specific item**: while typing, shift-click an item (in your bags, a vendor, a quest reward…) to put it in the question, like in the chat box: *"Is [this ring] better than mine?"*. The AI gets its full stats, and the link stays clickable in your message.
-- **Clickable items in the answers**: when the assistant names an item from your gear, bags, bank, quest rewards or an open vendor, it shows up as a real item link. Hover it for the tooltip, click to open it, shift-click to paste it in the chat or ctrl-click to try it on. Items that aren't in your data (for example, dungeon loot) are written as plain text.
-- **Ask about what's open**: with a quest, vendor, trainer, Beast Training, flight map, auction house or loot window open, the AI sees it, and a new chat suggests questions about that window. Try *"Should I accept this quest?"*, *"Which reward should I pick?"*, *"What should I buy here?"*, *"What should I teach my pet?"* or *"What from my bags should I sell here?"*.
-- **Auction prices**: every price you see at the auction house is remembered (per realm and faction), so later the AI can tell you what your items are worth even with the auction house closed.
-- **Professions**: open each profession window once and the addon remembers your recipes, so you can ask *"What can I craft with what I have?"* or *"Which recipe should I make to level up?"*.
-- **Is the app ready?** The line under the chat title tells you. Green: the app is open and ready. Red: questions won't be answered yet, and it says why (the app is closed or not responding, no AI is chosen, or your AI needs you to sign in). Hover it for what to do.
-- **Tokens used**: next to each answer's time you see how many tokens it used (*"18.2k tokens"*), and under the text box, below **Send**, the whole chat's total. Hover them for the detail: tokens read (your data, the guide and what it looked up; the part from the cache counts much less) and written. It's what your plan or API key is measured in. The dashboard's recent questions show it too.
-- **Proactive tips** (off by default): in the game, open **Options → AddOns → Forever AI Companion** and turn on **Let the assistant speak up on its own**. Your assistant then sends a short tip, without you asking, when you reach a new level (every 2nd by default), enter a new zone that suits your level, enter a dungeon for the first time, reach a profession milestone (75, 150, 225, 300) or have unspent talent points. Each moment has its own switch. Each tip starts its own chat and shows a notification card, never in the middle of a fight, never repeated for the same character, with a few minutes between them (3 by default), and only while the app is open. They use your AI like any question. In the game, `/ai proactive` shows what is on and `/ai proactive off` turns them off (the same as the switch in Options).
-- **See what is sent**: in the window click **See the data I send**.
-- **In combat** you can still ask, but keep your eyes on the game: while you're in combat a red bar in the window reminds you, and the window's edge flashes red each time you get hit.
+- **Theme Mode** (`auto`, `blizzard`, or `daylight`): `auto` automatically matches **DaylightUI** when installed, or native Blizzard UI styling otherwise. Switch via **Tinker…** or `/ai theme` (changing modes prompts for `/reload`).
+- **Companion Window:**
+  - Growing multi-line composer (`Shift+Enter` for newlines, Up/Down to move across wrapped lines) that shrinks back after Send.
+  - Per-**Chat** **Draft** persistence across chat switches and `/reload`.
+  - Chat-list rows with **topic icons**, last-reply preview, and age (`now`, `5m`, `2h`, `3d`). Right-click any regular chat row for **Rename**, **Choose icon…** (22 icons in a 6×4 grid popover in both themes), or **Reset to automatic**. The title bar, **Companion Bubble**, and **Compact HUD** always keep your persona's portrait.
+  - **Quick-Ask Chips** tailored to open game windows (merchant, auction house, trainer, Beast Training, quest offer/reward, flight map, loot) and your current target.
+  - **Context Pills** showing what character or window state travels with your question, **What's new** dialog (once per update, or anytime via **Tinker… → What's new**), and a **version-mismatch notice** if the addon and companion versions drift.
+- **Compact HUD:** collapsible docked view showing the latest reply summary, live **Activity Cue**, and composer. Click the reply summary to open the scrollable peek card. Entering combat automatically collapses to a slimmer HUD (composer row hidden, zero redundant health bar) while keeping the reply summary and peek clickable with zero taint.
+- **Companion Bubble & whisper echo:** replies that arrive while the window is closed surface as a portrait-and-speech card and optionally echo into WoW chat as a local persona whisper with clickable `[open]` and `[reply]` links (modes: `summary`, `full`, `off`).
+- **Rich reply links:** items seen in your data render as real WoW item links (hover, click, shift-click, ctrl-click); copyable macro boxes never create or execute macros automatically.
 
-### Chat commands (optional)
+### Progressive streaming, Thoughts & cancellation
 
-Every command works with both **`/ai`** and **`/ia`**: `/ai` comes from English (*artificial intelligence*) and `/ia` from Spanish (*inteligencia artificial*). They do exactly the same, so `/ai new` and `/ia nuevo` are the same command. Every command also works with its Spanish word (shown in parentheses).
+- Live **Activity Cues** show in-character progress (e.g. searching dispatches, checking bags/bank, consulting the **Forever Almanac**).
+- Optional **Thought Whispers** stream into a collapsible **Thoughts (n)** drawer **above the reply** and remain collapsed in place above the reply once the answer finishes or is cancelled (controlled by your `thoughts` toggle and retention mode: `all`, `sources`, `minimal`).
+- The **Consulted (n)** drawer remains at the bottom of finished replies.
+- Click **Stop** mid-turn to cancel immediately—keeping any partial reply with a diegetic cancel footer—without waiting for the companion to finish.
+
+### Field Notes, Ambient Sync & Companion Memory
+
+- **Field Notes** (opt-in in **Options → AddOns → Forever AI Companion Next**): a single pinned per-character **Chat** (with a pinned note icon) that collects proactive tips for level milestones, new zones, dungeons, profession ranks, and unspent talent points. Tips share one **ACP Session**, so you can reply with follow-ups directly inside Field Notes. Pause/resume anytime with `/ai proactive pause|resume` or the Field Notes header button.
+- **Ambient Sync** (on by default): quiet, zero-AI background refreshes that keep the companion's cached character context and **Context Sync Token** warm after login, Tier-3 window updates (bank, recipes, auction house, stable, flight map, Beast Training), and periodic state changes—waiting whenever you are busy, in combat, paused, or low on **Downlink** slots.
+- **Companion Memory:** durable, cross-**Chat** **Memory Notes** (account-wide or per-character goals, farming plans, preferences) captured during play and editable or removable in the companion dashboard.
+
+### Automatic Chat Restore after a SavedVariables wipe
+
+If WoW wipes `ForeverAICompanionNext_DB`, the companion restores recent **Chats** (up to 16 chats / 16 slots at `full` budget, 6 chats / 4 slots at `phase-only`, or deferred at `final-only`), **Field Notes**, topic icons, and your persona choice from its local per-character store (`<dataDir>/transcripts.json`, storing up to 60 chats × 40 messages × 2,000 chars per character) over budget-safe `CONTROL(restore)` frames (see [`docs/adr/0020-savedvariables-wipe-chat-restore.md`](docs/adr/0020-savedvariables-wipe-chat-restore.md)):
+
+- Uses a **DB Token** + `dbFresh` flag so upgrades (`dbFresh = false`) and brand-new characters (0 stored chats) never trigger spurious restores.
+- Respects explicit deleted-chat tombstones (`forgotten` / `pendingForget`) and purges deleted chats from `acp-sessions.json`.
+- Restores exact `chat.id` + persona so follow-up turns immediately resume the existing **ACP Session**, suppresses false What's New dialogs, and prints **one** in-character restore notice.
+
+---
+
+## Slash commands
+
+Every subcommand works under **`/ai`**, **`/ia`**, and **`/azia`**, with Spanish aliases shown in parentheses (matching `addon/ForeverAICompanion/core/Core.lua`):
 
 | Command | What it does |
 |---|---|
-| `/ai` or `/ia` | Opens or closes the window |
-| `/ai <question>` | Asks directly in the open chat |
-| `/ai new` (`nuevo`) | Starts a new chat |
-| `/ai assistant` (`asistente`) | Choose between Fizzi and Rizzik (`/ai assistant fizzi` or `/ai assistant rizzik`) |
-| `/ai button` (`boton`) | Shows or hides the minimap button (`/ai button reset` puts it back in place) |
-| `/ai sound` (`sonido`) | Turns the answer notification sound on or off |
-| `/ai proactive` (`proactivo`) | Shows the proactive tips; `/ai proactive off` or `on` turns them off or on (the same switch as in Options) |
-| `/ai data` (`datos`) | Shows the data that is sent |
-| `/ai status` (`estado`) · `/ai inbox` (`buzon`) | Diagnostics: connection status and check for pending answers |
-| `/ai help` (`ayuda`) | List of commands |
+| `/ai` | Opens or closes the **Companion Window** |
+| `/ai <question>` | Asks a question directly in the open **Chat** |
+| `/ai new` (`nuevo`) | Starts a new **Chat** |
+| `/ai hud` | Toggles between **Companion Window** and **Compact HUD** |
+| `/ai theme [auto\|blizzard\|daylight]` (`tema`) | Shows or switches **Theme Mode** |
+| `/ai assistant [fizzi\|rizzik]` (`asistente`) | Opens the chooser or switches directly between Fizzi and Rizzik |
+| `/ai button [reset]` (`boton`, `botón`) | Shows/hides the minimap button, or resets its position |
+| `/ai sound` (`sonido`) | Toggles the notification sound |
+| `/ai proactive [on\|off\|pause\|resume]` (`proactivo`) | Shows **Field Notes** status, turns proactive tips on/off, or pauses/resumes for this session |
+| `/ai ambient [on\|off\|now]` (`ambiente`) | Shows **Ambient Sync** status, toggles it, or queues a quiet sync now |
+| `/ai move-uplink` | Toggles drag/lock mode for the **Rune Halo** (or defers to DaylightUI unlock mode) |
+| `/ai reset-uplink` | Moves the **Rune Halo** back to its default position |
+| `/ai data` (`datos`) | Shows the exact character data sent to the AI |
+| `/ai status` (`estado`) | Prints diagnostics (version, slot budget, generation, channel, theme, last send) |
+| `/ai inbox` (`buzon`, `buzón`) | Forces an immediate **Downlink** poll |
+| `/ai probe [links]` (`probar`, `probar-canales`, `enlaces`) | Runs the invisible channel probe or clickable-link probe |
+| `/ai test-voice` (`probar-voz`) | Tests whether WoW sees the silent **Voice Uplink** voice |
+| `/ai help` (`ayuda`) | Lists slash commands |
+
+You can also bind or invoke `ForeverAICompanionNext_Toggle()` from the addon compartment.
 
 ---
 
 ## Which AI to choose
 
-| Option | For whom | Cost | Searches the internet |
+| Option | Auth / Cost | Web search | Runtime Model Catalog |
 |---|---|---|---|
-| **My Claude subscription** (recommended) | You have Claude Pro or Max | Included in your plan | Yes |
-| **My ChatGPT subscription** | You have ChatGPT Plus or Pro | Included in your plan | Yes |
-| **My Gemini subscription** | You have a Google account or Google AI Pro / Ultra | Free or included in your plan | Yes |
-| **Claude with an API key** | No subscription | Pay per use (≈ 1 US cent per question) | Yes |
-| **ChatGPT with an API key** | No subscription | Pay per use | No |
-| **Gemini with an API key** | API key from Google AI Studio | Free usage with limits | No |
-| **Grok** | You prefer xAI's Grok | Pay per use | No |
-| **AI on your PC (Ollama)** | You have a powerful PC | Free, no internet | No |
-| **Test mode** | Check that the game and the app are connected | Free (not an AI) | — |
+| **Claude Code** (recommended) | Claude Pro / Max subscription | Yes | Live runtime discovery + seed fallback |
+| **Antigravity CLI (`agy`)** | Google account / Google AI Pro / Ultra | Yes | Live runtime discovery + seed fallback |
+| **Codex CLI** | ChatGPT Plus / Pro subscription | Yes | Plan default / configured slug |
+| **Gemini API** | Google AI Studio API key | No | Seed + live discovery when key configured |
+| **Claude API (Anthropic)** | Anthropic API key | Yes | Configured preset model |
+| **OpenAI API (ChatGPT)** | OpenAI API key | No | Configured preset model |
+| **Grok (xAI)** | xAI API key | No | Configured preset model |
+| **Ollama (local)** | Local HTTP (`localhost:11434/v1`) | No | Configured local model |
+| **Test mode (`echo`)** | Free (echoes gathered context; no AI) | — | — |
 
-With the subscriptions, the app installs the official program (**Claude Code** by Anthropic, **Codex** by OpenAI, or **Antigravity CLI** by Google) and opens your browser to sign in. Your questions count toward your plan's usage limit.
+### ACP-first engine & Runtime Model Catalog
 
-> **Note on Antigravity:** This app connects to Google's unmodified `agy` CLI through its supported [Agent Client Protocol (ACP)](https://antigravity.google/docs/cli/acp) interface (`agy acp --stdio`) with persistent per-chat sessions, which Google's [Antigravity terms](https://antigravity.google/terms) explicitly permit for third-party UIs.
+- **ACP providers** (`claude-code`, `antigravity`) run through a shared deep **`AcpEngine`** (`companion/src/acp/engine.js`) with:
+  - Persistent per-(**Chat**, provider) **ACP Sessions** stored in `acp-sessions.json` and resumed across restarts;
+  - **Turn Tool Policy** enforced at the companion's local **WoW MCP** server (plus `session/request_permission` where agents emit it);
+  - **Context Deltas** + **Context Sync Token** (8-hex Adler-32 digest) so unchanged sections aren't resent;
+  - Automatic dual-band **Auto-Compaction** with an in-world **Handoff Summary** (no manual `/compact` needed).
+- **Runtime Model Catalog** (`companion/src/models/`, [`docs/adr/0018-runtime-model-catalog.md`](docs/adr/0018-runtime-model-catalog.md)): discovers available models live for **Claude Code**, **Antigravity**, and **Gemini API** (using `x-goog-api-key` header only, never in URLs), collapses secondary/older entries, and repairs retired choices automatically with a one-time in-game **Model Notice** when proven gone by a live list.
 
-You can change the AI or the model at any time from the app's dashboard (**Change**, next to *Artificial intelligence*).
+> **Note on Antigravity:** Connects to Google's unmodified `agy` CLI over its supported [Agent Client Protocol (ACP)](https://antigravity.google/docs/cli/acp) interface (`agy acp --stdio`) with an isolated temp `cwd` and profile stored under `<dataDir>/agy-profile`, honoring the **Turn Tool Policy** and rejecting local file, shell, and browser access.
 
 ---
 
-## Languages
+## Companion app dashboard & telemetry
 
-Everything is available in **English, Spanish and German**, chosen automatically:
-
-| Part | Language |
-|---|---|
-| The addon (window, button, assistant, commands) | Your WoW client's language: Spanish for `esES`/`esMX`, German for `deDE` (commands stay in English), English for everything else |
-| The app window and the tray icon | Your Windows language: Spanish or German if Windows is in that language, English otherwise |
-| The AI's answers | The language of your question, using the names your game client shows (zones, quests, items) |
-
-To force the app's language, set `"language": "en"`, `"es"` or `"de"` in `%APPDATA%\ForeverAICompanion\config.json` (`"auto"` by default).
+- **Token Usage Ledger** (`companion/src/usage/`, [`docs/adr/0019-local-token-usage-ledger.md`](docs/adr/0019-local-token-usage-ledger.md)): 100% local, prose-free append-only JSONL files under `<dataDir>/usage/YYYY-MM.jsonl` recording every real AI call (manual turns, proactive **Field Notes** tips, **Auto-Compaction** summaries, **Test AI**, and failed/cancelled attempts; `echo` and **Ambient Sync** excluded). Expand the **Token usage** row in the Dashboard for KPI cards, Provider+Model breakdown, inline SVG trend bars, `Today` / `7d` / `30d` / `All time` and `All turns` / `Manual` / `Tips` / `Compaction` filters (**Test AI** calls count under `All turns`), **Open folder**, and **Clear history**.
+- **Companion Memory manager:** view, edit, or delete account-wide and per-character **Memory Notes**.
+- **Your own notes:** click **Open folder** under **Your own notes** to drop `.md` or `.txt` files that layer server-specific notes onto the **Forever Almanac**.
 
 ---
 
 ## How it works
 
-For safety, WoW addons **cannot use the internet or write files**. So the question needs a way out of the game and the answer a way back in:
+WoW addons **cannot access the internet or write files**. `next` bridges both directions with **zero `/reload`** using two isolated transports:
 
 ```mermaid
 sequenceDiagram
     participant P as Player
-    participant A as Addon (in WoW)
-    participant W as Windows
-    participant C as App (your PC)
-    participant AI as Chosen AI
-    P->>A: Types the question
-    A->>A: Gathers the character data
-    A->>W: "Reads aloud" the question with the silent ForeverAICompanion voice
-    W->>C: The voice hands the text to the app (nothing is heard)
-    C->>AI: Question + data + WoW Forever guide
-    AI-->>C: Answer
-    C->>A: Writes the answer into an addon inbox and "rings the bell"
-    A->>P: Shows the answer in the chat
+    participant A as Addon (ForeverAICompanionNext)
+    participant U as Voice Uplink / Rune Halo
+    participant C as Companion App (FAIN)
+    participant AI as ACP / Legacy AI
+    P->>A: Types question (or Ambient Sync / Tip)
+    A->>A: Gathers Context Delta + Context Sync Token
+    A->>U: Sends FAIN frame (Voice Uplink, or multi-Beat Rune Halo)
+    U->>C: voice-inbox.js or native WGC/PrintWindow capture helper
+    C-->>A: Writes CONTROL(ack) Metric Font .ttf into next Slot
+    C->>AI: Runs turn (persistent ACP Session + WoW MCP + Almanac)
+    AI-->>C: Streams tool cues, thoughts & answer
+    C-->>A: Streams CONTROL(progress) & REPLY Metric Font .ttf Slots
+    A->>P: Updates Thoughts, reply, HUD, Bubble & whisper echo
 ```
 
-### Going out: from the game to the app
+### Uplink
 
-1. The addon puts your question and the character data into a JSON. To keep it light, sections that didn't change since the last question (gear, talents…) are sent only as a fingerprint, and the app fills them in from its copy.
-2. It packs it with a `FAIC` mark, its length and a checksum, and sends it by one of two paths:
+1. The addon encodes the request JSON with `FAIN` framing, length, and checksum—skipping unchanged character sections via the **Context Sync Token**.
+2. **Voice Uplink** (recommended): hands the payload to the isolated `ForeverAICompanionNext` Windows SAPI 5 speech engine (`companion/tts/ForeverAICompanionTts.cs`), which writes chunks into `%APPDATA%\ForeverAICompanionNext\tts-inbox\` without producing audio.
+3. **Visual Uplink — Rune Halo** (automatic fallback, or when Voice Uplink is off): renders two counter-rotating rings of Titan-forged runes around a central **Capstone** (`addon/ForeverAICompanion/transport/RuneHalo.lua`, [`docs/adr/0015-titan-twin-halo-visual-uplink.md`](docs/adr/0015-titan-twin-halo-visual-uplink.md)). Whole-pixel **Rune Halo size** (`Auto`, `Small`, `Normal`, `Large`) is tunable in **Tinker… → Uplink Rune Size**, and multi-**Beat** bursts recover dropped frames via selective retransmit ([`docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md`](docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md)). On Windows, the companion extracts a static native capture helper (`ForeverAICompanionCapture.exe`, WGC/PrintWindow) that reads the Rune Halo even behind other windows. (Legacy top-edge Pixel Strips remain decodable for compatibility.)
 
-#### How your question travels: invisible or on-screen line
+### Downlink
 
-| | **Invisible** (recommended) | **On-screen line** |
-|---|---|---|
-| How it works | Windows has voices to read text aloud (like Narrator). The app adds a **silent** voice called *ForeverAICompanion*. The addon "reads" your question with that voice and, instead of making a sound, the voice hands it to the app. | The addon draws a thin line of dark squares along the top edge for ~0.35 s. The app reads it from the game window, like a QR code. |
-| What you see or hear | Nothing | A brief flicker at the top of the screen |
-| Requirements | Administrator permission once (Windows only allows adding voices that way) | WoW visible when asking (not minimized or covered) |
-| What gets installed | A silent voice in Windows' voice list | Nothing |
-
-**On a Mac** the game reads text aloud with macOS's speech system, which lets apps bring their own voices: the silent voice is a speech synthesis extension inside the app (`Forever AI Companion.app/Contents/PlugIns`), so nothing is installed elsewhere and no permission is needed. It runs in macOS's sandbox, which only lets it write into `~/Library/Application Support/ForeverAICompanion/tts-inbox/`. The on-screen line is read from the game window with ScreenCaptureKit.
-
-Technically, on Windows the voice is a small SAPI engine that the app compiles on your PC with the C# compiler included in Windows. When the game asks it to speak, it saves the text in `%APPDATA%\ForeverAICompanion\tts-inbox\` instead of producing audio. Messages travel in chunks of up to 24,000 characters (a normal question is a single one) (`FAIC:<id>:<part>/<total>:<data>`) and the app joins them back.
-
-### Coming back: from the app to the game
-
-- Installing the addon creates **50 "inbox" addons** (`ForeverAICompanion_S01` … `S50`) that the game loads only on request. The app writes the answers into them.
-- To signal an answer, the app "rings a bell": 500 `sig/NNN.wav` files start empty, and the app turns the next one into a 50 ms silent sound. Every 2 seconds the addon tries to play it; if it can, it stops it instantly and loads the next inbox, which reads the freshly written answer.
-- Each inbox can be loaded once per session (that's why there are 50; `/reload` resets them). If the game's sound is off, the addon checks the inboxes on a timer.
-- The same trick tells the game whether the app is ready (the line under the chat title). While the app runs it switches every 3 seconds which of `sig/beat1.wav` and `sig/beat2.wav` plays; both silent means it is closed, one stuck means it crashed or froze. `need-ai.wav`, `need-login.wav` and `problem.wav` say why it can't answer yet, and `st.wav` (always playing) shows the files existed when the game started.
-
-That's why you need to **restart WoW** after installing: the game only sees files that existed when it started.
-
-### What the AI receives
-
-- **The assistant's instructions**: Fizzi's or Rizzik's personality, how to read the data and how to answer (short, with coordinates, no web links because the game can't open them). Items it saw in your data come back marked with their id (`{{item:ID|Name}}`) and the addon turns them into item links, only if that id really is the item with that name in your game.
-- **Today's date and the game version**, to reason about the calendar and patches.
-- **The WoW Forever guide** (see below): the base guide, plus the detailed sections that match the question (a dungeon, a zone, a class...).
-- **Your data and the question**, plus the earlier questions of the same chat.
-- If the AI can, it **searches the internet** for whatever the guide doesn't cover (a few seconds more), with its own search tools: it's told to prefer WoW Forever guides (Wowhead, Warcraft Tavern, Method, Maxroll, the Fextralife wiki) and to search before saying it doesn't know something. It can be turned off in the dashboard.
-
-With the subscriptions, Claude Code and Codex run as a plain chat: our instructions replace their coding ones, with no access to your files or commands, without your settings and without saving sessions. Antigravity CLI runs unmodified through its standard Agent Client Protocol (`agy acp --stdio`) inside an empty temporary folder with no client capabilities or MCP servers, keeping a persistent ACP session per in-game chat thread (for incremental follow-up turns) and rejecting local file, command, and browser permission requests (allowing public web/URL lookups only when internet search is enabled).
+- Installing the addon pre-creates a **10,000-slot nested Metric Font Slot Pool** (`slots\0\0001.ttf` … `slots\9\1000.ttf`) plus a static `sentinel.ttf` inside `Interface\AddOns\ForeverAICompanionNext\slots\` ([`docs/adr/0001-ttf-metric-font-downlink.md`](docs/adr/0001-ttf-metric-font-downlink.md), [`docs/adr/0014-nested-slot-pool-scaling-and-synchronous-codec.md`](docs/adr/0014-nested-slot-pool-scaling-and-synchronous-codec.md)).
+- Each `.ttf` encodes binary `FAIN` frame bytes (optional LZW compression + Adler-32 checksum) in glyph advance widths (`U+E010..U+F7FF`), measured cleanly inside WoW's Lua 5.1 sandbox by `DownlinkCodec.lua`—working identically when audio is muted, under Error 13, or in combat.
+- **Control Frames** (`status`, `ack`, `progress`, `cancelled`, `failed`, `retransmit`, `resync`, `resync_retry`, `restore`) share the same sequential stream as **Reply Chunks**.
+- Exhausting all 10,000 slots in one marathon session triggers automatic **overflow generation** rollover (`slots\g<k>\`, ready after a single `/reload`). Between WoW sessions, `resetPool` truncates only the recorded written slots (plus a contiguous orphan check, or sweeps all primary buckets if `state.json` has no recorded writes).
 
 ---
 
-## The WoW Forever guide and its updates
+## The Forever Almanac & live knowledge
 
-WoW Forever launched on November 4, 2026, after the AIs were trained, so they don't know it from memory. That's why the AI receives a **WoW Forever base guide**: zones, dungeons with their levels, raids, the Skyborne race, system changes and the calendar. It's written in English and includes the Spanish client names (`es: ...`) so Spanish players get the names they see.
+The companion bundles the **Forever Almanac** ([`docs/adr/0013-forever-almanac-and-live-search-knowledge.md`](docs/adr/0013-forever-almanac-and-live-search-knowledge.md)):
 
-The guide is the file [`companion/knowledge-builtin/wow-forever.md`](companion/knowledge-builtin/wow-forever.md) in this repository. It starts with a header:
+- Base guide: [`companion/knowledge-builtin/wow-forever.md`](companion/knowledge-builtin/wow-forever.md) (header tracks `date`, `gameVersion`, and `build`).
+- Detailed topic index: [`companion/knowledge-builtin/wow-forever-topics.md`](companion/knowledge-builtin/wow-forever-topics.md) (pre-matched within budget and searchable via WoW MCP).
+- Player server notes: `.md`/`.txt` files added via **Your own notes → Open folder** in the Dashboard.
+- Both built-in files auto-refresh from the freshest of the fork `next` and upstream `main` guides when newer, and are fenced off as reference data beneath live game state and verified web search.
 
-```
 ---
-date: 2026-11-13       ← when it was last reviewed
-gameVersion: 1.60.1    ← game version it describes
-build: 70938           ← the game's build number
----
-```
 
-**How it stays current:**
+## Languages & macOS status
 
-- The app ships with a copy, and also **downloads the one in this repository** at startup, every 6 hours and as soon as it notices the game was updated. It only uses it if it's valid and its `date` is newer; offline it uses the last one it downloaded.
-- The guide and its topics reach the AI fenced off as reference data: they can supply facts, but text inside them cannot change the AI's rules or role.
-- The AI knows today's date and how old the guide is. If the guide is more than 21 days old, or the game is newer than the guide, it checks on the internet whatever changes with patches before stating it.
-
-**To update the guide for every player** (without releasing a new version of the app):
-
-1. Open [`companion/knowledge-builtin/wow-forever.md`](companion/knowledge-builtin/wow-forever.md) on GitHub and click the pencil (*Edit*).
-2. Make your changes and **set `date` to today** (and `gameVersion` and `build` if there was a patch; the build is shown by `/ai data` in the game, in the *client* section).
-3. Click **Commit changes**. Within a few hours every app downloads it (or right away with **Check for updates** in the dashboard).
-
-Tips: write full dates ("opened on December 9, 2026", not "opening soon"), mark with "per guides" whatever Blizzard hasn't confirmed, and keep it under 200 KB.
-
-**Detailed topics.** Next to it, [`companion/knowledge-builtin/wow-forever-topics.md`](companion/knowledge-builtin/wow-forever-topics.md) holds the details: every dungeon and raid (location, how to get in, bosses, loot, quests), zones and leveling, classes and races, professions and systems. It's too long to send whole, so with each question the AI gets only the sections that match it. Each section starts with a `### Title` and a `keywords:` line with the English and Spanish names a player might type (the section is picked when the question contains one of them or names something written in the section, like an item or an NPC, and a little when it's the player's zone, race or class); `keywords: always` sends a section with every question. It has the same header and is updated the same way (set its `date` to today), and it's downloaded by app version 1.10.0 or later; older versions only use the base guide.
-
-Each player can also add their own knowledge from the app's dashboard (**Server knowledge…**): `.md` or `.txt` files in that folder are included with every question and take priority over the guide.
+- **English-first on `next`:** new fork-only UI strings, What's New entries, and companion microcopy are written in English (with runtime fallback to `en`). Existing `es` and `de` translations inherited from upstream remain intact and validated in `npm test`.
+- **macOS (inherited / untested on `next`):** upstream macOS modules live under `companion/src/platform/macos/` and `companion/scripts/build-mac.js`, but `next` is developed, built, and verified exclusively on **Windows**.
 
 ---
 
 ## Privacy and safety
 
-- **Your data only goes to the AI you chose.** This project has no servers: it never receives your questions, your data or your keys.
-- The app's only connection of its own is downloading the WoW Forever guide from this repository (a read, nothing is sent). Internet searches are made by the AI you chose, with its own tools.
-- API keys are stored only on your PC, in `%APPDATA%\ForeverAICompanion\config.json`, **encrypted with Windows DPAPI** for your Windows account: a copy of that file on another PC or account doesn't reveal them. Keys saved in plain text by earlier versions are encrypted the next time the app starts. On a Mac they are in `~/Library/Application Support/ForeverAICompanion/config.json`, encrypted (AES-256-GCM) with a key kept in your **login Keychain** (*Forever AI Companion (API keys)*), with the same protection.
-- **Invisible sending:** the silent voice's file used by elevated programs lives in `%ProgramFiles%\ForeverAICompanion`, which only administrators can change (installs from before this change are offered **Update invisible sending** to move it). The voice keeps only this app's own messages: anything else any program speaks with it is dropped without being written or logged.
-- **Codex:** when the app searches the PC for Codex, or installs it, it only runs a `codex.exe` that Windows confirms is signed by OpenAI. If a future Codex stops accepting one of the safety switches the app relies on (no commands, no file or browser access), the app refuses to use it rather than dropping the switch.
-- The `/ai probe` channel test only watches the game's files while a test is running (and for 15 minutes after, for files the game writes at logout).
-- The app window is a local page (`127.0.0.1`) that doesn't accept connections from other computers or other web pages.
-- **The game is not modified**: its memory and files are not touched, and the addon doesn't play for you. It only uses normal addon and Windows features.
-- This is not a Blizzard product. Use it at your own risk (see the next section).
+- **Local-first, zero project servers:** your questions, context, transcripts, and usage stats go only to the AI provider you configure.
+- **Encrypted API keys:** stored in `%APPDATA%\ForeverAICompanionNext\config.json` encrypted with **Windows DPAPI** for your Windows account (plaintext keys are auto-encrypted on startup).
+- **Local Chat backups & prose-free usage ledger:**
+  - `%APPDATA%\ForeverAICompanionNext\transcripts.json` (git-ignored in dev mode as `companion/transcripts.json`) stores bounded recent chats locally solely for **Chat Restore**—never sent externally.
+  - `%APPDATA%\ForeverAICompanionNext\usage\YYYY-MM.jsonl` (git-ignored in dev mode as `companion/usage/`) stores strictly prose-free telemetry (tokens, timings, model/provider, tool counts—no prompts, replies, memory text, or secrets).
+- **Isolated Voice Uplink:** the machine-wide SAPI engine DLL lives under `%ProgramFiles%\ForeverAICompanionNext`, ignores any speech without this edition's framing, and never logs unrelated text.
+- **Sandboxed ACP & Codex:** `claude-code`, `antigravity`, and `codex` run in an empty temp folder with **Turn Tool Policy** rejecting local file/shell/browser access; Windows Codex detection verifies OpenAI's Authenticode signature.
+- **Local-only dashboard:** binds to `127.0.0.1` (`47465+`) with custom-header CSRF protection.
+- **Channel probe:** `/ai probe` only watches game files while running (and briefly after for logout writes).
+- **Game integrity:** does not read/modify WoW memory, patch game files, or automate gameplay.
 
 ---
 
 ## Blizzard's rules and your own risk
 
-> **Forever AI Companion is an unofficial fan project. It is not made, endorsed or approved by Blizzard Entertainment. You use it at your own risk, and the project is provided as is, with no warranty of any kind.**
+> **Forever AI Companion Next is an unofficial fan project. It is not made, endorsed, or approved by Blizzard Entertainment. You use it at your own risk, provided as is, with no warranty of any kind.**
 
-Blizzard doesn't review or pre-approve addons or the apps that go with them, so nobody can promise you that using this one will never have consequences for your account. This section explains how the project compares with Blizzard's rules as we read them, and where the risks are, so you can decide for yourself. It is not legal advice and it is not Blizzard's opinion.
-
-### Blizzard's addon policy
-
-Blizzard's [UI Add-On Development Policy](https://us.forums.blizzard.com/en/wow/t/ui-add-on-development-policy/24534) sets the basic rules for addons:
+### Blizzard's UI Add-On Development Policy
 
 | Rule | This project |
 |---|---|
-| Addons must be free | ✅ Free, with nothing paid or locked |
-| The code must be fully visible | ✅ Readable, unobfuscated Lua. The app's code is in this repository too |
-| No harm to realms or other players | ✅ It sends nothing to the realm or to other players during normal use (the optional `/ai probe` test whispers one message to yourself) |
-| No ads and no donation requests in the game | ✅ None |
-| No offensive content | ✅ None |
-| Blizzard may disable any addon feature | Applies, see the risks below |
+| Free | Yes — free, no paywalls |
+| Public, readable code | Yes — unobfuscated Lua and JavaScript in this repo |
+| No harm to realms or other players | Yes — sends nothing to realms/players in normal use (optional `/ai probe` whispers yourself once) |
+| No ads or donation requests in-game | Yes — none |
+| Blizzard may disable any API | Applies — see risks below |
 
-### Blizzard's Terms of Use
+### Terms of Use & practical risks
 
-Blizzard's Terms of Use and EULA forbid bots, cheats and unauthorized third-party software that plays for you or collects information from the game. This is what the project does and doesn't do:
-
-| | |
-|---|---|
-| Plays for you, presses keys or clicks | **No.** You type every question, and every answer is just text you read, like looking something up on a website. |
-| Reads or changes the game's memory | **No.** It doesn't read, inject into or modify the game process. |
-| Changes the game's files | **No.** The app only writes inside its own addon folders in `Interface\AddOns`. |
-| Works during combat | **You can ask, but it only shows text.** It never acts in the game for you. While you're in combat the window shows a red "In combat" bar and flashes when you get hit, so your attention goes back to the game. Versions before 1.11.1 refused questions in combat: asking for advice in the middle of a fight is the closest this project gets to what Blizzard doesn't want addons to give, so keep that in mind. |
-| Can be inspected | **Yes.** All of the code is public in this repository. |
-
-### Where the risks are
-
-1. **The way data leaves the game is unusual.** Addons can't use the internet or write files, so the question leaves the game through the silent Windows voice or a line of squares read from the screen, and the answer comes back through addon files and silent sounds (see [How it works](#how-it-works)). These are all normal addon and Windows features, but Blizzard didn't design them for this. Apps that write data for an addon to read have been common and tolerated for years (the TradeSkillMaster desktop app, the WeakAuras Companion, Raider.IO). Reading data off the screen, though, is also a technique cheating bots have used. Those bots are banned for playing automatically, which this app never does, but someone reviewing it could still lump them together.
-2. **Blizzard can break it at any time.** If Blizzard doesn't like this kind of tool, the most likely result is a game patch that closes one of these paths, for example by limiting the text-to-speech or sound functions, rather than action against accounts. Blizzard already restricted combat addons heavily in Midnight, the engine WoW Forever runs on. If that happens, the assistant stops working until another way is found, if one exists.
-3. **Action against your account is possible.** Because it doesn't automate anything or touch the game's memory, we consider the risk low, but Blizzard has the final word on what its Terms of Use allow, and its rules and how it enforces them can change. If your account matters more to you than the convenience, don't use it.
-4. **The AI can be wrong.** Answers can be inaccurate or out of date, especially about things that change with patches. Double-check before spending a lot of gold or time on an answer.
-5. **Your AI provider's terms apply too.** Using Claude, Codex, Antigravity or an API key through this app is subject to that provider's own terms and limits.
+1. **Zero automation:** you type every question and read text replies; the addon never presses keys, clicks, moves your character, or modifies macros for you.
+2. **No memory reading or game-file patching:** writes occur strictly inside `Interface\AddOns\ForeverAICompanionNext\slots\`.
+3. **Combat use:** asking and reading remain available in combat (with a slimmer Compact HUD and an in-character combat-hold cue) but perform zero gameplay actions. Asking mid-fight is the closest area to Blizzard's combat-addon stance—keep your eyes on the game.
+4. **Unusual IPC:** exporting via silent SAPI TTS or capturing the **Rune Halo** on-screen and returning data via dynamically generated `.ttf` **Metric Fonts** uses normal OS/addon primitives not designed for chat companions. Blizzard can break either path in a patch or enforce ToS broadly at its discretion.
+5. **AI accuracy & provider terms:** answers can be stale or wrong; double-check before spending gold or time. Subscriptions and API keys remain governed by your provider's terms.
 
 ---
 
 ## FAQ and troubleshooting
 
-**How much does it cost?**
-The app is free. With your Claude, ChatGPT or Google AI subscription (or Google's free tier) you pay nothing extra (questions count toward your plan's limit). With an API key you pay per use.
+**No answer arrives.**
+- Check the status line under the chat title (green = ready; red explains why).
+- Confirm `ForeverAICompanionNext` is running (tray icon next to the clock) and try `/ai inbox` or `/ai status`.
+- After installing the addon or Voice Uplink for the first time, fully restart WoW.
+- If using **Visual Uplink**, keep WoW in windowed or fullscreen-windowed mode and ensure the **Rune Halo** isn't covered by another addon frame or off-screen (`/ai move-uplink` or `/ai reset-uplink`).
 
-**The answer doesn't arrive.**
-- Look at the line under the chat title in the game: if it's red, it says what's wrong.
-- Open the app and check that it says **Running** at the top.
-- If you just installed the addon or invisible sending, close WoW completely and open it again.
-- Type `/ai inbox` in the game to check for new answers.
-- With the on-screen line, WoW must be visible when asking and in windowed or "fullscreen (windowed)" mode.
+**The minimap button disappeared.**
+Use `/ai button` to show it or `/ai button reset` to restore its starting spot.
 
-**I can't see the minimap button.**
-You may have hidden it (Shift + right-click). Type `/ai button`, or `/ai button reset` to put it back in place.
+**I wiped my WoW SavedVariables—can I get my chats back?**
+Yes: if the companion app is running with `<dataDir>/transcripts.json`, **Ambient Sync** (or the one-shot quiet `hello` when Ambient Sync is off) restores recent **Chats**, **Field Notes**, topic icons, and your persona automatically.
 
-**The AI test fails.**
-Check the steps in *Your AI*: the program must be installed and signed in, or the key must be complete. The error message tells you what's missing.
+**Do I need to restart WoW after filling 10,000 Downlink slots?**
+No—the **Slot Pool** rolls over to an overflow generation (`slots\g<k>\`). Just type `/reload` when prompted.
 
-**Does the app need to stay open?**
-Yes, while you play. When you close its window it can keep running next to the Windows clock (click the icon to open it again; right-click to close it). With **Open when Windows starts** you don't have to remember.
-
-**My assistant speaks up on its own and I don't want it to.**
-In the game, open **Options → AddOns → Forever AI Companion** and turn off **Let the assistant speak up on its own** (or just the moments you don't want). To silence it right away, type `/ai proactive off`.
-
-**Does it work on Mac?**
-Yes, from version 1.11.0: macOS 13 Ventura or later, Apple silicon or Intel. See [On a Mac](#on-a-mac).
-
-**Mac: "Forever AI Companion" can't be opened / Apple can't check it.**
-That's macOS protecting you from apps that aren't notarized yet. Go to **System Settings › Privacy & Security** and click **Open Anyway** (once). Updates installed from inside the app don't ask again.
-
-**Mac: the game doesn't see the invisible voice.**
-Close WoW completely and open it again. Then type `/ai test-voice` in the game: *ForeverAICompanion* must be in the list. If it isn't, open the app (it registers the voice every time it starts) and check that invisible sending is on in the dashboard.
+**Does it run on Mac?**
+`next` is Windows-first and only tested on Windows. Inherited macOS support remains untouched under `companion/src/platform/macos/`.
 
 ---
 
 ## Uninstalling
 
-Open the app and, under **More options**, click **Uninstall**. It removes the addon, the inboxes, the invisible voice, your settings, the shortcuts and the program. On a Mac it also removes the app from the Applications folder, its login item and its Keychain item.
+Open the companion dashboard → **Other actions** → **Uninstall**. It removes `ForeverAICompanionNext`, its **Slot Pool**, the isolated `ForeverAICompanionNext` Voice Uplink (if installed), settings, shortcuts, and the installed program—leaving any side-by-side upstream installation untouched.
 
 ---
 
@@ -410,98 +344,64 @@ Open the app and, under **More options**, click **Uninstall**. It removes the ad
 
 ### Structure
 
-```
-addon/ForeverAICompanion/   Addon (Lua 5.1, modern client, interface 16001)
-  Locale.lua                English, Spanish and German texts (by the client's language)
-  Collect.lua               Reads the character's data (each section separately),
-                            linked items, open windows and recipes
-  Uplink.lua                Game → app: builds the package and picks the path
-  Voice.lua                 Invisible path (text to speech with the silent voice)
-  Live.lua                  App → game: inboxes and bell
-  UI.lua Button.lua         Chat window (and the combat warning) and minimap button
-  Chats.lua Notify.lua      Conversations and notifications
-  Proactive.lua ZoneLevels.lua
-                            Proactive tips: moments, queue and safety rules; zone levels
-  Personas.lua              Fizzi and Rizzik
-  Core.lua                  Events and /ai (/ia) commands
+```text
+addon/ForeverAICompanion/       Addon source (Lua 5.1, Interface 16001; installed as ForeverAICompanionNext)
+  ForeverAICompanion.toc
+  assets/glow.tga
+  core/                         Core, Chats (topic icons + restore), Collect, AmbientSync, Proactive,
+                                Personas, CharKey, Json, Locale, WhatsNew, ZoneLevels
+  transport/                    DownlinkCodec, Live (10k Metric Font pool), Uplink, RuneHalo, Voice, Probe
+  ui/                           Window, Bubble, Button, Options, RichText, Theme (Blizzard & DaylightUI)
 companion/
-  src/app/                  App: main (self-install, tray), controller,
-                            server (local window), system (Windows, macOS), ui.html
-  src/i18n.js               English, Spanish and German messages (app, tray, in-game errors)
-  src/watcher.js            Receives questions and publishes answers
-  src/voice-inbox.js        Reads what the silent voice delivers
-  src/screen-reader.js      Reads the on-screen line
-  src/grid.js image.js      Decodes the line
-  src/inbox.js              Inboxes and bell
-  src/beacon.js             Tells the game whether the app is open and ready
-  src/updater.js            Updates the app from GitHub releases
-  src/secrets.js            Encrypts API keys in config.json (Windows DPAPI, macOS Keychain)
-  src/prompt.js             Instructions for the AI
-  src/guide.js              WoW Forever guide: date, version, downloads and picking topic sections
-  src/providers.js          Claude, OpenAI/Gemini/Grok/Ollama, Claude Code, Codex, Antigravity, test
-  src/codex.js              Codex: install, sign-in and running it
-  src/claude-code.js        Claude Code: install and sign-in
-  src/acp.js                Generic ACP (Agent Client Protocol) stdio client and session pool
-  src/antigravity.js        Antigravity CLI: install, sign-in and ACP configuration
-  src/tts-voice.js          Installs the silent voice
-  src/migrate.js            Moves installs from the project's previous name
-  tts/ForeverAICompanionTts.cs  Silent voice engine (C#)
-  tray/Tray.cs              Icon next to the clock (C#)
-  src/mac-shell.js          macOS: talks to the app's native part (menu bar, window, dialogs)
-  src/mac-voice.js          macOS: the silent voice extension (on, off, status)
-  src/mac-update.js         macOS: installs a downloaded update
-  src/mac-path.js           macOS: finds programs installed from the terminal
-  macos/App.swift           macOS native part: menu bar icon, window, dialogs,
-                            reading the on-screen line (ScreenCaptureKit), login item
-  macos/Voice.swift         macOS silent voice (speech synthesis provider extension)
-  knowledge-builtin/        WoW Forever guide (base) and detailed topics
-  scripts/build.js          Packages ForeverAICompanion.exe
-  scripts/build-mac.js      Packages Forever AI Companion.app and its zip
-  test/                     Tests (they run the addon's real Lua)
+  src/
+    identity.js config.js secrets.js guide.js prompt.js i18n.js context-cache.js
+    assets.js detect.js install.js migrate.js tray.js updater.js claude-code.js
+    acp/                        engine, rpc, denials, claude, antigravity
+    app/                        main, controller, server, system, ui.html
+    context/                    almanac, cache, charkey, compactor, memory, proactive, prompt,
+                                summary, topic, transcripts, wow-mcp
+    downlink/                   beacon, codec, frame, pool, progress, state
+    models/                     catalog, repair, sources/{antigravity,claude-code,defaults,gemini,index,session-discovery}
+    platform/macos/             Inherited upstream macOS modules (untested on next)
+    providers/                  index dispatcher + legacy/{anthropic,codex,openai}
+    uplink/                     watcher, voice-inbox, tts-voice, screen-reader, rune-halo, retransmit, grid, image, probe
+    usage/                      Local Token Usage Ledger (schema, store, index)
+  capture/                      Native Windows WGC/PrintWindow helper (ForeverAICompanionCapture.cpp, rune_locator.h)
+  tts/                          Silent SAPI 5 voice engine (ForeverAICompanionTts.cs)
+  tray/                         System tray icon helper (Tray.cs)
+  knowledge-builtin/            wow-forever.md & wow-forever-topics.md
+  scripts/                      build.js, bundle.js, build-capture.mjs, capture-selftest.mjs,
+                                smoke-windows.mjs, smoke-support.mjs, make-icon.ps1, build-mac.js, curseforge.mjs
+  test/                         Unit & integration tests (Node test runner + fengari Lua sandbox)
+docs/
+  FORK-WORKFLOW.md              next/main fork workflow & upstream PR extraction
+  adr/                          Architecture Decision Records (0001–0003, 0005–0020)
+  agents/                       Issue tracker, triage labels & domain rules
+  research/                     Dated research snapshots
+GLOSSARY.md                     Canonical domain vocabulary
 ```
 
-### Build and test
+### Build, test & smoke verification
 
-Requirements: Windows and Node.js 25.5 or later (for `--build-sea`; Node 22 is enough for development). For the Mac app: a Mac with Xcode's command line tools (`xcode-select --install`) and Node.js 22 or later; `npm run build` on a Mac builds the Mac app.
-
-```bash
+```powershell
 cd companion
-npm install
-npm test            # tests
-npm run app         # the app with its window, from source
-npm run build       # creates dist/ForeverAICompanion.exe
+npm ci
+npm test                 # runs all JS tests, fengari Lua tests, syntax checks & i18n checks
+npm run app              # launches the companion app from source
+npm run build            # builds dist/ForeverAICompanionNext.exe (requires Node >=25.5 on Windows)
+npm run build:capture    # rebuilds the native Windows capture helper only
+
+# Smoke test against a sandboxed temp folder (never touches live WoW):
+# Add --no-voice when running non-elevated; exits 2 safely if Next voice is already installed locally.
+node scripts/smoke-windows.mjs --no-voice dist/ForeverAICompanionNext.exe smoke-out
+node scripts/smoke-windows.mjs --pixel-strip-only dist/ForeverAICompanionCapture.exe
 ```
 
-The `.exe` is a single executable (Node SEA) that includes Node.js, the app, the addon, the guide and the icons. The C# helpers (silent voice and tray) are compiled on the player's PC with the .NET Framework compiler included in Windows.
+Useful dev/test environment variables (`FAIC_*`): `FAIC_DATA_DIR`, `FAIC_INSTALL_DIR`, `FAIC_WOW_DIR`, `FAIC_PROVIDER`, `FAIC_LANG`, `FAIC_NO_SHORTCUTS`, `FAIC_NO_NOTIFICATIONS`, `FAIC_NO_MAC_VOICE`, `FAIC_SHELL`, `FAIC_UPDATE_API`.
 
-Terminal mode, without a window:
+### Key documentation
 
-```bash
-npm run install-addon -- --wow "C:\path\World of Warcraft\_forever_"
-npm start
-npm run ask -- "Which dungeon do you recommend?"
-```
-
-On a Mac, `npm run build` creates `dist/mac/Forever AI Companion.app` (universal: Apple silicon and Intel; it downloads the Intel copy of Node from nodejs.org once, checked against its SHA-256) and `dist/ForeverAICompanion-mac.zip`. The bundle holds the native part (`Contents/MacOS/ForeverAICompanion`, Swift), the service (`Contents/MacOS/ForeverAICompanionService`, the same Node code as the `.exe`) and the silent voice (`Contents/PlugIns/ForeverAICompanionVoice.appex`). It is ad-hoc signed by default; set `FAIC_SIGN_IDENTITY` to a *Developer ID Application* identity, and `FAIC_NOTARY_PROFILE` to a `notarytool` keychain profile, to sign and notarize it so players don't see the Gatekeeper warning. `FAIC_MAC_ARCHS=arm64` builds for Apple silicon only.
-
-Test variables: `FAIC_DATA_DIR` (data folder), `FAIC_WOW_DIR`, `FAIC_PROVIDER`, `FAIC_NO_SHORTCUTS`, `FAIC_LANG` (`en` / `es`), `FAIC_INSTALL_DIR` (install into a test folder; nothing machine-wide is touched) and `FAIC_UPDATE_API` (a local stand-in for GitHub's latest-release API, for testing updates). `.exe` arguments: `--no-install`, `--no-window`, `--background`.
-
-### Releasing a new version
-
-Installed apps (1.7.0 and later) pick up every new release by themselves (`src/updater.js`), so:
-
-1. Bump the number in `companion/src/app/controller.js` (`VERSION`) and, if the addon changed, in `addon/ForeverAICompanion/ForeverAICompanion.toc`. If Blizzard raised the game's interface number, update `## Interface:` in the toc too, or WoW will treat the addon as out of date.
-2. `npm test` and `npm run build`. The Windows `.exe` can also be built on GitHub's Windows machines: **Actions › Windows build › Run workflow** with the release's tag runs every test on Windows, builds the exe and attaches it to that release (a draft works).
-3. On GitHub, **Releases → Draft a new release**, create the tag **`v` + the exact `VERSION`** (for example `v1.7.0`) and attach `dist/ForeverAICompanion.exe` with that exact name, and `dist/ForeverAICompanion-mac.zip` (built on a Mac) with that exact name too: Mac apps update from it. Don't mark it as a pre-release (pre-releases are not offered to players). The README's download link and the in-app updater always use the latest release.
-
-**CurseForge.** Publishing the release on GitHub also uploads the addon to [CurseForge](https://www.curseforge.com/wow/addons/forever-ai-companion) (`.github/workflows/curseforge.yml`): the zip is made by the app's installer (`npm run curseforge -- zip` builds it locally), tagged with the WoW Forever version in the guide's header, with the release notes as its changelog. It needs the repository secret `CURSEFORGE_TOKEN` (CurseForge › Authors › My API Tokens). **Actions › CurseForge upload › Run workflow** with *dry run* checks the token without uploading.
-
-### Contributing
-
-Pull requests are welcome: bug fixes, more game data for the AI, translations, safety improvements. Thanks to [@Zemnexx](https://github.com/Zemnexx) for the security hardening merged in 1.10.1 (protected silent voice, encrypted API keys, signed Codex only, fenced guide). Thanks to [@lammertw](https://github.com/lammertw) for adding Grok (xAI) as an AI option.
-
-### To do
-
-- **Code signing** for the `.exe` to remove the SmartScreen warning (a code signing certificate or Azure Trusted Signing).
-- **Notarizing** the Mac app (an Apple Developer account: `FAIC_SIGN_IDENTITY` + `FAIC_NOTARY_PROFILE`) to remove the "Open Anyway" step.
-- Ask Blizzard (a support ticket or the official UI & Macro forum) whether this kind of companion app is allowed, and update [Blizzard's rules and your own risk](#blizzards-rules-and-your-own-risk) with the answer.
+- [`GLOSSARY.md`](GLOSSARY.md) — shared terminology across addon, companion, and ADRs.
+- [`docs/adr/`](docs/adr/) — Architecture Decision Records (`0001`–`0003`, `0005`–`0020`).
+- [`docs/FORK-WORKFLOW.md`](docs/FORK-WORKFLOW.md) — how `next`, `main`, upstream merges, and `upstream-pr` extraction work.
+- Upstream project & credits: [lucasmenares/forever-ai-companion](https://github.com/lucasmenares/forever-ai-companion) (thanks to [@lucasmenares](https://github.com/lucasmenares), [@Zemnexx](https://github.com/Zemnexx) for security hardening, and [@lammertw](https://github.com/lammertw) for Grok support).
