@@ -31,6 +31,8 @@ export function createCatalog(sources = SOURCES, opts = {}) {
   const inflight = new Map(); // preset -> Promise
   const prior = new Map(); // preset -> ids seen in an earlier live list
   const attemptedAt = new Map(); // preset -> ms of the last background attempt
+  const refreshSeq = new Map(); // preset -> monotonic refresh start counter
+  const storedSeq = new Map(); // preset -> seq of newest refresh written to live cache
   let { file = null, context = null } = opts;
   const now = opts.now || Date.now;
   const fs = opts.fs || nodeFs;
@@ -123,6 +125,8 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     const hasOverride = contextOverride !== undefined;
     if (!hasOverride && inflight.has(preset)) return inflight.get(preset);
     load();
+    const seq = (refreshSeq.get(preset) || 0) + 1;
+    refreshSeq.set(preset, seq);
     const run = (async () => {
       try {
         const ctx = hasOverride
@@ -132,6 +136,10 @@ export function createCatalog(sources = SOURCES, opts = {}) {
         if (background && ctx.manualOnly) throw new Error('manual-only');
         const models = await src.discover(ctx);
         if (!validEntries(models)) throw new Error('empty');
+        if (seq < (storedSeq.get(preset) || 0)) {
+          return { ...snapshot(preset), refreshed: false, error: 'stale' };
+        }
+        storedSeq.set(preset, seq);
         store(preset, models);
         return { ...snapshot(preset), refreshed: true };
       } catch (e) {
@@ -169,8 +177,8 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       if (alt) return { id: alt.id, label: alt.label };
     }
     return {
-      id: src.defaultChoice,
-      label: seedHit?.label || src.fallbackLabel?.(src.defaultChoice) || src.defaultChoice,
+      id: src.defaultChoice || snap.models[0]?.id,
+      label: seedHit?.label || src.fallbackLabel?.(src.defaultChoice) || src.defaultChoice || snap.models[0]?.label,
     };
   };
 
@@ -247,8 +255,9 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       load();
       const s = String(id ?? '').trim();
       if (!s || s === 'default') return null;
-      const base = EFFORT_SUFFIX_RE.exec(s)?.[1];
-      const find = (list) => list.find((m) => m.id === s) || (base && list.find((m) => m.id === base)) || null;
+      const clean = s.replace(/^models\//i, '').trim();
+      const base = EFFORT_SUFFIX_RE.exec(clean)?.[1];
+      const find = (list) => list.find((m) => m.id === s || m.id === clean) || (base && list.find((m) => m.id === base)) || null;
       const src = byPreset.get(preset);
       const named = src?.fallbackLabel?.(s);
       if (named) return named;

@@ -1651,8 +1651,8 @@ function effortRowsHtml(choices, effort, effortRec) {
           <div><div class="head"><span class="title">${t(`effort.${v}`)}</span>${v === effortRec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${t(`effort.${v}.desc`)}</div></div></label>`).join('');
 }
 function modelRowsHtml(models, current) {
-  const row = ([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${v}" ${v === current ? 'checked' : ''}>
-          <div><div class="head"><span class="title">${title}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${d}</div></div></label>`;
+  const row = ([v, title, d, rec]) => `<label class="choice ${v === current ? 'sel' : ''}"><input type="radio" name="model" value="${esc(v)}" ${v === current ? 'checked' : ''}>
+          <div><div class="head"><span class="title">${esc(title)}</span>${rec ? `<span class="badge rec">${t('badge.rec')}</span>` : ''}</div><div class="desc">${esc(d)}</div></div></label>`;
   const primary = models.filter((m) => !m[4]);
   const extra = models.filter((m) => m[4]);
   if (!primary.length || !extra.length) return models.map(row).join('');
@@ -1763,17 +1763,18 @@ function bindModelInputs() {
 }
 
 // Loads the live model catalog for a preset; redraws only when it changed.
-async function syncModels(preset) {
+async function syncModels(preset, { force = false } = {}) {
   try {
     const res = await fetch(`/api/models?preset=${encodeURIComponent(preset)}`);
     if (!res.ok) return;
     let cat = await res.json();
-    // Nothing saved yet: ask the agent or API once, only for the preset being looked at.
+    // Nothing saved yet (or key just changed): ask the agent or API once, only for the preset being looked at.
     // Claude Code needs the Claude ACP engine; Gemini needs a saved API key.
     const canAutoDiscover = preset === 'claude-code' ? Boolean(cli['claude-code']?.acp?.installed)
       : preset === 'gemini' ? Boolean(status?.ai?.keys?.gemini)
       : true;
-    if (canAutoDiscover && cat.source === 'seed' && !DISCOVERY_TRIED[preset] && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
+    const shouldRefresh = force ? canAutoDiscover : (canAutoDiscover && cat.source === 'seed' && !DISCOVERY_TRIED[preset]);
+    if (shouldRefresh && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
       DISCOVERY_TRIED[preset] = true;
       try { cat = await api('models/refresh', { preset }); } catch { /* offline or signed out: the seed list stays */ }
     }
@@ -2740,7 +2741,7 @@ async function saveAndTest() {
     status = await api('status');
     if (aiChoice === 'gemini' && (pastedKey || status?.ai?.keys?.gemini)) {
       delete DISCOVERY_TRIED.gemini;
-      syncModels('gemini');
+      syncModels('gemini', { force: Boolean(pastedKey) });
     }
     render();
     $('ai-result')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2811,7 +2812,7 @@ const ACTIONS = {
     }
     const r = await api('models/refresh', body);
     if (r.error !== 'unavailable') DISCOVERY_TRIED[preset] = true;
-    if (Array.isArray(r.models) && r.models.length) {
+    if (Array.isArray(r.models) && r.models.length && (r.source === 'live' || !LIVE_MODEL_ENTRIES[preset])) {
       LIVE_MODEL_ENTRIES[preset] = r.models;
       buildData();
     }

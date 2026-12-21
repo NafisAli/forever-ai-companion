@@ -9,7 +9,7 @@ import { DEFAULT_CHOICE } from './defaults.js';
 const MAX_PAGES = 5;
 const DEFAULT_TIMEOUT_MS = 15000;
 
-const NON_CHAT_RE = /(?:^|[-_/])(?:embed(?:ding)?|imagen|veo|aqa|tts|audio|robotics|computer[-_ ]?use|image(?:[-_](?:gen(?:eration)?|preview))?|live|dialog|realtime|deep[-_]research|lyria|chirp|palm|bison|gecko)(?:[-_/.\d]|$)/i;
+const NON_CHAT_RE = /(?:^|[-_/])(?:embeddings?|embed|imagen|imagegen|veo|aqa|tts|audio|robotics|computer[-_ ]?use|image(?:[-_](?:gen(?:eration)?|preview))?|live|dialog|realtime|deep[-_]research|lyria|chirp|palm|bison|gecko)(?:[-_/.\d]|$)/i;
 const DATED_OR_PREVIEW_RE = /(?:^|-)(?:preview|exp|experimental|latest|\d{3,}|\d{2}-\d{2})(?:-|$)/i;
 const LEGACY_UNVERSIONED_RE = /^gemini-(?:pro|ultra)(?:-|$)/i;
 const VERSION_RE = /^gemini-(\d+(?:\.\d+)?)-/i;
@@ -44,7 +44,7 @@ export function isSecondary(entry, list = []) {
   let maxVer = 0;
   for (const m of Array.isArray(list) ? list : []) {
     const mid = stripModelsPrefix(m?.id);
-    if (!/^gemini-/i.test(mid) || DATED_OR_PREVIEW_RE.test(mid) || LEGACY_UNVERSIONED_RE.test(mid)) continue;
+    if (!/^gemini-/i.test(mid) || NON_CHAT_RE.test(mid) || DATED_OR_PREVIEW_RE.test(mid) || LEGACY_UNVERSIONED_RE.test(mid)) continue;
     const mh = VERSION_RE.exec(mid);
     const mv = mh ? Number.parseFloat(mh[1]) : 0;
     if (Number.isFinite(mv) && mv > maxVer) maxVer = mv;
@@ -66,7 +66,7 @@ export function normalize(raw) {
   const entries = [];
   const seen = new Set();
 
-  if (Array.isArray(raw.models)) {
+  if (Array.isArray(raw.models) && raw.models.length > 0) {
     for (const m of raw.models) {
       if (!m || typeof m !== 'object') continue;
       if (!Array.isArray(m.supportedGenerationMethods) || !m.supportedGenerationMethods.includes('generateContent')) continue;
@@ -111,9 +111,11 @@ export async function discover(ctx = {}) {
   const timeoutMs = Number.isFinite(ctx.timeoutMs) && ctx.timeoutMs > 0 ? ctx.timeoutMs : DEFAULT_TIMEOUT_MS;
   const allModels = [];
   const seenTokens = new Set();
+  const deadline = Date.now() + timeoutMs;
   let pageToken = '';
 
   for (let page = 0; page < MAX_PAGES; page++) {
+    const remainingMs = Math.max(1, deadline - Date.now());
     const url = pageToken
       ? `${root}/models?pageSize=1000&pageToken=${encodeURIComponent(pageToken)}`
       : `${root}/models?pageSize=1000`;
@@ -123,7 +125,7 @@ export async function discover(ctx = {}) {
         'x-goog-api-key': apiKey,
         accept: 'application/json',
       },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(remainingMs),
     });
     if (!res.ok) {
       try { await res.body?.cancel(); } catch { /* ignore */ }

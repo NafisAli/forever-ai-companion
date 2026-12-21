@@ -146,8 +146,9 @@ export function createServer(controller, {
       }
       send(404, { error: 'not found' });
     } catch (e) {
-      log(`Error in ${req.url}: ${e.message}`);
-      send(400, { error: e.message });
+      const msg = e instanceof SyntaxError ? 'Invalid JSON' : e.message;
+      log(`Error in ${req.url}: ${msg}`);
+      send(400, { error: msg });
     }
   });
   return server;

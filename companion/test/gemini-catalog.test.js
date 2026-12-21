@@ -194,6 +194,7 @@ test('gemini fallbackLabel() and catalog.label() / hintKey inheritance', () => {
   assert.equal(live.models[0].hintKey, 'p.gemini.hydrogen', 'live entry inherits seed hintKey');
   assert.equal(cat.label('gemini', 'models/gemini-4-hydrogen'), 'Gemini 4 Hydrogen');
   assert.equal(cat.label('gemini', 'gemini-next-alpha'), 'Gemini Next Alpha');
+  assert.equal(cat.label('gemini', 'models/gemini-next-alpha'), 'Gemini Next Alpha');
   assert.equal(cat.label('gemini', 'unknown-id'), 'unknown-id');
 });
 
@@ -230,6 +231,37 @@ test('gemini discover(): uses x-goog-api-key header (never URL), derives native 
     assert.equal(c.init.headers['x-goog-api-key'], secretKey);
     assert.ok(c.init.signal, 'must pass AbortSignal timeout');
   }
+
+  // Duplicate nextPageToken stops cleanly instead of looping to MAX_PAGES.
+  let cycleCalls = 0;
+  const cycleModels = await discover({
+    apiKey: secretKey,
+    baseUrl: PRESETS.gemini.baseUrl,
+    fetchImpl: async () => {
+      cycleCalls++;
+      return new Response(JSON.stringify({
+        models: [{ name: `models/gemini-4-cycle${cycleCalls}`, displayName: `Cycle ${cycleCalls}`, supportedGenerationMethods: ['generateContent'] }],
+        nextPageToken: 'repeat-tok',
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  assert.equal(cycleCalls, 2, 'duplicate nextPageToken must break pagination cycle');
+  assert.equal(cycleModels.length, 2);
+
+  // Word-boundary filter keeps valid decoy chat ids and drops embeddings/imagegen.
+  const boundaryModels = normalize({
+    models: [
+      { name: 'models/gemini-4-alive', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-4-imagery', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/text-embeddings-001', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-imagegen-1', supportedGenerationMethods: ['generateContent'] },
+    ],
+  });
+  assert.deepEqual(boundaryModels.map((m) => m.id), ['gemini-4-alive', 'gemini-4-imagery']);
+
+  // Empty native `models` falls through to OpenAI-compatible `data`.
+  const fallbackOpenAi = normalize({ models: [], data: [{ id: 'models/gemini-4-flash' }] });
+  assert.deepEqual(fallbackOpenAi.map((m) => m.id), ['gemini-4-flash']);
 
   // Missing context fails cleanly before fetching.
   let fetchCalled = false;
@@ -579,4 +611,53 @@ test('ui.html includes gemini in CATALOG_PRESETS and gates gemini auto-discovery
   await vm.runInNewContext("syncModels('gemini')", ctx);
   assert.deepEqual(refreshCalls, [{ preset: 'gemini' }]);
   assert.equal(vm.runInNewContext('Boolean(DISCOVERY_TRIED.gemini)', ctx), true);
+
+  // modelRowsHtml must escape remote API id, label, and description against HTML injection.
+  const escaped = vm.runInNewContext(
+    "modelRowsHtml([['bad\"id', '<img src=x onerror=alert(1)>', 'desc <b>x</b>', false, false]], 'other')",
+    ctx,
+  );
+  assert.equal(escaped.includes('<img'), false);
+  assert.equal(escaped.includes('<b>'), false);
+  assert.equal(escaped.includes('&lt;img'), true);
+  assert.equal(escaped.includes('bad&quot;id'), true);
+});
+
+test('catalog refresh(): newer contextOverride result is not overwritten by slower stale refresh', async () => {
+  let resolveOld;
+  const oldStarted = new Promise((r) => { resolveOld = r; });
+  let releaseOld;
+  const oldGate = new Promise((r) => { releaseOld = r; });
+  let n = 0;
+  const cat = createCatalog([gemini], {
+    context: () => ({
+      apiKey: 'old-key',
+      baseUrl: PRESETS.gemini.baseUrl,
+      fetchImpl: async () => {
+        n++;
+        resolveOld();
+        await oldGate;
+        return new Response(JSON.stringify({
+          models: [{ name: 'models/gemini-4-stale', displayName: 'Stale', supportedGenerationMethods: ['generateContent'] }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    }),
+  });
+  const oldRun = cat.refresh('gemini');
+  await oldStarted;
+  const newRun = await cat.refresh('gemini', {
+    contextOverride: {
+      apiKey: 'new-key',
+      baseUrl: PRESETS.gemini.baseUrl,
+      fetchImpl: async () => new Response(JSON.stringify({
+        models: [{ name: 'models/gemini-4-fresh', displayName: 'Fresh', supportedGenerationMethods: ['generateContent'] }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    },
+  });
+  assert.equal(newRun.refreshed, true);
+  releaseOld();
+  const oldRes = await oldRun;
+  assert.equal(oldRes.refreshed, false);
+  assert.equal(oldRes.error, 'stale');
+  assert.deepEqual(cat.list('gemini').models.map((m) => m.id), ['gemini-4-fresh']);
 });
