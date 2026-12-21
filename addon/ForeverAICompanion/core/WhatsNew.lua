@@ -7,6 +7,18 @@ local _, ns = ...
 
 ns.WhatsNew = {
   {
+    version = "2.2.0",
+    lines = {
+      "Thought whispers now appear in a collapsible Thoughts entry above the reply and stay in place once it lands; Consulted stays at the bottom.",
+      "Compact HUD drops the redundant combat health bar and collapses the composer row in combat for a slimmer look while keeping reply peek clickable.",
+      "Each chat row gets a topic icon (guessed on send, refined on first reply), plus a right-click 6x4 icon picker and Reset to automatic.",
+      "Recent chats, Field Notes, topic icons, and your chosen assistant restore automatically if WoW wipes saved data, while respecting deleted chats.",
+      "The companion Dashboard adds a local, prose-free Token usage panel with KPI totals, provider/model breakdown, trend bars, and filters.",
+      "The Gemini API preset now uses the runtime Model Catalog with live model discovery when an API key is configured.",
+      "README.md is now rewritten for Forever AI Companion Next.",
+    },
+  },
+  {
     version = "2.1.0",
     lines = {
       "Replies now carry a short summary, whispered back as a thought bubble with [open] and [reply] links.",

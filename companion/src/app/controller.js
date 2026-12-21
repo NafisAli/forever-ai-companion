@@ -51,7 +51,7 @@ import { normalizeErrorCode } from '../downlink/progress.js';
 import { extractProviderMeta, getUsageLedger, setUsageAppVersion } from '../usage/index.js';
 import { createUpdater } from '../updater.js';
 
-export const VERSION = '2.1.0';
+export const VERSION = '2.2.0';
 setUsageAppVersion(VERSION);
 
 // Where the silent voice's DLL lives (it is loaded by the game while in use).

@@ -25,7 +25,7 @@ ns.Live = Live
 -- This addon's version, kept equal to the .toc "## Version:" (a test checks).
 -- Compared with the companion's version from Lua, not from .toc metadata: a
 -- /reload reloads Lua files but WoW keeps the .toc it read at startup.
-ns.ADDON_VERSION = "2.1.0"
+ns.ADDON_VERSION = "2.2.0"
 
 local function parseVersion(v)
   if type(v) ~= "string" then return nil end
