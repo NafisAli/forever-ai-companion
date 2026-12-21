@@ -16,6 +16,8 @@ local DEFAULTS = { width = 720, height = 500, fontSize = 13, sidebar = true }
 local MIN_W, MIN_H = 580, 420
 local SIDEBAR_W = 186
 local W_HUD, H_HUD = 400, 118
+local H_HUD_COMBAT_DAYLIGHT = 78
+local H_HUD_COMBAT_BLIZZARD = 92
 local IDLE_SECONDS, IDLE_ALPHA = 8, 0.4
 local MAX_CHIPS = 3
 local ROW_H = 42
@@ -45,6 +47,10 @@ end
 
 local function escape(s)
   return (tostring(s or ""):gsub("|", "||"))
+end
+
+local function escapeThought(s)
+  return escape((tostring(s or ""):gsub("[\r\n]+", " ")))
 end
 
 local function thoughtsEnabled()
@@ -946,9 +952,6 @@ function Window:Build()
     if ns.Core then ns.Core:CancelPending() end
   end)
   local expandBtn = T:CreateToolButton(f, "expand", L.HUD_EXPAND_TIP, function() Window:Expand() end)
-  local health = T:CreateStatusBar(f)
-  health:SetHeight(8)
-  health:Hide()
 
   -- Transparent, unprotected button over the reply line: click toggles the peek (#49).
   local hudHit = CreateFrame("Button", nil, f)
@@ -962,7 +965,7 @@ function Window:Build()
   end)
   hudHit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
-  f.hudSpin, f.hudCue, f.hudLine, f.hudStop, f.expandBtn, f.health = hudSpin, hudCue, hudLine, hudStop, expandBtn, health
+  f.hudSpin, f.hudCue, f.hudLine, f.hudStop, f.expandBtn = hudSpin, hudCue, hudLine, hudStop, expandBtn
   f.hudHit = hudHit
   f.hudOnly = { hudSpin, hudCue, hudLine, hudStop, expandBtn, hudHit }
   f.fullOnly = {}
@@ -1169,14 +1172,16 @@ function Window:LayoutHUD()
   f.hudLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 18)
   if f.hudLine.SetJustifyV then f.hudLine:SetJustifyV("TOP") end
   local _, lineSize = f.hudLine:GetFont()
-  f.hudLine:SetHeight(math.ceil((tonumber(lineSize) or 13) * 2.5))
+  local lineH = math.ceil((tonumber(lineSize) or 13) * 2.5)
+  f.hudLine:SetHeight(lineH)
+  f.hudLineH = lineH
 
   -- Click target for the peek: the reply line below the cue / button row.
   f.hudHit:ClearAllPoints()
   -- Starts 24 px down so it clears the Stop / Expand buttons in both themes.
   f.hudHit:SetPoint("TOPLEFT", f, "TOPLEFT", left, top - 24)
   f.hudHit:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - 24)
-  f.hudHit:SetHeight(math.max(1, f.hudLine:GetHeight() - 6))
+  f.hudHit:SetHeight(math.max(1, lineH - 6))
 
   f.expandBtn:ClearAllPoints()
   if daylight then
@@ -1195,10 +1200,6 @@ function Window:LayoutHUD()
   f.composerHolder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
   f.composerHolder:SetMaxLines(3) -- compact HUD grows cleanly up to 3 full lines (full width below portrait)
 
-  f.health:ClearAllPoints()
-  f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 14)
-  f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)
-
   if daylight and f.portraitBtn then
     f.portraitBtn:ClearAllPoints()
     f.portraitBtn:SetPoint("TOPLEFT", 12, -12)
@@ -1207,13 +1208,30 @@ function Window:LayoutHUD()
   self:SyncHUDHeight()
 end
 
+-- Compact combat height: keeps the 2-line hudLine (with bottom padding) and portrait unclipped in both themes.
+function Window:CombatHUDHeight()
+  local f = self.frame
+  local daylight = ns.Theme:IsDaylight()
+  local top = (f and type(f.hudTop) == "number") and f.hudTop or (daylight and -10 or -26)
+  local lineH = (f and type(f.hudLineH) == "number" and f.hudLineH > 0) and f.hudLineH or 33
+  local padBottom = ((f and type(f.padB) == "number") and f.padB or (daylight and 8 or 10)) + 8
+  local lineBottom = (-top) + 18 + lineH
+  local floorH = daylight and H_HUD_COMBAT_DAYLIGHT or H_HUD_COMBAT_BLIZZARD
+  return max(floorH, lineBottom + padBottom)
+end
+
 function Window:SyncHUDHeight()
   local f = self.frame
   if not f or not self.collapsed then return end
-  local h = H_HUD
-  if not self.inCombat and f.composerHolder and f.composerHolder:IsShown() then
-    local ch = f.composerHolder:GetHeight() or 24
-    if ch > 24 then h = H_HUD + (ch - 24) end
+  local h
+  if self.inCombat then
+    h = self:CombatHUDHeight()
+  else
+    h = H_HUD
+    if f.composerHolder and f.composerHolder:IsShown() then
+      local ch = f.composerHolder:GetHeight() or 24
+      if ch > 24 then h = H_HUD + (ch - 24) end
+    end
   end
   if f:GetHeight() ~= h then
     f:SetHeight(h)
@@ -1430,27 +1448,15 @@ function Window:RefreshPeek()
   end
 end
 
--- Secret-safe combat health StatusBar (ZERO arithmetic or comparisons on secret values)
-function Window:UpdateHealth()
-  local f = self.frame
-  if not (f and f.health and f.health:IsShown()) then return end
-  if not (UnitHealthMax and UnitHealth) then return end
-  pcall(function()
-    f.health:SetMinMaxValues(0, UnitHealthMax("player"))
-    f.health:SetValue(UnitHealth("player"))
-  end)
-end
-
 function Window:ApplyCombatHUD()
   local f = self.frame
   if not f or not self.collapsed then return end
   local fight = self.inCombat and true or false
   f.composerHolder:SetShown(not fight)
   f.sendBtn:SetShown(not fight)
-  f.health:SetShown(fight)
   if fight and f.composer.ClearFocus then f.composer:ClearFocus() end
+  if f.hudHit then f.hudHit:Show() end
   self:SyncHUDHeight()
-  self:UpdateHealth()
   self:RefreshHUD()
 end
 
@@ -1536,6 +1542,7 @@ function Window:Expand(silent)
   local was = self.collapsed
   local s = settings()
   self.collapsed = false
+  self.combatCollapsed = false
   self:ClosePeek()
   self:SetClickThrough(false)
   self.asleep = false
@@ -1546,7 +1553,6 @@ function Window:Expand(silent)
   for _, r in ipairs(f.fullOnly or {}) do
     if type(r) == "table" and r.Show then r:Show() end
   end
-  f.health:Hide()
   f.composerHolder:Show()
   f.sendBtn:Show()
   f:SetFrameStrata("DIALOG")
@@ -2215,6 +2221,8 @@ function Window:UpdatePendingCard(b, entry)
 
   b.text:Hide()
   b.cancelNote:Hide()
+  b.tDrawer:Hide()
+  b.tDrawerText:Hide()
   b.spin:Show()
   b.cue:Show()
   local cueLine
@@ -2233,7 +2241,7 @@ function Window:UpdatePendingCard(b, entry)
     and (not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled())
   if showThoughts then
     b.whisper:Show()
-    b.whisper:SetText(escape(entry.thought)) -- unquoted muted Thought Whisper
+    b.whisper:SetText(escapeThought(entry.thought)) -- unquoted muted Thought Whisper
     ns.Theme.Ink(b.whisper, T.label)
   else
     b.whisper:Hide()
@@ -2278,6 +2286,54 @@ function Window:PlaceCard(i, y, opts)
   local innerH = pad
   local widest = 60
 
+  local function placeDrawer(drawer, drawerText, items, header, openKey, whisperStyle, isTop)
+    local entry = opts.entry
+    local isOpen = entry and entry[openKey] == true
+    if not isTop then innerH = innerH + 2 end
+    drawer:Show()
+    drawer:ClearAllPoints()
+    drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+    drawer:SetWidth(innerW)
+    drawer.label:SetText(string.format(header, #items))
+    T.Ink(drawer.label, tok.label)
+    if T:IsDaylight() and T.api then
+      local ch = T:CallAPI("Media", "ui-chevron.png")
+      if ch then drawer.icon:SetTexture(ch) else drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
+      if drawer.icon.SetRotation then drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
+    else
+      drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+    end
+    drawer:SetScript("OnClick", function()
+      if entry then
+        entry[openKey] = not entry[openKey]
+        Window:RefreshConversation(true)
+      end
+    end)
+    local lw = (drawer.label.GetStringWidth and drawer.label:GetStringWidth() or 70) + 18
+    widest = max(widest, lw)
+
+    if isOpen then
+      innerH = innerH + 18
+      drawerText:Show()
+      drawerText:ClearAllPoints()
+      drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
+      drawerText:SetWidth(innerW - 14)
+      if whisperStyle then
+        if drawerText.SetFontObject and T.fonts.Whisper then drawerText:SetFontObject(T.fonts.Whisper) end
+        local lines = {}
+        for idx, item in ipairs(items) do lines[idx] = escapeThought(item) end
+        drawerText:SetText("- " .. table.concat(lines, "\n- "))
+      else
+        drawerText:SetText("- " .. table.concat(items, "\n- "))
+      end
+      T.Ink(drawerText, tok.label)
+      innerH = innerH + textHeight(drawerText, innerW - 14, #items) + (isTop and 6 or 4)
+      widest = innerW
+    else
+      innerH = innerH + (isTop and 22 or 18)
+    end
+  end
+
   if isPendingTurn and opts.entry then
     local entry = opts.entry
     local hasPartial = type(entry.partial) == "string" and entry.partial ~= ""
@@ -2302,6 +2358,9 @@ function Window:PlaceCard(i, y, opts)
         widest = innerW
       end
     else
+      if type(opts.thoughts) == "table" and #opts.thoughts > 0 then
+        placeDrawer(b.tDrawer, b.tDrawerText, opts.thoughts, L.THOUGHTS_HEADER, "thoughtsOpen", true, true)
+      end
       b.text:ClearAllPoints()
       b.text:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
       b.text:SetWidth(innerW)
@@ -2316,13 +2375,17 @@ function Window:PlaceCard(i, y, opts)
       end
     end
   else
-    -- Optional retained Thought Whisper on completed reply when retention == "all"
-    if type(opts.whisper) == "string" and opts.whisper ~= "" then
+    -- Thought Trail drawer at the top of the card, above the reply (done and cancelled cards).
+    local trail = opts.thoughts
+    if type(trail) == "table" and #trail > 0 then
+      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen", true, true)
+    elseif type(opts.whisper) == "string" and opts.whisper ~= "" then
+      -- Legacy single retained Thought Whisper fallback when no Thought Trail exists (retention == "all").
       b.whisper:Show()
       b.whisper:ClearAllPoints()
       b.whisper:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
       b.whisper:SetWidth(innerW)
-      b.whisper:SetText(escape(opts.whisper))
+      b.whisper:SetText(escapeThought(opts.whisper))
       T.Ink(b.whisper, tok.label)
       innerH = innerH + textHeight(b.whisper, innerW, 1) + 6
       widest = innerW
@@ -2388,65 +2451,17 @@ function Window:PlaceCard(i, y, opts)
       widest = innerW
     end
 
-    local function placeDrawer(drawer, drawerText, items, header, openKey, whisperStyle)
-      local entry = opts.entry
-      local isOpen = entry and entry[openKey] == true
-      innerH = innerH + 2
-      drawer:Show()
-      drawer:ClearAllPoints()
-      drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
-      drawer:SetWidth(innerW)
-      drawer.label:SetText(string.format(header, #items))
-      T.Ink(drawer.label, tok.label)
-      if T:IsDaylight() and T.api then
-        local ch = T:CallAPI("Media", "ui-chevron.png")
-        if ch then drawer.icon:SetTexture(ch) else drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
-        if drawer.icon.SetRotation then drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
-      else
-        drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
-      end
-      drawer:SetScript("OnClick", function()
-        if entry then
-          entry[openKey] = not entry[openKey]
-          Window:RefreshConversation(true)
-        end
-      end)
-      local lw = (drawer.label.GetStringWidth and drawer.label:GetStringWidth() or 70) + 18
-      widest = max(widest, lw)
-      innerH = innerH + 18
-
-      if isOpen then
-        drawerText:Show()
-        drawerText:ClearAllPoints()
-        drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
-        drawerText:SetWidth(innerW - 14)
-        if whisperStyle then
-          if drawerText.SetFontObject and T.fonts.Whisper then drawerText:SetFontObject(T.fonts.Whisper) end
-          local lines = {}
-          for idx, item in ipairs(items) do lines[idx] = escape(item) end
-          drawerText:SetText("- " .. table.concat(lines, "\n- "))
-        else
-          drawerText:SetText("- " .. table.concat(items, "\n- "))
-        end
-        T.Ink(drawerText, tok.label)
-        innerH = innerH + textHeight(drawerText, innerW - 14, #items) + 4
-        widest = innerW
-      end
-    end
-
     local sources = opts.sources
     if type(sources) == "table" and #sources > 0 then
       placeDrawer(b.drawer, b.drawerText, sources, L.CONSULTED_HEADER, "drawerOpen")
-    end
-    -- Thought Trail drawer directly under Consulted (done and cancelled-with-partial cards)
-    local trail = opts.thoughts
-    if type(trail) == "table" and #trail > 0 then
-      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen", true)
     end
   end
 
   local boxH = max(30, innerH + pad - 2)
   local boxW = min(maxW, widest + pad * 2)
+  local drawerW = max(60, boxW - pad * 2)
+  if b.tDrawer:IsShown() then b.tDrawer:SetWidth(drawerW) end
+  if b.drawer:IsShown() then b.drawer:SetWidth(drawerW) end
 
   b.face:ClearAllPoints()
   b.who:ClearAllPoints()
@@ -2725,6 +2740,7 @@ function Window:RefreshConversation(keepScroll)
     local cardHeader = isProactive and ns.Chats.MilestoneHeader(e) or (p.nameColor .. p.name .. "|r")
     if e.status == "pending" then
       local hasPartial = type(e.partial) == "string" and e.partial ~= ""
+      local trail = hasPartial and thoughtsEnabled() and type(e.thoughts) == "table" and #e.thoughts > 0 and e.thoughts or nil
       local stopFn = (not e.proactive and not e.cancelling) and function() ns.Core:CancelPending(e.id) end or nil
       y = y + self:PlaceCard(n, y, {
         kind = hasPartial and "streaming" or "pending",
@@ -2733,6 +2749,7 @@ function Window:RefreshConversation(keepScroll)
         header = cardHeader,
         meta = stamp(e.t),
         entry = e,
+        thoughts = trail,
         actionLabel = e.cancelling and L.CANCELLING or L.STOP,
         onAction = stopFn,
       }) + 10
@@ -2762,6 +2779,7 @@ function Window:RefreshConversation(keepScroll)
       }) + 10
     elseif e.status == "cancelled" then
       local hasPartialFooter = type(e.cancelFooter) == "string" and e.cancelFooter ~= ""
+      local trail = thoughtsEnabled() and type(e.thoughts) == "table" and #e.thoughts > 0 and e.thoughts or nil
       if hasPartialFooter then
         local answer = e.answer or ""
         local macros = (ns.RichText and type(ns.RichText.ExtractMacros) == "function") and ns.RichText.ExtractMacros(answer) or nil
@@ -2774,7 +2792,7 @@ function Window:RefreshConversation(keepScroll)
           macros = macros,
           cancelNote = e.cancelFooter,
           sources = e.sources,
-          thoughts = thoughtsEnabled() and e.thoughts or nil,
+          thoughts = trail,
           meta = stamp(e.t),
           entry = e,
           actionLabel = L.COPY,
@@ -2788,6 +2806,7 @@ function Window:RefreshConversation(keepScroll)
           proactive = isProactive,
           header = cardHeader,
           text = escape(copy),
+          thoughts = trail,
           meta = stamp(e.t),
           entry = e,
           actionLabel = (not isProactive) and L.RETRY or nil,
@@ -2942,6 +2961,8 @@ end
 function Window:Hide()
   if not self.frame then return end
   self:ClosePeek()
+  self:SetClickThrough(false)
+  self.asleep = false
   self.frame:Hide()
   if self.esc then
     self.quietEsc = true
@@ -3137,7 +3158,7 @@ function Window:ShowContext()
   self:ShowCopy(json, string.format(L.CONTEXT_TITLE, persona().name))
 end
 
--- Events (combat auto-collapse, health bar, items loaded, open game windows) --
+-- Events (combat auto-collapse, items loaded, open game windows) --
 
 function Window:OnGameWindow()
   if not (self.frame and self.frame:IsShown() and ns.db) then return end
@@ -3155,22 +3176,13 @@ if events then
   }) do
     pcall(events.RegisterEvent, events, e)
   end
-  if events.RegisterUnitEvent then
-    pcall(events.RegisterUnitEvent, events, "UNIT_HEALTH", "player")
-    pcall(events.RegisterUnitEvent, events, "UNIT_MAXHEALTH", "player")
-  else
-    pcall(events.RegisterEvent, events, "UNIT_HEALTH")
-    pcall(events.RegisterEvent, events, "UNIT_MAXHEALTH")
-  end
-  events:SetScript("OnEvent", function(_, event, arg1)
+  events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
       Window:SetCombat(true)
     elseif event == "PLAYER_REGEN_ENABLED" then
       Window:SetCombat(false)
       -- A beat later, so Bubble's own combat flag has cleared too.
       if Window.whatsNewPending then Window:ScheduleWhatsNew(1) end
-    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
-      if arg1 == nil or arg1 == "player" then Window:UpdateHealth() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
       if ns.RichText then return end
       if not Window.waitingItems or Window.itemRefreshQueued then return end

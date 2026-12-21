@@ -132,7 +132,7 @@ A brief, scrubbed fragment of the model's live reasoning shown beneath the **Act
 _Avoid_: Chain of thought, reasoning log, thinking transcript
 
 **Thought Trail**:
-The last few scrubbed **Thought Whispers** (at most 8) kept on a finished reply and shown in its collapsed Thoughts drawer under the **Consulted Drawer**; kept in the `all` retention mode, and never collected when whispers are off.
+The last few scrubbed **Thought Whispers** (at most 8) collected during a turn and shown in its collapsed Thoughts drawer above the reply (during streaming and once finished); kept in the `all` retention mode, and never collected when whispers are off.
 _Avoid_: Reasoning log, thinking transcript, thought history
 
 **Consulted Drawer**:
