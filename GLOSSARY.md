@@ -182,3 +182,7 @@ _Avoid_: Model adapter, model provider, model plugin
 **Model Notice**:
 The one-time line in the **Companion Window** saying a stored model was retired and which one replaced it. It appears only when the live **Model Catalog** proved the old id gone, and stays until the player clicks "Got it".
 _Avoid_: Model warning, model banner
+
+**Token Usage Ledger**:
+The companion's 100% local, prose-free append-only JSONL record of every real AI invocation—manual **Chat** turns, proactive **Field Notes** tips, **Auto-Compaction** **Handoff Summary** calls, **Test AI**, and failed or cancelled attempts—stored in monthly files under `<env.dataDir>/usage/` and summarized in the companion Dashboard.
+_Avoid_: Telemetry log, token stats file, usage history db
