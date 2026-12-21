@@ -783,12 +783,16 @@ export function createWowMcpServer({
         err.rpcCode = -32602;
         throw err;
       }
+      const reportTelemetry = (ev) => {
+        try { turnCtx?.onToolTelemetry?.(ev); } catch { /* telemetry only */ }
+      };
       // Turn Tool Policy (#51): checked here for every provider, because Claude
       // ACP never sends `session/request_permission` for MCP tools. The check
       // sees the canonical name only; each tool validates its own arguments.
       // A turn context without a policy fails closed.
       const toolCall = { name: `mcp__${WOW_MCP_SERVER_NAME}__${tool.name}`, kind: 'other' };
       if (!turnCtx.toolPolicy || !isToolCallPermitted(toolCall, turnCtx.toolPolicy)) {
+        reportTelemetry({ type: 'denial', name: tool.name, via, reason: turnCtx.toolPolicy ? 'policy' : 'no-policy' });
         try {
           onToolRefused?.({
             via,
@@ -803,6 +807,7 @@ export function createWowMcpServer({
         };
       }
       if (tool.writeMemory && turnCtx?.proactive) {
+        reportTelemetry({ type: 'denial', name: tool.name, via, reason: 'proactive' });
         return {
           content: [{ type: 'text', text: err('memoryProactiveLocked').message }],
           isError: true,
@@ -839,6 +844,7 @@ export function createWowMcpServer({
         locations: null,
       };
       emitActivity(turnCtx, { ...activityBase, status: 'in_progress' });
+      reportTelemetry({ type: 'call', name: tool.name, via });
       try {
         const data = await tool.handler(args, turnCtx);
         emitActivity(turnCtx, { ...activityBase, status: 'completed' });

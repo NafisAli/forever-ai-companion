@@ -46,9 +46,13 @@ import { removeKeychainKey } from '../secrets.js';
 import * as sys from './system.js';
 import { err, getAppLang, setAppLang, t } from '../i18n.js';
 import { createForeverAlmanac } from '../context/almanac.js';
+import { resolveCharKey } from '../context/compactor.js';
+import { normalizeErrorCode } from '../downlink/progress.js';
+import { extractProviderMeta, getUsageLedger, setUsageAppVersion } from '../usage/index.js';
 import { createUpdater } from '../updater.js';
 
 export const VERSION = '2.1.0';
+setUsageAppVersion(VERSION);
 
 // Where the silent voice's DLL lives (it is loaded by the game while in use).
 // Only programs running as the player load this copy (per-user registration);
@@ -68,6 +72,7 @@ export function createController({
   onQuit = () => process.exit(0),
   openUrl = sys.openUrl,
   memory = getCompanionMemory(),
+  usageLedger = getUsageLedger(),
 } = {}) {
   let cfg = loadConfig();
   setAppLang(cfg.language);
@@ -188,7 +193,7 @@ export function createController({
     watchLegacyAddon();
     if (!addonOk()) { watcherError = t('needAddon'); downlink = null; return; }
     try {
-      watcher = startWatcher({ cfg, wowDir: cfg.wowDir, downlink: getDownlink(), log, onEvent: addEvent, guides });
+      watcher = startWatcher({ cfg, wowDir: cfg.wowDir, downlink: getDownlink(), log, onEvent: addEvent, guides, usageLedger });
       log(`Waiting for questions (${cfg.provider}) in ${cfg.wowDir}`);
     } catch (e) {
       watcherError = e.message;
@@ -399,6 +404,7 @@ export function createController({
           account: mem.counts.account,
           characters: mem.characterKeys.length,
         },
+        usage: usageLedger.summary(),
         update: updater ? updater.state() : null,
       };
     },
@@ -435,6 +441,24 @@ export function createController({
       return {
         ...res,
         memory: memorySnapshot(),
+      };
+    },
+
+    getUsage({ range = '7d', kind = 'all' } = {}) {
+      return usageLedger.query({ range, kind });
+    },
+
+    openUsageDir() {
+      const dir = usageLedger.getDir();
+      sys.openFolder(dir);
+      return { dir };
+    },
+
+    clearUsage() {
+      const res = usageLedger.clear();
+      return {
+        ...res,
+        usage: usageLedger.summary(),
       };
     },
 
@@ -526,8 +550,61 @@ export function createController({
       const started = Date.now();
       const baseGuide = almanac.getBaseGuide();
       const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });
-      const { text, model } = await ask(cfg, system, buildMessages(req), req, { almanac });
-      return { text: plainAnswer(cleanAnswer(splitSummary(text).text)), model, seconds: ((Date.now() - started) / 1000).toFixed(1) };
+      const shouldRecord = Boolean(usageLedger && cfg.provider !== 'echo' && cfg.preset !== 'echo');
+      const baseMeta = extractProviderMeta(cfg, { proactive: false, canSearchFn: canSearch });
+      const recordTest = ({ outcome, res = null, error = null, errCode = null, replyChars = null }) => {
+        if (!shouldRecord) return;
+        const ut = error?.usageTelemetry || null;
+        const tel = res?.telemetry || null;
+        usageLedger.record({
+          kind: 'test',
+          outcome,
+          attempt: tel?.attempt ?? ut?.attempt ?? 1,
+          turnId: req.id,
+          chatId: null,
+          sessionId: tel?.sessionId ?? ut?.sessionId ?? null,
+          charKey: resolveCharKey(req.context, null),
+          provider: {
+            id: baseMeta.id,
+            preset: baseMeta.preset,
+            requestedModel: baseMeta.requestedModel,
+            resolvedModel: res?.resolvedModel ?? ut?.resolvedModel ?? null,
+            effort: tel?.effort ?? ut?.effort ?? baseMeta.effort,
+            protocolGen: tel?.protocolGen ?? ut?.protocolGen ?? null,
+            webSearchEnabled: tel?.webSearchEnabled ?? ut?.webSearchEnabled ?? baseMeta.webSearchEnabled,
+          },
+          usage: res ? (res.usage ?? null) : (ut?.usage ?? null),
+          contextUsage: res ? (res.contextUsage ?? null) : (ut?.contextUsage ?? null),
+          rawUsage: res ? (res.rawUsage ?? null) : (ut?.rawUsage ?? null),
+          timing: { durationMs: tel?.durationMs ?? ut?.durationMs ?? Math.max(0, Date.now() - started) },
+          replyChars: replyChars ?? ut?.replyChars ?? null,
+          errCode,
+          proactiveKind: null,
+          session: tel?.session ?? (ut ? {
+            isNew: typeof ut.isNewSession === 'boolean' ? ut.isNewSession : null,
+            reused: typeof ut.reusedSession === 'boolean' ? ut.reusedSession : null,
+            resumed: typeof ut.resumedSession === 'boolean' ? ut.resumedSession : null,
+            turnIndex: ut.turnIndex ?? null,
+            compactionSource: ut.compactionSource || null,
+          } : null),
+          context: tel?.context ?? ut?.context ?? null,
+          tools: tel?.tools ?? ut?.tools ?? null,
+          extras: tel?.extras ?? ut?.extras ?? {},
+        });
+      };
+      try {
+        const res = await ask(cfg, system, buildMessages(req), req, { almanac, usageLedger });
+        const cleanText = plainAnswer(cleanAnswer(splitSummary(res.text).text));
+        recordTest({ outcome: 'ok', res, replyChars: cleanText.length });
+        return { text: cleanText, model: res.model, seconds: ((Date.now() - started) / 1000).toFixed(1) };
+      } catch (e) {
+        const { errCode } = normalizeErrorCode(e);
+        const outcome = e?.code === 'ACP_CANCELLED'
+          ? 'cancelled'
+          : (e?.code === 'ACP_TIMEOUT' || errCode === 'timeout' ? 'timeout' : 'error');
+        recordTest({ outcome, error: e, errCode: outcome === 'cancelled' ? 'cancelled' : errCode });
+        throw e;
+      }
     },
 
     async voiceStatus() {

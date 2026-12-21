@@ -13,10 +13,111 @@ import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
 import { recordToolDenial } from './denials.js';
 import {
-  acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, createAcpClient,
-  extractChunkText, findConfigOption, flattenConfigOptions, pickFallbackEffort,
-  setConfigOptionParams,
+  WOW_MCP_SERVER_NAME, acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, createAcpClient,
+  extractChunkText, extractMcpToolCall, findConfigOption, flattenConfigOptions, isWebLookupTool,
+  pickFallbackEffort, setConfigOptionParams,
 } from './rpc.js';
+
+const WEB_TOOL_NAMES = new Set([
+  'search_web', 'web_search', 'websearch',
+  'read_url', 'read_url_content', 'read_url_web_content',
+  'fetch_url', 'fetch_web_page', 'web_fetch', 'webfetch',
+]);
+
+function safeToolName(raw, fallback) {
+  const s = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_.:/-]/g, '');
+  return s && s.length <= 80 ? s : fallback;
+}
+
+export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
+  const acpCalls = new Map();
+  const deniedIds = new Set();
+  let anonSeq = 0;
+  let permissionDenials = 0;
+  const srvLower = WOW_MCP_SERVER_NAME.toLowerCase();
+  const srvPrefix = `${srvLower}_`;
+
+  function classify(tc) {
+    const extracted = extractMcpToolCall(tc);
+    const rawName = String(tc?.name || tc?.toolName || '').trim().toLowerCase();
+    const strippedName = rawName.replace(/^[a-z0-9_.-]+:/i, '').trim().toLowerCase();
+    const isWowMcp = Boolean(
+      extracted.serverName === srvLower
+      || (extracted.serverName.startsWith(srvPrefix) && /^[0-9a-f]{8}$/.test(extracted.serverName.slice(srvPrefix.length)))
+      || rawName.startsWith(`mcp__${srvLower}__`)
+      || rawName.startsWith(`mcp_${srvPrefix}`),
+    );
+    const isWeb = Boolean(isWebLookupTool(tc) || WEB_TOOL_NAMES.has(strippedName));
+    const kindFallback = typeof tc?.kind === 'string' && tc.kind.trim() ? tc.kind.trim().toLowerCase() : 'tool';
+    const name = safeToolName(
+      extracted.toolName || strippedName || (isWeb ? 'web_lookup' : kindFallback),
+      isWeb ? 'web_lookup' : 'tool',
+    );
+    return { name, isWowMcp, isWeb };
+  }
+
+  return {
+    observeAcpToolCall(tc) {
+      if (!tc || typeof tc !== 'object') return;
+      const id = tc.toolCallId ? String(tc.toolCallId) : `anon-${++anonSeq}`;
+      const prev = acpCalls.get(id);
+      const info = classify(tc);
+      acpCalls.set(id, {
+        name: info.name !== 'tool' || !prev ? info.name : prev.name,
+        isWowMcp: Boolean(prev?.isWowMcp || info.isWowMcp),
+        isWeb: Boolean(prev?.isWeb || info.isWeb),
+        denied: Boolean(prev?.denied || deniedIds.has(id)),
+      });
+    },
+    recordPermissionDenial(tc) {
+      const id = tc?.toolCallId ? String(tc.toolCallId) : null;
+      if (id && deniedIds.has(id)) return;
+      if (id) deniedIds.add(id);
+      permissionDenials += 1;
+      if (id) {
+        const prev = acpCalls.get(id);
+        const info = classify(tc);
+        acpCalls.set(id, {
+          name: info.name !== 'tool' || !prev ? info.name : prev.name,
+          isWowMcp: Boolean(prev?.isWowMcp || info.isWowMcp),
+          isWeb: Boolean(prev?.isWeb || info.isWeb),
+          denied: true,
+        });
+      }
+    },
+    summarize(externalMcpStats = null) {
+      const byName = {};
+      let totalCalls = 0;
+      let webSearchCalls = 0;
+      let denialCount = permissionDenials;
+      if (externalMcpStats && typeof externalMcpStats === 'object') {
+        totalCalls += Math.max(0, Math.round(Number(externalMcpStats.totalCalls) || 0));
+        denialCount += Math.max(0, Math.round(Number(externalMcpStats.denialCount) || 0));
+        if (externalMcpStats.byName && typeof externalMcpStats.byName === 'object') {
+          for (const [k, v] of Object.entries(externalMcpStats.byName)) {
+            const n = Math.max(0, Math.round(Number(v) || 0));
+            if (n > 0) byName[k] = (byName[k] || 0) + n;
+          }
+        }
+      }
+      const skipWowMcp = Boolean(mcpAuthoritative || externalMcpStats != null);
+      for (const entry of acpCalls.values()) {
+        if (entry.denied) continue;
+        if (entry.isWowMcp && skipWowMcp) continue;
+        totalCalls += 1;
+        byName[entry.name] = (byName[entry.name] || 0) + 1;
+        if (entry.isWeb) webSearchCalls += 1;
+      }
+      return { totalCalls, byName, webSearchCalls, denialCount };
+    },
+  };
+}
+
+function attachUsageTelemetry(error, telemetry) {
+  if (!error || typeof error !== 'object' || error.usageTelemetry) return error;
+  error.usageTelemetry = telemetry;
+  return error;
+}
 
 const STORE_VERSION = 1;
 const MAX_QUARANTINED = 100;
@@ -25,11 +126,12 @@ export const acpSessionsFile = () => path.join(env.dataDir, 'acp-sessions.json')
 
 // Checks a `session/request_permission` against the Turn Tool Policy and logs
 // a refusal to the shared denials log.
-function decidePermission(params, toolCall, policy) {
+function decidePermission(params, toolCall, policy, onDenied = null) {
   const response = acpPermissionResponse({ ...params, toolCall }, policy);
   const optionId = response?.outcome?.optionId;
   const option = (params?.options || []).find((o) => o?.optionId === optionId);
   if (option && !/^reject/i.test(String(option.kind || ''))) return response;
+  try { onDenied?.(toolCall); } catch { /* telemetry only */ }
   recordToolDenial({
     via: 'session/request_permission',
     sessionId: params?.sessionId || null,
@@ -455,6 +557,7 @@ function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
     const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
     const merged = { ...(prev || {}), ...u };
     if (tcId && turn) turn.toolCalls.set(tcId, merged);
+    turn?.toolTracker?.observeAcpToolCall(merged);
     onUpdate?.({
       type: 'tool_activity',
       sessionId,
@@ -542,6 +645,8 @@ async function runEphemeralPrompt(opts) {
     fallbackEffort = null,
     matchModelAlias = false,
     inputMode = 'auto',
+    mcpAuthoritative = false,
+    externalToolTelemetry = null,
     timeoutMs = 180000,
     inactivityTimeoutMs = timeoutMs,
     onUpdate = null,
@@ -553,6 +658,8 @@ async function runEphemeralPrompt(opts) {
   let sessionId = null;
   let configOptions = null;
   let activeModel = null;
+  let appliedEffort = effort || null;
+  let protocolGen = 'v1';
   let collecting = false;
   let turnStderr = '';
   let inactivityTimer = null;
@@ -563,6 +670,7 @@ async function runEphemeralPrompt(opts) {
     sessionId: null,
     chunks: [],
     toolCalls: new Map(),
+    toolTracker: createTurnToolTracker({ mcpAuthoritative }),
     lastUsage: null,
     contextUsage: null,
     inputMode,
@@ -620,7 +728,12 @@ async function runEphemeralPrompt(opts) {
           const tcId = params?.toolCall?.toolCallId;
           const prev = tcId ? turnState.toolCalls.get(tcId) : null;
           const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
-          return decidePermission(params, mergedToolCall, { allowWeb: webSearch, allowTool, allowedMcpTools });
+          return decidePermission(
+            params,
+            mergedToolCall,
+            { allowWeb: webSearch, allowTool, allowedMcpTools },
+            (tc) => turnState.toolTracker.recordPermissionDenial(tc),
+          );
         } finally {
           inPermission = Math.max(0, inPermission - 1);
           armInactivity();
@@ -658,7 +771,7 @@ async function runEphemeralPrompt(opts) {
       ? initializeParams(clientInfo)
       : (initializeParams || { protocolVersion: 1, clientCapabilities: {}, clientInfo });
     const initResult = await client.request('initialize', initPayload, reqOpts);
-    const protocolGen = detectAcpVersion(initResult);
+    protocolGen = detectAcpVersion(initResult);
     const capabilities = extractCapabilities(initResult, protocolGen);
     await validateInit?.(initResult, protocolGen, capabilities);
 
@@ -695,6 +808,7 @@ async function runEphemeralPrompt(opts) {
       timeoutMs,
     });
     activeModel = cfgRes.activeModel;
+    appliedEffort = cfgRes.appliedEffort ?? (effort || null);
 
     const promptText = typeof buildPrompt === 'function'
       ? buildPrompt({
@@ -734,6 +848,8 @@ async function runEphemeralPrompt(opts) {
       stopReason: promptRes?.stopReason || null,
       model: activeModel,
       usage: acpUsage(rawUsage, { inputMode }),
+      rawUsage,
+      effort: appliedEffort,
       contextUsage: turnState.contextUsage,
       diagnostics: [turnStderr.trim(), client.getDiagnostics()].filter(Boolean).join('\n'),
       meta: promptRes?._meta || null,
@@ -741,11 +857,53 @@ async function runEphemeralPrompt(opts) {
       initResult,
       protocolGen,
       sessionId,
+      isNewSession: true,
       reusedSession: false,
       resumedSession: false,
+      compactionSource: null,
+      toolTelemetry: turnState.toolTracker.summarize(externalToolTelemetry),
     };
-    validateResult?.(out);
+    try {
+      validateResult?.(out);
+    } catch (e) {
+      attachUsageTelemetry(e, {
+        usage: out.usage,
+        rawUsage,
+        contextUsage: out.contextUsage,
+        resolvedModel: activeModel,
+        effort: appliedEffort,
+        protocolGen,
+        sessionId,
+        isNewSession: true,
+        reusedSession: false,
+        resumedSession: false,
+        turnIndex: 1,
+        compactionSource: null,
+        tools: out.toolTelemetry,
+        replyChars: out.text.length,
+      });
+      throw e;
+    }
     return out;
+  } catch (e) {
+    const partialRaw = turnState.lastUsage || null;
+    attachUsageTelemetry(e, {
+      usage: acpUsage(partialRaw, { inputMode }),
+      rawUsage: partialRaw,
+      contextUsage: turnState.contextUsage,
+      resolvedModel: activeModel,
+      effort: appliedEffort,
+      protocolGen,
+      sessionId,
+      isNewSession: true,
+      reusedSession: false,
+      resumedSession: false,
+      turnIndex: 1,
+      compactionSource: null,
+      tools: turnState.toolTracker.summarize(externalToolTelemetry),
+      replyChars: turnState.chunks.join('').length,
+    });
+    throw e;
   } finally {
     clearInactivity();
     await client.close();
@@ -994,11 +1152,16 @@ export function createAcpEngine({
             const tcId = params?.toolCall?.toolCallId;
             const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
             const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
-            return decidePermission(params, mergedToolCall, {
-              allowWeb: Boolean(turn?.webSearch),
-              allowTool: turn?.allowTool || null,
-              allowedMcpTools: turn?.allowedMcpTools || null,
-            });
+            return decidePermission(
+              params,
+              mergedToolCall,
+              {
+                allowWeb: Boolean(turn?.webSearch),
+                allowTool: turn?.allowTool || null,
+                allowedMcpTools: turn?.allowedMcpTools || null,
+              },
+              (tc) => turn?.toolTracker?.recordPermissionDenial(tc),
+            );
           } finally {
             turn?.resumeInactivity?.();
           }
@@ -1103,6 +1266,8 @@ export function createAcpEngine({
         resolveModel = null,
         fallbackEffort = null,
         inputMode = 'auto',
+        mcpAuthoritative = false,
+        externalToolTelemetry = null,
         supportsResume = true,
         recycleOnCancel = false,
         cancelGraceMs = defaultCancelGraceMs,
@@ -1339,6 +1504,7 @@ export function createAcpEngine({
             sessionId: entry.sessionId,
             chunks: [],
             toolCalls: new Map(),
+            toolTracker: createTurnToolTracker({ mcpAuthoritative }),
             lastUsage: null,
             contextUsage: null,
             stderrBuf: '',
@@ -1385,6 +1551,25 @@ export function createAcpEngine({
 
           server.activeTurns.set(entry.sessionId, turnState);
           turnState.armInactivity();
+          const buildPartialTelemetry = (rawOverride = undefined) => {
+            const rawU = rawOverride !== undefined ? rawOverride : (turnState.lastUsage || null);
+            return {
+              usage: acpUsage(rawU, { inputMode }),
+              rawUsage: rawU,
+              contextUsage: turnState.contextUsage ?? entry.contextUsage ?? null,
+              resolvedModel: entry.activeModel ?? null,
+              effort: cfgRes.appliedEffort ?? entry.activeEffort ?? (effort || null),
+              protocolGen: server.protocolGen,
+              sessionId: entry.sessionId,
+              isNewSession: Boolean(isNewSession),
+              reusedSession: !isNewSession,
+              resumedSession: Boolean(isResumedSession),
+              turnIndex: internal ? entry.turnCount : (entry.turnCount + 1),
+              compactionSource: pendingHandoff?.source || null,
+              tools: turnState.toolTracker.summarize(externalToolTelemetry),
+              replyChars: turnState.chunks.join('').length,
+            };
+          };
           let promptRes;
           const finishTurn = trackTurnEnd(turnState, server.protocolGen);
           try {
@@ -1396,6 +1581,9 @@ export function createAcpEngine({
             pendingControl.resolveBarrier();
             promptRes = await Promise.race([promptReq, inactivityPromise]);
             promptRes = await finishTurn(promptRes, inactivityPromise);
+          } catch (promptErr) {
+            attachUsageTelemetry(promptErr, buildPartialTelemetry());
+            throw promptErr;
           } finally {
             turnState.settled = true;
             turnState.clearInactivity();
@@ -1403,18 +1591,24 @@ export function createAcpEngine({
           }
 
           if (pendingControl.cancelled || promptRes?.stopReason === 'cancelled') {
-            throw createTurnCancelledError();
+            const rawCancel = promptRes?.usage || promptRes?._meta?.usage || turnState.lastUsage || null;
+            throw attachUsageTelemetry(createTurnCancelledError(), buildPartialTelemetry(rawCancel));
           }
 
           const latestOpt = findConfigOption(entry.configOptions, 'model');
           if (latestOpt?.currentValue) entry.activeModel = latestOpt.currentValue;
           const rawUsage = promptRes?.usage || promptRes?._meta?.usage || turnState.lastUsage || null;
+          const resolvedEffort = cfgRes.appliedEffort ?? entry.activeEffort ?? (effort || null);
+          const toolTelemetry = turnState.toolTracker.summarize(externalToolTelemetry);
+          const compactionSource = pendingHandoff?.source || null;
 
           const out = {
             text: turnState.chunks.join(''),
             stopReason: promptRes?.stopReason || null,
             model: entry.activeModel,
             usage: acpUsage(rawUsage, { inputMode }),
+            rawUsage,
+            effort: resolvedEffort,
             contextUsage: turnState.contextUsage ?? entry.contextUsage,
             diagnostics: [turnState.stderrBuf.trim(), server.client.getDiagnostics()].filter(Boolean).join('\n'),
             meta: promptRes?._meta || null,
@@ -1423,14 +1617,22 @@ export function createAcpEngine({
             protocolGen: server.protocolGen,
             sessionId: entry.sessionId,
             turnCount: internal ? entry.turnCount : (entry.turnCount + 1),
+            isNewSession: Boolean(isNewSession),
             reusedSession: !isNewSession,
             resumedSession: isResumedSession,
+            compactionSource,
+            toolTelemetry,
           };
 
           // Let adapter validate/reject before committing session state (e.g. QUOTA_EXHAUSTED -> refusal).
-          validateResult?.(out);
-          if (out.stopReason === 'refusal' && !out.text.trim()) {
-            throw err('refused');
+          try {
+            validateResult?.(out);
+            if (out.stopReason === 'refusal' && !out.text.trim()) {
+              throw err('refused');
+            }
+          } catch (valErr) {
+            attachUsageTelemetry(valErr, buildPartialTelemetry(rawUsage));
+            throw valErr;
           }
 
           if (internal) {

@@ -45,7 +45,18 @@ export async function openaiCompatible(cfg, system, messages) {
   const json = await res.json();
   const text = json.choices?.[0]?.message?.content;
   if (!text) throw err('noText');
-  return { text, model: json.model || c.model, usage: openaiUsage(json.usage) };
+  const resolvedModel = json.model || c.model;
+  return {
+    text,
+    model: resolvedModel,
+    resolvedModel,
+    usage: openaiUsage(json.usage),
+    rawUsage: json.usage || null,
+    telemetry: {
+      effort: c.params?.reasoning_effort || null,
+      webSearchEnabled: false,
+    },
+  };
 }
 
 // OpenAI counts reasoning inside completion_tokens; xAI (Grok) doesn't, but

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { ROOT } from '../src/config.js';
+import { readDevBuildInfo } from '../src/identity.js';
 import { GUIDE_FILES, addonFiles, appIconIco, appIconPng, foreverGuide, knowledgeReadme, sampleContext, trayCsSource, ttsEngineSource, uiHtml } from '../src/assets.js';
 
 export function serializeEmbeddedAddonFiles(files) {
@@ -81,6 +82,7 @@ export const knowledgeReadme = () => KNOWLEDGE;
         (path.resolve(args.path) === assetsPath ? { contents: embedded, loader: 'js' } : undefined));
     },
   };
+  const gitSha = readDevBuildInfo(ROOT)?.sha || null;
   await build({
     entryPoints: [path.join(ROOT, 'src', 'app', 'main.js')],
     outfile,
@@ -90,7 +92,9 @@ export const knowledgeReadme = () => KNOWLEDGE;
     target: 'node22',
     plugins: [embedAssets],
     define: { 'import.meta.url': '__faic_import_meta_url' },
-    banner: { js: 'const __faic_import_meta_url = require("url").pathToFileURL(__filename).href;' },
+    banner: {
+      js: `const __faic_import_meta_url = require("url").pathToFileURL(__filename).href; globalThis.__FAIC_GIT_SHA__ = ${JSON.stringify(gitSha)};`,
+    },
     logLevel: 'warning',
   });
 }

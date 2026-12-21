@@ -19,6 +19,8 @@ import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../prompt.js';
 import { guideFreshness } from '../guide.js';
 import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
+import { resolveCharKey } from '../context/compactor.js';
+import { extractProviderMeta, getUsageLedger } from '../usage/index.js';
 import { migrateCharKey } from '../context/charkey.js';
 import { loadContextCache, resolveContext, resolveSync, saveContextCache } from '../context-cache.js';
 import { withProactiveQuestion } from '../context/proactive.js';
@@ -111,7 +113,7 @@ export async function handleRequest(req, {
   cfg, downlink, system, log = () => {}, onEvent = () => {},
   contextCache = {}, saveCache = () => {}, probeMonitor = null, almanac = null,
   askFn = ask, turnControl = null, progressOpts = null, memory = getCompanionMemory(),
-  retryIds = new Set(),
+  retryIds = new Set(), usageLedger = getUsageLedger(),
 }) {
   if (turnControl?.cancelled) {
     downlink.markProcessed(req.id);
@@ -178,6 +180,53 @@ export async function handleRequest(req, {
   }
   onEvent({ type: 'question', id: req.id, who, question: req.question });
   const started = Date.now();
+  const isProbe = Boolean((req.probeStart || req.probe) && probeMonitor);
+  const isProactive = req.proactive !== undefined;
+  const shouldRecordUsage = Boolean(usageLedger && !isProbe && cfg?.provider !== 'echo' && cfg?.preset !== 'echo');
+  const cleanSentSections = sentNow.filter((k) => k !== 'diagnostics');
+  const recordTurnUsage = ({ outcome, res = null, error = null, errCode = null, replyChars = null }) => {
+    if (!shouldRecordUsage) return;
+    const ut = error?.usageTelemetry || null;
+    const tel = res?.telemetry || null;
+    const baseMeta = extractProviderMeta(cfg, { proactive: isProactive, canSearchFn: canSearch });
+    const sessionMeta = tel?.session || (ut ? {
+      isNew: typeof ut.isNewSession === 'boolean' ? ut.isNewSession : null,
+      reused: typeof ut.reusedSession === 'boolean' ? ut.reusedSession : null,
+      resumed: typeof ut.resumedSession === 'boolean' ? ut.resumedSession : null,
+      turnIndex: ut.turnIndex ?? null,
+      compactionSource: ut.compactionSource || null,
+    } : null);
+    usageLedger.record({
+      kind: isProactive ? 'proactive' : 'manual',
+      outcome,
+      attempt: tel?.attempt ?? ut?.attempt ?? 1,
+      turnId: req.id,
+      chatId: req.chat?.id ? String(req.chat.id) : null,
+      sessionId: tel?.sessionId ?? ut?.sessionId ?? null,
+      charKey: resolveCharKey(req.context, req.charKey),
+      versions: req.addonVersion ? { addonVersion: String(req.addonVersion) } : undefined,
+      provider: {
+        id: baseMeta.id,
+        preset: baseMeta.preset,
+        requestedModel: baseMeta.requestedModel,
+        resolvedModel: res?.resolvedModel ?? ut?.resolvedModel ?? null,
+        effort: tel?.effort ?? ut?.effort ?? baseMeta.effort,
+        protocolGen: tel?.protocolGen ?? ut?.protocolGen ?? null,
+        webSearchEnabled: tel?.webSearchEnabled ?? ut?.webSearchEnabled ?? baseMeta.webSearchEnabled,
+      },
+      usage: res ? (res.usage ?? null) : (ut?.usage ?? null),
+      contextUsage: res ? (res.contextUsage ?? null) : (ut?.contextUsage ?? null),
+      rawUsage: res ? (res.rawUsage ?? null) : (ut?.rawUsage ?? null),
+      timing: { durationMs: tel?.durationMs ?? ut?.durationMs ?? Math.max(0, Date.now() - started) },
+      replyChars: replyChars ?? ut?.replyChars ?? null,
+      errCode,
+      proactiveKind: req.proactive?.kind || null,
+      session: sessionMeta,
+      context: tel?.context ?? ut?.context ?? null,
+      tools: tel?.tools ?? ut?.tools ?? null,
+      extras: tel?.extras ?? ut?.extras ?? {},
+    });
+  };
   const emitter = createTurnProgressEmitter({
     id: req.id,
     downlink,
@@ -193,6 +242,8 @@ export async function handleRequest(req, {
     const askOpts = {
       contextCache,
       almanac,
+      sentSections: cleanSentSections,
+      usageLedger,
       onUpdate: emitter.onUpdate,
       ...(turnControl?.signal ? { signal: turnControl.signal } : {}),
     };
@@ -234,6 +285,7 @@ export async function handleRequest(req, {
 
     if (turnControl?.cancelled) {
       const summary = emitter.cancel();
+      recordTurnUsage({ outcome: 'cancelled', res, errCode: 'cancelled' });
       if (!turnControl.cancelledEmitted) {
         turnControl.cancelledEmitted = true;
         downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
@@ -258,11 +310,13 @@ export async function handleRequest(req, {
     };
     // Tokens the answer used, shown in the game under the answer.
     if (usage) answer.tokens = { i: usage.input, c: usage.cached, o: usage.output };
+    recordTurnUsage({ outcome: 'ok', res, replyChars: answer.answer.length });
     const spent = usage ? `, ${usage.input + usage.output} tokens (${usage.input} read, ${usage.cached} cached, ${usage.output} written)` : '';
     log(`Reply (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
   } catch (e) {
     if (turnControl?.cancelled || e?.code === 'ACP_CANCELLED') {
       const summary = emitter.cancel();
+      recordTurnUsage({ outcome: 'cancelled', error: e, errCode: 'cancelled' });
       if (!turnControl?.cancelledEmitted) {
         if (turnControl) turnControl.cancelledEmitted = true;
         try {
@@ -277,6 +331,8 @@ export async function handleRequest(req, {
     }
     emitter.finish();
     const { errCode, detail } = normalizeErrorCode(e);
+    const outcome = e?.code === 'ACP_TIMEOUT' || errCode === 'timeout' ? 'timeout' : 'error';
+    recordTurnUsage({ outcome, error: e, errCode });
     const errText = `Error: ${e.message}`;
     answer = {
       id: req.id,
@@ -318,6 +374,7 @@ export function startWatcher({
   screenReader = true, voiceInbox = true, guides = null,
   askFn = ask, cancelTurnFn = cancelActiveTurn, progressOpts = null,
   startScreenReaderFn = startScreenReader, retransmitOpts = null,
+  usageLedger = getUsageLedger(),
 }) {
   const paths = wowPaths(wowDir);
   fs.mkdirSync(paths.screenshots, { recursive: true });
@@ -362,6 +419,7 @@ export function startWatcher({
     turnControl,
     progressOpts,
     retryIds,
+    usageLedger,
   });
 
   // A manual ask preempts every proactive tip on the companion (contract §6):

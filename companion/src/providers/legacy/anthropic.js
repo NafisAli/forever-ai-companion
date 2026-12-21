@@ -45,9 +45,11 @@ export async function anthropic(cfg, system, messages) {
     : client.messages.create(p, { timeout: cfg.timeoutMs }));
   let response;
   let usage = null;
+  const rawUsages = [];
   const count = (r) => {
     const u = r?.usage;
     if (!u) return;
+    rawUsages.push(u);
     const cached = u.cache_read_input_tokens || 0;
     usage = addUsage(usage, tokenUsage((u.input_tokens || 0) + cached + (u.cache_creation_input_tokens || 0), cached, u.output_tokens));
   };
@@ -73,11 +75,31 @@ export async function anthropic(cfg, system, messages) {
     }
     throw error;
   }
+  const rawUsage = rawUsages.length === 0 ? null : rawUsages.length === 1 ? rawUsages[0] : rawUsages;
   if (response.stop_reason === 'refusal') {
-    throw err('refused');
+    const refErr = err('refused');
+    refErr.usageTelemetry = {
+      usage,
+      rawUsage,
+      resolvedModel: response.model || null,
+      effort: c.effort || null,
+      webSearchEnabled: canSearch(cfg),
+    };
+    throw refErr;
   }
   // With web search the answer comes in several text blocks (one per citation).
   let text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   if (response.stop_reason === 'max_tokens') text += ' [...]';
-  return { text, model: response.model, usage };
+  return {
+    text,
+    model: response.model,
+    resolvedModel: response.model,
+    usage,
+    rawUsage,
+    telemetry: {
+      effort: c.effort || null,
+      webSearchEnabled: canSearch(cfg),
+      ...(rawUsages.length > 1 ? { extras: { pauseTurnSteps: rawUsages.length } } : {}),
+    },
+  };
 }

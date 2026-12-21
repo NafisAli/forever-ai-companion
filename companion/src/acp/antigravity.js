@@ -1015,7 +1015,9 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
       if (isAntigravityAuthError(e) || e?.isAuthError) {
         antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
       }
-      throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
+      const wrapped = withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
+      if (e?.usageTelemetry) wrapped.usageTelemetry = e.usageTelemetry;
+      throw wrapped;
     }
   }
 
@@ -1088,7 +1090,9 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
     if (isAntigravityAuthError(e) || e?.isAuthError) {
       antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
     }
-    throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
+    const wrapped = withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
+    if (e?.usageTelemetry) wrapped.usageTelemetry = e.usageTelemetry;
+    throw wrapped;
   }
 
   const text = classifyAntigravityResult(result);
@@ -1096,8 +1100,35 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
   return {
     text,
     model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
+    resolvedModel: result.model || null,
     usage: result.usage,
+    rawUsage: result.rawUsage ?? null,
     contextUsage: result.contextUsage || null,
+    telemetry: {
+      attempt: 1,
+      effort: result.effort ?? c.effort ?? null,
+      protocolGen: result.protocolGen || null,
+      sessionId: result.sessionId || null,
+      webSearchEnabled: webSearch,
+      session: {
+        isNew: Boolean(result.isNewSession),
+        reused: Boolean(result.reusedSession),
+        resumed: Boolean(result.resumedSession),
+        turnIndex: result.turnCount ?? null,
+        compactionSource: result.compactionSource || null,
+      },
+      context: {
+        mode: 'legacy',
+        sentSections: Array.isArray(opts.sentSections) ? [...opts.sentSections] : [],
+        changedSections: [],
+        anchoredPrefixChars: anchoredPrefix.length,
+        userPayloadChars: null,
+        almanacTopics: null,
+        memoryIncluded: false,
+        historyTurns: Array.isArray(req?.history) ? req.history.length : 0,
+      },
+      tools: result.toolTelemetry || null,
+    },
   };
 }
 

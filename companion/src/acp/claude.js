@@ -402,18 +402,38 @@ export async function claudeCodeLegacy(cfg, system, messages, { canSearch = true
   } catch {
     throw err('claudeUnexpected', { output: String(out).slice(0, 200) });
   }
+  const used = Object.keys(json.modelUsage || {})[0] || null;
+  const rawUsage = json.modelUsage
+    ? { modelUsage: json.modelUsage, ...(json.usage ? { usage: json.usage } : {}) }
+    : (json.usage || null);
+  const usage = claudeCodeUsage(json);
   if (json.is_error) {
-    if (/not logged in|\/login/i.test(json.result || '')) {
-      throw err('claudeSignedOut');
-    }
-    throw err('claudeError', { error: json.result || 'error' });
+    const outErr = /not logged in|\/login/i.test(json.result || '')
+      ? err('claudeSignedOut')
+      : err('claudeError', { error: json.result || 'error' });
+    outErr.usageTelemetry = {
+      usage,
+      rawUsage,
+      resolvedModel: used,
+      effort: c.effort || null,
+      webSearchEnabled: Boolean(canSearch),
+      extras: { fallbackTransport: 'claude-p' },
+    };
+    throw outErr;
   }
-  const used = Object.keys(json.modelUsage || {})[0];
   const label = used ? catalog.label('claude-code', used) : null;
   return {
     text: json.result,
     model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
-    usage: claudeCodeUsage(json),
+    resolvedModel: used,
+    usage,
+    rawUsage,
+    telemetry: {
+      effort: c.effort || null,
+      protocolGen: null,
+      webSearchEnabled: Boolean(canSearch),
+      extras: { fallbackTransport: 'claude-p' },
+    },
   };
 }
 
@@ -435,6 +455,7 @@ export function isClaudeModelError(error) {
 function claudeError(e) {
   const out = new Error(friendlyClaudeError(e?.message || String(e)));
   if (isClaudeModelError(e)) out.isModelRejected = true;
+  if (e?.usageTelemetry) out.usageTelemetry = e.usageTelemetry;
   return out;
 }
 
@@ -624,20 +645,69 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
   }
 
   let text = String(result.text || '');
+  const telemetry = {
+    attempt: 1,
+    effort: result.effort ?? c.effort ?? null,
+    protocolGen: result.protocolGen || null,
+    sessionId: result.sessionId || null,
+    webSearchEnabled: webSearch,
+    session: {
+      isNew: Boolean(result.isNewSession),
+      reused: Boolean(result.reusedSession),
+      resumed: Boolean(result.resumedSession),
+      turnIndex: result.turnCount ?? null,
+      compactionSource: result.compactionSource || null,
+    },
+    context: {
+      mode: 'legacy',
+      sentSections: Array.isArray(opts.sentSections) ? [...opts.sentSections] : [],
+      changedSections: [],
+      anchoredPrefixChars: anchoredPrefix.length,
+      userPayloadChars: null,
+      almanacTopics: null,
+      memoryIncluded: false,
+      historyTurns: Array.isArray(req?.history) ? req.history.length : 0,
+    },
+    tools: result.toolTelemetry || null,
+  };
+  const withResultTelemetry = (e) => {
+    e.usageTelemetry = {
+      usage: result.usage || null,
+      rawUsage: result.rawUsage ?? null,
+      contextUsage: result.contextUsage || null,
+      resolvedModel: result.model || null,
+      effort: telemetry.effort,
+      protocolGen: telemetry.protocolGen,
+      sessionId: telemetry.sessionId,
+      webSearchEnabled: webSearch,
+      isNewSession: telemetry.session.isNew,
+      reusedSession: telemetry.session.reused,
+      resumedSession: telemetry.session.resumed,
+      turnIndex: telemetry.session.turnIndex,
+      compactionSource: telemetry.session.compactionSource,
+      context: telemetry.context,
+      tools: telemetry.tools,
+      replyChars: text.length,
+    };
+    return e;
+  };
   if (result.stopReason === 'refusal' && !text.trim()) {
-    throw err('refused');
+    throw withResultTelemetry(err('refused'));
   }
   if (result.stopReason === 'max_tokens' && text.trim()) {
     text += ' [...]';
   }
   if (!text.trim()) {
-    throw err('claudeNoAnswer');
+    throw withResultTelemetry(err('claudeNoAnswer'));
   }
   const label = catalog.label('claude-code', result.model || c.model);
   return {
     text,
     model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
+    resolvedModel: result.model || null,
     usage: result.usage,
+    rawUsage: result.rawUsage ?? null,
     contextUsage: result.contextUsage || null,
+    telemetry,
   };
 }
