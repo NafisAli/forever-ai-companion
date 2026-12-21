@@ -525,6 +525,7 @@ const I18N = {
     'ai.modelsRefreshing': 'Asking for the models…',
     'ai.modelsRefreshFailed': 'Could not refresh the model list. The saved list stays.',
     'ai.modelsRefreshNeedsAcp': 'Install Claude ACP below to discover live models.',
+    'ai.modelsRefreshNeedsKey': 'Paste or save an API key first to refresh the model list.',
     'ai.modelsMore': 'Older & other models ({n})',
     'ai.modelText': 'You can change it whenever you want.',
     'ai.effort': 'Choose how much it thinks',
@@ -1608,15 +1609,15 @@ let PROVIDERS, ADVANCED, ALL, CLI, STEPS;
 let LIVE_MODEL_ENTRIES = {};
 // The catalog's lists arrive with the first status: the picker is built again once, with real rows.
 let seedsShown = false;
-// Presets whose catalog the agent can be asked for (POST /api/models/refresh).
-const CATALOG_PRESETS = ['claude-code', 'antigravity'];
+// Presets whose catalog the agent or API can be asked for (POST /api/models/refresh).
+const CATALOG_PRESETS = ['claude-code', 'antigravity', 'gemini'];
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
 function liveModels(preset) {
   const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   if (!list?.length) return undefined;
   const rec = list.find((e) => e.alias && e.tier === 'balanced') || list.find((e) => e.id === 'default')
-    || list.find((e) => e.isDefault) || list[0];
+    || list.find((e) => e.isDefault) || list.find((e) => !e.secondary) || list[0];
   const planDefault = list.find((e) => e.isDefault && e.id !== 'default');
   const hasPrimary = list.some((e) => !e.secondary);
   return list.map((e) => [
@@ -1708,10 +1709,8 @@ function buildData() {
       desc: t('p.gemini.desc'),
       tags: [['good', t('p.gemini.tag')], ['', t('tag.needsKey')]],
       key: [t('p.gemini.key1'), t('p.gemini.key2')],
-      models: [
-        ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', t('p.gemini.hydrogen'), true],
-        ['gemini-3.8-flash', 'Gemini 3.8 Flash', t('p.gemini.flash')],
-      ],
+      // The Model Catalog's list (see syncModels, GET /api/models: live, or its seed).
+      models: liveModels('gemini') || [],
     },
     grok: {
       name: 'Grok',
@@ -1769,9 +1768,11 @@ async function syncModels(preset) {
     const res = await fetch(`/api/models?preset=${encodeURIComponent(preset)}`);
     if (!res.ok) return;
     let cat = await res.json();
-    // Nothing saved yet: ask the agent once, only for the preset being looked at.
-    // Claude Code needs the Claude ACP engine to query live models; wait until it is installed.
-    const canAutoDiscover = preset !== 'claude-code' || Boolean(cli['claude-code']?.acp?.installed);
+    // Nothing saved yet: ask the agent or API once, only for the preset being looked at.
+    // Claude Code needs the Claude ACP engine; Gemini needs a saved API key.
+    const canAutoDiscover = preset === 'claude-code' ? Boolean(cli['claude-code']?.acp?.installed)
+      : preset === 'gemini' ? Boolean(status?.ai?.keys?.gemini)
+      : true;
     if (canAutoDiscover && cat.source === 'seed' && !DISCOVERY_TRIED[preset] && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
       DISCOVERY_TRIED[preset] = true;
       try { cat = await api('models/refresh', { preset }); } catch { /* offline or signed out: the seed list stays */ }
@@ -1785,7 +1786,7 @@ async function syncModels(preset) {
     // Redraw only the picker rows, so unsaved input elsewhere on the step survives.
     const box = document.querySelector('.models');
     if (box && mode === 'wizard' && step === 'ai' && (aiChoice || status?.ai.preset || 'claude-code') === preset && PROVIDERS[preset]?.models) {
-      const current = aiModel || status?.ai.models[preset] || status?.ai.defaults[preset]
+      const current = aiModel || status?.ai?.models?.[preset] || status?.ai?.defaults?.[preset]
         || PROVIDERS[preset].models.find((m) => m[3])?.[0] || PROVIDERS[preset].models[0]?.[0];
       box.innerHTML = modelRowsHtml(PROVIDERS[preset].models, current);
       const effBox = document.querySelector('.models.efforts');
@@ -2130,7 +2131,9 @@ const VIEWS = {
             if (aiChoice === 'antigravity' && r.value !== 'antigravity' && ['starting', 'browser', 'code'].includes(cli.antigravity?.login?.phase)) {
               api('antigravity-login-cancel').catch(() => {});
             }
-            aiChoice = r.value; aiModel = null; aiEffort = null; aiTest = null; render(); if (CLI[r.value]) checkCli(r.value);
+            aiChoice = r.value; aiModel = null; aiEffort = null; aiTest = null; render();
+            if (CLI[r.value]) checkCli(r.value);
+            if (CATALOG_PRESETS.includes(r.value)) syncModels(r.value);
           };
         });
         bindModelInputs();
@@ -2723,17 +2726,22 @@ async function installAddon() {
 async function saveAndTest() {
   await run('save', async () => {
     const p = ALL[aiChoice];
+    const pastedKey = $('key')?.value?.trim() || '';
     const model = p.models ? document.querySelector('input[name=model]:checked')?.value
       : p.modelText ? $('model-text')?.value : undefined;
     try {
       const effort = document.querySelector('input[name=effort]:checked')?.value;
-      await api('set-ai', { preset: aiChoice, apiKey: $('key')?.value || '', model, effort });
+      await api('set-ai', { preset: aiChoice, apiKey: pastedKey, model, effort });
     } catch (e) {
       aiTest = { state: 'bad', html: callout('bad', t('ai.saveFail'), esc(e.message)) };
       return;
     }
     aiTest = { state: 'running', html: callout('info', t('ai.testing'), t('ai.testingText')) };
     status = await api('status');
+    if (aiChoice === 'gemini' && (pastedKey || status?.ai?.keys?.gemini)) {
+      delete DISCOVERY_TRIED.gemini;
+      syncModels('gemini');
+    }
     render();
     $('ai-result')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
@@ -2796,9 +2804,20 @@ const ACTIONS = {
   }),
   'models-refresh': () => run('models-refresh', async () => {
     const preset = aiChoice || status?.ai.preset || 'claude-code';
-    DISCOVERY_TRIED[preset] = true;
-    const r = await api('models/refresh', { preset });
-    if (!r.refreshed) throw new Error(t('ai.modelsRefreshFailed'));
+    const body = { preset };
+    if (preset === 'gemini') {
+      const pastedKey = $('key')?.value?.trim();
+      if (pastedKey) body.apiKey = pastedKey;
+    }
+    const r = await api('models/refresh', body);
+    if (r.error !== 'unavailable') DISCOVERY_TRIED[preset] = true;
+    if (Array.isArray(r.models) && r.models.length) {
+      LIVE_MODEL_ENTRIES[preset] = r.models;
+      buildData();
+    }
+    if (!r.refreshed) {
+      throw new Error(t(preset === 'gemini' && r.error === 'unavailable' ? 'ai.modelsRefreshNeedsKey' : 'ai.modelsRefreshFailed'));
+    }
   }),
   'claude-acp-install': async () => {
     try {
@@ -2978,7 +2997,7 @@ async function refresh(force = false) {
     return;
   }
   // The live model list matters only while the picker can be seen.
-  if (mode === 'wizard' && step === 'ai') { syncModels('claude-code'); syncModels('antigravity'); }
+  if (mode === 'wizard' && step === 'ai') { for (const preset of CATALOG_PRESETS) syncModels(preset); }
   // The app says which language to use (when it knows); a change redraws everything.
   if (status.platform && (status.platform === 'darwin') !== isMacUI) {
     isMacUI = status.platform === 'darwin';

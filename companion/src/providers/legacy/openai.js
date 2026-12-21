@@ -35,7 +35,12 @@ export async function openaiCompatible(cfg, system, messages) {
   }
   if (res.status === 429) throw err('apiRateLimit');
   // The provider retired the model (Gemini: "models/x is no longer available").
-  if (res.status === 404 && /model/i.test(failure)) throw err('modelGone', { model: c.model });
+  if (res.status === 404 && /model/i.test(failure)) {
+    const e = err('modelGone', { model: c.model });
+    e.code = 'modelGone';
+    e.status = res.status;
+    throw e;
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${failure.slice(0, 300)}`);
   const json = await res.json();
   const text = json.choices?.[0]?.message?.content;

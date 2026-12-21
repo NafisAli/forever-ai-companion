@@ -14,6 +14,8 @@ import {
 } from './legacy/codex.js';
 import { anthropic, anthropicWebTools } from './legacy/anthropic.js';
 import { BUSY_RETRY_MS, openaiCompatible, openaiUsage } from './legacy/openai.js';
+import catalog from '../models/catalog.js';
+import { withModelRepair } from '../models/repair.js';
 import { createAcpEngine } from '../acp/engine.js';
 import { askAntigravity } from '../acp/antigravity.js';
 import { askClaudeCode, claudeCodeArgs, claudeCodeUsage } from '../acp/claude.js';
@@ -214,9 +216,27 @@ async function echo(cfg, system, messages, req) {
   };
 }
 
+const isGeminiModelRejected = (e) => e?.code === 'modelGone'
+  || (e?.status === 404 && /model/i.test(String(e?.message || '')));
+
+async function askOpenAI(cfg, system, messages, _req = {}, opts = {}) {
+  if (cfg.preset !== 'gemini') return openaiCompatible(cfg, system, messages);
+  const activeCatalog = opts.modelCatalog || catalog;
+  const res = await withModelRepair({
+    preset: 'gemini',
+    chosen: cfg.openai?.model,
+    catalog: activeCatalog,
+    isRejected: isGeminiModelRejected,
+    run: (model) => openaiCompatible({ ...cfg, openai: { ...cfg.openai, model } }, system, messages),
+  });
+  const rawModel = String(res.model || '').replace(/^models\//i, '').trim();
+  const pretty = activeCatalog.label('gemini', rawModel);
+  return { ...res, model: pretty || res.model };
+}
+
 const PROVIDERS = {
   anthropic,
-  openai: openaiCompatible,
+  openai: askOpenAI,
   'claude-code': (cfg, system, messages, req, opts) => askClaudeCode(acpEngine, cfg, system, messages, req, {
     wowMcp: wowMcpServer,
     compactor: acpCompactor,

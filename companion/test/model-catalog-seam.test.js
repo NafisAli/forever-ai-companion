@@ -9,6 +9,7 @@ import { createCatalog } from '../src/models/catalog.js';
 import { SOURCES } from '../src/models/sources/index.js';
 import claudeCode from '../src/models/sources/claude-code.js';
 import antigravity from '../src/models/sources/antigravity.js';
+import gemini from '../src/models/sources/gemini.js';
 import { PRESETS, DEFAULTS } from '../src/config.js';
 
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
@@ -88,26 +89,24 @@ test('adapters own the fresh-install defaults and the alias-matching capability'
   const catalog = createCatalog();
   assert.equal(catalog.defaultChoice('claude-code'), claudeCode.defaultChoice);
   assert.equal(catalog.defaultChoice('antigravity'), antigravity.defaultChoice);
+  assert.equal(catalog.defaultChoice('gemini'), gemini.defaultChoice);
   assert.equal(catalog.defaultChoice('echo'), null);
   assert.equal(PRESETS['claude-code'].model, claudeCode.defaultChoice);
   assert.equal(PRESETS.antigravity.model, antigravity.defaultChoice);
+  assert.equal(PRESETS.gemini.model, gemini.defaultChoice);
   assert.equal(DEFAULTS.claudeCode.model, claudeCode.defaultChoice);
   assert.equal(DEFAULTS.antigravity.model, antigravity.defaultChoice);
   assert.equal(catalog.matchesAlias('claude-code'), true);
   assert.equal(catalog.matchesAlias('antigravity'), false);
+  assert.equal(catalog.matchesAlias('gemini'), false);
   assert.equal(catalog.matchesAlias('nope'), false);
 });
 
-// Model ids of the two catalog-backed presets (claude-code, antigravity) live in models/sources/ only.
-test('no model-id literals of the claude-code or antigravity presets outside models/sources/', () => {
-  const ids = new Set([...claudeCode.seed, ...antigravity.seed].map((m) => m.id).filter((id) => id !== 'default'));
+// Model ids of the catalog-backed presets (claude-code, antigravity, gemini) live in models/sources/ only.
+test('no model-id literals of the claude-code, antigravity or gemini presets outside models/sources/', () => {
+  const ids = new Set([...claudeCode.seed, ...antigravity.seed, ...gemini.seed].map((m) => m.id).filter((id) => id !== 'default'));
   ids.add('gemini-pro-orchestrator');
-  // Exempt regions: the Gemini API preset (an OpenAI-compatible preset, not catalog-backed) legitimately
-  // uses Gemini ids (#52 out of scope). A region starts at a line matching `start` and runs to its closing
-  // brace: the same line when it closes there (config.js PRESETS entry), else the next lone `},`
-  // (the ui.html PROVIDERS block).
   // Known limits of this lint: it is line-based, and it only sees quoted ids ('x', "x" or `x`).
-  const exempt = [/^\s*gemini: \{/];
   const sources = path.join(SRC, 'models', 'sources');
   const files = [];
   const walk = (dir) => {
@@ -119,12 +118,7 @@ test('no model-id literals of the claude-code or antigravity presets outside mod
   walk(SRC);
   const hits = [];
   for (const file of files) {
-    let inRegion = false;
     fs.readFileSync(file, 'utf8').split(/\r?\n/).forEach((line, i) => {
-      if (!inRegion && exempt.some((re) => re.test(line))) inRegion = !/\},?\s*$/.test(line);
-      else if (inRegion) { inRegion = !/^\s*\},?\s*$/.test(line); return; }
-      else { /* checked below */ }
-      if (exempt.some((re) => re.test(line))) return;
       for (const id of ids) {
         const quoted = new RegExp(`['"\`]${id.replace(/\./g, '\\.')}(?:-(?:low|medium|high|xhigh|max))?['"\`]`);
         if (quoted.test(line)) hits.push(`${path.relative(SRC, file)}:${i + 1} ${id}`);

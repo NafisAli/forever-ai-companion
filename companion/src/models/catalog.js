@@ -115,14 +115,19 @@ export function createCatalog(sources = SOURCES, opts = {}) {
   // Active discovery. Resolves { ...list(preset), refreshed, error? }; never rejects, and a
   // failed discovery keeps the last good data.
   // `background`: started by a stale cache, not by a player's click.
-  function refresh(preset, { background = false } = {}) {
+  // `contextOverride`: per-call discovery context (e.g. a transient unsaved API key), never
+  // stored on the catalog and not coalesced with an unrelated in-flight refresh.
+  function refresh(preset, { background = false, contextOverride } = {}) {
     const src = byPreset.get(preset);
     if (!src?.discover) return Promise.resolve({ ...snapshot(preset), refreshed: false, error: 'unsupported' });
-    if (inflight.has(preset)) return inflight.get(preset);
+    const hasOverride = contextOverride !== undefined;
+    if (!hasOverride && inflight.has(preset)) return inflight.get(preset);
     load();
     const run = (async () => {
       try {
-        const ctx = await context?.(preset);
+        const ctx = hasOverride
+          ? await (typeof contextOverride === 'function' ? contextOverride(preset) : contextOverride)
+          : await context?.(preset);
         if (!ctx) throw new Error('unavailable');
         if (background && ctx.manualOnly) throw new Error('manual-only');
         const models = await src.discover(ctx);
@@ -132,12 +137,42 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       } catch (e) {
         return { ...snapshot(preset), refreshed: false, error: String(e?.message || e) };
       } finally {
-        inflight.delete(preset);
+        if (!hasOverride) inflight.delete(preset);
       }
     })();
-    inflight.set(preset, run);
+    if (!hasOverride) inflight.set(preset, run);
     return run;
   }
+
+  const supportsPlanDefault = (src, snap) => snap.models.some((m) => m.id === 'default')
+    || Boolean(src?.seed?.some((m) => m.id === 'default'));
+
+  const fallbackForApi = (src, snap, excludeId = null) => {
+    if (snap.source === 'live' && snap.models.length) {
+      const pool = excludeId ? snap.models.filter((m) => m.id !== excludeId) : snap.models;
+      const list = pool.length ? pool : snap.models;
+      const pick = list.find((m) => m.id === src.defaultChoice)
+        || list.find((m) => !m.secondary)
+        || list[0];
+      return { id: pick.id, label: pick.label };
+    }
+    const seedHit = src.seed?.find((m) => m.id === src.defaultChoice);
+    if (src.defaultChoice && src.defaultChoice !== excludeId) {
+      return {
+        id: src.defaultChoice,
+        label: seedHit?.label || src.fallbackLabel?.(src.defaultChoice) || src.defaultChoice,
+      };
+    }
+    if (excludeId) {
+      const alt = snap.models.find((m) => m.id !== excludeId && !m.secondary)
+        || snap.models.find((m) => m.id !== excludeId);
+      if (alt) return { id: alt.id, label: alt.label };
+    }
+    return {
+      id: src.defaultChoice,
+      label: seedHit?.label || src.fallbackLabel?.(src.defaultChoice) || src.defaultChoice,
+    };
+  };
 
   return {
     // -> { models: ModelEntry[], source: 'live'|'seed', fetchedAt: number|null }
@@ -174,9 +209,14 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     // -> { id, label, substitutedFrom?, fromLabel?, reason?: 'retired'|'unknown' }
     resolve(preset, chosen, { force = false } = {}) {
       load();
-      const want = String(chosen ?? '').trim();
-      if (!want || want === 'default') return { id: want || 'default', label: PLAN_DEFAULT.label };
+      const src = byPreset.get(preset);
       const snap = snapshot(preset);
+      const hasDefault = supportsPlanDefault(src, snap);
+      const want = String(chosen ?? '').trim();
+      if (!want || want === 'default') {
+        if (src && !hasDefault) return fallbackForApi(src, snap);
+        return { id: want || 'default', label: PLAN_DEFAULT.label };
+      }
       const base = EFFORT_SUFFIX_RE.exec(want)?.[1];
       const find = (list) => list.find((m) => m.id === want || (base && m.id === base));
       const hit = find(snap.models);
@@ -186,17 +226,19 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       const family = snap.models
         .filter((m) => m.alias && m.id !== 'default' && m.id !== want && lower.includes(m.id.toLowerCase()))
         .sort((a, b) => b.id.length - a.id.length)[0];
-      const seeded = find(byPreset.get(preset)?.seed || []);
+      const seeded = find(src?.seed || []);
       const wasKnown = Boolean(seeded) || [want, base].some((id) => id && prior.get(preset)?.has(id));
       // The live list is not authoritative for full or hand-typed ids the agent accepts: only an id
       // that was known before and is now gone is replaced before the turn.
       if (!force && !wasKnown) return { id: want, label: want };
       const from = {
         substitutedFrom: want,
-        fromLabel: hit?.label || seeded?.label || want,
+        fromLabel: hit?.label || seeded?.label || src?.fallbackLabel?.(want) || want,
         reason: hit || wasKnown ? 'retired' : 'unknown',
       };
-      return family ? { id: family.id, label: family.label, ...from } : { ...PLAN_DEFAULT, ...from };
+      if (family) return { id: family.id, label: family.label, ...from };
+      if (src && !hasDefault) return { ...fallbackForApi(src, snap, force ? want : null), ...from };
+      return { ...PLAN_DEFAULT, ...from };
     },
     // The name shown after "answered by": the adapter's naming rule first (it keeps the names players
     // already know), the live entry's own label for an id the rule cannot name, then the seed's, then

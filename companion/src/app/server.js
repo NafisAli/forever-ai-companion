@@ -116,7 +116,14 @@ export function createServer(controller, {
           if (raw.length > 100000) throw new Error('Request too large');
         }
         const body = raw ? JSON.parse(raw) : {};
-        return send(200, await catalog.refresh(String(body?.preset || '')));
+        const preset = String(body?.preset || '');
+        const apiKey = preset === 'gemini' && typeof body?.apiKey === 'string' && body.apiKey.trim()
+          ? body.apiKey.trim()
+          : null;
+        const opts = apiKey && typeof controller?.modelDiscoveryContext === 'function'
+          ? { contextOverride: controller.modelDiscoveryContext('gemini', { apiKey }) }
+          : undefined;
+        return send(200, await catalog.refresh(preset, opts));
       }
       if (req.method === 'GET' && url.pathname === '/api/memory') {
         return send(200, await controller.listMemory({

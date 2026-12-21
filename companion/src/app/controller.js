@@ -584,12 +584,19 @@ export function createController({
       return { active: await isVoiceVisible() };
     },
 
-    // How the Model Catalog may launch an agent to ask for its models (null: not installed).
-    modelDiscoveryContext(preset) {
+    // How the Model Catalog may launch an agent or query an API to ask for its models (null: unavailable).
+    modelDiscoveryContext(preset, opts = {}) {
       if (preset === 'claude-code') return claudeDiscoveryContext(cfg.claudeCode);
       if (preset === 'antigravity') {
         const ctx = antigravityDiscoveryContext(cfg.antigravity);
         return ctx && { ...ctx, log };
+      }
+      if (preset === 'gemini') {
+        const transient = typeof opts?.apiKey === 'string' ? opts.apiKey.trim() : '';
+        const saved = typeof cfg.keys?.gemini === 'string' ? cfg.keys.gemini.trim() : '';
+        const apiKey = transient || saved || null;
+        if (!apiKey) return null;
+        return { apiKey, baseUrl: PRESETS.gemini.baseUrl };
       }
       return null;
     },

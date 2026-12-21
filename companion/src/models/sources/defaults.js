@@ -7,4 +7,6 @@ export const DEFAULT_CHOICE = {
   'claude-code': 'sonnet',
   // The plan's own pick.
   antigravity: 'default',
+  // The current fast default for the Gemini API key preset.
+  gemini: 'gemini-4-hydrogen',
 };

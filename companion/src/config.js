@@ -133,7 +133,7 @@ export const PRESETS = {
   // gemini-2.5-flash is closed to new users and shuts down on 2026-12-01.
   // With the app's full prompt (free tier, 2026-11, low effort) 4 Hydrogen
   // took 5-28 s, 3.8 Flash 32-73 s.
-  gemini: { provider: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-4-hydrogen', needsKey: true, effort: 'low' },
+  gemini: { provider: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: DEFAULT_CHOICE.gemini, needsKey: true, effort: 'low' },
   grok: { provider: 'openai', baseUrl: 'https://api.x.ai/v1', model: 'grok-4.3', needsKey: true, effort: 'low' },
   ollama: { provider: 'openai', baseUrl: 'http://localhost:11434/v1', model: 'llama3.2', needsKey: false },
   'claude-code': { provider: 'claude-code', model: DEFAULT_CHOICE['claude-code'], needsKey: false, effort: 'low' },
