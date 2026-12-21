@@ -49,6 +49,10 @@ local function escape(s)
   return (tostring(s or ""):gsub("|", "||"))
 end
 
+local function escapeThought(s)
+  return escape((tostring(s or ""):gsub("[\r\n]+", " ")))
+end
+
 local function thoughtsEnabled()
   return not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled()
 end
@@ -2217,6 +2221,8 @@ function Window:UpdatePendingCard(b, entry)
 
   b.text:Hide()
   b.cancelNote:Hide()
+  b.tDrawer:Hide()
+  b.tDrawerText:Hide()
   b.spin:Show()
   b.cue:Show()
   local cueLine
@@ -2235,7 +2241,7 @@ function Window:UpdatePendingCard(b, entry)
     and (not (ns.Core and ns.Core.ThoughtsEnabled) or ns.Core:ThoughtsEnabled())
   if showThoughts then
     b.whisper:Show()
-    b.whisper:SetText(escape(entry.thought)) -- unquoted muted Thought Whisper
+    b.whisper:SetText(escapeThought(entry.thought)) -- unquoted muted Thought Whisper
     ns.Theme.Ink(b.whisper, T.label)
   else
     b.whisper:Hide()
@@ -2280,6 +2286,54 @@ function Window:PlaceCard(i, y, opts)
   local innerH = pad
   local widest = 60
 
+  local function placeDrawer(drawer, drawerText, items, header, openKey, whisperStyle, isTop)
+    local entry = opts.entry
+    local isOpen = entry and entry[openKey] == true
+    if not isTop then innerH = innerH + 2 end
+    drawer:Show()
+    drawer:ClearAllPoints()
+    drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
+    drawer:SetWidth(innerW)
+    drawer.label:SetText(string.format(header, #items))
+    T.Ink(drawer.label, tok.label)
+    if T:IsDaylight() and T.api then
+      local ch = T:CallAPI("Media", "ui-chevron.png")
+      if ch then drawer.icon:SetTexture(ch) else drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
+      if drawer.icon.SetRotation then drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
+    else
+      drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+    end
+    drawer:SetScript("OnClick", function()
+      if entry then
+        entry[openKey] = not entry[openKey]
+        Window:RefreshConversation(true)
+      end
+    end)
+    local lw = (drawer.label.GetStringWidth and drawer.label:GetStringWidth() or 70) + 18
+    widest = max(widest, lw)
+
+    if isOpen then
+      innerH = innerH + 18
+      drawerText:Show()
+      drawerText:ClearAllPoints()
+      drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
+      drawerText:SetWidth(innerW - 14)
+      if whisperStyle then
+        if drawerText.SetFontObject and T.fonts.Whisper then drawerText:SetFontObject(T.fonts.Whisper) end
+        local lines = {}
+        for idx, item in ipairs(items) do lines[idx] = escapeThought(item) end
+        drawerText:SetText("- " .. table.concat(lines, "\n- "))
+      else
+        drawerText:SetText("- " .. table.concat(items, "\n- "))
+      end
+      T.Ink(drawerText, tok.label)
+      innerH = innerH + textHeight(drawerText, innerW - 14, #items) + (isTop and 6 or 4)
+      widest = innerW
+    else
+      innerH = innerH + (isTop and 22 or 18)
+    end
+  end
+
   if isPendingTurn and opts.entry then
     local entry = opts.entry
     local hasPartial = type(entry.partial) == "string" and entry.partial ~= ""
@@ -2304,6 +2358,9 @@ function Window:PlaceCard(i, y, opts)
         widest = innerW
       end
     else
+      if type(opts.thoughts) == "table" and #opts.thoughts > 0 then
+        placeDrawer(b.tDrawer, b.tDrawerText, opts.thoughts, L.THOUGHTS_HEADER, "thoughtsOpen", true, true)
+      end
       b.text:ClearAllPoints()
       b.text:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
       b.text:SetWidth(innerW)
@@ -2318,13 +2375,17 @@ function Window:PlaceCard(i, y, opts)
       end
     end
   else
-    -- Optional retained Thought Whisper on completed reply when retention == "all"
-    if type(opts.whisper) == "string" and opts.whisper ~= "" then
+    -- Thought Trail drawer at the top of the card, above the reply (done and cancelled cards).
+    local trail = opts.thoughts
+    if type(trail) == "table" and #trail > 0 then
+      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen", true, true)
+    elseif type(opts.whisper) == "string" and opts.whisper ~= "" then
+      -- Legacy single retained Thought Whisper fallback when no Thought Trail exists (retention == "all").
       b.whisper:Show()
       b.whisper:ClearAllPoints()
       b.whisper:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
       b.whisper:SetWidth(innerW)
-      b.whisper:SetText(escape(opts.whisper))
+      b.whisper:SetText(escapeThought(opts.whisper))
       T.Ink(b.whisper, tok.label)
       innerH = innerH + textHeight(b.whisper, innerW, 1) + 6
       widest = innerW
@@ -2390,65 +2451,17 @@ function Window:PlaceCard(i, y, opts)
       widest = innerW
     end
 
-    local function placeDrawer(drawer, drawerText, items, header, openKey, whisperStyle)
-      local entry = opts.entry
-      local isOpen = entry and entry[openKey] == true
-      innerH = innerH + 2
-      drawer:Show()
-      drawer:ClearAllPoints()
-      drawer:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad, -innerH)
-      drawer:SetWidth(innerW)
-      drawer.label:SetText(string.format(header, #items))
-      T.Ink(drawer.label, tok.label)
-      if T:IsDaylight() and T.api then
-        local ch = T:CallAPI("Media", "ui-chevron.png")
-        if ch then drawer.icon:SetTexture(ch) else drawer.icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
-        if drawer.icon.SetRotation then drawer.icon:SetRotation(isOpen and 0 or math.pi / 2) end
-      else
-        drawer.icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
-      end
-      drawer:SetScript("OnClick", function()
-        if entry then
-          entry[openKey] = not entry[openKey]
-          Window:RefreshConversation(true)
-        end
-      end)
-      local lw = (drawer.label.GetStringWidth and drawer.label:GetStringWidth() or 70) + 18
-      widest = max(widest, lw)
-      innerH = innerH + 18
-
-      if isOpen then
-        drawerText:Show()
-        drawerText:ClearAllPoints()
-        drawerText:SetPoint("TOPLEFT", b.box, "TOPLEFT", pad + 14, -innerH)
-        drawerText:SetWidth(innerW - 14)
-        if whisperStyle then
-          if drawerText.SetFontObject and T.fonts.Whisper then drawerText:SetFontObject(T.fonts.Whisper) end
-          local lines = {}
-          for idx, item in ipairs(items) do lines[idx] = escape(item) end
-          drawerText:SetText("- " .. table.concat(lines, "\n- "))
-        else
-          drawerText:SetText("- " .. table.concat(items, "\n- "))
-        end
-        T.Ink(drawerText, tok.label)
-        innerH = innerH + textHeight(drawerText, innerW - 14, #items) + 4
-        widest = innerW
-      end
-    end
-
     local sources = opts.sources
     if type(sources) == "table" and #sources > 0 then
       placeDrawer(b.drawer, b.drawerText, sources, L.CONSULTED_HEADER, "drawerOpen")
-    end
-    -- Thought Trail drawer directly under Consulted (done and cancelled-with-partial cards)
-    local trail = opts.thoughts
-    if type(trail) == "table" and #trail > 0 then
-      placeDrawer(b.tDrawer, b.tDrawerText, trail, L.THOUGHTS_HEADER, "thoughtsOpen", true)
     end
   end
 
   local boxH = max(30, innerH + pad - 2)
   local boxW = min(maxW, widest + pad * 2)
+  local drawerW = max(60, boxW - pad * 2)
+  if b.tDrawer:IsShown() then b.tDrawer:SetWidth(drawerW) end
+  if b.drawer:IsShown() then b.drawer:SetWidth(drawerW) end
 
   b.face:ClearAllPoints()
   b.who:ClearAllPoints()
@@ -2727,6 +2740,7 @@ function Window:RefreshConversation(keepScroll)
     local cardHeader = isProactive and ns.Chats.MilestoneHeader(e) or (p.nameColor .. p.name .. "|r")
     if e.status == "pending" then
       local hasPartial = type(e.partial) == "string" and e.partial ~= ""
+      local trail = hasPartial and thoughtsEnabled() and type(e.thoughts) == "table" and #e.thoughts > 0 and e.thoughts or nil
       local stopFn = (not e.proactive and not e.cancelling) and function() ns.Core:CancelPending(e.id) end or nil
       y = y + self:PlaceCard(n, y, {
         kind = hasPartial and "streaming" or "pending",
@@ -2735,6 +2749,7 @@ function Window:RefreshConversation(keepScroll)
         header = cardHeader,
         meta = stamp(e.t),
         entry = e,
+        thoughts = trail,
         actionLabel = e.cancelling and L.CANCELLING or L.STOP,
         onAction = stopFn,
       }) + 10
@@ -2764,6 +2779,7 @@ function Window:RefreshConversation(keepScroll)
       }) + 10
     elseif e.status == "cancelled" then
       local hasPartialFooter = type(e.cancelFooter) == "string" and e.cancelFooter ~= ""
+      local trail = thoughtsEnabled() and type(e.thoughts) == "table" and #e.thoughts > 0 and e.thoughts or nil
       if hasPartialFooter then
         local answer = e.answer or ""
         local macros = (ns.RichText and type(ns.RichText.ExtractMacros) == "function") and ns.RichText.ExtractMacros(answer) or nil
@@ -2776,7 +2792,7 @@ function Window:RefreshConversation(keepScroll)
           macros = macros,
           cancelNote = e.cancelFooter,
           sources = e.sources,
-          thoughts = thoughtsEnabled() and e.thoughts or nil,
+          thoughts = trail,
           meta = stamp(e.t),
           entry = e,
           actionLabel = L.COPY,
@@ -2790,6 +2806,7 @@ function Window:RefreshConversation(keepScroll)
           proactive = isProactive,
           header = cardHeader,
           text = escape(copy),
+          thoughts = trail,
           meta = stamp(e.t),
           entry = e,
           actionLabel = (not isProactive) and L.RETRY or nil,
