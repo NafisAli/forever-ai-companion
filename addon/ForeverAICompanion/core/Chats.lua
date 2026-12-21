@@ -17,6 +17,160 @@ local function newId()
   return string.format("c%d%04d", time(), math.random(0, 9999))
 end
 
+-- Topic icons (#57). Mirrors companion/src/context/topic.js exactly
+-- (22 gameplay kinds, narrowest-first order, English-first keywords, Vanilla 1.12 / 1.60.1 icons).
+Chats.IconKinds = {
+  { id = "fishing", label = "Fishing",
+    icons = { "Interface\\Icons\\Trade_Fishing", "Interface\\Icons\\INV_Fishingpole_02", "Interface\\Icons\\INV_Misc_Fish_02" },
+    keywords = { "fishing", "fish", "bobber", "lure", "angler", "bait", "pole", "deviate" } },
+  { id = "cooking", label = "Cooking",
+    icons = { "Interface\\Icons\\INV_Misc_Food_15", "Interface\\Icons\\Spell_Fire_Fire", "Interface\\Icons\\INV_Misc_Food_14" },
+    keywords = { "cooking", "cook", "campfire", "food", "buff food", "meal", "spice" } },
+  { id = "mount", label = "Mounts",
+    icons = { "Interface\\Icons\\Ability_Mount_Gryphon_01", "Interface\\Icons\\Ability_Mount_RidingHorse", "Interface\\Icons\\Ability_Mount_JungleTiger" },
+    keywords = { "mount", "riding", "steed", "ram", "saber", "kodo", "raptor", "horse", "bridle" } },
+  { id = "travel", label = "Travel & Routes",
+    icons = { "Interface\\Icons\\INV_Misc_Map_01", "Interface\\Icons\\Spell_Arcane_TeleportStormwind", "Interface\\Icons\\Ability_Mount_Gryphon_01" },
+    keywords = { "flight path", "flight", "taxi", "zeppelin", "boat", "hearthstone", "portal", "teleport", "route", "directions", "travel", "map" } },
+  { id = "pet", label = "Pets",
+    icons = { "Interface\\Icons\\Ability_Hunter_BeastTaming", "Interface\\Icons\\Ability_Hunter_BeastCall", "Interface\\Icons\\Ability_Hunter_MendPet" },
+    keywords = { "pet", "tame", "beast", "stable", "feed pet", "happiness", "loyalty", "hunter pet" } },
+  { id = "talents", label = "Talents & Builds",
+    icons = { "Interface\\Icons\\Ability_Marksmanship", "Interface\\Icons\\Spell_Nature_Lightning", "Interface\\Icons\\INV_Misc_Book_09" },
+    keywords = { "talent", "talents", "build", "spec", "specialization", "respec", "rotation", "bis" } },
+  { id = "macro", label = "Macros & UI",
+    icons = { "Interface\\Icons\\INV_Misc_Gear_01", "Interface\\Icons\\INV_Misc_Wrench_01", "Interface\\Icons\\Trade_Engineering" },
+    keywords = { "macro", "keybind", "addon", "weakauras", "ui", "mouseover", "castsequence" } },
+  { id = "pvp", label = "PvP",
+    icons = { "Interface\\Icons\\INV_Banner_02", "Interface\\Icons\\Ability_DualWield", "Interface\\Icons\\INV_Sword_04" },
+    keywords = { "pvp", "battleground", "bg", "warsong", "arathi", "alterac", "honor", "arena", "duel", "gank" } },
+  { id = "dungeon", label = "Dungeons & Raids",
+    icons = { "Interface\\Icons\\INV_Misc_Key_03", "Interface\\Icons\\Ability_Creature_Cursed_02", "Interface\\Icons\\INV_Helmet_06" },
+    keywords = { "dungeon", "raid", "boss", "instance", "deadmines", "wailing caverns", "shadowfang", "stockade", "scarlet", "maraudon", "zul", "molten core", "bwl", "onyx", "scholo", "strath", "attune", "attunement", "party" } },
+  { id = "gather", label = "Gathering",
+    icons = { "Interface\\Icons\\Trade_Mining", "Interface\\Icons\\Trade_Herbalism", "Interface\\Icons\\INV_Misc_Pelt_Wolf_01" },
+    keywords = { "mining", "mine", "ore", "vein", "herbalism", "herb", "flower", "skinning", "pelt", "hide", "gather", "farming node" } },
+  { id = "profession", label = "Professions",
+    icons = { "Interface\\Icons\\Trade_Tailoring", "Interface\\Icons\\Trade_BlackSmithing", "Interface\\Icons\\Trade_Alchemy", "Interface\\Icons\\Trade_Engraving" },
+    keywords = { "profession", "craft", "crafting", "alchemy", "potion", "elixir", "blacksmith", "tailoring", "leatherwork", "enchant", "enchanting", "engineering", "schematic", "reagent", "disenchant" } },
+  { id = "gold", label = "Gold & Auction",
+    icons = { "Interface\\Icons\\INV_Misc_Coin_01", "Interface\\Icons\\INV_Misc_Coin_02", "Interface\\Icons\\INV_Misc_Bag_08" },
+    keywords = { "gold", "silver", "copper", "auction", "ah", "vendor", "merchant", "sell", "buy", "price", "profit", "farm gold", "economy" } },
+  { id = "reputation", label = "Reputation",
+    icons = { "Interface\\Icons\\INV_Shirt_GuildTabard_01", "Interface\\Icons\\INV_Banner_02", "Interface\\Icons\\INV_Misc_Gift_01" },
+    keywords = { "reputation", "rep", "faction", "exalted", "revered", "honored", "tabard", "quartermaster", "guild" } },
+  { id = "gear", label = "Gear & Loot",
+    icons = { "Interface\\Icons\\INV_Chest_Chain_04", "Interface\\Icons\\INV_Sword_04", "Interface\\Icons\\INV_Shield_04" },
+    keywords = { "gear", "weapon", "armor", "sword", "axe", "staff", "shield", "helm", "chest", "ring", "trinket", "upgrade", "equip", "loot", "drop", "stats" } },
+  { id = "bank", label = "Bags & Bank",
+    icons = { "Interface\\Icons\\INV_Box_02", "Interface\\Icons\\INV_Misc_Bag_08", "Interface\\Icons\\INV_Misc_Bag_10" },
+    keywords = { "bank", "bag", "bags", "inventory", "slot", "slots", "storage", "mailbox", "mail", "deposit" } },
+  { id = "quest", label = "Quests",
+    icons = { "Interface\\Icons\\INV_Misc_Note_02", "Interface\\Icons\\INV_Misc_Note_01", "Interface\\Icons\\INV_Misc_Gift_01" },
+    keywords = { "quest", "quests", "objective", "turn in", "turn-in", "chain", "escort", "npc" } },
+  { id = "trainer", label = "Class Trainer",
+    icons = { "Interface\\Icons\\INV_Misc_Book_09", "Interface\\Icons\\INV_Misc_Book_11", "Interface\\Icons\\Spell_Holy_MagicalSentry" },
+    keywords = { "trainer", "train", "rank", "ability", "abilities", "spellbook", "learn", "weapon skill" } },
+  { id = "heal", label = "Healing",
+    icons = { "Interface\\Icons\\Spell_Holy_Heal", "Interface\\Icons\\Spell_Nature_Rejuvenation", "Interface\\Icons\\INV_Potion_54" },
+    keywords = { "heal", "healing", "healer", "bandage", "first aid", "hot", "dispel", "cleanse", "resurrect" } },
+  { id = "magic", label = "Spells & Magic",
+    icons = { "Interface\\Icons\\Spell_Fire_FireBall02", "Interface\\Icons\\Spell_Frost_FrostBolt02", "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
+    keywords = { "spell", "fireball", "frostbolt", "shadow", "arcane", "wand", "caster", "curse", "totem", "aura", "buff" } },
+  { id = "combat", label = "Combat",
+    icons = { "Interface\\Icons\\Ability_DualWield", "Interface\\Icons\\Ability_Warrior_Charge", "Interface\\Icons\\INV_Sword_04" },
+    keywords = { "combat", "fight", "pull", "tank", "dps", "threat", "aggro", "interrupt", "parry", "dodge", "crit", "kill", "solo" } },
+  { id = "leveling", label = "Leveling",
+    icons = { "Interface\\Icons\\Spell_Holy_FlashHeal", "Interface\\Icons\\INV_Misc_Map_01", "Interface\\Icons\\INV_Misc_Head_Human_01" },
+    keywords = { "leveling", "level up", "level", "xp", "exp", "grind", "zone", "where to go", "next zone", "ding" } },
+  { id = "lore", label = "Lore & World",
+    icons = { "Interface\\Icons\\INV_Misc_Book_09", "Interface\\Icons\\INV_Misc_Map_01", "Interface\\Icons\\INV_Misc_Head_Human_01" },
+    keywords = { "lore", "story", "history", "who is", "why does", "kingdom", "azeroth", "titan" } },
+}
+
+Chats.IconKindById = {}
+for _, k in ipairs(Chats.IconKinds) do
+  Chats.IconKindById[k.id] = k
+end
+
+-- Deterministic hash (safe in WoW Lua 5.1; stays well within 32-bit float precision).
+local function hashSeed(s)
+  local h = 5381
+  s = tostring(s or "")
+  for i = 1, #s do
+    h = (h * 33 + string.byte(s, i)) % 65521
+  end
+  return h
+end
+
+function Chats.IconForKind(kind, chatId)
+  local entry = type(kind) == "string" and Chats.IconKindById[kind] or nil
+  if not entry or not entry.icons or #entry.icons == 0 then return nil end
+  local idx = (hashSeed(chatId) % #entry.icons) + 1
+  return entry.icons[idx]
+end
+
+function Chats.GuessIcon(text, chatId)
+  local hay = " " .. tostring(text or ""):lower():gsub("[^a-z0-9%s%-]", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "") .. " "
+  if hay ~= "  " then
+    for _, kind in ipairs(Chats.IconKinds) do
+      for _, kw in ipairs(kind.keywords) do
+        if hay:find(" " .. kw .. " ", 1, true) or hay:find(" " .. kw .. "s ", 1, true) then
+          return Chats.IconForKind(kind.id, chatId)
+        end
+        if #kw >= 6 and not kw:find(" ", 1, true) and hay:find(" " .. kw, 1, true) then
+          return Chats.IconForKind(kind.id, chatId)
+        end
+      end
+    end
+  end
+  local kindIdx = (hashSeed(chatId) % #Chats.IconKinds) + 1
+  local entry = Chats.IconKinds[kindIdx]
+  return entry and entry.icons[1] or nil
+end
+
+-- Returns the texture path only if valid on this client (avoids green boxes on Forever 1.60.1).
+function Chats.ResolveIconTexture(iconPath)
+  if type(iconPath) ~= "string" or not iconPath:match("^Interface\\Icons\\") then return nil end
+  if type(GetFileIDFromPath) == "function" then
+    local ok, fid = pcall(GetFileIDFromPath, iconPath)
+    if not ok or not fid or fid == 0 then return nil end
+  end
+  return iconPath
+end
+
+function Chats:SetIcon(id, iconPath, manual)
+  local chat = self:Get(id)
+  if not chat or chat.fieldNotes then return false end
+  if not manual and chat.iconManual then return false end
+  if type(iconPath) ~= "string" or not iconPath:match("^Interface\\Icons\\") then return false end
+  chat.icon = iconPath
+  if manual then
+    chat.iconManual = true
+  else
+    chat.iconManual = nil
+    chat.iconAuto = iconPath
+  end
+  return true
+end
+
+function Chats:ClearManualIcon(id)
+  local chat = self:Get(id)
+  if not chat or chat.fieldNotes then return false end
+  chat.iconManual = nil
+  if type(chat.iconAuto) == "string" and chat.iconAuto:match("^Interface\\Icons\\") then
+    chat.icon = chat.iconAuto
+    return true
+  end
+  local first = chat.messages and chat.messages[1]
+  if first and type(first.question) == "string" and first.question ~= "" then
+    chat.icon = Chats.GuessIcon(first.question, chat.id)
+  else
+    chat.icon = nil
+  end
+  return true
+end
+
 -- Short title from a question, without cutting a UTF-8 character in half.
 local function titleFrom(text)
   text = (text or ""):gsub("%s+", " ")

@@ -16,6 +16,7 @@ import { createRetransmit } from './retransmit.js';
 import { createDownlink } from '../downlink/pool.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
 import { splitSummary } from '../context/summary.js';
+import { classifyChatTopic } from '../context/topic.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../prompt.js';
 import { guideFreshness } from '../guide.js';
 import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
@@ -299,12 +300,23 @@ export async function handleRequest(req, {
     afterDelivery = typeof res?.afterDelivery === 'function' ? res.afterDelivery : null;
     const split = splitSummary(text);
     const replyText = cleanAnswer(split.text) || runInLang(lang, () => t('emptyAnswer'));
+    const isFirstTurn = !req.proactive && !(Array.isArray(req.history) && req.history.length > 0);
+    const topic = isFirstTurn
+      ? classifyChatTopic({
+        question: req.question,
+        answer: replyText,
+        context: req.context,
+        tools: res?.telemetry?.tools || null,
+        almanacTopics: res?.telemetry?.context?.almanacTopics || null,
+      })
+      : null;
     answer = {
       id: req.id,
       ok: true,
       text: replyText,
       answer: replyText,
       summary: split.text ? split.summary : '',
+      ...(topic ? { topic } : {}),
       model,
       ...(summary.sources.length > 0 ? { sources: summary.sources } : {}),
     };
@@ -358,6 +370,7 @@ export async function handleRequest(req, {
     ...(answer.tokens ? { tokens: answer.tokens } : {}),
     ...(answer.sources ? { sources: answer.sources } : {}),
     ...(answer.summary ? { summary: answer.summary } : {}),
+    ...(answer.topic ? { topic: answer.topic } : {}),
   }, { lang });
   if (afterDelivery && answer.ok) {
     Promise.resolve()

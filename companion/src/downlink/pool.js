@@ -566,13 +566,30 @@ export function createDownlink({
           gen: state.poolGen,
         });
       } catch (e) {
-        // Terminal metadata too big: the addon derives the summary itself (#58).
-        if (payload.summary === undefined) throw e;
-        const { summary: _dropped, ...rest } = payload;
-        frames = encodeFrames(FRAME_TYPE.REPLY, rest, {
-          messageId: nextMessageId(),
-          gen: state.poolGen,
-        });
+        // Terminal metadata too big: drop summary first, then topic only if still too big (#58, #57).
+        if (payload.summary === undefined && payload.topic === undefined) throw e;
+        if (payload.summary !== undefined) {
+          const { summary: _droppedSummary, ...withoutSummary } = payload;
+          try {
+            frames = encodeFrames(FRAME_TYPE.REPLY, withoutSummary, {
+              messageId: nextMessageId(),
+              gen: state.poolGen,
+            });
+          } catch (e2) {
+            if (withoutSummary.topic === undefined) throw e2;
+            const { topic: _droppedTopic, ...rest } = withoutSummary;
+            frames = encodeFrames(FRAME_TYPE.REPLY, rest, {
+              messageId: nextMessageId(),
+              gen: state.poolGen,
+            });
+          }
+        } else {
+          const { topic: _droppedTopic, ...rest } = payload;
+          frames = encodeFrames(FRAME_TYPE.REPLY, rest, {
+            messageId: nextMessageId(),
+            gen: state.poolGen,
+          });
+        }
       }
       const needed = frames.length;
       if (state.nextSlot >= poolSize || state.nextSlot + needed - 1 >= poolSize) {

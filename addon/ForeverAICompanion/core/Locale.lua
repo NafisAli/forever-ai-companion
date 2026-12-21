@@ -611,6 +611,12 @@ local EN = {
   RICH_WAYPOINT_TOMTOM = "TomTom waypoint set: %s",
   RICH_WAYPOINT_UNSUPPORTED = "Can't pin that here.",
   PROBE_LINKS_SUMMARY = "Links probe: item=%s · spell=%s · quest=%s · way=%s (tomtom=%s, mapOpen=%s) — saved to SavedVariables.",
+
+  -- Topic icon per chat (#57, EN-only on next)
+  CHAT_ICON_CHOOSE = "Choose icon…",
+  CHAT_ICON_RESET = "Reset to automatic",
+  CHAT_ICON_RENAME = "Rename",
+  CHAT_ICON_TITLE = "Choose chat icon",
 }
 
 local ES = {

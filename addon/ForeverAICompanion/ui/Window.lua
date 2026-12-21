@@ -1513,6 +1513,7 @@ end
 function Window:Collapse()
   local f = self.frame or self:Build()
   if self.collapsed then return end
+  self:CloseIconPicker()
   if not f:IsShown() then f:Show() end
   local p1, _, p2, x, y = f:GetPoint(1)
   if p1 then self.fullPoint = { p1, p2, x, y } end
@@ -1544,6 +1545,7 @@ function Window:Expand(silent)
   self.collapsed = false
   self.combatCollapsed = false
   self:ClosePeek()
+  self:CloseIconPicker()
   self:SetClickThrough(false)
   self.asleep = false
   if f.SetAlpha then f:SetAlpha(1) end
@@ -1638,6 +1640,14 @@ function Window:RepaintTheme()
   for tex in pairs(T.spinners) do
     if tex.SetVertexColor and t.persona then
       tex:SetVertexColor(t.persona[1], t.persona[2], t.persona[3], 1)
+    end
+  end
+  if self.iconPicker then
+    local p = self.iconPicker
+    if p.title then T.Ink(p.title, t.title) end
+    for _, btn in ipairs(p.buttons or {}) do
+      if btn.bg then T.PaintColor(btn.bg, t.control) end
+      if btn.sel then T.PaintColor(btn.sel, t.accent) end
     end
   end
   self:Refresh()
@@ -1967,7 +1977,44 @@ function Window:Row(i)
   row:SetScript("OnLeave", function() if not x:IsMouseOver() then hover(false) end end)
   x:HookScript("OnLeave", function() if not row:IsMouseOver() then hover(false) end end)
 
-  row:SetScript("OnClick", function(selfRow)
+  row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  row:SetScript("OnClick", function(selfRow, button)
+    if button == "RightButton" then
+      if selfRow.isPinned then return end
+      local chat = ns.Chats:Get(selfRow.chatId)
+      if not chat then return end
+      local items = {
+        { key = "icon", label = L.CHAT_ICON_CHOOSE },
+      }
+      if chat.iconManual then
+        items[#items + 1] = { key = "reset-icon", label = L.CHAT_ICON_RESET }
+      end
+      items[#items + 1] = { key = "rename", label = L.CHAT_ICON_RENAME }
+      ns.Theme:OpenMenu(selfRow, chat.title, items, function(choice)
+        if choice == "icon" then
+          Window:OpenIconPicker(selfRow.chatId, selfRow)
+        elseif choice == "reset-icon" then
+          ns.Chats:ClearManualIcon(selfRow.chatId)
+          Window:RefreshList()
+        elseif choice == "rename" then
+          local cur = ns.Chats:Get(selfRow.chatId)
+          if not cur or cur.fieldNotes then return end
+          Window:CloseIconPicker()
+          Window.choosing = false
+          ns.Chats:Select(cur.id)
+          Window:Refresh()
+          if Window.titleBtn and Window.renameBox then
+            Window.titleBtn:Hide()
+            Window.renameBox:SetText(cur.title or "")
+            Window.renameBox:Show()
+            Window.renameBox:SetFocus()
+            if Window.renameBox.HighlightText then Window.renameBox:HighlightText() end
+          end
+        end
+      end)
+      return
+    end
+    Window:CloseIconPicker()
     ns.Chats:Select(selfRow.chatId)
     Window.choosing = false
     if Window.renameBox then Window.renameBox:Hide() end
@@ -2016,7 +2063,13 @@ function Window:RefreshList()
       row.deleteBtn:Hide()
       row.pinRule:Show()
     else
-      ns.Personas.SetPortrait(row.face, p)
+      local tex = c.icon and ns.Chats.ResolveIconTexture and ns.Chats.ResolveIconTexture(c.icon) or nil
+      if tex then
+        row.face:SetTexture(tex)
+        if row.face.SetTexCoord then row.face:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+      else
+        ns.Personas.SetPortrait(row.face, p)
+      end
       row.pinRule:Hide()
     end
 
@@ -2962,9 +3015,138 @@ function Window:Show()
   self:Refresh()
 end
 
+function Window:CloseIconPicker()
+  if self.iconPicker then self.iconPicker:Hide() end
+end
+
+function Window:OpenIconPicker(chatId, anchor)
+  local chat = ns.Chats:Get(chatId)
+  if not chat or chat.fieldNotes then return end
+  local T = ns.Theme
+  local t = T.tokens
+  if not self.iconPicker then
+    local p = CreateFrame("Frame", "ForeverAICompanionIconPicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    p:SetFrameStrata("FULLSCREEN_DIALOG")
+    p:SetFrameLevel(90)
+    p:EnableMouse(true)
+    p:SetClampedToScreen(true)
+    p:Hide()
+    if UISpecialFrames then
+      local found = false
+      for _, n in ipairs(UISpecialFrames) do
+        if n == "ForeverAICompanionIconPicker" then found = true break end
+      end
+      if not found then table.insert(UISpecialFrames, "ForeverAICompanionIconPicker") end
+    end
+
+    local title = T:CreateText(p, "small", t.title)
+    title:SetPoint("TOPLEFT", 10, -10)
+    title:SetText(L.CHAT_ICON_TITLE)
+    p.title = title
+
+    local close = T:CreateCloseButton(p, function() p:Hide() end)
+    close:SetPoint("TOPRIGHT", -6, -6)
+    p.close = close
+
+    local cols = 6
+    local cell = 28
+    local gap = 4
+    local kinds = ns.Chats.IconKinds or {}
+    p.buttons = {}
+    for i, kind in ipairs(kinds) do
+      local col = (i - 1) % cols
+      local r = floor((i - 1) / cols)
+      local tex = kind.icons and kind.icons[1]
+      local resolved = (tex and ns.Chats.ResolveIconTexture and ns.Chats.ResolveIconTexture(tex)) or "Interface\\Icons\\INV_Misc_QuestionMark"
+      local btn = CreateFrame("Button", nil, p)
+      btn:SetSize(cell, cell)
+      btn:SetPoint("TOPLEFT", 10 + col * (cell + gap), -32 - r * (cell + gap))
+      local bg = btn:CreateTexture(nil, "BACKGROUND")
+      bg:SetAllPoints()
+      T.PaintColor(bg, t.control)
+      btn.bg = bg
+      local img = btn:CreateTexture(nil, "ARTWORK")
+      img:SetPoint("TOPLEFT", 2, -2)
+      img:SetPoint("BOTTOMRIGHT", -2, 2)
+      img:SetTexture(resolved)
+      if img.SetTexCoord then img:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+      btn.img = img
+      local sel = btn:CreateTexture(nil, "OVERLAY")
+      sel:SetAllPoints()
+      T.PaintColor(sel, t.accent)
+      if sel.SetAlpha then sel:SetAlpha(0.32) end
+      sel:Hide()
+      btn.sel = sel
+      btn.kind = kind
+      btn.iconPath = tex
+      btn:SetScript("OnClick", function(selfBtn)
+        if p.chatId and selfBtn.iconPath then
+          ns.Chats:SetIcon(p.chatId, selfBtn.iconPath, true)
+          Window:RefreshList()
+        end
+        p:Hide()
+      end)
+      btn:SetScript("OnEnter", function(selfBtn)
+        if GameTooltip and GameTooltip.SetOwner then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+          GameTooltip:SetText(selfBtn.kind.label or selfBtn.kind.id)
+          GameTooltip:Show()
+        end
+      end)
+      btn:SetScript("OnLeave", function()
+        if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+      end)
+      p.buttons[#p.buttons + 1] = btn
+    end
+
+    local rows = math.ceil(#kinds / cols)
+    local gridW = cols * cell + (cols - 1) * gap
+    local gridH = rows * cell + (rows - 1) * gap
+    local resetBtn = T:CreateButton(p, L.CHAT_ICON_RESET, gridW, 22)
+    resetBtn:SetPoint("BOTTOMLEFT", 10, 10)
+    resetBtn:SetScript("OnClick", function()
+      if p.chatId then
+        ns.Chats:ClearManualIcon(p.chatId)
+        Window:RefreshList()
+      end
+      p:Hide()
+    end)
+    p.resetBtn = resetBtn
+    p:SetSize(gridW + 20, 32 + gridH + 10 + 22 + 10)
+    T:StyleCard(p, "bubble")
+    self.iconPicker = p
+  end
+
+  local p = self.iconPicker
+  p.chatId = chatId
+  for _, btn in ipairs(p.buttons) do
+    local isSel = (chat.icon == btn.iconPath)
+    btn.sel:SetShown(isSel)
+  end
+  if p.resetBtn then
+    local canReset = chat.iconManual and true or false
+    if p.resetBtn.SetEnabled then
+      p.resetBtn:SetEnabled(canReset)
+    elseif p.resetBtn.Enable and p.resetBtn.Disable then
+      if canReset then p.resetBtn:Enable() else p.resetBtn:Disable() end
+    end
+    if p.resetBtn.SetAlpha then p.resetBtn:SetAlpha(canReset and 1 or 0.5) end
+  end
+  p:ClearAllPoints()
+  if anchor then
+    p:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 0)
+  elseif self.frame then
+    p:SetPoint("CENTER", self.frame, "CENTER", 0, 0)
+  else
+    p:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  end
+  p:Show()
+end
+
 function Window:Hide()
   if not self.frame then return end
   self:ClosePeek()
+  self:CloseIconPicker()
   self:SetClickThrough(false)
   self.asleep = false
   self.combatCollapsed = false

@@ -867,6 +867,9 @@ function Core:Ask(question, extra, chatId, again, opts)
     entry.phase = "sending"
   else
     ns.Chats:AddMessage(chatData, entry)
+    if not silent and not chatData.fieldNotes and not chatData.iconManual and not chatData.icon and ns.Chats.GuessIcon then
+      ns.Chats:SetIcon(chatData.id, ns.Chats.GuessIcon(question, chatData.id), false)
+    end
   end
   req.chat = { id = chatData.id, title = chatData.title }
 
@@ -1324,6 +1327,10 @@ function Core:ApplyReply(reply)
   if reply.ok then
     entry.errCode = nil
     entry.errDetail = nil
+    if owner and not owner.fieldNotes and not owner.iconManual and type(reply.topic) == "string" and ns.Chats and ns.Chats.IconForKind then
+      local tex = ns.Chats.IconForKind(reply.topic, owner.id)
+      if tex then ns.Chats:SetIcon(owner.id, tex, false) end
+    end
   else
     if type(reply.errCode) == "string" and reply.errCode ~= "" then entry.errCode = reply.errCode end
     if type(reply.detail) == "string" and reply.detail ~= "" then entry.errDetail = reply.detail end
