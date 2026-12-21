@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> **Personal Fork — Forever AI Companion Next**
+>
+> This is an unofficial personal fork of [**Forever AI Companion**](https://github.com/lucasmenares/forever-ai-companion), originally created and authored by [@lucasmenares](https://github.com/lucasmenares). It is maintained strictly for my own daily use (Windows-first, English-first), may change or break at any time, and comes with no support—if you stumble across this fork, you are welcome to try it **at your own risk**.
+>
+> The documentation and download links below are kept from the upstream project; most players should use the [official upstream releases](https://github.com/lucasmenares/forever-ai-companion/releases) instead.
+
 <p align="center">
   <img src="companion/assets/icon-256.png" width="128" alt="Forever AI Companion">
 </p>
