@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -336,7 +337,10 @@ process.stdin.on('data', async (chunk) => {
     } else if (msg.method === 'session/set_model') {
       send({ jsonrpc: '2.0', id: msg.id, result: {} });
     } else if (msg.method === 'session/prompt') {
-      if (mode === 'hang') continue;
+      if (mode === 'hang') {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'running' } } });
+        continue;
+      }
       if (dropNextSession && msg.params.sessionId === 's-1' && !activeSessions.has('s-1')) {
         dropNextSession = false;
         send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown session: s-1' } });
@@ -438,10 +442,26 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
 
   fs.writeFileSync(logFile, '[]');
   process.env.FAKE_ACP_TEST_MODE = 'hang';
-  await assert.rejects(
-    runAcpPrompt({ bin: process.execPath, args: [script], cwd: dir, prompt: 'Hi', timeoutMs: 10000, inactivityTimeoutMs: 250 }),
-    (e) => e?.code === 'ACP_TIMEOUT',
-  );
+  const hangClock = createFakeTimers();
+  let markHangRunning;
+  const hangRunning = new Promise((resolve) => { markHangRunning = resolve; });
+  let hangRejected = false;
+  const hangPromise = runAcpPrompt({
+    bin: process.execPath,
+    args: [script],
+    cwd: dir,
+    prompt: 'Hi',
+    timeoutMs: 10000,
+    inactivityTimeoutMs: 250,
+    timers: hangClock,
+    onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markHangRunning(); },
+  });
+  hangPromise.catch(() => { hangRejected = true; });
+  await hangRunning;
+  await hangClock.tick(249);
+  assert.equal(hangRejected, false, 'runAcpPrompt inactivity timeout must not fire before 250ms');
+  await hangClock.tick(1);
+  await assert.rejects(hangPromise, (e) => e?.code === 'ACP_TIMEOUT');
   const calls3 = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   assert.ok(calls3.some((c) => c.method === 'session/cancel' && c.params.sessionId === 's-1'));
 });
@@ -554,12 +574,16 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
 
   await pool.close();
   delete process.env.FAKE_ACP_TEST_MODE;
-  const idlePool = createAcpSessionPool({ idleTimeoutMs: 80 });
+  const idleClock = createFakeTimers();
+  const idlePool = createAcpSessionPool({ idleTimeoutMs: 80, timers: idleClock });
   t.after(() => idlePool.close());
   await idlePool.prompt({ ...baseOpts, sessionKey: 'idle-chat', prompt: 'Hi' });
   assert.equal(idlePool.stats().servers, 1);
-  await new Promise((r) => setTimeout(r, 180));
+  await idleClock.tick(79);
+  assert.equal(idlePool.stats().servers, 1);
+  await idleClock.tick(1);
   assert.equal(idlePool.stats().servers, 0);
+  await idlePool.close();
 });
 
 test('detectAcpVersion checks "info" in response (never protocolVersion)', () => {
@@ -681,14 +705,13 @@ process.stdin.on('data', async (chunk) => {
       writeState(st);
       send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: makeConfig(cur.model, cur.effort) } });
     } else if (msg.method === 'session/cancel') {
+      record({ method: 'session/cancel', sessionId: msg.params.sessionId });
       if (activePrompt && activePrompt.sessionId === msg.params.sessionId) {
-        clearTimeout(activePrompt.timer);
+        if (activePrompt.timer) clearTimeout(activePrompt.timer);
         const promptId = activePrompt.id;
         activePrompt = null;
-        setTimeout(() => {
-          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' } } });
-          send({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
-        }, 20);
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' } } });
+        send({ jsonrpc: '2.0', id: promptId, result: { stopReason: 'cancelled' } });
       }
     } else if (msg.method === 'session/prompt') {
       const sid = msg.params.sessionId;
@@ -705,39 +728,39 @@ process.stdin.on('data', async (chunk) => {
         continue;
       }
       if (mode === 'stream-slow') {
-        // Emits chunks every 80ms for 240ms (exceeds 130ms inactivity window if chunks didn't reset it).
-        setTimeout(() => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'A' } } } }), 60);
-        setTimeout(() => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'B' } } } }), 130);
-        setTimeout(() => {
+        const waitGate = async (step) => {
+          if (!ctrl.stepUrl) return;
+          await fetch(ctrl.stepUrl + '/' + step);
+        };
+        (async () => {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'A' } } } });
+          await waitGate(1);
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'B' } } } });
+          await waitGate(2);
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'C' } } } });
           send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 3 } } });
-        }, 200);
+        })().catch(() => {});
         continue;
       }
-      if (mode === 'perm-slow') {
-        // Permission check pauses inactivity watchdog while waiting 200ms (> 100ms inactivity limit).
-        setTimeout(async () => {
-          await callClient('session/request_permission', {
+      if (mode === 'mcp-slow') {
+        (async () => {
+          await callClient('mcp/message', {
             sessionId: sid,
-            toolCall: { toolCallId: 'tc-p', kind: 'search', name: 'search_web', title: 'Search web', rawInput: { query: 'test' } },
-            options: [{ optionId: 'allow-once', kind: 'allow_once' }],
+            message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'slow_tool', arguments: {} } },
           });
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'PermOK' } } } });
+          if (ctrl.pauseAfterMcp && ctrl.stepUrl) await fetch(ctrl.stepUrl + '/after-mcp');
           send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 2 } } });
-        }, 20);
+        })().catch(() => {});
         continue;
       }
       if (mode === 'wait-cancel') {
-        activePrompt = {
-          id: msg.id,
-          sessionId: sid,
-          timer: setTimeout(() => {
-            send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
-          }, 5000),
-        };
+        activePrompt = { id: msg.id, sessionId: sid, timer: null };
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'state_update', state: 'running' } } });
         continue;
       }
       if (mode === 'hang') {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'state_update', state: 'running' } } });
         continue;
       }
       send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'pondering' } } } });
@@ -922,6 +945,44 @@ test('AcpEngine handles v1/v2 configId, atomic persistence, session/resume, roll
   assert.deepEqual(v2Configs[1].params, { sessionId: rv2.sessionId, configId: 'thought_level', type: 'id', value: 'low' });
 });
 
+function createFakeTimers() {
+  let now = 0;
+  let nextId = 1;
+  const tasks = new Map();
+  const setTimeoutFn = (fn, ms = 0) => {
+    const id = nextId++;
+    const due = now + Math.max(0, Number(ms) || 0);
+    const task = { id, fn, due, active: true };
+    tasks.set(id, task);
+    return { id, unref() { return this; } };
+  };
+  const clearTimeoutFn = (handle) => {
+    const id = typeof handle === 'object' && handle ? handle.id : handle;
+    const task = tasks.get(id);
+    if (task) task.active = false;
+    tasks.delete(id);
+  };
+  const tick = async (ms) => {
+    const target = now + Math.max(0, Number(ms) || 0);
+    while (true) {
+      let earliest = null;
+      for (const task of tasks.values()) {
+        if (!task.active || task.due > target) continue;
+        if (!earliest || task.due < earliest.due || (task.due === earliest.due && task.id < earliest.id)) earliest = task;
+      }
+      if (!earliest) break;
+      tasks.delete(earliest.id);
+      earliest.active = false;
+      now = earliest.due;
+      earliest.fn();
+      await new Promise((r) => setImmediate(r));
+    }
+    now = target;
+    await new Promise((r) => setImmediate(r));
+  };
+  return { setTimeout: setTimeoutFn, clearTimeout: clearTimeoutFn, tick };
+}
+
 test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) and activity-based inactivity watchdog', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-cancel-'));
   const script = path.join(dir, 'fake-engine.mjs');
@@ -936,35 +997,55 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
   process.env.FAKE_ENG_STATE = stateFile;
   process.env.FAKE_ENG_MODE_FILE = modeFile;
 
-  const engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000, defaultCancelGraceMs: 400 });
+  const gates = new Map();
+  const pendingDone = [];
+  const gateServer = http.createServer((req, res) => {
+    const step = (req.url || '').replace(/^\//, '');
+    if (gates.has(step)) {
+      const done = () => { res.writeHead(200); res.end('ok'); };
+      pendingDone.push(done);
+      gates.get(step)(done);
+      return;
+    }
+    res.writeHead(200);
+    res.end('ok');
+  });
+  await new Promise((resolve) => gateServer.listen(0, '127.0.0.1', resolve));
+  const stepUrl = `http://127.0.0.1:${gateServer.address().port}`;
+
+  const clock = createFakeTimers();
+  const engine = createAcpEngine({ storeFile, idleTimeoutMs: 60000, defaultCancelGraceMs: 400, timers: clock });
   t.after(async () => {
+    for (const done of pendingDone) { try { done(); } catch {} }
     await engine.close();
+    gateServer.closeAllConnections?.();
+    await new Promise((resolve) => gateServer.close(resolve));
     for (const k of ['FAKE_ENG_LOG', 'FAKE_ENG_STATE', 'FAKE_ENG_MODE_FILE', 'FAKE_ENG_PROMPT_MODE']) delete process.env[k];
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
   const base = { bin: process.execPath, args: [script], cwd: dir, timeoutMs: 10000 };
-  const waitForPromptCount = async (expected) => {
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      if (fs.existsSync(logFile)) {
-        try {
-          const calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
-          if (calls.filter((c) => c.method === 'session/prompt').length >= expected) return;
-        } catch { /* mid-write retry */ }
-      }
-      await new Promise((r) => setTimeout(r, 15));
-    }
-    throw new Error(`Timed out waiting for ${expected} session/prompt calls`);
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
   };
 
   // 1. Fast cancel (Claude ACP: recycleOnCancel: false) keeps warm subprocess alive.
   setCtrl({ promptMode: 'wait-cancel' });
+  const fastRunning = deferred();
   const fastCheck = assert.rejects(
-    engine.prompt({ ...base, provider: 'claude', sessionKey: 'c-fast', recycleOnCancel: false, prompt: 'Slow' }),
+    engine.prompt({
+      ...base,
+      provider: 'claude',
+      sessionKey: 'c-fast',
+      recycleOnCancel: false,
+      prompt: 'Slow',
+      onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') fastRunning.resolve(); },
+    }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await waitForPromptCount(1);
+  await fastRunning.promise;
   const fastCancel = await engine.cancelActiveTurn({ provider: 'claude', sessionKey: 'c-fast' });
   assert.equal(fastCancel.cancelled, true);
   assert.equal(fastCancel.recycled, false);
@@ -972,11 +1053,19 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
   assert.equal(engine.stats().servers, 1);
 
   // 2. Post-interrupt recycle (Antigravity: recycleOnCancel: true) waits for settle then recycles subprocess.
+  const agyRunning = deferred();
   const agyCheck = assert.rejects(
-    engine.prompt({ ...base, provider: 'agy', sessionKey: 'c-agy', recycleOnCancel: true, prompt: 'Slow agy' }),
+    engine.prompt({
+      ...base,
+      provider: 'agy',
+      sessionKey: 'c-agy',
+      recycleOnCancel: true,
+      prompt: 'Slow agy',
+      onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') agyRunning.resolve(); },
+    }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await waitForPromptCount(2);
+  await agyRunning.promise;
   const agyCancel = await engine.cancelActiveTurn({ provider: 'agy', sessionKey: 'c-agy' });
   assert.equal(agyCancel.cancelled, true);
   assert.equal(agyCancel.recycled, true);
@@ -984,42 +1073,88 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
   assert.equal(engine.stats().servers, 1, 'only agy server was recycled; claude stayed warm');
 
   // 3. Activity-based watchdog: streaming chunks keep turn alive past inactivityTimeoutMs; silent hang times out.
-  setCtrl({ promptMode: 'stream-slow' });
-  const streamRes = await engine.prompt({
+  const step1 = deferred();
+  const step2 = deferred();
+  gates.set('1', (done) => { step1.promise.then(done); });
+  gates.set('2', (done) => { step2.promise.then(done); });
+  const gotA = deferred();
+  const gotB = deferred();
+  setCtrl({ promptMode: 'stream-slow', stepUrl });
+  const streamPromise = engine.prompt({
     ...base,
     provider: 'stream',
     sessionKey: 'c-stream',
     timeoutMs: 5000,
     inactivityTimeoutMs: 140,
     prompt: 'Stream',
+    onUpdate: (ev) => {
+      if (ev?.type === 'text_delta' && ev.text === 'A') gotA.resolve();
+      if (ev?.type === 'text_delta' && ev.text === 'B') gotB.resolve();
+    },
   });
+  await gotA.promise;
+  await clock.tick(100);
+  step1.resolve();
+  await gotB.promise;
+  await clock.tick(100); // total 200ms > 140ms inactivityTimeoutMs without chunk activity reset
+  step2.resolve();
+  const streamRes = await streamPromise;
   assert.equal(streamRes.text, 'ABC');
 
-  // Pending permission pauses inactivity timer so permission resolution > inactivityTimeoutMs succeeds.
-  setCtrl({ promptMode: 'perm-slow' });
-  const permRes = await engine.prompt({
+  // Async mcp/message handler pauses inactivity timer and resumes it when done.
+  const mcpEntered = deferred();
+  const mcpRelease = deferred();
+  const mcpChunk = deferred();
+  const afterMcp = deferred();
+  gates.set('after-mcp', (done) => { afterMcp.promise.then(done); });
+  setCtrl({ promptMode: 'mcp-slow', pauseAfterMcp: true, stepUrl });
+  let mcpRejected = false;
+  const mcpPromise = engine.prompt({
     ...base,
     provider: 'stream',
     sessionKey: 'c-stream',
     webSearch: true,
     timeoutMs: 5000,
     inactivityTimeoutMs: 100,
-    allowTool: () => new Promise((resolve) => setTimeout(() => resolve(true), 160)),
+    onUpdate: (ev) => { if (ev?.type === 'text_delta' && ev.text === 'PermOK') mcpChunk.resolve(); },
+    onMcpMessage: async () => {
+      mcpEntered.resolve();
+      await mcpRelease.promise;
+      return { jsonrpc: '2.0', id: 1, result: { content: [] } };
+    },
     prompt: 'Perm',
   });
-  assert.equal(permRes.text, 'PermOK');
+  mcpPromise.catch(() => { mcpRejected = true; });
+  await mcpEntered.promise;
+  await clock.tick(200);
+  assert.equal(mcpRejected, false, 'pauseInactivity must hold timer open past 100ms');
+  mcpRelease.resolve();
+  await mcpChunk.promise;
+  await clock.tick(99);
+  assert.equal(mcpRejected, false, 'resumed inactivity timer must not fire before 100ms');
+  afterMcp.resolve();
+  const mcpRes = await mcpPromise;
+  assert.equal(mcpRes.text, 'PermOK');
 
   // Genuine silence past inactivityTimeoutMs cancels and throws ACP_TIMEOUT.
   setCtrl({ promptMode: 'hang' });
-  await assert.rejects(
-    engine.prompt({
-      ...base,
-      provider: 'stream',
-      sessionKey: 'c-stream',
-      timeoutMs: 5000,
-      inactivityTimeoutMs: 120,
-      prompt: 'Hang',
-    }),
-    (e) => e?.code === 'ACP_TIMEOUT',
-  );
+  const hangRunning = deferred();
+  let hangRejected = false;
+  const hangPromise = engine.prompt({
+    ...base,
+    provider: 'stream',
+    sessionKey: 'c-stream',
+    timeoutMs: 5000,
+    inactivityTimeoutMs: 120,
+    prompt: 'Hang',
+    onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') hangRunning.resolve(); },
+  });
+  hangPromise.catch(() => { hangRejected = true; });
+  await hangRunning.promise;
+  await clock.tick(119);
+  assert.equal(hangRejected, false, 'inactivity timeout must not fire before 120ms');
+  await clock.tick(1);
+  await assert.rejects(hangPromise, (e) => e?.code === 'ACP_TIMEOUT');
+  const cancelCalls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  assert.ok(cancelCalls.some((c) => c.method === 'session/cancel'), 'timeout must emit session/cancel');
 });

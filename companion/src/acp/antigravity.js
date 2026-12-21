@@ -712,17 +712,20 @@ async function startAcpFlow(bin, workDir, opts = {}) {
   }
 
   let settleTimer = null;
-  const settled = await Promise.race([
-    outcomePromise,
+  const authArrived = await Promise.race([
+    authPromise.then(() => true),
     new Promise((resolve) => {
-      settleTimer = setTimeout(() => resolve('pending'), settleMs);
+      settleTimer = setTimeout(() => resolve(false), settleMs);
       settleTimer.unref?.();
     }),
   ]);
   if (settleTimer) clearTimeout(settleTimer);
 
-  if (settled === 'fallback-code' && fallbackPromise) {
-    return fallbackPromise;
+  if (authArrived) {
+    const settled = await outcomePromise;
+    if (settled === 'fallback-code' && fallbackPromise) {
+      return fallbackPromise;
+    }
   }
   return { ...loginState };
 }

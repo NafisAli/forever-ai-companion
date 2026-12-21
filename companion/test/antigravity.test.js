@@ -191,15 +191,20 @@ test('findAntigravity detects configured absolute paths and default Windows loca
 // Stand-in for `agy`: speaks `acp --stdio` (including `session/list` auth probe,
 // `session/resume` with model/effort reset, `_meta.antigravity.systemPrompt.append`,
 // exclusive inputTokens, QUOTA_EXHAUSTED->refusal, and cancel handling) and records calls.
+const readFakeLog = (file) => (
+  fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line))
+    : []
+);
+
 const FAKE_AGY = `
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const logFile = process.env.FAKE_AGY_LOG;
 const stateFile = process.env.FAKE_AGY_STATE;
 const record = (entry) => {
-  const prev = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
-  prev.push(entry);
-  fs.writeFileSync(logFile, JSON.stringify(prev));
+  if (!logFile) return;
+  fs.appendFileSync(logFile, JSON.stringify(entry) + '\\n');
 };
 let nextSessionNum = 0;
 const nextSessionId = () => {
@@ -331,10 +336,10 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
       } else if (msg.method === 'session/cancel') {
         record({ cmd: 'acp-cancel', params: msg.params });
         if (pendingCancel && pendingCancel.sessionId === msg.params.sessionId) {
-          clearTimeout(pendingCancel.timer);
+          if (pendingCancel.timer) clearTimeout(pendingCancel.timer);
           const pid = pendingCancel.id;
           pendingCancel = null;
-          setTimeout(() => send({ jsonrpc: '2.0', id: pid, result: { stopReason: 'cancelled' } }), 25);
+          send({ jsonrpc: '2.0', id: pid, result: { stopReason: 'cancelled' } });
         }
       } else if (msg.method === 'session/prompt') {
         if (process.env.FAKE_AGY_FAIL) {
@@ -349,11 +354,8 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
           continue;
         }
         if (process.env.FAKE_AGY_SLOW_CANCEL === '1') {
-          pendingCancel = {
-            id: msg.id,
-            sessionId: msg.params.sessionId,
-            timer: setTimeout(() => send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }), 5000),
-          };
+          pendingCancel = { id: msg.id, sessionId: msg.params.sessionId, timer: null };
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'running' } } });
           continue;
         }
         const perms = [];
@@ -462,7 +464,7 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   assert.deepEqual(r1.usage, { input: 15000, cached: 5000, output: 100 });
   assert.deepEqual(r1.contextUsage, { used: 15100, size: 1048576 });
 
-  let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  let calls = readFakeLog(logFile);
   assert.equal(calls.some((c) => c.cmd === 'models'), false, 'agy models must never be invoked');
   assert.equal(calls[0].cmd, 'acp-init');
   assert.equal(calls[1].cmd, 'acp-list');
@@ -493,7 +495,7 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   // 3. Second request with webSearch: false reuses cached login and rejects web lookup permission.
   const countBefore = calls.length;
   await runInLang('en', () => ask({ ...cfg, webSearch: false }, 'You are Fizzi.', messages, {}));
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   const slice2 = calls.slice(countBefore);
   assert.ok(!slice2.some((c) => c.cmd === 'acp-list'), 'cached login skipped session/list');
   assert.deepEqual(slice2.at(-1).perms, [
@@ -506,13 +508,13 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   const cfgBare = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon', effort: 'low' } };
   const rBare = await runInLang('en', () => ask(cfgBare, 'You are Fizzi.', messages, {}));
   assert.match(rBare.model, /Gemini 4 Neon · your subscription/);
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).model, 'gemini-4-neon');
   assert.equal(calls.at(-1).effort, 'low');
 
   const cfgSuffixed = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-hydrogen-xhigh', effort: 'low' } };
   await runInLang('en', () => ask(cfgSuffixed, 'You are Fizzi.', messages, {}));
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).model, 'gemini-4-hydrogen');
   assert.equal(calls.at(-1).effort, 'xhigh');
 
@@ -526,14 +528,14 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   // 5b. Model without 'low' in advertised thought_level options selects 'medium' directly.
   process.env.FAKE_AGY_NO_LOW_EFFORT = '1';
   await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, {}));
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_NO_LOW_EFFORT;
 
   // 5c. Server rejects 'low' with Thinking level error: falls back to 'medium'.
   process.env.FAKE_AGY_REJECT_LOW_EFFORT = '1';
   await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, {}));
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_REJECT_LOW_EFFORT;
 
@@ -565,7 +567,7 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Sign in/);
   delete process.env.FAKE_AGY_FAIL;
   await runInLang('en', () => ask(cfg, 's', messages, {}));
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   assert.ok(calls.slice(-5).some((c) => c.cmd === 'acp-list'), 'login cache was invalidated by auth failure');
 });
 
@@ -699,7 +701,7 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
     { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't5', id: 't6' },
   ));
 
-  const calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  const calls = readFakeLog(logFile);
   const sessionCreates = calls.filter((c) => c.cmd === 'acp-new');
   assert.equal(sessionCreates.length, 3, 'sess-1 (c1), sess-2 (c2), sess-3 (c1 persona switch)');
   for (const s of sessionCreates) {
@@ -746,11 +748,15 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
   // Verify Antigravity cancel sends session/cancel and recycles subprocess.
   await closeProviderSessions();
   process.env.FAKE_AGY_SLOW_CANCEL = '1';
+  let markSlowRunning;
+  const slowRunning = new Promise((resolve) => { markSlowRunning = resolve; });
   const slowCheck = assert.rejects(
-    ask(cfg, `${baseFizzi}\n\n${day2Freshness}`, [{ role: 'user', content: 'Cancel me' }], { chat: { id: 'c3' }, id: 'tc' }),
+    ask(cfg, `${baseFizzi}\n\n${day2Freshness}`, [{ role: 'user', content: 'Cancel me' }], { chat: { id: 'c3' }, id: 'tc' }, {
+      onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markSlowRunning(); },
+    }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await new Promise((r) => setTimeout(r, 200));
+  await slowRunning;
   const cancelRes = await cancelActiveTurn({ provider: 'antigravity', sessionKey: 'c3' });
   assert.equal(cancelRes.cancelled, true);
   assert.equal(cancelRes.recycled, true);
@@ -832,7 +838,7 @@ test('controller and server expose antigravity status, preset flow, and useDefau
   assert.equal(status.ai.antigravityUseDefaultProfile, true);
 
   await post('antigravity-status');
-  const calls = JSON.parse(fs.readFileSync(process.env.FAKE_AGY_LOG, 'utf8'));
+  const calls = readFakeLog(process.env.FAKE_AGY_LOG);
   const lastList = calls.filter((c) => c.cmd === 'acp-list').at(-1);
   assert.deepEqual(lastList.args, ['acp', '--stdio']);
 });
@@ -898,9 +904,7 @@ const logFile = process.env.FAKE_LOGIN_LOG;
 const authFile = process.env.FAKE_LOGIN_AUTH_FILE;
 const record = (entry) => {
   if (!logFile) return;
-  const prev = fs.existsSync(logFile) ? JSON.parse(fs.readFileSync(logFile, 'utf8')) : [];
-  prev.push(entry);
-  fs.writeFileSync(logFile, JSON.stringify(prev));
+  fs.appendFileSync(logFile, JSON.stringify(entry) + '\\n');
 };
 
 if (args[0] === 'acp' && process.env.FAKE_LOGIN_OLD_CLI === '1') {
@@ -939,10 +943,21 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
           console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
         } else if (mode === 'delayed') {
           console.log('Open the following link to authenticate the ACP server: https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=loop1&redirect_uri=http%3A%2F%2F127.0.0.1%3A54321%2F');
-          setTimeout(() => {
+          const releaseFile = process.env.FAKE_ACP_RELEASE_FILE;
+          const finishDelayed = () => {
             if (authFile) fs.writeFileSync(authFile, 'ok');
             console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
-          }, Number(process.env.FAKE_ACP_DELAY_MS || 260));
+          };
+          if (releaseFile) {
+            const poll = setInterval(() => {
+              if (!fs.existsSync(releaseFile)) return;
+              clearInterval(poll);
+              finishDelayed();
+            }, 15);
+            poll.unref?.();
+          } else {
+            setTimeout(finishDelayed, Number(process.env.FAKE_ACP_DELAY_MS || 260));
+          }
         } else if (mode === 'no-browser') {
           console.log(JSON.stringify({
             jsonrpc: '2.0',
@@ -959,6 +974,7 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
       }
     }
   });
+  process.stdin.on('end', () => process.exit(0));
   setInterval(() => {}, 1000);
 }
 
@@ -994,13 +1010,15 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
   fs.writeFileSync(bin, '@node "%~dp0fake-login-agy.mjs" %*\r\n');
   const logFile = path.join(dir, 'login-calls.json');
   const authFile = path.join(dir, 'authed.flag');
+  const releaseFile = path.join(dir, 'release.flag');
   process.env.FAKE_LOGIN_LOG = logFile;
   process.env.FAKE_LOGIN_AUTH_FILE = authFile;
+  process.env.FAKE_ACP_RELEASE_FILE = releaseFile;
   process.env.SSH_CONNECTION = '127.0.0.1 22';
   t.after(async () => {
     await cancelAntigravityLogin();
     env.dataDir = prevDataDir;
-    for (const k of ['FAKE_LOGIN_LOG', 'FAKE_LOGIN_AUTH_FILE', 'FAKE_ACP_MODE', 'FAKE_LOGIN_OLD_CLI', 'FAKE_LOGIN_EXCHANGE_FAIL', 'SSH_CONNECTION']) {
+    for (const k of ['FAKE_LOGIN_LOG', 'FAKE_LOGIN_AUTH_FILE', 'FAKE_ACP_MODE', 'FAKE_ACP_RELEASE_FILE', 'FAKE_LOGIN_OLD_CLI', 'FAKE_LOGIN_EXCHANGE_FAIL', 'SSH_CONNECTION']) {
       delete process.env[k];
     }
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1008,23 +1026,23 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
 
   process.env.FAKE_ACP_MODE = 'delayed';
   let loggedInCount = 0;
+  let resolveFirstLogin;
+  const firstLoggedIn = new Promise((resolve) => { resolveFirstLogin = resolve; });
   const opened = [];
   const s1 = await startAntigravityLogin(bin, dir, {
     settleMs: 120,
     openUrl: (u) => opened.push(u),
-    onLoggedIn: () => { loggedInCount++; },
+    onLoggedIn: () => { loggedInCount++; resolveFirstLogin(); },
   });
   assert.equal(s1.phase, 'browser');
   assert.equal(s1.mode, 'acp');
   assert.equal(opened.length, 0, 'ACP mode lets agy open browser natively');
 
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline && antigravityLoginState().phase !== 'succeeded') {
-    await new Promise((r) => setTimeout(r, 40));
-  }
+  fs.writeFileSync(releaseFile, 'go');
+  await firstLoggedIn;
   assert.equal(antigravityLoginState().phase, 'succeeded');
   assert.equal(loggedInCount, 1);
-  let calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  let calls = readFakeLog(logFile);
   assert.equal(calls[0].cmd, 'acp-init');
   assert.equal(calls[0].hasSsh, false, 'SSH_CONNECTION stripped during OAuth login');
   assert.ok(calls[0].args.includes('--gemini-dir'));
@@ -1034,7 +1052,7 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
 
   process.env.FAKE_ACP_MODE = 'immediate';
   const s2 = await startAntigravityLogin(bin, dir, {
-    settleMs: 600,
+    settleMs: 5000,
     openUrl: (u) => opened.push(u),
     onLoggedIn: () => { loggedInCount++; },
   });
@@ -1044,7 +1062,7 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
   process.env.FAKE_ACP_MODE = 'no-browser';
   try { fs.unlinkSync(authFile); } catch {}
   const s3 = await startAntigravityLogin(bin, dir, {
-    settleMs: 1000,
+    settleMs: 5000,
     openUrl: (u) => opened.push(u),
     onLoggedIn: () => { loggedInCount++; },
   });
@@ -1067,7 +1085,7 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
   assert.equal(submit1.login.phase, 'succeeded');
   assert.equal(loggedInCount, 3);
   assert.equal(fs.existsSync(authFile), true);
-  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).cmd, 'acp-login-code');
   assert.equal(calls.at(-1).code, '4/0AeanS0_good_code');
 
@@ -1079,7 +1097,7 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
   const cbUrl = `${ANTIGRAVITY_CODE_REDIRECT_URI}?state=st-test-123&code=4%2F0Afull`;
   const submit2 = await submitAntigravityLoginCode(cbUrl);
   assert.equal(submit2.ok, true);
-  assert.equal(JSON.parse(fs.readFileSync(logFile, 'utf8')).at(-1).code, cbUrl);
+  assert.equal(readFakeLog(logFile).at(-1).code, cbUrl);
 
   process.env.FAKE_LOGIN_EXCHANGE_FAIL = '1';
   await startAntigravityLogin(bin, dir, { mode: 'code', openUrl: () => {} });
@@ -1089,7 +1107,7 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
 
   const s6 = await startAntigravityLogin(bin, dir, { mode: 'code', openUrl: () => {} });
   assert.equal(s6.phase, 'code');
-  const loginPid = JSON.parse(fs.readFileSync(logFile, 'utf8')).filter((c) => c.cmd === 'acp-login').at(-1).pid;
+  const loginPid = readFakeLog(logFile).filter((c) => c.cmd === 'acp-login').at(-1).pid;
   await cancelAntigravityLogin();
   assert.equal(antigravityLoginState().phase, 'idle');
   let alive = true;
@@ -1097,12 +1115,12 @@ test('startAntigravityLogin runs headless ACP OAuth with isolated flags/env and 
   assert.equal(alive, false, 'cancelled login process terminated');
 
   process.env.FAKE_ACP_MODE = 'denied';
-  const sDenied = await runInLang('en', () => startAntigravityLogin(bin, dir, { settleMs: 1000 }));
+  const sDenied = await runInLang('en', () => startAntigravityLogin(bin, dir, { settleMs: 5000 }));
   assert.equal(sDenied.phase, 'failed');
   assert.match(sDenied.error, /cancelled or not approved/);
 
   process.env.FAKE_LOGIN_OLD_CLI = '1';
-  const sOld = await runInLang('en', () => startAntigravityLogin(bin, dir, { settleMs: 1000 }));
+  const sOld = await runInLang('en', () => startAntigravityLogin(bin, dir, { settleMs: 5000 }));
   assert.equal(sOld.phase, 'failed');
   assert.match(sOld.error, /too old/);
 });
@@ -1132,17 +1150,18 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
   const server = createServer(controller, { log: () => {} });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(async () => {
-    stopAntigravityLogin();
+    await stopAntigravityLogin();
     controller.stop();
-    server.close();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(() => resolve()));
     resetAntigravityAuthCache();
     env.dataDir = prevDataDir;
     if (prevAppData === undefined) delete process.env.APPDATA; else process.env.APPDATA = prevAppData;
     delete process.env.FAKE_LOGIN_AUTH_FILE;
     delete process.env.FAKE_ACP_MODE;
     delete process.env.FAKE_ACP_DELAY_MS;
-    await new Promise((r) => setTimeout(r, 100));
-    fs.rmSync(dir, { recursive: true, force: true });
+    delete process.env.FAKE_ACP_RELEASE_FILE;
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -1187,20 +1206,21 @@ test('controller and server handle Antigravity auto-fallback and in-app code sub
   assert.equal(cancelled.json.login.phase, 'idle');
 
   try { fs.unlinkSync(authFile); } catch {}
+  const httpReleaseFile = path.join(dir, 'http-release.flag');
   process.env.FAKE_ACP_MODE = 'delayed';
-  process.env.FAKE_ACP_DELAY_MS = '1500';
+  process.env.FAKE_ACP_RELEASE_FILE = httpReleaseFile;
   const acpLogin = await post('antigravity-login', { mode: 'auto' });
   assert.equal(acpLogin.status, 200);
   assert.equal(acpLogin.json.loggedIn, false);
   assert.equal(acpLogin.json.login.phase, 'browser');
 
-  const deadline = Date.now() + 5000;
-  let finalStatus;
-  while (Date.now() < deadline) {
-    finalStatus = await post('antigravity-status');
-    if (finalStatus.json.loggedIn) break;
-    await new Promise((r) => setTimeout(r, 50));
+  fs.writeFileSync(httpReleaseFile, 'go');
+  const waitDeadline = Date.now() + 10000;
+  while (Date.now() < waitDeadline && antigravityLoginState().phase !== 'succeeded') {
+    await new Promise((r) => setTimeout(r, 20));
   }
+  assert.equal(antigravityLoginState().phase, 'succeeded');
+  const finalStatus = await post('antigravity-status');
   assert.equal(finalStatus.json.loggedIn, true);
   assert.equal(finalStatus.json.login.phase, 'idle');
 });

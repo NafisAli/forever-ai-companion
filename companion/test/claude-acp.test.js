@@ -172,11 +172,8 @@ process.stdin.on('data', async (chunk) => {
         continue;
       }
       if (process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL === '1') {
-        pendingCancel = {
-          id: msg.id,
-          sessionId: msg.params.sessionId,
-          timer: setTimeout(() => send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }), 5000),
-        };
+        pendingCancel = { id: msg.id, sessionId: msg.params.sessionId, timer: null };
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'running', background: [] } } });
         continue;
       }
       const perms = [];
@@ -394,11 +391,15 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   // 4. Fast cancel keeps warm subprocess alive (recycled: false).
   await closeProviderSessions();
   process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL = '1';
+  let markRunning;
+  const isRunning = new Promise((resolve) => { markRunning = resolve; });
   const slowCheck = assert.rejects(
-    ask(cfg, system, messages, { chat: { id: 'cc-2' }, id: 'tc' }),
+    ask(cfg, system, messages, { chat: { id: 'cc-2' }, id: 'tc' }, {
+      onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markRunning(); },
+    }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await new Promise((r) => setTimeout(r, 120));
+  await isRunning;
   const cancelRes = await cancelActiveTurn({ provider: 'claude-code', sessionKey: 'cc-2' });
   assert.equal(cancelRes.cancelled, true);
   assert.equal(cancelRes.recycled, false);
@@ -448,11 +449,15 @@ test('Claude ACP 0.117.1 turns end on state_update idle, not on the session/prom
   // Stop while the turn runs: the idle state_update carries stopReason cancelled.
   await closeProviderSessions();
   process.env.FAKE_CLAUDE_ACP_ASYNC_TURN = 'cancel';
+  let markAsyncRunning;
+  const asyncRunning = new Promise((resolve) => { markAsyncRunning = resolve; });
   const stopped = assert.rejects(
-    ask(cfg, system, [{ role: 'user', content: 'Long one' }], { chat: { id: 'async-2' }, id: 'a2' }),
+    ask(cfg, system, [{ role: 'user', content: 'Long one' }], { chat: { id: 'async-2' }, id: 'a2' }, {
+      onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markAsyncRunning(); },
+    }),
     (e) => e?.code === 'ACP_CANCELLED',
   );
-  await new Promise((r) => setTimeout(r, 150));
+  await asyncRunning;
   const cancelRes = await cancelActiveTurn({ provider: 'claude-code', sessionKey: 'async-2' });
   assert.equal(cancelRes.cancelled, true);
   await stopped;

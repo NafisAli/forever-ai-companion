@@ -86,29 +86,31 @@ test('the probe monitor is idle until a test starts, and stops by itself afterwa
   const reads = [];
   const realRead = fs.readSync;
   fs.readSync = (fd, buf, off, len, pos) => { reads.push(len); return realRead(fd, buf, off, len, pos); };
-  const monitor = startProbeMonitor({ wowDir: wow, intervalMs: 20, activeMs: 300 });
+  let nowMs = 1_000_000;
+  const monitor = startProbeMonitor({ wowDir: wow, intervalMs: 60_000, activeMs: 300, now: () => nowMs });
   try {
     // No test running: the game's files are not even opened.
     fs.appendFileSync(chat, 'FAIC-PROBE-1 private chat\n');
-    await sleep(120);
+    monitor.scan();
     assert.equal(monitor.active(), false);
     assert.deepEqual(reads, []);
     assert.deepEqual(monitor.events, []);
 
     monitor.activate();
     assert.equal(monitor.active(), true);
-    await sleep(40);
     const line = 'You whisper: FAIC-PROBE-42\n';
     fs.appendFileSync(chat, line);
-    await sleep(120);
+    nowMs += 100;
+    monitor.scan();
     assert.deepEqual(monitor.events.map((e) => e.tokens), [['42']]);
     assert.ok(reads.every((n) => n <= line.length), `only what was added to the chat log is read (${reads})`);
 
-    await sleep(400);
+    nowMs += 201;
+    monitor.scan();
     assert.equal(monitor.active(), false, 'stopped after activeMs');
     const before = reads.length;
     fs.appendFileSync(chat, 'FAIC-PROBE-43\n');
-    await sleep(100);
+    monitor.scan();
     assert.equal(reads.length, before);
   } finally {
     fs.readSync = realRead;

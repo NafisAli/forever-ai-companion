@@ -440,6 +440,8 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
   let releaseTurn1;
   let resolveTurn3;
   const events = [];
+  let markTurn3Streaming;
+  const turn3Streaming = new Promise((r) => { markTurn3Streaming = r; });
 
   const askFn = async (cfg, sys, msgs, req, opts) => {
     if (req.id === 'q1') {
@@ -453,6 +455,7 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
     }
     if (req.id === 'q3') {
       opts.onUpdate?.({ type: 'text_delta', text: 'Streaming before stop.' });
+      markTurn3Streaming();
       await new Promise((r) => { resolveTurn3 = r; });
       return { text: 'Late completion should be ignored', model: 'test-model' };
     }
@@ -501,13 +504,12 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
   assert.equal(c2.wasQueued, true);
 
   // Release q1 so q1 completes and q2 is skipped.
-  await new Promise((r) => setTimeout(r, 20));
   releaseTurn1();
   await Promise.all([p1, p2]);
 
   // Now start q3 (active), wait until it streams partial text, then cancel it out-of-band!
   const p3 = watcher.enqueue({ id: 'q3', question: 'Slow turn', chat: { id: 'chat-b' } });
-  await new Promise((r) => setTimeout(r, 25));
+  await turn3Streaming;
   const c3 = await watcher.enqueue({ id: 'q3', cancel: true, chat: { id: 'chat-b' } });
   assert.equal(c3.cancelled, true);
   assert.equal(c3.hadPartial, true);
@@ -516,7 +518,7 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
   await p3;
   // Late completion of aborted non-ACP askFn must not emit a REPLY!
   resolveTurn3();
-  await new Promise((r) => setTimeout(r, 15));
+  await new Promise((r) => setImmediate(r));
 
   // Enqueue q4 which throws quota error -> structured errCode: 'quota' on REPLY.
   await watcher.enqueue({ id: 'q4', question: 'Quota fail', chat: { id: 'chat-c' } });

@@ -800,7 +800,9 @@ test('providers/index.js connects shared CompanionMemory to WowMcpServer and sil
   else fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${agyScript}" "$@"\n`, { mode: 0o755 });
 
   const hooks = [];
-  setCompactionSummaryHook((p) => hooks.push(p));
+  let resolveHook;
+  const hookReady = new Promise((resolve) => { resolveHook = resolve; });
+  setCompactionSummaryHook((p) => { hooks.push(p); resolveHook(p); });
 
   t.after(async () => {
     setCompactionSummaryHook(null);
@@ -824,9 +826,7 @@ test('providers/index.js connects shared CompanionMemory to WowMcpServer and sil
   assert.equal(typeof ans.afterDelivery, 'function');
   ans.afterDelivery();
 
-  for (let i = 0; i < 40 && hooks.length === 0; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await hookReady;
   assert.equal(hooks.length, 1);
   assert.equal(hooks[0].summary, 'Clean summary.');
   const mem = getCompanionMemory();

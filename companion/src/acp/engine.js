@@ -545,7 +545,10 @@ async function runEphemeralPrompt(opts) {
     timeoutMs = 180000,
     inactivityTimeoutMs = timeoutMs,
     onUpdate = null,
+    timers = null,
   } = opts;
+  const setTimer = timers?.setTimeout || setTimeout;
+  const clearTimer = timers?.clearTimeout || clearTimeout;
 
   let sessionId = null;
   let configOptions = null;
@@ -567,21 +570,21 @@ async function runEphemeralPrompt(opts) {
 
   const clearInactivity = () => {
     if (inactivityTimer) {
-      clearTimeout(inactivityTimer);
+      clearTimer(inactivityTimer);
       inactivityTimer = null;
     }
   };
   const armInactivity = () => {
     clearInactivity();
     if (!collecting || inactivityTimeoutMs <= 0 || inPermission > 0) return;
-    inactivityTimer = setTimeout(() => {
+    inactivityTimer = setTimer(() => {
       if (!collecting) return;
       if (sessionId) client?.notify('session/cancel', { sessionId });
       const e = err('tooSlow', { bin });
       e.code = 'ACP_TIMEOUT';
       rejectInactivity?.(e);
     }, inactivityTimeoutMs);
-    inactivityTimer.unref?.();
+    inactivityTimer?.unref?.();
   };
 
   let client;
@@ -757,7 +760,10 @@ export function createAcpEngine({
   storeFile = undefined,
   defaultCancelGraceMs = 1500,
   catalog = defaultCatalog, // the Model Catalog that learns from every session/new and session/resume
+  timers = null,
 } = {}) {
+  const setTimer = timers?.setTimeout || setTimeout;
+  const clearTimer = timers?.clearTimeout || clearTimeout;
   const servers = new Map(); // serverKey -> ServerEntry
   const locks = new Map();   // serverKey -> Promise chain
   const closing = new Set(); // in-flight evictServer promises
@@ -814,7 +820,7 @@ export function createAcpEngine({
 
   const clearIdle = (server) => {
     if (server?.idleTimer) {
-      clearTimeout(server.idleTimer);
+      clearTimer(server.idleTimer);
       server.idleTimer = null;
     }
   };
@@ -838,10 +844,10 @@ export function createAcpEngine({
   const scheduleIdle = (server) => {
     clearIdle(server);
     if (!server || server.closed || idleTimeoutMs <= 0 || server.activeTurns.size > 0) return;
-    server.idleTimer = setTimeout(() => {
+    server.idleTimer = setTimer(() => {
       evictServer(server).catch(() => {});
     }, idleTimeoutMs);
-    server.idleTimer.unref?.();
+    server.idleTimer?.unref?.();
   };
 
   const evictOldestSessions = (server) => {
@@ -1109,7 +1115,7 @@ export function createAcpEngine({
       } = opts;
 
       if (!sessionKey) {
-        return runEphemeralPrompt(opts);
+        return runEphemeralPrompt(timers && !opts.timers ? { ...opts, timers } : opts);
       }
 
       const key = makeServerKey({ provider, bin, args, cwd });
@@ -1344,14 +1350,14 @@ export function createAcpEngine({
             onUpdate,
             clearInactivity() {
               if (inactivityTimer) {
-                clearTimeout(inactivityTimer);
+                clearTimer(inactivityTimer);
                 inactivityTimer = null;
               }
             },
             armInactivity() {
               turnState.clearInactivity();
               if (inactivityTimeoutMs <= 0 || inPermission > 0 || turnState.settled) return;
-              inactivityTimer = setTimeout(() => {
+              inactivityTimer = setTimer(() => {
                 if (turnState.settled) return;
                 turnState.settled = true;
                 server.client.notify('session/cancel', { sessionId: entry.sessionId });
@@ -1359,7 +1365,7 @@ export function createAcpEngine({
                 e.code = 'ACP_TIMEOUT';
                 rejectInactivity?.(e);
               }, inactivityTimeoutMs);
-              inactivityTimer.unref?.();
+              inactivityTimer?.unref?.();
             },
             touchActivity() {
               turnState.armInactivity();
@@ -1558,11 +1564,11 @@ export function createAcpEngine({
         const settled = await Promise.race([
           targetControl.promptDone.then(() => true),
           new Promise((resolve) => {
-            timer = setTimeout(() => resolve(false), graceMs);
-            timer.unref?.();
+            timer = setTimer(() => resolve(false), graceMs);
+            timer?.unref?.();
           }),
         ]);
-        if (timer) clearTimeout(timer);
+        if (timer) clearTimer(timer);
 
         if (targetControl.recycleOnCancel || !settled) {
           recycled = true;

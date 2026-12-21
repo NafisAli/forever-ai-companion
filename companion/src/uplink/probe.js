@@ -54,7 +54,8 @@ export function startProbeMonitor({ wowDir, log = () => {}, intervalMs = 500, ac
   let timer = null;
   let until = 0;
 
-  const scan = () => {
+  const scan = (force = false) => {
+    if (!force && !timer) return;
     const t = now();
     if (timer && t > until) { pause(); return; }
     if (t - lastList > 5000 || first) { files = candidateFiles(wowDir); lastList = t; }
@@ -100,7 +101,7 @@ export function startProbeMonitor({ wowDir, log = () => {}, intervalMs = 500, ac
   function activate(ms = activeMs) {
     until = Math.max(until, now() + ms);
     if (timer) return;
-    scan();
+    scan(true);
     timer = setInterval(scan, intervalMs);
     timer.unref?.();
   }

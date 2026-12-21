@@ -293,14 +293,8 @@ process.stdin.on('data', (chunk) => {
           continue;
         }
         if (ctrl.slowSummary) {
-          activeCancel = {
-            id: msg.id,
-            sid: msg.params.sessionId,
-            timer: setTimeout(() => {
-              send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Late summary' } } } });
-              send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
-            }, 3000),
-          };
+          activeCancel = { id: msg.id, sid: msg.params.sessionId, timer: null };
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'running' } } });
           continue;
         }
         send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Handoff: Player seeks Barrow Deeps gear.' } } } });
@@ -344,12 +338,18 @@ test('compactor coordinates soft background rollover, preemption, hard inline co
   process.env.FAKE_COMPACT_LOG = logFile;
   process.env.FAKE_COMPACT_MODE_FILE = modeFile;
 
-  const engine = createAcpEngine({ storeFile: null, idleTimeoutMs: 60000, defaultCancelGraceMs: 200 });
+  const engine = createAcpEngine({ storeFile: null, idleTimeoutMs: 60000 });
   const hooks = [];
+  const hookWaiters = [];
+  const nextHook = () => new Promise((resolve) => hookWaiters.push(resolve));
   const compactor = createCompactionCoordinator({
     engine,
     defaultBackgroundDelayMs: 40,
-    onCompactionSummary: (payload) => hooks.push(payload),
+    onCompactionSummary: (payload) => {
+      hooks.push(payload);
+      const w = hookWaiters.shift();
+      if (w) w(payload);
+    },
   });
   t.after(async () => {
     compactor.cancelAll();
@@ -371,6 +371,7 @@ test('compactor coordinates soft background rollover, preemption, hard inline co
   // 1. Soft background compaction on chat-1 retires cs-1 cleanly without touching chat-other.
   await engine.prompt({ ...baseOpts, sessionKey: 'chat-1', prompt: 'Turn 1' });
   await engine.prompt({ ...baseOpts, sessionKey: 'chat-other', prompt: 'Other chat' });
+  const firstHook = nextHook();
   compactor.scheduleBackgroundCompaction({
     provider: 'test-acp',
     chatId: 'chat-1',
@@ -380,7 +381,7 @@ test('compactor coordinates soft background rollover, preemption, hard inline co
     delayMs: 20,
   });
 
-  await new Promise((r) => setTimeout(r, 180));
+  await firstHook;
   assert.equal(engine.getSessionInfo('test-acp', 'chat-1'), null, 'chat-1 retired after background rollover');
   assert.equal(engine.getSessionInfo('test-acp', 'chat-other')?.sessionId, 'cs-2', 'other chat unaffected');
   assert.equal(hooks.length, 1);
@@ -404,14 +405,20 @@ test('compactor coordinates soft background rollover, preemption, hard inline co
 
   // 2. Preemption cancels an in-flight slow background compaction cleanly without clobbering cs-3.
   fs.writeFileSync(modeFile, JSON.stringify({ slowSummary: true }));
+  let markSlowRunning;
+  const slowRunning = new Promise((resolve) => { markSlowRunning = resolve; });
   compactor.scheduleBackgroundCompaction({
     provider: 'test-acp',
     chatId: 'chat-1',
     charKey: 'Sharp-Forever',
-    enginePromptOpts: { ...baseOpts, sessionKey: 'chat-1' },
+    enginePromptOpts: {
+      ...baseOpts,
+      sessionKey: 'chat-1',
+      onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markSlowRunning(); },
+    },
     delayMs: 5,
   });
-  await new Promise((r) => setTimeout(r, 60));
+  await slowRunning;
   const preRes = await compactor.preemptBackground({ provider: 'test-acp', chatId: 'chat-1' });
   assert.equal(preRes.preempted, true);
   assert.equal(engine.getPendingHandoff('test-acp', 'chat-1'), null, 'preempted background must not commit handoff');
@@ -494,7 +501,9 @@ test('watcher handleRequest invokes afterDelivery background compaction after Do
   ensurePool(wowDir, { poolSize: 10 });
   const downlink = createDownlink({ wowDir, stateFile, poolSize: 10 });
   const seenHooks = [];
-  setCompactionSummaryHook((p) => seenHooks.push(p));
+  let resolveWatcherHook;
+  const watcherHookReady = new Promise((resolve) => { resolveWatcherHook = resolve; });
+  setCompactionSummaryHook((p) => { seenHooks.push(p); resolveWatcherHook(p); });
 
   t.after(async () => {
     setCompactionSummaryHook(null);
@@ -524,10 +533,8 @@ test('watcher handleRequest invokes afterDelivery background compaction after Do
   assert.equal(ans.ok, true);
   assert.equal(ans.text, 'Go to Mount Hyjal.');
 
-  // Wait briefly for post-Downlink background compaction timer (250ms default).
-  for (let i = 0; i < 30 && seenHooks.length === 0; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  // Wait for post-Downlink background compaction hook deterministically.
+  await watcherHookReady;
   assert.equal(seenHooks.length, 1);
   assert.equal(seenHooks[0].chatId, 'watch-chat-1');
   assert.equal(seenHooks[0].charKey, 'Sharp-Forever');

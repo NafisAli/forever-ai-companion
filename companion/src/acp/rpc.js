@@ -57,7 +57,7 @@ export function killChild(child) {
 }
 
 // Closes stdin so an ACP stdio server can exit cleanly, escalating to killChild after graceMs.
-export function closeChild(child, graceMs = 150) {
+export function closeChild(child, graceMs = 1000) {
   if (!child) return Promise.resolve();
   try { child.stdin?.end(); } catch { /* ignore */ }
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
@@ -711,7 +711,7 @@ export function createAcpClient({
         }
       });
     },
-    close(graceMs = 150) {
+    close(graceMs = 1000) {
       closed = true;
       clearTimer();
       rejectAllPending(new Error('ACP connection closed'));
