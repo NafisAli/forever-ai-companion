@@ -22,6 +22,12 @@ import { runInLang, t } from '../i18n.js';
 
 const RESYNC_RETRY_IDS_MAX = 256;
 
+function legacyKeyFor(req, charKey) {
+  return (typeof req.legacyCharKey === 'string' && req.legacyCharKey && req.legacyCharKey !== charKey)
+    ? req.legacyCharKey
+    : null;
+}
+
 // Processes deleted-chat tombstones, optional icon metadata, and SavedVariables-wipe
 // Chat Restore (#54, ADR-0020). Runs once per fresh request BEFORE resolveSyncRequest
 // so a wiped DB recovers immediately even if context-cache.json holds pre-wipe sections.
@@ -30,9 +36,7 @@ function processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, 
 
   const charKey = resolveCharKey(req.context, req.charKey);
   if (!charKey) return { forgotten: 0, restored: 0, deferred: false };
-  const legacyCharKey = (typeof req.legacyCharKey === 'string' && req.legacyCharKey && req.legacyCharKey !== charKey)
-    ? req.legacyCharKey
-    : null;
+  const legacyCharKey = legacyKeyFor(req, charKey);
 
   let forgotten = 0;
   if (Array.isArray(req.forget) && req.forget.length > 0) {
@@ -226,11 +230,11 @@ export function createTurnDispatcher({
     const pkt = typeof reqOrId === 'string'
       ? { ...opts, id: reqOrId }
       : { ...opts, ...(reqOrId || {}) };
+    if (pkt.downlink) downlink.syncCursor(pkt.downlink);
     const id = pkt.id;
     if (typeof id !== 'string' || !id) {
       return Promise.resolve({ id: id ?? null, cancelled: false });
     }
-    if (pkt.downlink) downlink.syncCursor(pkt.downlink);
     if (cancelledIds.has(id)) {
       return Promise.resolve({ id, cancelled: true, duplicate: true });
     }
@@ -286,20 +290,33 @@ export function createTurnDispatcher({
     return Promise.resolve({ id, cancelled: true, hadPartial: false });
   };
 
+  // Fills in legacy `same` sections when Context Sync Token was absent,
+  // persists cache mutations, and asks the addon to resync if anything is missing.
+  const resolveLegacySections = (req, { resolvedBySync, moved, includeId = false }) => {
+    const missing = resolvedBySync ? [] : resolveContext(req, cache);
+    if (!resolvedBySync || moved.sections) persistCache(cache);
+    if (missing.length) {
+      log(`Missing from the cache: ${missing.join(', ')}. Asking the addon to resend everything.`);
+      try {
+        downlink.sendControl({
+          kind: 'resync',
+          resync: Math.floor(Date.now() / 1000),
+          ...(includeId ? { id: req.id } : {}),
+        });
+      } catch (e) {
+        log(`Could not send resync: ${e.message}`);
+      }
+    }
+    return missing;
+  };
+
   const executeTurn = async (req, rec, { sentNow, resolvedBySync, moved }) => {
     if (rec.cancelled) {
       downlink.markProcessed(req.id);
       return null;
     }
     downlink.markProcessed(req.id);
-
-    // Fill in any legacy `same` sections skipped when Context Sync Token was absent.
-    const missing = resolvedBySync ? [] : resolveContext(req, cache);
-    if (!resolvedBySync || moved.sections) persistCache(cache);
-    if (missing.length) {
-      log(`Missing from the cache: ${missing.join(', ')}. Asking the addon to resend everything.`);
-      downlink.sendControl({ kind: 'resync', resync: Math.floor(Date.now() / 1000) });
-    }
+    resolveLegacySections(req, { resolvedBySync, moved });
 
     const lang = playerLang({ lang: req.lang, client: req.context?.client });
     const ch = req.context?.character || {};
@@ -328,9 +345,7 @@ export function createTurnDispatcher({
       const chatId = req.chat?.id ? String(req.chat.id) : null;
       const charKey = resolveCharKey(req.context, req.charKey);
       if (!chatId || !charKey) return;
-      const legacyCharKey = (typeof req.legacyCharKey === 'string' && req.legacyCharKey && req.legacyCharKey !== charKey)
-        ? req.legacyCharKey
-        : null;
+      const legacyCharKey = legacyKeyFor(req, charKey);
       const topicIcon = topic ? iconForKind(topic, chatId) : null;
       transcripts.recordTurn({
         charKey,
@@ -409,6 +424,25 @@ export function createTurnDispatcher({
     rec.state = 'active';
     rec.emitter = emitter;
 
+    const finishCancelled = ({ res = null, error = null, logCancelled = false }) => {
+      const summary = emitter.cancel();
+      recordTurnUsage({ outcome: 'cancelled', res, error, errCode: 'cancelled' });
+      if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
+        recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
+      }
+      if (!rec.cancelledEmitted) {
+        rec.cancelledEmitted = true;
+        try {
+          downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
+        } catch (sendErr) {
+          log(`Could not send cancelled control: ${sendErr.message}`);
+        }
+      }
+      if (logCancelled) log(`Turn cancelled (${req.id}).`);
+      onEvent({ type: 'cancelled', id: req.id, who, question: req.question, hadPartial: summary.hadPartial });
+      return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
+    };
+
     let answer;
     let afterDelivery = null;
     try {
@@ -453,19 +487,7 @@ export function createTurnDispatcher({
         );
       });
 
-      if (rec.cancelled) {
-        const summary = emitter.cancel();
-        recordTurnUsage({ outcome: 'cancelled', res, errCode: 'cancelled' });
-        if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
-          recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
-        }
-        if (!rec.cancelledEmitted) {
-          rec.cancelledEmitted = true;
-          downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
-        }
-        onEvent({ type: 'cancelled', id: req.id, who, question: req.question, hadPartial: summary.hadPartial });
-        return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
-      }
+      if (rec.cancelled) return finishCancelled({ res });
 
       const summary = emitter.finish();
       const { text, model, usage } = res;
@@ -504,22 +526,7 @@ export function createTurnDispatcher({
       log(`Reply (${model}, ${((Date.now() - started) / 1000).toFixed(1)} s${spent}):\n${answer.answer}`);
     } catch (e) {
       if (rec.cancelled || e?.code === 'ACP_CANCELLED') {
-        const summary = emitter.cancel();
-        recordTurnUsage({ outcome: 'cancelled', error: e, errCode: 'cancelled' });
-        if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
-          recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
-        }
-        if (!rec.cancelledEmitted) {
-          rec.cancelledEmitted = true;
-          try {
-            downlink.sendControl({ kind: 'cancelled', id: req.id, hadPartial: summary.hadPartial });
-          } catch (sendErr) {
-            log(`Could not send cancelled control: ${sendErr.message}`);
-          }
-        }
-        log(`Turn cancelled (${req.id}).`);
-        onEvent({ type: 'cancelled', id: req.id, who, question: req.question, hadPartial: summary.hadPartial });
-        return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
+        return finishCancelled({ error: e, logCancelled: true });
       }
       emitter.finish();
       const { errCode, detail } = normalizeErrorCode(e);
@@ -602,17 +609,8 @@ export function createTurnDispatcher({
     // Ambient Sync: store context, ack once, never ask the AI (ADR-0016).
     if (req.op === 'sync') {
       downlink.markProcessed(req.id);
-      const missing = resolvedBySync ? [] : resolveContext(req, cache);
-      if (!resolvedBySync || moved.sections) persistCache(cache);
-      if (missing.length) {
-        log(`Missing from the cache: ${missing.join(', ')}. Asking the addon to resend everything.`);
-        try {
-          downlink.sendControl({ kind: 'resync', resync: Math.floor(Date.now() / 1000), id: req.id });
-        } catch (e) {
-          log(`Could not send resync: ${e.message}`);
-        }
-        return Promise.resolve(null);
-      }
+      const missing = resolveLegacySections(req, { resolvedBySync, moved, includeId: true });
+      if (missing.length) return Promise.resolve(null);
       try {
         downlink.sendControl({ kind: 'ack', id: req.id, op: 'sync' });
       } catch (e) {

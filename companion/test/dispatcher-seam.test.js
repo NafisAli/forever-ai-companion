@@ -258,8 +258,10 @@ test('createTurnDispatcher rejects unknown proactive kinds before CONTROL(ack) a
 test('direct cancel(id, opts) matches wire cancel packets for queued, active, duplicate, and unseen ids', async () => {
   const downlink = makeMockDownlink();
   const gate1 = deferred();
-  const activeStarted = deferred();
-  const activeRelease = deferred();
+  const activeDirectStarted = deferred();
+  const activeDirectRelease = deferred();
+  const activeWireStarted = deferred();
+  const activeWireRelease = deferred();
   const cancelCalls = [];
   const events = [];
 
@@ -275,10 +277,16 @@ test('direct cancel(id, opts) matches wire cancel packets for queued, active, du
         await gate1.promise;
         return { text: 'held done', model: 'test' };
       }
-      if (req.id === 'act-direct' || req.id === 'act-wire') {
-        opts.onUpdate?.({ type: 'text_delta', text: 'partial text' });
-        activeStarted.resolve();
-        await activeRelease.promise;
+      if (req.id === 'act-direct') {
+        opts.onUpdate?.({ type: 'text_delta', text: 'partial direct' });
+        activeDirectStarted.resolve();
+        await activeDirectRelease.promise;
+        return { text: 'late', model: 'test' };
+      }
+      if (req.id === 'act-wire') {
+        opts.onUpdate?.({ type: 'text_delta', text: 'partial wire' });
+        activeWireStarted.resolve();
+        await activeWireRelease.promise;
         return { text: 'late', model: 'test' };
       }
       return { text: 'ok', model: 'test' };
@@ -307,23 +315,31 @@ test('direct cancel(id, opts) matches wire cancel packets for queued, active, du
   gate1.resolve();
   await Promise.all([pHold, pQDirect, pQWire]);
 
-  // 2. Active cancel via direct cancel(id, opts).
-  const pAct = dispatcher.submit({ id: 'act-direct', question: 'streaming', chat: { id: 'c-act' } });
-  await activeStarted.promise;
-  const resAct = await dispatcher.cancel('act-direct', { chatId: 'c-act' });
-  assert.deepEqual(resAct, { id: 'act-direct', cancelled: true, hadPartial: true });
-  assert.deepEqual(cancelCalls, [{ sessionKey: 'c-act' }]);
-  activeRelease.resolve();
-  await pAct;
+  // 2. Active cancel via direct cancel(id, opts) vs wire submit({ id, cancel: true }).
+  const pActDirect = dispatcher.submit({ id: 'act-direct', question: 'streaming', chat: { id: 'c-act-1' } });
+  await activeDirectStarted.promise;
+  const resActDirect = await dispatcher.cancel('act-direct', { chatId: 'c-act-1' });
+  assert.deepEqual(resActDirect, { id: 'act-direct', cancelled: true, hadPartial: true });
+  activeDirectRelease.resolve();
+  await pActDirect;
 
-  // 3. Unseen id cancel via direct cancel(id) marks processed and emits cancelled once.
-  const resUnseen = await dispatcher.cancel('unseen-1');
-  assert.deepEqual(resUnseen, { id: 'unseen-1', cancelled: true, hadPartial: false });
-  assert.equal(downlink.isProcessed('unseen-1'), true);
-  assert.equal(
-    downlink.controls.filter((c) => c.kind === 'cancelled' && c.id === 'unseen-1').length,
-    1,
-  );
-  // Submitting a late request for an already-cancelled id is ignored.
-  assert.equal(await dispatcher.submit({ id: 'unseen-1', question: 'too late' }), null);
+  const pActWire = dispatcher.submit({ id: 'act-wire', question: 'streaming', chat: { id: 'c-act-2' } });
+  await activeWireStarted.promise;
+  const resActWire = await dispatcher.submit({ id: 'act-wire', cancel: true, chat: { id: 'c-act-2' } });
+  assert.deepEqual(resActWire, { id: 'act-wire', cancelled: true, hadPartial: true });
+  activeWireRelease.resolve();
+  await pActWire;
+  assert.deepEqual(cancelCalls, [{ sessionKey: 'c-act-1' }, { sessionKey: 'c-act-2' }]);
+
+  // 3. Unseen id cancel via direct cancel(id) vs wire submit({ id, cancel: true }).
+  const resUnseenDirect = await dispatcher.cancel('unseen-direct');
+  const resUnseenWire = await dispatcher.submit({ id: 'unseen-wire', cancel: true });
+  assert.deepEqual(resUnseenDirect, { id: 'unseen-direct', cancelled: true, hadPartial: false });
+  assert.deepEqual(resUnseenWire, { id: 'unseen-wire', cancelled: true, hadPartial: false });
+  assert.equal(downlink.isProcessed('unseen-direct'), true);
+  assert.equal(downlink.isProcessed('unseen-wire'), true);
+  assert.equal(downlink.controls.filter((c) => c.kind === 'cancelled' && c.id === 'unseen-direct').length, 1);
+  assert.equal(downlink.controls.filter((c) => c.kind === 'cancelled' && c.id === 'unseen-wire').length, 1);
+  assert.equal(await dispatcher.submit({ id: 'unseen-direct', question: 'too late' }), null);
+  assert.equal(await dispatcher.submit({ id: 'unseen-wire', question: 'too late' }), null);
 });

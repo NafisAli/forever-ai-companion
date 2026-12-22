@@ -68,7 +68,7 @@ test('classifyChatTopic handles real Collect.lua shapes, keywords, MCP tools, Al
   assert.equal(classifyChatTopic({ question: 'Tell me', answer: 'Check the nearest class trainer to learn rank 3.' }), 'trainer');
 });
 
-test('watcher sends structured topic on first turn only, and pool drops summary before topic on overflow', async (t) => {
+test('turn dispatcher sends structured topic on first turn only, and pool drops summary before topic on overflow', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-topic-'));
   const wowDir = path.join(dir, 'wow');
   fs.mkdirSync(path.join(wowDir, 'Interface', 'AddOns'), { recursive: true });

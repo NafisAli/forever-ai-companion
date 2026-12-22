@@ -3,7 +3,7 @@
 //
 // Requests arrive via:
 //  - the silent Voice Uplink (voice-inbox.js)
-//  - the Rune Halo (or older Pixel Strip) read from the screen (screen-reader.js);
+//  - the Rune Halo (or legacy Visual Uplink strip) read from the screen (screen-reader.js);
 //    multi-Beat bursts are reassembled and repaired by retransmit.js
 //  - screenshots in WoW's Screenshots folder (older addon versions)
 import fs from 'node:fs';

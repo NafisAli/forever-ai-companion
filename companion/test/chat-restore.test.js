@@ -270,7 +270,7 @@ test('packRestoreFrames respects raw and LZW wire caps even on high-entropy payl
   }
 });
 
-test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+session purge, and budget tiers', async (t) => {
+test('turn dispatcher detection matrix: upgrade, new char, wipe, repeat token, forget+session purge, and budget tiers', async (t) => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const transcripts = createTranscriptStore({ file: path.join(dir, 'transcripts.json') });
