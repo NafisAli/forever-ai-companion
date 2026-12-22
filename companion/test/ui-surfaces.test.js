@@ -12,260 +12,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ADDON_NAME } from '../src/config.js';
 import { runLua } from './helpers.js';
+import { SURFACE_UI_FILES, DUI_MOCK, createWowUiPrelude } from './wow-ui-harness.js';
 import { deriveSummary } from '../src/context/summary.js';
 import { cleanAnswer } from '../src/context/prompt.js';
 
-const UI_FILES = [
-  'core/Locale.lua',
-  'core/Json.lua',
-  'core/Collect.lua',
-  'transport/RuneHalo.lua',
-  'transport/Uplink.lua',
-  'transport/Voice.lua',
-  'transport/DownlinkCodec.lua',
-  'transport/Live.lua',
-  'core/CharKey.lua', 'core/Chats.lua',
-  'core/Personas.lua',
-  'core/WhatsNew.lua',
-  'ui/Theme.lua',
-  'ui/Window.lua',
-  'ui/Bubble.lua',
-  'ui/Button.lua',
-  'transport/Probe.lua',
-  'core/Core.lua',
-  'ui/Options.lua',
-];
-
-const LUA_PRELUDE = `
-  local function newMockRegion(kind, name, parent, tpl)
-    local r = {
-      kind = kind,
-      name = name,
-      parent = parent,
-      tpl = tpl,
-      shown = true,
-      visibleOverride = nil,
-      mouseEnabled = true,
-      points = {},
-      w = 0,
-      h = 0,
-      alpha = 1,
-      scripts = {},
-      events = {},
-      textValue = nil,
-      textColor = nil,
-      vertexColor = nil,
-      color = nil,
-      rotation = 0,
-      masks = {},
-      children = {},
-      level = (parent and parent.level or 0) + 1,
-      strata = "MEDIUM",
-    }
-    if parent and parent.children then
-      parent.children[#parent.children + 1] = r
-    end
-    local methods = {
-      SetPoint = function(self, p, rel, rp, x, y)
-        self.points[#self.points + 1] = { p = p, rel = rel, rp = rp, x = x, y = y }
-        self.anchored = true
-      end,
-      GetPoint = function(self, idx)
-        local pt = self.points[idx or 1]
-        if pt then return pt.p, pt.rel, pt.rp, pt.x or 0, pt.y or 0 end
-        return "CENTER", UIParent, "CENTER", 0, 0
-      end,
-      ClearAllPoints = function(self) self.points = {}; rawset(self, "allPointsTo", nil) end,
-      SetAllPoints = function(self, rel) self.anchored = true; self.allPointsTo = rel end,
-      SetAttribute = function(self, k, v) local a = rawget(self, "attrs") or {}; rawset(self, "attrs", a); a[k] = v end,
-      GetAttribute = function(self, k) local a = rawget(self, "attrs"); return a and a[k] end,
-      SetSize = function(self, w, h) self.w, self.h = w, h end,
-      SetWidth = function(self, w) self.w = w end,
-      SetHeight = function(self, h) self.h = h end,
-      GetWidth = function(self) return self.w > 0 and self.w or 460 end,
-      GetHeight = function(self) return self.h > 0 and self.h or 400 end,
-      GetLeft = function(self) return rawget(self, "leftVal") end,
-      GetRight = function(self) return rawget(self, "rightVal") end,
-      GetTop = function(self) return rawget(self, "topVal") end,
-      GetBottom = function(self) return rawget(self, "bottomVal") end,
-      GetCenter = function(self) return rawget(self, "cx"), rawget(self, "cy") end,
-      GetEffectiveScale = function(self) return rawget(self, "effScale") or 1 end,
-      Show = function(self)
-        self.shown = true
-        if self.scripts.OnShow then self.scripts.OnShow(self) end
-      end,
-      Hide = function(self)
-        self.shown = false
-        if self.scripts.OnHide then self.scripts.OnHide(self) end
-      end,
-      IsShown = function(self) return self.shown == true end,
-      IsVisible = function(self)
-        local ov = rawget(self, "visibleOverride")
-        if ov ~= nil then return ov end
-        return self.shown == true
-      end,
-      SetShown = function(self, v)
-        if v then self:Show() else self:Hide() end
-      end,
-      EnableMouse = function(self, v) self.mouseEnabled = (v ~= false) end,
-      IsMouseEnabled = function(self) return self.mouseEnabled ~= false end,
-      SetParent = function(self, p) self.parent = p end,
-      GetParent = function(self) return self.parent end,
-      GetChildren = function(self)
-        local t = self.children or {}
-        return (table.unpack or unpack)(t)
-      end,
-      GetName = function(self) return self.name end,
-      SetFrameStrata = function(self, s) self.strata = s end,
-      SetFrameLevel = function(self, lv) self.level = lv end,
-      GetFrameLevel = function(self) return self.level or 1 end,
-      SetText = function(self, txt) self.textValue = txt end,
-      SetMultiLine = function(self, v) self.multiLine = v end,
-      SetMaxLetters = function(self, n) self.maxLetters = n end,
-      SetFocus = function(self) self.focused = true end,
-      ClearFocus = function(self) self.focused = false end,
-      HasFocus = function(self) return self.focused == true end,
-      GetText = function(self) return self.textValue or "" end,
-      SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
-      SetJustifyV = function(self, v) self.justifyV = v end,
-      SetWordWrap = function(self, v) self.wordWrap = v end,
-      SetColorTexture = function(self, r, g, b, a) self.color = { r, g, b, a } end,
-      SetVertexColor = function(self, r, g, b, a) self.vertexColor = { r, g, b, a } end,
-      SetTexture = function(self, tex) self.texture = tex end,
-      SetRotation = function(self, ang) self.rotation = ang end,
-      SetAlpha = function(self, a) self.alpha = a end,
-      GetAlpha = function(self) return self.alpha end,
-      GetStringWidth = function(self) return #(self.textValue or "") * 6 end,
-      GetUnboundedStringWidth = function(self) return #(self.textValue or "") * 6 end,
-      GetStringHeight = function(self) return 18 end,
-      GetVerticalScrollRange = function() return 0 end,
-      GetVerticalScroll = function(self) return self.vscroll or 0 end,
-      SetVerticalScroll = function(self, v) self.vscroll = v end,
-      SetScrollChild = function(self, c) self.scrollChild = c end,
-      SetScript = function(self, ev, fn) self.scripts[ev] = fn end,
-      GetScript = function(self, ev) return self.scripts[ev] end,
-      HookScript = function(self, ev, fn)
-        local prev = self.scripts[ev]
-        self.scripts[ev] = function(...) if prev then prev(...) end fn(...) end
-      end,
-      CreateTexture = function(self)
-        local t = newMockRegion("Texture", nil, self)
-        TEXTURES[#TEXTURES + 1] = t
-        return t
-      end,
-      CreateFontString = function(self)
-        return newMockRegion("FontString", nil, self)
-      end,
-      CreateMaskTexture = function(self)
-        local m = newMockRegion("Mask", nil, self)
-        return m
-      end,
-      AddMaskTexture = function(self, m)
-        self.masks[#self.masks + 1] = m
-      end,
-      SetFontObject = function(self, fo) self.fontObject = fo end,
-      SetFont = function(self, f, sz, fl) self.fontArgs = { f, sz, fl } end,
-      GetFont = function(self) return "Fonts\\\\FRIZQT__.TTF", 12, "" end,
-      SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end,
-      SetValue = function(self, v) self.val = v end,
-      Click = function(self, btn)
-        if self.scripts.OnClick then self.scripts.OnClick(self, btn or "LeftButton") end
-      end,
-      RegisterEvent = function(self, ev)
-        self.events[ev] = true
-      end,
-      UnregisterEvent = function(self, ev)
-        self.events[ev] = nil
-      end,
-      RegisterUnitEvent = function(self, ev)
-        self.events[ev] = true
-      end,
-    }
-    local noop = function() end
-    return setmetatable(r, {
-      __index = function(t, k)
-        if methods[k] then return methods[k] end
-        return noop
-      end,
-    })
-  end
-
-  TEXTURES = {}
-  FRAMES = {}
-  CreateFrame = function(kind, name, parent, tpl)
-    local f = newMockRegion(kind, name, parent, tpl)
-    if tpl == "ButtonFrameTemplate" and MOCK_BUTTON_FRAME_TPL then
-      f.CloseButton = newMockRegion("Button", nil, f)
-      f.Inset = newMockRegion("Frame", nil, f)
-      local pt = newMockRegion("Texture", nil, f)
-      f.GetPortrait = function() return pt end
-      f.TitleText = newMockRegion("FontString", nil, f)
-    end
-    FRAMES[#FRAMES + 1] = f
-    if name then _G[name] = f end
-    return f
-  end
-  CreateFont = function(name)
-    local fo = newMockRegion("Font", name)
-    _G[name] = fo
-    return fo
-  end
-  GameFontNormal = newMockRegion("Font")
-  GameFontNormalLarge = newMockRegion("Font")
-  GameFontHighlight = newMockRegion("Font")
-  GameFontHighlightSmall = newMockRegion("Font")
-  GameFontDisableSmall = newMockRegion("Font")
-  ChatFontNormal = newMockRegion("Font")
-  UIParent = newMockRegion("Frame", "UIParent"); UIParent.w = 1280; UIParent.h = 720
-  Minimap = newMockRegion("Frame", "Minimap", UIParent); Minimap.w = 140; Minimap.h = 140; Minimap.cx = 1200; Minimap.cy = 640
-  BackdropTemplateMixin = {}
-  NOW = 100
-  GetTime = function() return NOW end
-  time = function() return 1700000000 end
-  date = os.date
-  GetLocale = function() return LOCALE or "enUS" end
-  INCOMBAT = false
-  InCombatLockdown = function() return INCOMBAT end
-  UnitAffectingCombat = function() return INCOMBAT end
-  UnitName = function(u) return u == "target" and "Hogger" or "Sharp" end
-  UnitExists = function(u) return u == "player" or u == "target" end
-  UnitCanAttack = function() return true end
-  UnitLevel = function() return 33 end
-  UnitClass = function() return "Hunter", "HUNTER" end
-  UnitRace = function() return "Dwarf" end
-  UnitFactionGroup = function() return "Alliance" end
-  GetRealmName = function() return "Forever" end
-  strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
-  print = function() end
-  SlashCmdList = {}
-  UISpecialFrames = {}
-  RELOADS = 0
-  ReloadUI = function() RELOADS = RELOADS + 1 end
-  C_Timer = {
-    timers = {},
-    After = function(sec, fn)
-      C_Timer.timers[#C_Timer.timers + 1] = { sec = sec, fn = fn }
-    end,
-    NewTicker = function() end,
-  }
-  C_Item = {
-    GetItemInfo = function(id)
-      if id == 19019 then return "Thunderfury, Blessed Blade of the Windseeker", "|cffff8000|Hitem:19019::::::::60:::::|h[Thunderfury, Blessed Blade of the Windseeker]|h|r" end
-      return nil
-    end,
-    RequestLoadItemDataByID = function() end,
-  }
-  EasyMenu = function() error("EasyMenu removed in 1.60.1 and must NEVER be called") end
-  SetPortraitToTexture = function() error("SetPortraitToTexture removed in 1.60.1 and must NEVER be called") end
-
-  function FIRE(ev, ...)
-    for _, f in ipairs(FRAMES) do
-      if f.scripts.OnEvent and (not f.events or f.events[ev] or ev == "ADDON_LOADED" or ev == "PLAYER_LOGIN") then
-        f.scripts.OnEvent(f, ev, ...)
-      end
-    end
-  end
-`;
+const UI_FILES = SURFACE_UI_FILES;
+const LUA_PRELUDE = createWowUiPrelude();
 
 test('Theme.lua dual-theme seam: Blizzard default, DaylightUI major==1, blizzard override + OwnFonts, major==2 fallback, ReloadUI prompt', () => {
   // 1. No DaylightUI loaded -> all want modes resolve to blizzard, HasDaylight == false.
@@ -563,54 +315,8 @@ test('Button.lua exposes b.icon/border/background, clips badge inside 24x24 draw
   assert.equal(out, 'true|15x15|12x12|true:false:true:0,0|companion|true');
 });
 
-// DaylightUI API v1 stand-in for Window-level tests. Grip records its opts and
-// installs its own drag handlers; Chip centres its label and sizes itself like
-// DaylightUI's W.Chip (label width + 2 * 11 px padding, no room for an icon).
-const DUI_WINDOW_MOCK = `
-    MenuUtil = { CreateContextMenu = function() end }
-    local me = {
-      OwnFonts = function() end, RegisterPlugin = function() end,
-      RegisterMover = function() return true end, AddDataText = function() return true end, On = function() end,
-    }
-    DaylightUI = {
-      API = {
-        major = 1, minor = 2, LINE = 2,
-        For = function() return me end,
-        Colors = function() return { TEXT = { 0.9, 0.9, 0.9 }, LABEL = { 0.7, 0.7, 0.7 }, VALUE = { 1, 1, 1 } } end,
-        Accent = function() return 0.9, 0.7, 0.2 end,
-        CardColors = function() return { card = { 0.1, 0.1, 0.1, 1 }, cardEdge = { 0.2, 0.2, 0.2, 1 } } end,
-        MotionOn = function() return true end,
-        Skin = function(f) f.skinned = true end,
-        PaintAccent = function() end,
-        Text = function(p) return p:CreateFontString() end,
-        -- Like DaylightUI's W.DressButton: the label is its own FontString, b.text.
-        Button = function(p, lbl) local b = CreateFrame("Button", nil, p); b.text = b:CreateFontString(); b.text:SetText(lbl); return b end,
-        Close = function(p, fn) local b = CreateFrame("Button", nil, p); if fn then b:SetScript("OnClick", fn) end return b end,
-        Menu = function() end,
-        Rule = function(p) return p:CreateTexture() end,
-        Font = function() return "Fonts\\\\Custom.ttf" end,
-        -- Records opts and installs its own drag handlers, like DaylightUI's Win.Grip.
-        Grip = function(p, opts)
-          GRIP_OPTS = opts
-          local g = CreateFrame("Button", nil, p)
-          DUI_DOWN, DUI_UP = function() end, function() end
-          g:SetScript("OnMouseDown", DUI_DOWN)
-          g:SetScript("OnMouseUp", DUI_UP)
-          return g
-        end,
-        Chip = function(p, lbl)
-          local c = CreateFrame("Button", nil, p)
-          c.text = c:CreateFontString()
-          c.text:SetPoint("CENTER", c, "CENTER", 0, 0)
-          c.text:SetText(lbl)
-          c.FitWidth = function() c:SetWidth(math.floor(c.text:GetStringWidth() + 22 + 0.5)) end
-          return c
-        end,
-        ProgressBar = function(p) return CreateFrame("StatusBar", nil, p) end,
-        BarAccent = function() end,
-      },
-    }
-`;
+// DaylightUI API v1 stand-in for Window-level tests (shared from wow-ui-harness.js).
+const DUI_WINDOW_MOCK = DUI_MOCK;
 
 test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset, and oversized saved sizes clamp to the screen (#45)', () => {
   const out = runLua(DUI_WINDOW_MOCK + `
@@ -1708,9 +1414,7 @@ test('What\'s new: an older seenVersion opens once, stamps it, and the next logi
     local title = ns.Window.whatsNewFrame.title:GetText()
     local body = ns.Window.whatsNewFrame.text:GetText()
     local stamped = ns.db.prefs.seenVersion == ns.ADDON_VERSION
-    local esc = false
-    for _, n in ipairs(UISpecialFrames) do if n == "ForeverAICompanionWhatsNewFrame" then esc = true end end
-    ns.Window.whatsNewFrame:Hide()
+    local esc = SIMULATE_ESC() and (not SHOWN()) and (#UISpecialFrames == 1 and UISpecialFrames[1] == "ForeverAICompanionEscStandIn")
     LOGIN()
     local windowOpened = ns.Window.frame ~= nil and ns.Window.frame:IsShown()
     RESULT = table.concat({ tostring(first), title, tostring(body:find(ns.WhatsNew[1].lines[1], 1, true) ~= nil), tostring(stamped), tostring(esc), tostring(SHOWN()), tostring(windowOpened) }, "|")
@@ -2105,7 +1809,9 @@ function hudPeekLua() {
     add(p.text:GetText() == W.RenderAnswer(long))
     add(p.scroll.scrollChild == p.child)
     add(type(p.child:GetScript("OnHyperlinkClick")) == "function")
-    add(table.concat(UISpecialFrames, ","):find("ForeverAICompanionPeek", 1, true) ~= nil)
+    add((#UISpecialFrames == 1 and UISpecialFrames[1] == "ForeverAICompanionEscStandIn")
+      and SIMULATE_ESC() and (not p:IsShown()) and f:IsShown() and W:IsCollapsed())
+    f.hudHit:Click()
 
     -- links route to RichText.HandleLink (the combat guard is the secure-template and protected-call check at the end)
     local seen = {}
@@ -2142,7 +1848,8 @@ function hudPeekLua() {
     p.text.GetStringHeight = function() return 1000 end
     f.topVal = 300
     W:RefreshPeek()
-    add(p.h == 204 and p.child.h == 1004)
+    -- Body font defaults to 13 px: 12 * (13 + 3) + 10 * 2 + 4 = 216
+    add(p.h == 216 and p.child.h == 1004)
     -- no room above or below: the side with more room wins
     f.topVal = 650; f.bottomVal = 10
     W:RefreshPeek()

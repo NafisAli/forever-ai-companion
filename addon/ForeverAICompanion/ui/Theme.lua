@@ -33,6 +33,196 @@ Theme.fades = setmetatable({}, { __mode = "k" })
 Theme.tplCache = {}
 Theme.fonts = {}
 Theme.used = {}
+Theme.escStack = {}
+Theme.escRearmGen = 0
+
+-- Unified Escape stack (ADR-0010): one UISpecialFrames stand-in frame owns
+-- LIFO Escape dismissal across dialogs, popovers, fallbackMenu, and the
+-- expanded Companion Window (Compact HUD never enters the stack).
+local function hasSpecialFrame(name)
+  if type(UISpecialFrames) ~= "table" then return false end
+  for _, n in ipairs(UISpecialFrames) do
+    if n == name then return true end
+  end
+  return false
+end
+
+local function isUiParentHidden()
+  return UIParent and UIParent.IsShown and UIParent:IsShown() == false
+end
+
+local function hasEscEntry(stack, frame)
+  for _, entry in ipairs(stack) do
+    if entry.frame == frame then return true end
+  end
+  return false
+end
+
+function Theme:EnsureEscStandIn()
+  if self.escStandIn then return self.escStandIn end
+  local esc = CreateFrame("Frame", "ForeverAICompanionEscStandIn", UIParent)
+  esc:SetSize(1, 1)
+  esc:SetPoint("CENTER")
+  if esc.EnableMouse then esc:EnableMouse(false) end
+  esc:SetScript("OnHide", function()
+    if Theme.escQuiet then return end
+    if isUiParentHidden() then return end
+    Theme:DismissTop()
+  end)
+  self.escStandIn = esc
+  self.escQuiet = true
+  esc:Hide()
+  self.escQuiet = nil
+  if type(UISpecialFrames) == "table" and not hasSpecialFrame("ForeverAICompanionEscStandIn") then
+    table.insert(UISpecialFrames, "ForeverAICompanionEscStandIn")
+  end
+  return esc
+end
+
+local function pruneEscStack(stack)
+  for i = #stack, 1, -1 do
+    local entry = stack[i]
+    local fr = entry and entry.frame
+    local open = fr and fr.IsShown and fr:IsShown()
+    if open and type(entry.isOpen) == "function" then
+      open = entry.isOpen(fr)
+    end
+    if not open then
+      table.remove(stack, i)
+    end
+  end
+  return stack
+end
+
+local function removeEscEntry(stack, frame)
+  for i = #stack, 1, -1 do
+    if stack[i].frame == frame then
+      table.remove(stack, i)
+    end
+  end
+end
+
+function Theme:SyncEscStandIn(defer)
+  local esc = self:EnsureEscStandIn()
+  pruneEscStack(self.escStack)
+  if #self.escStack > 0 then
+    if defer and C_Timer and C_Timer.After then
+      self.escRearmGen = (self.escRearmGen or 0) + 1
+      local gen = self.escRearmGen
+      C_Timer.After(0, function()
+        if Theme.escRearmGen ~= gen then return end
+        pruneEscStack(Theme.escStack)
+        if #Theme.escStack > 0 and Theme.escStandIn and not Theme.escStandIn:IsShown() then
+          Theme.escStandIn:Show()
+        end
+      end)
+    elseif not esc:IsShown() then
+      esc:Show()
+    end
+  else
+    self.escRearmGen = (self.escRearmGen or 0) + 1
+    if esc:IsShown() then
+      self.escQuiet = true
+      esc:Hide()
+      self.escQuiet = nil
+    end
+  end
+end
+
+function Theme:PushDismissible(frame, opts)
+  if type(frame) ~= "table" then return end
+  self:EnsureEscStandIn()
+  local savedOpts = rawget(frame, "_escOpts")
+  local meta = opts or (type(savedOpts) == "table" and savedOpts) or {}
+  removeEscEntry(self.escStack, frame)
+  local entry = {
+    frame = frame,
+    transient = meta.transient == true,
+    isBase = meta.isBase == true,
+    onDismiss = meta.onDismiss,
+    isOpen = meta.isOpen,
+  }
+  if entry.isBase then
+    table.insert(self.escStack, 1, entry)
+  else
+    self.escStack[#self.escStack + 1] = entry
+    if meta.raise ~= false and type(frame.Raise) == "function" then
+      pcall(frame.Raise, frame)
+    end
+  end
+  if not self.escDismissing then
+    self:SyncEscStandIn(false)
+  end
+end
+
+function Theme:RemoveDismissible(frame)
+  if type(frame) ~= "table" then return end
+  removeEscEntry(self.escStack, frame)
+  if not self.escDismissing and self.escStandIn then
+    self:SyncEscStandIn(false)
+  end
+end
+
+function Theme:RegisterDismissible(frame, opts)
+  if type(frame) ~= "table" then return frame end
+  self:EnsureEscStandIn()
+  frame._escOpts = opts or {}
+  if rawget(frame, "_escHooked") ~= true then
+    frame._escHooked = true
+    frame:HookScript("OnShow", function(s)
+      if not hasEscEntry(Theme.escStack, s) then
+        Theme:PushDismissible(s, rawget(s, "_escOpts"))
+      end
+    end)
+    frame:HookScript("OnHide", function(s)
+      if isUiParentHidden() then return end
+      Theme:RemoveDismissible(s)
+    end)
+  end
+  if frame.IsShown and frame:IsShown() then
+    self:PushDismissible(frame, rawget(frame, "_escOpts"))
+  end
+  return frame
+end
+
+function Theme:ShowDismissible(frame)
+  if type(frame) ~= "table" then return end
+  if frame.IsShown and frame:IsShown() then
+    self:PushDismissible(frame, rawget(frame, "_escOpts"))
+  else
+    frame:Show()
+  end
+end
+
+function Theme:DismissTop()
+  pruneEscStack(self.escStack)
+  local top = table.remove(self.escStack)
+  if not top then
+    self:SyncEscStandIn(false)
+    return false
+  end
+  self.escDismissing = true
+  if type(top.onDismiss) == "function" then
+    pcall(top.onDismiss, top.frame)
+  elseif top.frame and top.frame.Hide then
+    pcall(top.frame.Hide, top.frame)
+  end
+  self.escDismissing = nil
+  self:SyncEscStandIn(true)
+  return true
+end
+
+function Theme:CloseTransientPopovers()
+  local toClose = {}
+  for _, entry in ipairs(self.escStack) do
+    if entry.transient and entry.frame and entry.frame.IsShown and entry.frame:IsShown() then
+      toClose[#toClose + 1] = entry.frame
+    end
+  end
+  for _, fr in ipairs(toClose) do
+    fr:Hide()
+  end
+end
 
 local function fileExists(path)
   if not GetFileIDFromPath then return true end
@@ -1121,17 +1311,268 @@ function Theme:CreateScroll(parent, name)
   return sf
 end
 
-function Theme:ScrollRightInset(sf)
-  if not self.initialized then self:Init() end
-  if self.mode == "daylight" then return 8 end
+local function isBareScroll(self, sf)
   local sk = (type(sf) == "table" and sf.scrollKind) or nil
-  local isBare = (sk == "bare") or (sk == nil and self.used.scroll == "bare")
-  return isBare and 6 or 26
+  return (sk == "bare") or (sk == nil and self.used.scroll == "bare")
+end
+
+function Theme:ScrollRightInset(sf, pad)
+  if not self.initialized then self:Init() end
+  if pad ~= nil then
+    if self.mode == "daylight" then return pad end
+    return isBareScroll(self, sf) and pad or math.max(pad, 28)
+  end
+  if self.mode == "daylight" then return 8 end
+  return isBareScroll(self, sf) and 6 or 26
+end
+
+function Theme:ScrollBarWidth(sf)
+  if not self.initialized then self:Init() end
+  if self.mode == "daylight" then return 0 end
+  return isBareScroll(self, sf) and 0 or 18
 end
 
 function Theme:SidebarGap()
+  return self:Metrics().sidebarGap
+end
+
+function Theme:Metrics()
   if not self.initialized then self:Init() end
-  return self.mode == "daylight" and 6 or 8
+  if self.mode == "daylight" then
+    return {
+      headerToolX = -40,
+      headerToolY = -17,
+      headerToolGap = -6,
+      sidebarGap = 6,
+      composerLeft = 8,
+      chipsLeft = 0,
+      hudTop = -10,
+      hudLeft = 66,
+      hudCueRight = -60,
+      hudExpandX = -34,
+      hudExpandY = -12,
+      hudCombatFloor = 78,
+      hudPadBottomFallback = 8,
+      hideTitleInHud = true,
+      useWindowSounds = false,
+      portraitFull = { x = 16, y = -8, size = 40 },
+      portraitHud = { x = 12, y = -12, size = 44 },
+    }
+  end
+  return {
+    headerToolX = -32,
+    headerToolY = -29,
+    headerToolGap = -4,
+    sidebarGap = 8,
+    composerLeft = 10,
+    chipsLeft = -2,
+    hudTop = -26,
+    hudLeft = 64,
+    hudCueRight = -92,
+    hudExpandX = -26,
+    hudExpandY = -26,
+    hudCombatFloor = 92,
+    hudPadBottomFallback = 10,
+    hideTitleInHud = false,
+    useWindowSounds = true,
+    portraitFull = nil,
+    portraitHud = nil,
+  }
+end
+
+function Theme:ApplyFont(region, role)
+  if not self.initialized then self:Init() end
+  if type(region) ~= "table" or type(region.SetFontObject) ~= "function" then return end
+  local fo = self.fonts[role]
+  if not fo and role == "Body" then fo = ChatFontNormal end
+  if fo then region:SetFontObject(fo) end
+end
+
+function Theme:FitChip(chip, label, capW)
+  if not self.initialized then self:Init() end
+  if self.mode == "daylight" and type(rawget(chip, "FitWidth")) == "function" then
+    chip.FitWidth()
+    return chip:GetWidth()
+  end
+  local fs = (type(chip.text) == "table" and chip.text) or (type(chip.label) == "table" and chip.label) or nil
+  local measure = fs and (fs.GetUnboundedStringWidth or fs.GetStringWidth)
+  local tw = measure and measure(fs) or 0
+  if tw <= 0 then tw = #(label or "") * 6 end
+  local cw = capW and math.min(capW, math.ceil(tw + 28)) or math.ceil(tw + 28)
+  chip:SetWidth(cw)
+  return cw
+end
+
+function Theme:StyleListRowHighlight(row)
+  if not self.initialized then self:Init() end
+  local hl = type(rawget(row, "highlightTex")) == "table" and rawget(row, "highlightTex") or row:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints()
+  if self.mode == "daylight" then
+    hl:SetColorTexture(1, 1, 1, 0.06)
+  else
+    hl:SetTexture(self.ROW_HIGHLIGHT)
+    if hl.SetBlendMode then hl:SetBlendMode("ADD") end
+    hl:SetVertexColor(1, 0.82, 0.3, 0.25)
+  end
+  row.highlightTex = hl
+  return hl
+end
+
+function Theme:StyleListRow(row, isCurrent)
+  if not self.initialized then self:Init() end
+  local t = self.tokens
+  row.selected:SetShown(isCurrent)
+  row.accentBar:SetShown(isCurrent)
+  if self.mode == "daylight" then
+    row.selected:SetColorTexture(1, 1, 1, 0.06)
+    self:CallAPI("PaintAccent", row.accentBar, 1, "VERTICAL")
+  else
+    row.selected:SetColorTexture(1, 0.82, 0.3, 0.14)
+    self.PaintColor(row.accentBar, t.accent)
+  end
+end
+
+function Theme:StyleDrawerChevron(icon, isOpen)
+  if not self.initialized then self:Init() end
+  if self.mode == "daylight" and self.api then
+    local ch = self:CallAPI("Media", "ui-chevron.png")
+    if ch then icon:SetTexture(ch) else icon:SetTexture("Interface\\Buttons\\UI-PlusButton-Up") end
+    if icon.SetRotation then icon:SetRotation(isOpen and 0 or math.pi / 2) end
+  else
+    icon:SetTexture(isOpen and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
+  end
+end
+
+function Theme:PlayWindowSound(opening)
+  if not self:Metrics().useWindowSounds then return end
+  if SOUNDKIT and PlaySound then
+    PlaySound(opening and (SOUNDKIT.IG_CHARACTER_INFO_OPEN or 839) or (SOUNDKIT.IG_CHARACTER_INFO_CLOSE or 840))
+  end
+end
+
+function Theme:CreateInlineEdit(parent, opts)
+  if not self.initialized then self:Init() end
+  opts = opts or {}
+  local daylight = (self.mode == "daylight")
+  local e = CreateFrame("EditBox", opts.name, parent, daylight and nil or BACKDROP)
+  self:ApplyFont(e, opts.fontRole or "Title")
+  if e.SetAutoFocus then e:SetAutoFocus(false) end
+  if e.SetMaxLetters then e:SetMaxLetters(opts.maxLetters or 60) end
+  if e.SetTextInsets then e:SetTextInsets(6, 6, 0, 0) end
+  local function paint()
+    local t = Theme.tokens
+    if daylight then
+      e.bg = type(e.bg) == "table" and e.bg or e:CreateTexture(nil, "BACKGROUND")
+      e.bg:SetAllPoints()
+      Theme.PaintColor(e.bg, t.control)
+      Theme.Outline(e, t.accent)
+      Theme.Ink(e, t.text)
+    elseif e.SetBackdrop then
+      e:SetBackdrop({
+        bgFile = Theme.WHITE, edgeFile = Theme.TOOLTIP_EDGE,
+        edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+      })
+      e:SetBackdropColor(0, 0, 0, 0.8)
+      e:SetBackdropBorderColor(0.78, 0.64, 0.38, 0.9)
+    end
+  end
+  paint()
+  self:OnRefresh(function()
+    Theme:ApplyFont(e, opts.fontRole or "Title")
+    paint()
+  end)
+  return e
+end
+
+function Theme:CreateStatusBanner(parent, opts)
+  if not self.initialized then self:Init() end
+  opts = opts or {}
+  local daylight = (self.mode == "daylight")
+  local banner = CreateFrame("Frame", opts.name, parent, daylight and nil or BACKDROP)
+  banner:SetHeight(opts.height or 28)
+  local function paint()
+    local t = Theme.tokens
+    if daylight then
+      banner.bg = type(banner.bg) == "table" and banner.bg or banner:CreateTexture(nil, "BACKGROUND")
+      banner.bg:SetAllPoints()
+      Theme.PaintColor(banner.bg, t.errorCard)
+      Theme.Outline(banner, t.errorEdge)
+    elseif banner.SetBackdrop then
+      banner:SetBackdrop({
+        bgFile = Theme.WHITE, edgeFile = Theme.TOOLTIP_EDGE,
+        edgeSize = 10, insets = { left = 2, right = 2, top = 2, bottom = 2 },
+      })
+      banner:SetBackdropColor(0.18, 0.08, 0.06, 0.9)
+      banner:SetBackdropBorderColor(0.8, 0.35, 0.25, 0.85)
+    end
+  end
+  paint()
+  local bDot = banner:CreateTexture(nil, "ARTWORK")
+  bDot:SetSize(8, 8)
+  bDot:SetPoint("LEFT", 8, 0)
+  self.MaskCircle(banner, bDot)
+  banner.dot = bDot
+  local bReload = self:CreateButton(banner, L.THEME_RELOAD_BTN, 86, 20, true)
+  bReload:SetPoint("RIGHT", -6, 0)
+  self:WireReload(bReload, banner)
+  bReload:Hide()
+  banner.reloadBtn = bReload
+  local bText = self:CreateText(banner, "small", self.tokens.text)
+  bText:SetPoint("LEFT", bDot, "RIGHT", 6, 0)
+  bText:SetPoint("RIGHT", bReload, "LEFT", -6, 0)
+  if bText.SetWordWrap then bText:SetWordWrap(false) end
+  banner.text = bText
+  banner:EnableMouse(true)
+  banner:Hide()
+  self:OnRefresh(paint)
+  return banner
+end
+
+function Theme:CreatePopoverShell(name, opts)
+  if not self.initialized then self:Init() end
+  opts = opts or {}
+  local p = CreateFrame("Frame", name, UIParent, BACKDROP)
+  p:SetFrameStrata(opts.strata or "HIGH")
+  if opts.level then p:SetFrameLevel(opts.level) end
+  p:SetClampedToScreen(opts.clamped ~= false)
+  p:EnableMouse(true)
+  if opts.width and opts.height then
+    p:SetSize(opts.width, opts.height)
+  end
+  self:StyleCard(p, "bubble")
+  p:Hide()
+  self:RegisterDismissible(p, { transient = opts.transient ~= false })
+  self:OnRefresh(function()
+    Theme:StyleCard(p, "bubble")
+    if type(p.title) == "table" then Theme.Ink(p.title, Theme.tokens.title) end
+    if type(opts.onRefresh) == "function" then opts.onRefresh(p, Theme.tokens) end
+  end)
+  return p
+end
+
+function Theme:RepaintWindowShell(frame, extras)
+  if not self.initialized then self:Init() end
+  if type(frame) ~= "table" then return end
+  local t = self.tokens
+  if self.mode == "daylight" then
+    if type(frame.topAccentLine) == "table" then self:CallAPI("PaintAccent", frame.topAccentLine, 0.7) end
+    if extras and type(extras.headerRule) == "table" then
+      self.PaintColor(extras.headerRule, t.line)
+    end
+  end
+  if type(frame.portraitBtn) == "table" and type(frame.portraitBtn.rim) == "table" then
+    self.PaintColor(frame.portraitBtn.rim, t.persona, 0.75)
+  end
+  if extras and type(extras.welcomePortrait) == "table" and type(extras.welcomePortrait.rim) == "table" then
+    self.PaintColor(extras.welcomePortrait.rim, t.persona, 0.75)
+  end
+  if frame.titleFS then self.Ink(frame.titleFS, t.title) end
+  if frame.sub then self.Ink(frame.sub, t.label) end
+  for tex in pairs(self.spinners) do
+    if tex.SetVertexColor and t.persona then
+      tex:SetVertexColor(t.persona[1], t.persona[2], t.persona[3], 1)
+    end
+  end
 end
 
 function Theme:PaintDivider(div)
@@ -1210,9 +1651,18 @@ function Theme:CreateWell(frame, kind)
   if not self.initialized then self:Init() end
   local t = self.tokens
   if self.mode == "daylight" then
+    if kind == "chat" then return end
     frame.wellBg = type(frame.wellBg) == "table" and frame.wellBg or frame:CreateTexture(nil, "BACKGROUND")
     frame.wellBg:SetAllPoints()
     self.PaintColor(frame.wellBg, kind == "side" and t.side or t.stage)
+    if rawget(frame, "_wellRefreshHooked") ~= true then
+      frame._wellRefreshHooked = true
+      self:OnRefresh(function()
+        if type(frame.wellBg) == "table" then
+          Theme.PaintColor(frame.wellBg, kind == "side" and Theme.tokens.side or Theme.tokens.stage)
+        end
+      end)
+    end
     return
   end
   if self:HasTemplate("InsetFrameTemplate", "Frame", "Bg") and type(frame.wellInset) ~= "table" then
@@ -1564,6 +2014,14 @@ function Theme:CreateChip(parent, label, onClick)
   return chip
 end
 
+local function attachSubDot(self, f)
+  local subDot = f:CreateTexture(nil, "OVERLAY")
+  subDot:SetSize(7, 7)
+  subDot:SetPoint("RIGHT", f.sub, "LEFT", -5, 0)
+  self.MaskCircle(f, subDot)
+  f.subDot = subDot
+end
+
 function Theme:CreateWindowShell(name, w, h, onClose)
   if not self.initialized then self:Init() end
   local p = ns.Personas and ns.Personas:Current() or { fullName = "Fizzi Sparkwrench" }
@@ -1592,7 +2050,8 @@ function Theme:CreateWindowShell(name, w, h, onClose)
     f.titleFS:SetText(p.fullName or p.name or "")
 
     f.sub = self:CreateText(f, "small", self.tokens.label)
-    f.sub:SetPoint("TOPLEFT", f.titleFS, "BOTTOMLEFT", 0, -4)
+    f.sub:SetPoint("TOPLEFT", f.titleFS, "BOTTOMLEFT", 12, -4)
+    attachSubDot(self, f)
 
     f.closeBtn = self:CreateCloseButton(f, onClose)
     if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -9, -15) end
@@ -1673,7 +2132,8 @@ function Theme:CreateWindowShell(name, w, h, onClose)
     f.closeBtn = (type(f.CloseButton) == "table" and f.CloseButton) or self:CreateCloseButton(f, onClose)
     if f.closeBtn and onClose then f.closeBtn:SetScript("OnClick", onClose) end
     f.sub = self:CreateText(f, "small", self.tokens.label)
-    f.sub:SetPoint("TOPLEFT", 64, -32)
+    f.sub:SetPoint("TOPLEFT", 76, -32)
+    attachSubDot(self, f)
     f.grip = self:CreateGrip(f)
     f.headerH, f.padL, f.padR, f.padB = 58, 10, -10, 10
     f.shellType = usedTpl
@@ -1708,7 +2168,8 @@ function Theme:CreateWindowShell(name, w, h, onClose)
   f.titleFS:SetPoint("TOPLEFT", 64, -14)
   f.titleFS:SetText(p.fullName or p.name or "")
   f.sub = self:CreateText(f, "small", self.tokens.label)
-  f.sub:SetPoint("TOPLEFT", f.titleFS, "BOTTOMLEFT", 0, -4)
+  f.sub:SetPoint("TOPLEFT", 76, -32)
+  attachSubDot(self, f)
   f.closeBtn = self:CreateCloseButton(f, onClose)
   if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -4, -4) end
   f.grip = self:CreateGrip(f)
@@ -1718,10 +2179,22 @@ function Theme:CreateWindowShell(name, w, h, onClose)
   return f
 end
 
-function Theme:CreateDialogShell(name, w, h, onClose)
+function Theme:CreateDialogShell(name, w, h, onClose, opts)
   if not self.initialized then self:Init() end
+  opts = opts or {}
   local f = CreateFrame("Frame", name, UIParent, BACKDROP)
   f:SetSize(w, h)
+  if opts.strata then f:SetFrameStrata(opts.strata) end
+  if opts.clamped ~= false and (opts.clamped ~= nil or opts.movable or opts.strata) then
+    f:SetClampedToScreen(true)
+  end
+  if opts.movable then
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  end
   if self.mode == "daylight" then
     self:CallAPI("Skin", f, { window = true })
     local line = f:CreateTexture(nil, "ARTWORK")
@@ -1729,6 +2202,7 @@ function Theme:CreateDialogShell(name, w, h, onClose)
     line:SetPoint("TOPLEFT", 6, -2)
     line:SetPoint("TOPRIGHT", -6, -2)
     self:CallAPI("PaintAccent", line, 0.7)
+    f.topAccentLine = line
     f.closeBtn = self:CreateCloseButton(f, onClose)
     if f.closeBtn then f.closeBtn:SetPoint("TOPRIGHT", -8, -10) end
   else
@@ -1745,6 +2219,14 @@ function Theme:CreateDialogShell(name, w, h, onClose)
   end
   f.title = self:CreateText(f, "head", self.tokens.title)
   f.title:SetPoint("TOPLEFT", 16, -14)
+  f:Hide()
+  self:RegisterDismissible(f, { transient = opts.transient == true })
+  self:OnRefresh(function()
+    if Theme.mode == "daylight" and type(f.topAccentLine) == "table" then
+      Theme:CallAPI("PaintAccent", f.topAccentLine, 0.7)
+    end
+    if type(f.title) == "table" then Theme.Ink(f.title, Theme.tokens.title) end
+  end)
   return f
 end
 
@@ -1789,6 +2271,8 @@ function Theme:OpenMenu(owner, title, items, onPick)
     m:SetFrameStrata("FULLSCREEN_DIALOG")
     m:SetClampedToScreen(true)
     m.rows = {}
+    m:Hide()
+    self:RegisterDismissible(m, { transient = true })
     self.fallbackMenu = m
   end
   m.owner = owner
@@ -1834,7 +2318,7 @@ function Theme:OpenMenu(owner, title, items, onPick)
   else
     m:SetPoint("CENTER")
   end
-  m:Show()
+  self:ShowDismissible(m)
   self.used.menu = "fallback"
   return "fallback"
 end

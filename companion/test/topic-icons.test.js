@@ -11,248 +11,22 @@ import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool
 import { wowPaths } from '../src/config.js';
 import { handleRequest } from '../src/uplink/watcher.js';
 import { runLua } from './helpers.js';
+import { DEFAULT_UI_FILES, DUI_MOCK, createWowUiPrelude } from './wow-ui-harness.js';
 
-const UI_FILES = [
-  'core/Locale.lua',
-  'core/Json.lua',
-  'core/CharKey.lua',
-  'core/Personas.lua',
-  'core/Chats.lua',
-  'core/Collect.lua',
-  'core/Core.lua',
-  'core/WhatsNew.lua',
-  'core/Proactive.lua',
-  'core/AmbientSync.lua',
-  'transport/DownlinkCodec.lua',
-  'transport/Live.lua',
-  'transport/Voice.lua',
-  'transport/RuneHalo.lua',
-  'transport/Uplink.lua',
-  'ui/Theme.lua',
-  'ui/RichText.lua',
-  'ui/Bubble.lua',
-  'ui/Button.lua',
-  'ui/Window.lua',
-  'ui/Options.lua',
-];
+const UI_FILES = DEFAULT_UI_FILES;
 
-const STRICT_LUA_PRELUDE = `
-  LUA_SECURE_TEMPLATES = {}
-  MENU_CALLS = {}
-  MISSING_ICONS = {}
-  local function noop() end
-  unpack = unpack or table.unpack
-  GetTime = function() return 100 end
-  time = function() return 1700000000 end
-  date = function(fmt) return fmt == "%H:%M" and "12:00" or "2026-12-22" end
-  math.randomseed = noop
-  InCombatLockdown = function() return INCOMBAT == true end
+const STRICT_LUA_PRELUDE = createWowUiPrelude({
+  screenWidth: 1920,
+  screenHeight: 1080,
+  menuUtil: true,
+}) + `
   UnitName = function() return "Thrall" end
   UnitFullName = function() return "Thrall", "Forever" end
   UnitFactionGroup = function() return "Horde" end
   UnitRace = function() return "Orc", "Orc" end
   UnitClass = function() return "Shaman", "SHAMAN" end
   UnitLevel = function() return 60 end
-  UnitIsAFK = function() return false end
-  GetRealmName = function() return "Forever" end
-  GetLocale = function() return "enUS" end
-  GetScreenWidth = function() return 1920 end
-  GetScreenHeight = function() return 1080 end
-  GetPhysicalScreenSize = function() return 1920, 1080 end
-  IsControlKeyDown = function() return false end
-  IsShiftKeyDown = function() return false end
-  IsAltKeyDown = function() return false end
-  GetFileIDFromPath = function(p)
-    if MISSING_ICONS[p] then return nil end
-    return 123456
-  end
-  C_Texture = {
-    GetAtlasInfo = function(name) return { file = 99999, width = 64, height = 64, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0, bottomTexCoord = 1, name = name } end,
-  }
-  TIMER_QUEUE = {}
-  C_Timer = {
-    After = function(_, fn) TIMER_QUEUE[#TIMER_QUEUE + 1] = fn end,
-    NewTicker = function() return { Cancel = noop } end,
-  }
-  GameTooltip = { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
-  UISpecialFrames = {}
-  DEFAULT_CHAT_FRAME = { AddMessage = noop }
-  ChatTypeInfo = { WHISPER = { r = 1, g = 0.5, b = 1 } }
-  Settings = nil
-  BackdropTemplateMixin = {}
-  MenuUtil = {
-    CreateContextMenu = function(owner, builder)
-      local title, items = nil, {}
-      local root = {
-        CreateTitle = function(_, txt) title = txt end,
-        CreateButton = function(_, label, fn) items[#items + 1] = { label = label, fn = fn } end,
-      }
-      builder(owner, root)
-      MENU_CALLS[#MENU_CALLS + 1] = { owner = owner, title = title, items = items }
-    end,
-  }
-  EasyMenu = function() error("EasyMenu removed in WoW 1.60.1") end
-  SetPortraitToTexture = function() error("SetPortraitToTexture removed") end
-
-  local function makeRegion()
-    local r = { shown = true, tex = nil, atlas = nil, texCoords = nil, textValue = "", points = {}, w = 0, h = 0, alpha = 1 }
-    r.SetAllPoints = function(self) self.points = { { "ALL" } } end
-    r.ClearAllPoints = function(self) self.points = {} end
-    r.SetPoint = function(self, ...) self.points[#self.points + 1] = { ... } end
-    r.GetPoint = function(self, i) local p = self.points[i or 1]; if p then return unpack(p) end end
-    r.SetSize = function(self, w, h) self.w = w; self.h = h end
-    r.SetWidth = function(self, w) self.w = w end
-    r.SetHeight = function(self, h) self.h = h end
-    r.GetWidth = function(self) return self.w end
-    r.GetHeight = function(self) return self.h end
-    r.SetTexture = function(self, t) self.tex = t; self.atlas = nil end
-    r.GetTexture = function(self) return self.tex end
-    r.SetAtlas = function(self, a) self.atlas = a; self.tex = nil; self.texCoords = { "ATLAS" } end
-    r.SetColorTexture = function(self) self.tex = "COLOR" end
-    r.SetVertexColor = noop; r.SetBlendMode = noop; r.SetAlpha = function(self, a) self.alpha = a end
-    r.SetTexCoord = function(self, ...) self.texCoords = { ... } end
-    r.SetText = function(self, s) self.textValue = s or "" end
-    r.GetText = function(self) return self.textValue end
-    r.SetTextColor = noop; r.SetJustifyH = noop; r.SetJustifyV = noop; r.SetWordWrap = noop; r.SetMaxLines = noop
-    r.SetFont = noop; r.SetFontObject = noop; r.GetFont = function() return "Fonts\\\\FRIZQT__.TTF", 12, "" end
-    r.GetStringWidth = function(self) return #self.textValue * 6 end
-    r.GetStringHeight = function(self) return 14 end
-    r.Show = function(self) self.shown = true end
-    r.Hide = function(self) self.shown = false end
-    r.SetShown = function(self, v) self.shown = v and true or false end
-    r.IsShown = function(self) return self.shown end
-    r.AddMaskTexture = noop
-    r.SetDrawLayer = noop
-    return r
-  end
-
-  local frames = {}
-  function CreateFrame(kind, name, parent, template)
-    if type(template) == "string" and template:find("Secure") then
-      LUA_SECURE_TEMPLATES[#LUA_SECURE_TEMPLATES + 1] = template
-    end
-    local f = {
-      kind = kind, name = name, parent = parent, shown = true, enabled = true, mouse = true,
-      w = 300, h = 200, scripts = {}, children = {}, events = {}, points = {},
-      textValue = "", alpha = 1, clicks = nil,
-    }
-    if parent and parent.children then parent.children[#parent.children + 1] = f end
-    f.SetAllPoints = function(self) self.points = { { "ALL" } } end
-    f.ClearAllPoints = function(self) self.points = {} end
-    f.SetPoint = function(self, ...) self.points[#self.points + 1] = { ... } end
-    f.GetPoint = function(self, i) local p = self.points[i or 1]; if p then return unpack(p) end end
-    f.SetSize = function(self, w, h) self.w = w; self.h = h end
-    f.SetWidth = function(self, w) self.w = w end
-    f.SetHeight = function(self, h) self.h = h end
-    f.GetWidth = function(self) return self.w end
-    f.GetHeight = function(self) return self.h end
-    f.GetTop = function(self) return 500 end
-    f.GetBottom = function(self) return 500 - self.h end
-    f.GetLeft = function() return 100 end
-    f.GetRight = function(self) return 100 + self.w end
-    f.GetCenter = function(self) return 100 + self.w / 2, 500 - self.h / 2 end
-    f.GetEffectiveScale = function() return 1 end
-    f.GetScale = function() return 1 end
-    f.SetScale = noop
-    f.SetFrameStrata = noop; f.GetFrameStrata = function() return "DIALOG" end
-    f.SetFrameLevel = noop; f.GetFrameLevel = function() return 10 end
-    f.SetBackdrop = noop; f.SetBackdropColor = noop; f.SetBackdropBorderColor = noop
-    f.SetClampedToScreen = noop; f.SetMovable = noop; f.SetResizable = noop
-    f.SetResizeBounds = noop; f.SetMinResize = noop; f.SetMaxResize = noop
-    f.EnableMouse = function(self, v) self.mouse = v ~= false end
-    f.EnableMouseWheel = noop
-    f.SetScrollChild = noop
-    f.UpdateScrollChildRect = noop
-    f.IsMouseEnabled = function(self) return self.mouse end
-    f.IsMouseOver = function() return false end
-    f.SetClipsChildren = noop; f.SetToplevel = noop; f.SetHitRectInsets = noop
-    f.SetAlpha = function(self, a) self.alpha = a end
-    f.Show = function(self) self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
-    f.Hide = function(self) self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
-    f.SetShown = function(self, v) if v then self:Show() else self:Hide() end end
-    f.IsShown = function(self) return self.shown end
-    f.IsVisible = function(self) return self.shown end
-    f.SetEnabled = function(self, v) self.enabled = v and true or false end
-    f.IsEnabled = function(self) return self.enabled end
-    f.Enable = function(self) self.enabled = true end
-    f.Disable = function(self) self.enabled = false end
-    f.RegisterForClicks = function(self, ...) self.clicks = { ... } end
-    f.RegisterForDrag = noop
-    f.RegisterEvent = function(self, ev) self.events[ev] = true end
-    f.RegisterUnitEvent = function(self, ev) self.events[ev] = true end
-    f.UnregisterEvent = function(self, ev) self.events[ev] = nil end
-    f.UnregisterAllEvents = function(self) self.events = {} end
-    f.SetScript = function(self, k, fn) self.scripts[k] = fn end
-    f.GetScript = function(self, k) return self.scripts[k] end
-    f.HookScript = function(self, k, fn)
-      local prev = self.scripts[k]
-      self.scripts[k] = function(...) if prev then prev(...) end; if fn then fn(...) end end
-    end
-    f.Click = function(self, btn) if self.scripts.OnClick then self.scripts.OnClick(self, btn or "LeftButton") end end
-    f.CreateTexture = function(self) return makeRegion() end
-    f.CreateMaskTexture = function(self) return makeRegion() end
-    f.CreateFontString = function(self) return makeRegion() end
-    f.SetNormalTexture = noop; f.SetHighlightTexture = noop; f.SetPushedTexture = noop; f.SetDisabledTexture = noop
-    f.GetNormalTexture = function() return makeRegion() end
-    f.GetFontString = function() return makeRegion() end
-    f.SetNormalFontObject = noop; f.SetHighlightFontObject = noop; f.SetText = function(self, s) self.textValue = s or "" end
-    f.GetText = function(self) return self.textValue end
-    f.SetTextColor = noop; f.SetMultiLine = noop; f.SetAutoFocus = noop; f.SetMaxLetters = noop; f.SetTextInsets = noop
-    f.SetAltArrowKeyMode = noop; f.SetHistoryLines = noop; f.SetSpacing = noop; f.SetJustifyH = noop; f.SetJustifyV = noop
-    f.SetOrientation = noop; f.SetMinMaxValues = noop; f.SetValue = noop; f.GetValue = function() return 0 end
-    f.SetThumbTexture = noop; f.SetStatusBarTexture = noop; f.SetStatusBarColor = noop
-    f.GetObjectType = function(self) return self.kind end; f.IsObjectType = function(self, k) return self.kind == k end
-    f.SetUserPlaced = noop; f.SetDontSavePosition = noop; f.StartMoving = noop; f.StopMovingOrSizing = noop; f.StartSizing = noop; f.Raise = noop
-    f.SetFontObject = noop; f.SetFont = noop; f.SetCursorPosition = noop; f.GetCursorPosition = function() return 0 end
-    f.HasFocus = function() return false end; f.SetFocus = noop; f.ClearFocus = noop
-    f.SetScrollChild = noop; f.SetVerticalScroll = noop; f.GetVerticalScroll = function() return 0 end
-    f.GetVerticalScrollRange = function() return 0 end; f.GetChildren = function(self) return unpack(self.children) end
-    f.SetPropagateKeyboardInput = noop; f.SetHyperlinksEnabled = noop
-    if name then _G[name] = f end
-    frames[#frames + 1] = f
-    return f
-  end
-  UIParent = CreateFrame("Frame", "UIParent")
-  UIParent:SetSize(1920, 1080)
-  CreateFrame("Frame", "WorldFrame")
-  strtrim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
-  table.wipe = function(t) for k in pairs(t) do t[k] = nil end end
-  SlashCmdList = {}
-`;
-
-const DUI_MOCK = `
-  DaylightUI = {
-    API = {
-      Version = 1.32,
-      major = 1,
-      minor = 32,
-      Colors = function() return {
-        VALUE = {1,1,1,1}, TEXT = {0.9,0.9,0.9,1}, LABEL = {0.6,0.6,0.6,1}, OFF = {0.5,0.5,0.5,1},
-        GOOD = {0.2,0.9,0.4,1}, WARN = {1,0.8,0.2,1}, BAD = {1,0.3,0.3,1},
-      } end,
-      CardColors = function() return {
-        card = {0.15,0.15,0.15,1}, sidebar = {0.12,0.12,0.12,1}, stage = {0.1,0.1,0.1,1},
-        control = {0.2,0.2,0.2,1}, line = {0.25,0.25,0.25,1},
-      } end,
-      Accent = function() return 0.3, 0.7, 1 end,
-      For = function() end,
-      Skin = function(f) SKIN_SIZES = SKIN_SIZES or {}; SKIN_SIZES[#SKIN_SIZES + 1] = { name = f.name, w = f:GetWidth(), h = f:GetHeight() } end,
-      PaintAccent = function() end, Rule = function() return CreateFrame("Frame") end,
-      Text = function(p) return p:CreateFontString() end,
-      Button = function(p, txt) local b = CreateFrame("Button", nil, p); b:SetText(txt); return b end,
-      MainButton = function(p, txt) local b = CreateFrame("Button", nil, p); b:SetText(txt); return b end,
-      Close = function(p) return CreateFrame("Button", nil, p) end,
-      Input = function(p) return CreateFrame("EditBox", nil, p) end,
-      Menu = function(owner, keys, values, cur, onPick)
-        local items = {}
-        for _, k in ipairs(keys or {}) do items[#items + 1] = { key = k, label = values[k], fn = function() if onPick then onPick(k) end end } end
-        MENU_CALLS[#MENU_CALLS + 1] = { owner = owner, dui = true, items = items }
-      end,
-      Fade = function(r, a) if r and r.SetAlpha then r:SetAlpha(a) end end,
-      ProgressBar = function(p) return CreateFrame("StatusBar", nil, p) end,
-      BarAccent = function() end,
-    },
-  }
+  GameTooltip = { SetOwner = function() end, SetText = function() end, AddLine = function() end, Show = function() end, Hide = function() end }
 `;
 
 test('JS ICON_KINDS and Lua Chats.IconKinds have exact 1:1 parity (22 kinds, no code kind, valid paths)', () => {
@@ -425,20 +199,9 @@ test('Core + Window render topic icons with SetTexCoord, fallback on missing 1.6
       end
 
       -- First Esc closes ONLY the Icon Grid Popover (not the main window); second Esc closes the main window.
-      local function simulateEsc()
-        local found = false
-        for _, name in ipairs(UISpecialFrames) do
-          local fr = _G[name]
-          if fr and fr:IsShown() then fr:Hide(); found = true end
-        end
-        local q = TIMER_QUEUE
-        TIMER_QUEUE = {}
-        for _, fn in ipairs(q) do fn() end
-        return found
-      end
-      local esc1Handled = simulateEsc()
+      local esc1Handled = SIMULATE_ESC()
       local esc1Ok = esc1Handled and (not W.iconPicker:IsShown()) and W.frame:IsShown()
-      local esc2Handled = simulateEsc()
+      local esc2Handled = SIMULATE_ESC()
       local esc2Ok = esc2Handled and (not W.frame:IsShown())
       W:Show()
       W:OpenIconPicker(chat.id, chatRow)
