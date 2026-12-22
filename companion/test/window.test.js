@@ -1,14 +1,15 @@
 // The app window tells the server when it closes; a reload or another open
-// window is not a close. Also verifies fork edition ping identity & port isolation.
+// window is not a close. Copies of the app find only their own kind. How the
+// installed fork stays apart from upstream is in fork-isolation.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BASE_PORT, createServer, findRunning, pingAppId } from '../src/app/server.js';
-import { APP_ID, env, LEGACY_NAME } from '../src/config.js';
+import { createServer, findRunning, listen } from '../src/app/server.js';
+import { env, LEGACY_NAME } from '../src/config.js';
 import { createController } from '../src/app/controller.js';
-import { DEV_APP_ID, EDITION, UPSTREAM_UPDATER_ENABLED } from '../src/identity.js';
+import { DEV_APP_ID, EDITION } from '../src/identity.js';
 import { startTray } from '../src/tray.js';
 
 test('closing the window is detected quickly; a reload or another window is not', async (t) => {
@@ -58,21 +59,18 @@ test('closing the window is detected quickly; a reload or another window is not'
   });
 });
 
-test('fork edition isolates port range, dev vs packaged ping IDs, and disables upstream updater', async (t) => {
-  assert.equal(BASE_PORT, 47465, 'isolated from upstream 47365');
-  assert.equal(pingAppId(true), APP_ID);
-  assert.equal(pingAppId(false), DEV_APP_ID);
-  assert.notEqual(pingAppId(true), pingAppId(false), 'dev mode runs alongside packaged fork');
-  assert.equal(UPSTREAM_UPDATER_ENABLED, false, 'packaged fork never auto-updates from upstream');
-
-  const pkgServer = createServer({ status: async () => ({}) }, { appId: APP_ID });
-  await new Promise((r) => pkgServer.listen(BASE_PORT, '127.0.0.1', r));
-  t.after(() => pkgServer.close());
-
-  const foundPkg = await findRunning({ appId: APP_ID });
-  assert.equal(foundPkg?.url, `http://127.0.0.1:${BASE_PORT}/`);
-  assert.equal(await findRunning({ appId: DEV_APP_ID }), null, 'dev lookup ignores packaged instance');
-  assert.equal(await findRunning({ appId: 'ForeverAICompanion' }), null, 'upstream lookup ignores fork');
+test('copies with different app ids run side by side and each lookup finds only its own', async (t) => {
+  // Ids of this test run only: a companion the player has open must not answer for them.
+  const ids = ['one', 'two'].map((name) => `window-test-${process.pid}-${name}`);
+  const urls = [];
+  for (const appId of ids) {
+    const server = createServer({ status: async () => ({}) }, { appId });
+    urls.push(`http://127.0.0.1:${await listen(server)}/`);
+    t.after(() => server.close());
+  }
+  assert.notEqual(urls[0], urls[1]);
+  const found = await Promise.all([...ids, `window-test-${process.pid}-absent`].map((appId) => findRunning({ appId })));
+  assert.deepEqual(found.map((f) => f?.url ?? null), [...urls, null]);
 });
 
 test('the window icon is served', async (t) => {
