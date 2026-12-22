@@ -157,6 +157,10 @@ test('normalizeUsageRecord supports v1 and v2+, ignores unknown fields, normaliz
   assert.equal(normalizeUsageRecord({ schemaVersion: 1 }), null);
   assert.equal(normalizeUsageRecord({ ts: 'not-a-date' }), null);
 
+  // Written by ACP turns before #88; no longer produced, still readable.
+  const old = normalizeUsageRecord({ schemaVersion: 1, id: 'u_old', ts: '2026-12-21T09:15:00.123Z', kind: 'manual', outcome: 'ok', context: { mode: 'legacy' } });
+  assert.equal(old.context.mode, 'legacy');
+
   const v2 = normalizeUsageRecord({
     schemaVersion: 2,
     id: 'u_future_1',

@@ -613,8 +613,9 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
   // Turn 1 in chat c1: freshness goes in user turn 1, NOT in _meta.antigravity.systemPrompt.append.
   await askTurn({ chat: c1, id: 't1', question: 'What level is Deadmines?' }, { now: day1 });
 
-  // Turn 2 in chat c1 with same freshness and no new topic: purely incremental.
-  await askTurn({ chat: c1, lastTurnId: 't1', id: 't2', question: 'Thanks!' }, { now: day1 });
+  // Turn 2 in chat c1, same day, same topic, with the earlier Q&A attached: nothing is sent twice.
+  const history = [{ q: 'What level is Deadmines?', a: 'Ve a Minas de la Muerte.' }];
+  await askTurn({ chat: c1, lastTurnId: 't1', id: 't2', history, question: 'What level is Deadmines?' }, { now: day1 });
 
   // Turn 3 in chat c1 on a NEW day + NEW topic: keeps SAME session (no rollover!), sends deltas.
   await askTurn({ chat: c1, lastTurnId: 't2', id: 't3', question: 'What about The Drowned City?' });
@@ -624,7 +625,7 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
 
   // Simulate process restart: close warm subprocesses, verify next turn on c1 uses session/resume + re-applies model & thought_level!
   await closeProviderSessions();
-  await askTurn({ chat: c1, lastTurnId: 't3', id: 't5', question: 'Are you back?' });
+  await askTurn({ chat: c1, lastTurnId: 't3', id: 't5', history, question: 'Are you back?' });
 
   // Turn 6 in chat c1 after persona change (Fizzi -> Rizzik): rolls over to fresh session seeded with history.
   await askTurn({
@@ -632,7 +633,7 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
     lastTurnId: 't5',
     id: 't6',
     assistant: 'rizzik',
-    history: [{ q: 'What level is Deadmines?', a: 'Ve a Minas de la Muerte.' }],
+    history,
     question: 'Summarize our chat.',
   });
 
@@ -657,10 +658,10 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
 
   // Turn 2 is purely incremental.
   assert.equal(prompts[1].params.sessionId, 'sess-1');
-  assert.equal(
-    prompts[1].params.prompt[0].text,
-    '[Character state unchanged since last turn.]\n\nQuestion: Thanks!',
-  );
+  assert.match(prompts[1].params.prompt[0].text, /\[Character state unchanged since last turn\.\]\n\nQuestion: What level is Deadmines\?$/);
+  assert.doesNotMatch(prompts[1].params.prompt[0].text, /### Dungeon overview/, 'the topic was already sent');
+  assert.doesNotMatch(prompts[1].params.prompt[0].text, /ASSISTANT:/, 'the session already holds the earlier Q&A');
+  assert.doesNotMatch(prompts[1].params.prompt[0].text, /December 16, 2026/);
 
   // Turn 3 sends updated date freshness + new topic delta.
   assert.equal(prompts[2].params.sessionId, 'sess-1');

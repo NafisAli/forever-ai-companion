@@ -1,5 +1,6 @@
 // Deep ACP Engine: dual ACP v1/v2 negotiation, warm shared subprocess pool
 // (1 active turn at a time per provider, multiplexing up to 60 ACP Sessions),
+// a private one-shot subprocess for turns without a session key,
 // atomic session persistence + resume/rollover/quarantine, volatile turn-delta
 // rollback, normalized streaming updates, send-barrier cancellation, and
 // activity-based inactivity watchdogs.
@@ -711,7 +712,7 @@ export function createAcpEngine({
     server.sessions.clear();
     server.activeTurns.clear();
     server.pendingTurns.clear();
-    const p = server.closing = Promise.resolve()
+    const p = Promise.resolve()
       .then(() => (kill ? server.client.kill() : server.client.close()))
       .catch(() => {});
     closing.add(p);
@@ -837,7 +838,6 @@ export function createAcpEngine({
       mcpMessageHandler: null,
       idleTimer: null,
       closed: false,
-      closing: null,           // set by evictServer: settles once the process is gone
     };
 
     const client = createAcpClient({
@@ -1017,6 +1017,7 @@ export function createAcpEngine({
         cancelled: false,
         promptSent: false,
         isInternal: Boolean(internal),
+        oneShotKey: oneShot ? key : null,
         recycleOnCancel,
         cancelGraceMs,
         onUpdate,
@@ -1432,9 +1433,14 @@ export function createAcpEngine({
           pendingControl.resolveDone();
           server.pendingTurns.delete(sessionKey);
           server.mcpMessageHandler = null;
-          if (oneShot) await (server.closing || evictServer(server));
+          // Even if it was already stopped above: this waits until the process has exited.
+          if (oneShot) await evictServer(server);
           else if (!server.closed) scheduleIdle(server);
         }
+        } catch (e) {
+          // Its agent was stopped while still starting (see cancelActiveTurn and close).
+          if (oneShot && pendingControl.cancelled && !pendingControl.promptSent) throw createTurnCancelledError();
+          throw e;
         } finally {
           inflightTurns.delete(pendingControl);
           pendingControl.resolveBarrier();
@@ -1478,6 +1484,8 @@ export function createAcpEngine({
 
       targetControl.cancelled = true;
       targetControl.onUpdate?.({ type: 'status', sessionId: targetControl.sessionId, state: 'cancelling' });
+      // Nobody shares a one-shot agent: stop it now rather than wait for it to finish starting.
+      if (targetControl.oneShotKey && !targetControl.promptSent) await evictServer(servers.get(targetControl.oneShotKey));
       await targetControl.sendBarrier;
 
       const srv = targetServer || targetControl.server;
@@ -1573,6 +1581,7 @@ export function createAcpEngine({
     clearPendingHandoff: clearHandoffRecord,
 
     async close() {
+      for (const ctrl of inflightTurns) if (ctrl.oneShotKey) ctrl.cancelled = true;
       const list = [...servers.values()];
       await Promise.all([...list.map((s) => evictServer(s)), ...closing]);
     },

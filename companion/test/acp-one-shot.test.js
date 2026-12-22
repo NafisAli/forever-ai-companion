@@ -181,11 +181,21 @@ test('closing the engine also stops an agent that is still starting', async (t) 
   }
 });
 
-test('a turn without a Chat cancelled while its agent starts is never sent', async (t) => {
-  const { engine, ask, pids } = rig(t, 'v1', { start: 'slow' });
+test('cancelling a turn without a Chat stops an agent that is slow to start, or never does', async (t) => {
+  for (const start of ['slow', 'stuck']) {
+    const { engine, ask, pids } = rig(t, 'v1', { start });
+    const stopped = assert.rejects(ask('hello'), (e) => e.code === 'ACP_CANCELLED');
+    await until(() => pids().length === 1);
+    assert.equal((await engine.cancelActiveTurn({ provider: 'fake' })).cancelled, true);
+    await stopped;
+    assert.deepEqual(pids().filter(isRunning), []);
+  }
+});
+
+test('closing the engine right after a turn without a Chat is asked starts no agent', async (t) => {
+  const { engine, ask, pids } = rig(t);
   const stopped = assert.rejects(ask('hello'), (e) => e.code === 'ACP_CANCELLED');
-  await until(() => pids().length === 1);
-  assert.equal((await engine.cancelActiveTurn({ provider: 'fake' })).cancelled, true);
+  await engine.close();
   await stopped;
-  assert.deepEqual(pids().filter(isRunning), []);
+  assert.deepEqual(pids(), []);
 });

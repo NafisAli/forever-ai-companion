@@ -53,6 +53,7 @@ export async function runHybridAcpTurn({
   const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
   // A request can come without character data: it is answered all the same.
   const context = req?.context && typeof req.context === 'object' ? req.context : {};
+  const client = context.client || null;
   const charKey = resolveCharKey(context, req.charKey);
   const isProactive = req?.proactive !== undefined;
   // One persistent session per chat (contract §6): the anchored prefix and the
@@ -84,7 +85,7 @@ export async function runHybridAcpTurn({
   const anchoredPrefix = buildAcpSystem(uk.inline, req?.assistant || 'fizzi', {
     canSearch: sessionWebSearch,
     guide: baseGuide,
-    client: context.client || null,
+    client,
     lang: req?.lang || null,
     hasMcp: Boolean(wowMcp),
     knowledgeOverflow: uk.truncated,
@@ -186,7 +187,7 @@ export async function runHybridAcpTurn({
     almanac: alm,
     memory: mem,
     proactive: isProactive,
-    client: context.client || null,
+    client,
     onUpdate: opts?.onUpdate || null,
     onToolTelemetry: recordMcpTelemetry,
     onMemoryMutated: (rev) => {
@@ -258,15 +259,15 @@ export async function runHybridAcpTurn({
 
       // 1. User-side Date / Build / Almanac freshness (outside immutable anchored prefix).
       if (isNewSession) {
-        state.freshnessKey = alm.formatFreshnessDelta(null, context.client || null, nowVal).key;
-        parts.push(alm.formatFreshnessTurn1(context.client || null, nowVal));
+        state.freshnessKey = alm.formatFreshnessDelta(null, client, nowVal).key;
+        parts.push(alm.formatFreshnessTurn1(client, nowVal));
         state.sentTopics = [];
         state.compactSnapshot = null;
         state.lastMemoryRev = null;
         state.lastMemoryCharKey = null;
         state.lastMemoryHadNotes = false;
       } else {
-        const fd = alm.formatFreshnessDelta(state.freshnessKey || null, context.client || null, nowVal);
+        const fd = alm.formatFreshnessDelta(state.freshnessKey || null, client, nowVal);
         if (fd.changed) {
           state.freshnessKey = fd.key;
           parts.push(fd.text);
@@ -296,7 +297,7 @@ export async function runHybridAcpTurn({
         question: topicQuery,
         context,
         webSearch: turnWebSearch,
-        client: context.client || null,
+        client,
         now: nowVal,
         sentTopics: sentSet,
         budget: opts.topicsBudget || ACP_TOPICS_BUDGET,
