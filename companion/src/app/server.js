@@ -28,7 +28,10 @@ export function createServer(controller, {
   const ALIVE_MS = 2600;
   const html = uiHtml();
   const icon = appIconPng();
+  const cliActions = controller?.cliActions && typeof controller.cliActions === 'object' ? controller.cliActions : {};
+  // Core routes come after cliActions so adapter routes can never shadow core endpoints.
   const actions = {
+    ...cliActions,
     'detect-wow': () => controller.detectWow(),
     'pick-wow': () => controller.pickWow(),
     'install-addon': () => controller.installAddon(),
@@ -36,25 +39,10 @@ export function createServer(controller, {
     'dismiss-model-notice': () => controller.dismissModelNotice(),
     'test-ai': () => controller.testAI(),
     autostart: (body) => controller.setAutostart(body),
-    'claude-status': () => controller.claudeStatus(),
-    'claude-acp-install': () => controller.claudeAcpInstall(),
     'voice-status': () => controller.voiceStatus(),
     'voice-install': () => controller.installVoice(),
     'voice-uninstall': () => controller.uninstallVoice(),
     'screen-settings': () => controller.openScreenSettings(),
-    'claude-install': () => controller.claudeInstall(),
-    'claude-login': () => controller.claudeLogin(),
-    'codex-status': () => controller.codexStatus(),
-    'codex-install': () => controller.codexInstall(),
-    'codex-login': () => controller.codexLogin(),
-    'codex-pick': () => controller.codexPick(),
-    'codex-search': () => controller.codexSearch(),
-    'antigravity-status': () => controller.antigravityStatus(),
-    'antigravity-profile': (body) => controller.setAntigravityProfile(body),
-    'antigravity-install': () => controller.antigravityInstall(),
-    'antigravity-login': (body) => controller.antigravityLogin(body),
-    'antigravity-login-code': (body) => controller.antigravityLoginCode(body),
-    'antigravity-login-cancel': () => controller.antigravityLoginCancel(),
     'guide-check': () => controller.checkGuide(),
     'update-check': () => controller.checkUpdate(),
     'update-install': () => controller.installUpdate(),
@@ -141,7 +129,7 @@ export function createServer(controller, {
       }
 
       const m = url.pathname.match(/^\/api\/([a-z-]+)$/);
-      if (req.method === 'POST' && m && actions[m[1]]) {
+      if (req.method === 'POST' && m && Object.hasOwn(actions, m[1]) && typeof actions[m[1]] === 'function') {
         // (An app window left open from before the rename sends the old header.)
         if (req.headers[HEADER] !== '1' && req.headers[LEGACY_HEADER] !== '1') return send(403, { error: 'forbidden' });
         let raw = '';

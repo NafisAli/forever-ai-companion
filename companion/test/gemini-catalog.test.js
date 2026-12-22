@@ -536,7 +536,7 @@ test('controller & server POST /api/models/refresh: missing key, saved key, and 
   assert.equal(logs.join('\n').includes(savedKey), false);
 });
 
-test('ui.html includes gemini in CATALOG_PRESETS and gates gemini auto-discovery on saved key', async () => {
+test('ui.html discovers gemini via status.ai capabilities and gates gemini auto-discovery on saved key', async () => {
   const html = fs.readFileSync(new URL('../src/app/ui.html', import.meta.url), 'utf8');
   const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
   const makeEl = () => ({
@@ -561,7 +561,17 @@ test('ui.html includes gemini in CATALOG_PRESETS and gates gemini auto-discovery
     autostart: false,
     closeAction: 'ask',
     wow: { valid: true, dir: 'C:\\WoW', addonInstalled: true, addonVersion: '2.1.0' },
-    ai: { preset: 'gemini', provider: 'openai', keys: {}, models: {}, defaults: { gemini: 'gemini-4-hydrogen' }, modelLists: { gemini: gemini.seed } },
+    ai: {
+      preset: 'gemini',
+      provider: 'openai',
+      keys: {},
+      models: {},
+      defaults: { gemini: 'gemini-4-hydrogen' },
+      modelLists: { gemini: gemini.seed },
+      catalogPresets: ['claude-code', 'antigravity', 'gemini'],
+      searchPresets: ['claude-code', 'claude', 'codex', 'antigravity'],
+      effortLevels: ['low', 'medium', 'high'],
+    },
     running: true,
     events: [],
   };
@@ -598,9 +608,22 @@ test('ui.html includes gemini in CATALOG_PRESETS and gates gemini auto-discovery
   };
   vm.runInNewContext(script, ctx);
 
-  assert.equal(vm.runInNewContext("CATALOG_PRESETS.includes('gemini')", ctx), true);
-  // Missing saved key: must not call /api/models/refresh or burn DISCOVERY_TRIED.gemini.
+  // Before the first /api/status response arrives, capability helpers degrade safely to empty arrays.
+  assert.deepEqual([...vm.runInNewContext('catalogPresets()', ctx)], []);
+  assert.deepEqual([...vm.runInNewContext('searchPresets()', ctx)], []);
+  assert.deepEqual([...vm.runInNewContext('effortLevels()', ctx)], []);
+
+  // With status.ai populated, gemini is discovered from backend status rather than a hardcoded array.
   vm.runInNewContext("status = " + JSON.stringify(mockStatus) + "; aiChoice = 'gemini';", ctx);
+  assert.equal(vm.runInNewContext("catalogPresets().includes('gemini')", ctx), true);
+  // Partial status payload omitting catalogPresets falls back to Object.keys(status.ai.modelLists).
+  const partialStatus = { ...mockStatus, ai: { ...mockStatus.ai } };
+  delete partialStatus.ai.catalogPresets;
+  vm.runInNewContext("status = " + JSON.stringify(partialStatus) + ";", ctx);
+  assert.equal(vm.runInNewContext("catalogPresets().includes('gemini')", ctx), true);
+  vm.runInNewContext("status = " + JSON.stringify(mockStatus) + ";", ctx);
+
+  // Missing saved key: must not call /api/models/refresh or burn DISCOVERY_TRIED.gemini.
   await vm.runInNewContext("syncModels('gemini')", ctx);
   assert.equal(refreshCalls.length, 0);
   assert.equal(vm.runInNewContext('Boolean(DISCOVERY_TRIED.gemini)', ctx), false);

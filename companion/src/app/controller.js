@@ -20,20 +20,12 @@ import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../prompt.js';
 import modelCatalog from '../models/catalog.js';
+import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
-import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
+import { ask, canSearch, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../uplink/watcher.js';
-import { authStatus, findClaudeCode, openInstall, openLogin } from '../claude-code.js';
-import { claudeAcpStatus, claudeDiscoveryContext, installClaudeAcp } from '../acp/claude.js';
-import { antigravityDiscoveryContext } from '../acp/antigravity.js';
-import {
-  codexAuthStatus, codexInstallState, codexSearchState, codexVersion, findCodex, installCodex, openCodexLogin, searchCodex,
-} from '../providers/legacy/codex.js';
-import {
-  antigravityAuthStatus, antigravityLoginState, cancelAntigravityLogin, findAntigravity, notifyAntigravityLoggedIn,
-  openAntigravityInstall, resetAntigravityAuthCache, startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
-} from '../acp/antigravity.js';
+import { DEFAULT_CLI_ADAPTERS } from './cli-adapters.js';
 import { ttsEngineSource } from '../assets.js';
 import {
   ENGINE_DLL, compileEngine, installVoiceMachineWide, isLegacyEngineRegistered, isLegacyVoiceVisible, isVoiceVisible,
@@ -73,7 +65,10 @@ export function createController({
   openUrl = sys.openUrl,
   memory = getCompanionMemory(),
   usageLedger = getUsageLedger(),
+  cliAdapters = DEFAULT_CLI_ADAPTERS,
 } = {}) {
+  const adapters = Array.isArray(cliAdapters) ? cliAdapters : DEFAULT_CLI_ADAPTERS;
+  const cliAdapterByProvider = new Map(adapters.map((a) => [a.provider, a]));
   let cfg = loadConfig();
   setAppLang(cfg.language);
   let watcher = null;
@@ -223,33 +218,20 @@ export function createController({
     log(`Model repaired for ${r.preset}: ${r.substitutedFrom} -> ${r.id}`);
   });
 
-  // Whether the chosen subscription AI (Claude Code, Codex, Antigravity) is installed and
-  // signed in: true / false, or null when unknown or not needed. Checked now
+  // Whether the chosen subscription AI is installed and signed in:
+  // true / false, or null when unknown or not needed. Checked now
   // and then (it runs the AI's own program), and whenever settings change.
   let aiSignedIn = null;
   let loginCheck = null;
   function checkLogin() {
-    const provider = cfg.provider;
-    if (provider !== 'claude-code' && provider !== 'codex' && provider !== 'antigravity') {
+    const adapter = cliAdapterByProvider.get(cfg.provider);
+    if (!adapter) {
       aiSignedIn = null;
       beacon?.refresh();
       return Promise.resolve();
     }
     // Not installed: false. The status check itself failing: unknown.
-    const run = (async () => {
-      const found = provider === 'claude-code'
-        ? findClaudeCode(cfg.claudeCode.bin)
-        : provider === 'codex'
-        ? findCodex(cfg.codex.bin)
-        : findAntigravity(cfg.antigravity.bin);
-      if (!found) return false;
-      const s = provider === 'claude-code'
-        ? await authStatus(found.path)
-        : provider === 'codex'
-        ? await codexAuthStatus(found.path)
-        : await antigravityAuthStatus(found.path, { useDefaultProfile: Boolean(cfg.antigravity?.useDefaultProfile) });
-      return s.error ? null : s.loggedIn;
-    })();
+    const run = Promise.resolve().then(() => adapter.checkLogin(cfg));
     loginCheck = run;
     return run
       .then((ok) => { if (loginCheck === run) aiSignedIn = typeof ok === 'boolean' ? ok : null; })
@@ -352,7 +334,26 @@ export function createController({
     };
   }
 
+  const cliActions = {};
+  const cliActionCtx = {
+    getConfig: () => cfg,
+    save,
+    noteSignIn,
+    checkLogin,
+    log,
+    openUrl,
+    version: VERSION,
+  };
+  for (const adapter of adapters) {
+    const routes = adapter.actions?.(cliActionCtx);
+    if (!routes || typeof routes !== 'object') continue;
+    for (const [route, handler] of Object.entries(routes)) {
+      if (typeof handler === 'function') cliActions[route] = handler;
+    }
+  }
+
   return {
+    cliActions,
     async status() {
       const preset = cfg.preset || (cfg.provider === 'echo' ? 'echo' : null);
       const mem = memory.list();
@@ -381,6 +382,11 @@ export function createController({
           modelNotice: cfg.modelNotice?.text ? { preset: cfg.modelNotice.preset, text: cfg.modelNotice.text } : null,
           // Each catalog preset's list (live, else seed), so the picker has rows before /api/models answers.
           modelLists: Object.fromEntries(modelCatalog.presets().map((p) => [p, modelCatalog.list(p).models])),
+          catalogPresets: modelCatalog.presets(),
+          searchPresets: Object.entries(PRESETS)
+            .filter(([, v]) => canSearch({ provider: v.provider, webSearch: true }))
+            .map(([k]) => k),
+          effortLevels: [...EFFORTS],
           defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, modelCatalog.defaultChoice(k) ?? v.model ?? null])),
           // Reasoning chosen for each AI that has it, and the recommended one.
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
@@ -663,165 +669,7 @@ export function createController({
 
     // How the Model Catalog may launch an agent or query an API to ask for its models (null: unavailable).
     modelDiscoveryContext(preset, opts = {}) {
-      if (preset === 'claude-code') return claudeDiscoveryContext(cfg.claudeCode);
-      if (preset === 'antigravity') {
-        const ctx = antigravityDiscoveryContext(cfg.antigravity);
-        return ctx && { ...ctx, log };
-      }
-      if (preset === 'gemini') {
-        const transient = typeof opts?.apiKey === 'string' ? opts.apiKey.trim() : '';
-        const saved = typeof cfg.keys?.gemini === 'string' ? cfg.keys.gemini.trim() : '';
-        const apiKey = transient || saved || null;
-        if (!apiKey) return null;
-        return { apiKey, baseUrl: PRESETS.gemini.baseUrl };
-      }
-      return null;
-    },
-
-    async claudeStatus() {
-      const found = findClaudeCode(cfg.claudeCode.bin);
-      const acp = claudeAcpStatus(cfg.claudeCode);
-      const out = found
-        ? { installed: true, source: found.source, acp, ...(await authStatus(found.path)) }
-        : { installed: false, loggedIn: false, acp };
-      noteSignIn('claude-code', out);
-      return out;
-    },
-
-    claudeAcpInstall() {
-      const acp = claudeAcpStatus(cfg.claudeCode);
-      if (acp.installed) return { already: true, acp };
-      installClaudeAcp({ version: cfg.claudeCode.acpVersion, log }).catch(() => { /* reported by claudeStatus */ });
-      return { started: true, acp: claudeAcpStatus(cfg.claudeCode) };
-    },
-
-    claudeInstall() {
-      openInstall();
-      return {};
-    },
-
-    claudeLogin() {
-      const found = findClaudeCode(cfg.claudeCode.bin);
-      if (!found) throw err('installClaudeFirst');
-      openLogin(found.path);
-      return {};
-    },
-
-    async codexStatus() {
-      const install = codexInstallState();
-      const search = codexSearchState();
-      const found = findCodex(cfg.codex.bin);
-      const out = found
-        ? { installed: true, source: found.source, install, search, ...(await codexAuthStatus(found.path)) }
-        : { installed: false, loggedIn: false, install, search };
-      noteSignIn('codex', out);
-      return out;
-    },
-
-    // Already installed (any way): nothing to do. Otherwise the app downloads
-    // the official build in the background; codexStatus reports the progress.
-    codexInstall() {
-      const found = findCodex(cfg.codex.bin);
-      if (found) return { already: true, source: found.source };
-      installCodex({ log }).catch(() => { /* reported by codexStatus */ });
-      return { started: true };
-    },
-
-    // Looks for Codex all over the PC (running programs, then the disks) in the
-    // background; codexStatus reports how it goes. What it finds is remembered.
-    codexSearch() {
-      const found = findCodex(cfg.codex.bin);
-      if (found) return { already: true, source: found.source };
-      searchCodex({ log }).then((file) => { if (file) save({ codex: { bin: file } }); }).catch(() => {});
-      return { started: true };
-    },
-
-    // The player points at a codex.exe Codex installed some other way.
-    async codexPick() {
-      const file = await sys.pickFile({ title: t(sys.isMac ? 'pickCodexMac' : 'pickCodex'), filter: 'Codex (codex*.exe;codex.cmd)|codex*.exe;codex.cmd' });
-      if (!file) return { cancelled: true };
-      if (!(await codexVersion(file))) throw err(sys.isMac ? 'codexPickInvalidMac' : 'codexPickInvalid');
-      save({ codex: { bin: file } });
-      return { path: file };
-    },
-
-    codexLogin() {
-      const found = findCodex(cfg.codex.bin);
-      if (!found) throw err('installCodexFirst');
-      openCodexLogin(found.path);
-      return {};
-    },
-
-    async antigravityStatus() {
-      const found = findAntigravity(cfg.antigravity.bin);
-      const login = antigravityLoginState();
-      const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
-      if (!found) return { installed: false, loggedIn: false, useDefaultProfile, login };
-      if (login.phase === 'starting' || login.phase === 'submitting') {
-        return { installed: true, source: found.source, loggedIn: false, useDefaultProfile, login };
-      }
-      const out = {
-        installed: true,
-        source: found.source,
-        useDefaultProfile,
-        ...(await antigravityAuthStatus(found.path, { useDefaultProfile })),
-      };
-      if (out.loggedIn) notifyAntigravityLoggedIn();
-      out.login = antigravityLoginState();
-      noteSignIn('antigravity', out);
-      return out;
-    },
-
-    setAntigravityProfile({ useDefaultProfile } = {}) {
-      const next = Boolean(useDefaultProfile);
-      save({ antigravity: { useDefaultProfile: next } });
-      resetAntigravityAuthCache();
-      closeProviderSessions().catch(() => {});
-      return { useDefaultProfile: next };
-    },
-
-    antigravityInstall() {
-      openAntigravityInstall();
-      return {};
-    },
-
-    async antigravityLogin({ mode } = {}) {
-      const found = findAntigravity(cfg.antigravity.bin);
-      if (!found) throw err('installAntigravityFirst');
-      const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
-      const login = await startAntigravityLogin(found.path, sandboxDir(), {
-        mode: mode === 'code' ? 'code' : 'auto',
-        clientVersion: VERSION,
-        useDefaultProfile,
-        openUrl,
-        onLoggedIn: () => checkLogin(),
-      });
-      if (login.phase === 'succeeded') {
-        const s = await antigravityAuthStatus(found.path, { useDefaultProfile });
-        if (s.loggedIn) {
-          notifyAntigravityLoggedIn();
-          noteSignIn('antigravity', { installed: true, ...s });
-          return { loggedIn: true, login: antigravityLoginState() };
-        }
-      }
-      return { loggedIn: false, login };
-    },
-
-    async antigravityLoginCode({ code } = {}) {
-      const found = findAntigravity(cfg.antigravity.bin);
-      if (!found) throw err('installAntigravityFirst');
-      const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
-      await submitAntigravityLoginCode(code);
-      const s = await antigravityAuthStatus(found.path, { useDefaultProfile });
-      if (s.loggedIn) notifyAntigravityLoggedIn();
-      const out = { installed: true, source: found.source, ...s, login: antigravityLoginState() };
-      noteSignIn('antigravity', out);
-      return { loggedIn: Boolean(out.loggedIn), login: out.login };
-    },
-
-    async antigravityLoginCancel() {
-      await cancelAntigravityLogin();
-      return { login: antigravityLoginState() };
+      return resolveDiscoveryContext(preset, cfg, { log, ...opts });
     },
 
     async setAutostart({ enabled }) {
@@ -836,7 +684,7 @@ export function createController({
     },
 
     stop() {
-      stopAntigravityLogin();
+      for (const adapter of adapters) adapter.stop?.();
       closeProviderSessions().catch(() => {});
       beacon.stop();
       clearInterval(loginTimer);

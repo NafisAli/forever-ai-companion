@@ -1687,8 +1687,19 @@ let PROVIDERS, ADVANCED, ALL, CLI, STEPS;
 let LIVE_MODEL_ENTRIES = {};
 // The catalog's lists arrive with the first status: the picker is built again once, with real rows.
 let seedsShown = false;
-// Presets whose catalog the agent or API can be asked for (POST /api/models/refresh).
-const CATALOG_PRESETS = ['claude-code', 'antigravity', 'gemini'];
+// Presets whose catalog the agent or API can be asked for (POST /api/models/refresh), served by status.ai.
+function catalogPresets() {
+  if (Array.isArray(status?.ai?.catalogPresets)) return status.ai.catalogPresets;
+  return Object.keys(status?.ai?.modelLists || {});
+}
+// Presets that can search the internet, served by status.ai.
+function searchPresets() {
+  return Array.isArray(status?.ai?.searchPresets) ? status.ai.searchPresets : [];
+}
+// Reasoning levels the app can store, served by status.ai.
+function effortLevels() {
+  return Array.isArray(status?.ai?.effortLevels) ? status.ai.effortLevels : [];
+}
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
 function liveModels(preset) {
@@ -1713,16 +1724,16 @@ function liveModels(preset) {
 // The reasoning levels the chosen model offers: the live catalog's `efforts` (only the levels the
 // app can store), all three when the catalog says nothing, none for a model that has no adjustable effort.
 // `xhigh` is deliberately not offered: the config's EFFORTS stores low/medium/high only.
-const EFFORT_LEVELS = ['low', 'medium', 'high'];
 function effortChoices(preset, model) {
+  const levels = effortLevels();
   const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   const entry = list?.find((e) => e.id === model);
   if (entry?.efforts?.length) {
-    const own = EFFORT_LEVELS.filter((v) => entry.efforts.includes(v));
+    const own = levels.filter((v) => entry.efforts.includes(v));
     if (own.length) return own;
   }
   if (entry && !entry.alias && list.some((e) => e.efforts?.length)) return [];
-  return EFFORT_LEVELS;
+  return levels;
 }
 function effortRowsHtml(choices, effort, effortRec) {
   return choices.map((v) => `<label class="choice ${v === effort ? 'sel' : ''}"><input type="radio" name="effort" value="${v}" ${v === effort ? 'checked' : ''}>
@@ -1890,9 +1901,6 @@ function setLang(next) {
   $('btn-back').textContent = t('btn.back');
   $('btn-next').textContent = t('btn.next');
 }
-
-// Options that can search the internet.
-const SEARCHES = ['claude-code', 'claude', 'codex', 'antigravity'];
 
 const ICON = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="#06210f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -2158,7 +2166,7 @@ const VIEWS = {
     if (p.models) {
       items.push([true, t('ai.model'), t('ai.modelText'),
         `<div class="models">${modelRowsHtml(p.models, current)}</div>`
-        + (CATALOG_PRESETS.includes(id)
+        + (catalogPresets().includes(id)
           ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button class="btn small ghost" data-act="models-refresh" ${busyAction || needsClaudeAcp ? 'disabled' : ''}>${spinner('models-refresh', t('ai.modelsRefresh'), t('ai.modelsRefreshing'))}</button>${needsClaudeAcp ? `<span class="muted" style="font-size:12px">${t('ai.modelsRefreshNeedsAcp')}</span>` : ''}</div>`
           : '')]);
     } else if (p.modelText) {
@@ -2203,7 +2211,7 @@ const VIEWS = {
             <div><b>${title}</b>${d.startsWith('<ol>') ? d : d ? `<p>${d}</p>` : ''}${act ? `<div class="act">${act}</div>` : ''}</div></li>`).join('')}</ol></div>` : ''}
         ${claudeAcpCard}
         ${agyProfileCard}
-        ${SEARCHES.includes(id) ?`<div class="card"><div class="line"><div class="t"><b>${t('ai.web')}</b><p>${t('ai.webText')}</p></div>
+        ${searchPresets().includes(id) ?`<div class="card"><div class="line"><div class="t"><b>${t('ai.web')}</b><p>${t('ai.webText')}</p></div>
           <label class="switch" title="${esc(t('ai.webTitle'))}"><input type="checkbox" id="web-search" ${status.ai.webSearch ? 'checked' : ''}><i></i></label></div></div>` : ''}
         <div class="result" id="ai-result">${aiTest ? aiTest.html : ''}</div>`,
       next: testOk
@@ -2218,7 +2226,7 @@ const VIEWS = {
             }
             aiChoice = r.value; aiModel = null; aiEffort = null; aiTest = null; render();
             if (CLI[r.value]) checkCli(r.value);
-            if (CATALOG_PRESETS.includes(r.value)) syncModels(r.value);
+            if (catalogPresets().includes(r.value)) syncModels(r.value);
           };
         });
         bindModelInputs();
@@ -2706,7 +2714,7 @@ function renderDash() {
     <div class="section-title">${t('sec.answers')}</div>
     <p class="section-sub">${t('sec.answersText')}</p>
     <div class="rows">
-      ${SEARCHES.includes(s.ai.preset) ?`<div class="rowi"><span class="ic">${ICON.spark}</span><div class="t"><b>${t('dash.web')}</b><span>${s.ai.webSearch ? t('dash.webOn') : t('dash.webOff')}</span></div>
+      ${searchPresets().includes(s.ai.preset) ?`<div class="rowi"><span class="ic">${ICON.spark}</span><div class="t"><b>${t('dash.web')}</b><span>${s.ai.webSearch ? t('dash.webOn') : t('dash.webOff')}</span></div>
         <label class="switch" title="${esc(t('dash.web'))}"><input type="checkbox" id="web-search" ${s.ai.webSearch ? 'checked' : ''}><i></i></label></div>` : ''}
       ${s.guide ? row(ICON.book, t('dash.guide'), guideText(s.guide),
         s.guide.autoUpdate ? `<button class="btn small" data-act="guide">${spinner('guide', t('dash.guideCheck'), t('dash.guideChecking'))}</button>` : '') : ''}
@@ -3271,7 +3279,7 @@ async function refresh(force = false) {
     return;
   }
   // The live model list matters only while the picker can be seen.
-  if (mode === 'wizard' && step === 'ai') { for (const preset of CATALOG_PRESETS) syncModels(preset); }
+  if (mode === 'wizard' && step === 'ai') { for (const preset of catalogPresets()) syncModels(preset); }
   // The app says which language to use (when it knows); a change redraws everything.
   if (status.platform && (status.platform === 'darwin') !== isMacUI) {
     isMacUI = status.platform === 'darwin';
