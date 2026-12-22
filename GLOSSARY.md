@@ -123,6 +123,14 @@ _Avoid_: Mini mode, overlay, widget, dock
 A portrait-and-speech card that surfaces a new reply or proactive tip while the **Companion Window** is closed.
 _Avoid_: Chat bubble, toast, notification card, popup
 
+**HUD Peek**:
+A scrollable floating panel toggled from the **Compact HUD** reply line to read the full latest answer without expanding the **Companion Window**.
+_Avoid_: Peek panel, HUD popup, reply preview
+
+**Icon Grid Popover**:
+A floating picker opened from a **Chat** row to choose or reset that **Chat**'s manual topic icon.
+_Avoid_: Icon picker, topic icon popup, icon modal
+
 **Activity Cue**:
 The short in-character line describing what the companion is doing during a turn, such as reading the player's bags or searching the web.
 _Avoid_: Status text, spinner, thinking text, phase label
