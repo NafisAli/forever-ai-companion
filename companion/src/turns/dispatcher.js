@@ -4,7 +4,7 @@
 // preemption, legacy Character Key migration, Chat Restore (ADR-0020),
 // Context Sync Token resolution (ADR-0016), Turn Progress streaming (ADR-0009),
 // Token Usage Ledger & transcript recording, and Downlink delivery.
-import { PROACTIVE_KINDS, canSearch } from '../config.js';
+import { DEFAULTS, PROACTIVE_KINDS, canSearch } from '../config.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
 import { splitSummary } from '../context/summary.js';
 import { classifyChatTopic, iconForKind } from '../context/topic.js';
@@ -199,6 +199,23 @@ export function createTurnDispatcher({
   const pendingTurns = new Map();
   const cancelledIds = new Set();
   const retryIds = new Set(); // ids already sent one resync_retry
+  const unreported = new Set(); // aborted turns awaiting their provider: each entry gives up the wait
+
+  // Reports how an aborted turn's provider call ended, exactly once: when it
+  // settles, or empty-handed after a turn timeout or on stop(). Providers without
+  // cancel support run to completion, so a shorter wait would miss tokens already spent.
+  const reportWhenSettled = (work, report) => {
+    const finish = (ended) => {
+      if (!unreported.delete(giveUp)) return;
+      clearTimeout(deadline);
+      report(ended);
+    };
+    const giveUp = () => finish({});
+    unreported.add(giveUp);
+    const deadline = setTimeout(giveUp, cfg?.timeoutMs ?? DEFAULTS.timeoutMs);
+    deadline.unref?.();
+    work.then((result) => finish({ result }), (error) => finish({ error }));
+  };
 
   // A manual ask preempts every proactive tip on the companion (ADR-0016):
   // a queued one is dropped, an in-flight one is cancelled, and each is
@@ -370,7 +387,7 @@ export function createTurnDispatcher({
     };
 
     const cleanSentSections = sentNow.filter((k) => k !== 'diagnostics');
-    const recordTurnUsage = (ended) => {
+    const recordTurnUsage = (ended, endedAt = null) => {
       if (isProbe) return; // answered by the app itself, not by the AI
       usageLedger?.recordInvocation({
         kind: isProactive ? 'proactive' : 'manual',
@@ -381,6 +398,7 @@ export function createTurnDispatcher({
         addonVersion: req.addonVersion,
         proactiveKind: req.proactive?.kind,
         startedAt: started,
+        endedAt,
       }, ended);
     };
 
@@ -393,9 +411,11 @@ export function createTurnDispatcher({
     rec.state = 'active';
     rec.emitter = emitter;
 
+    // Set once an aborted turn's record is left to the provider call settling.
+    let usageDeferred = false;
     const finishCancelled = ({ res = null, error = null, logCancelled = false }) => {
       const summary = emitter.cancel();
-      recordTurnUsage({ outcome: 'cancelled', result: res, error });
+      if (!usageDeferred) recordTurnUsage({ outcome: 'cancelled', result: res, error });
       if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
         recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
       }
@@ -439,17 +459,16 @@ export function createTurnDispatcher({
           askOpts,
         )));
 
-      let res;
-      if (sig.aborted) {
-        workPromise.catch(() => {});
-        throw sig.reason || Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' });
-      }
-      res = await new Promise((resolve, reject) => {
+      const res = await new Promise((resolve, reject) => {
+        // The turn ends here; only its ledger record waits for what the provider still reports.
         const onAbort = () => {
-          workPromise.catch(() => {});
-          reject(sig.reason || Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' }));
+          usageDeferred = true;
+          const cancelledAt = Date.now();
+          reportWhenSettled(workPromise, (ended) => recordTurnUsage({ ...ended, outcome: 'cancelled' }, cancelledAt));
+          reject(sig.reason);
         };
-        sig.addEventListener('abort', onAbort, { once: true });
+        if (sig.aborted) onAbort();
+        else sig.addEventListener('abort', onAbort, { once: true });
         workPromise.then(
           (val) => { sig.removeEventListener('abort', onAbort); resolve(val); },
           (err) => { sig.removeEventListener('abort', onAbort); reject(err); },
@@ -639,6 +658,7 @@ export function createTurnDispatcher({
   };
 
   const stop = () => {
+    for (const giveUp of [...unreported]) giveUp(); // the app may exit right after this
     try {
       Promise.resolve(closeSessionsFn()).catch(() => {});
     } catch {}

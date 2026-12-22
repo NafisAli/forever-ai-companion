@@ -79,13 +79,13 @@ function reportFrom(result, error) {
 }
 
 // context: { kind, cfg, provider?: { id, preset, requestedModel, effort }, turnId,
-//   chatId, charKey, addonVersion, proactiveKind, startedAt, attempt,
+//   chatId, charKey, addonVersion, proactiveKind, startedAt, endedAt (default: now), attempt,
 //   webSearchEnabled, promptContext, tools, extras }
 // ended: { result | error, outcome?, replyChars? }
 // Returns null for the zero-AI `echo` provider, which is never recorded.
 export function buildInvocationRecord(context, ended, { nowMs }) {
   const { result = null, error = null, outcome = null, replyChars = null } = ended;
-  const { kind, cfg = null, startedAt = null } = context;
+  const { kind, cfg = null, startedAt = null, endedAt = null } = context;
   const configured = configuredModel(cfg);
   const provider = {
     id: context.provider?.id ?? cfg?.provider ?? null,
@@ -120,7 +120,7 @@ export function buildInvocationRecord(context, ended, { nowMs }) {
     usage: report.usage ?? null,
     contextUsage: report.contextUsage ?? null,
     rawUsage: report.rawUsage ?? null,
-    timing: { durationMs: report.durationMs ?? (startedAt === null ? null : Math.max(0, nowMs - startedAt)) },
+    timing: { durationMs: report.durationMs ?? (startedAt === null ? null : Math.max(0, (endedAt ?? nowMs) - startedAt)) },
     replyChars: replyChars ?? report.replyChars ?? null,
     proactiveKind: context.proactiveKind ?? null,
     session,
