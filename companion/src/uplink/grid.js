@@ -187,7 +187,7 @@ function decodeLegacyStrip(img) {
 export class GridUnreadableError extends Error {}
 
 // Rune Halo (Track 8): a crop holding a Capstone. Returns the frame payload
-// (a single frame's JSON, or a multi-Beat payload starting 0x1E 0x42, handed back
+// (a single frame's JSON, or a multi-Beat payload starting 0x1E, handed back
 // as-is), null when there is no Capstone, and throws GridUnreadableError when
 // there is one but it cannot be read.
 function decodeHalo(img) {

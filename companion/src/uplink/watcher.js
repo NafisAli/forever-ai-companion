@@ -102,8 +102,9 @@ export function startWatcher({
 
   // A request we saw but could not read: tell the addon so the question
   // shows an error instead of "thinking..." forever. `burstId` scopes it to one
-  // multi-Beat burst (absent when no Beat header was ever decoded).
-  const reportFailure = (message, errCode = 'unreadable', { burstId, failedAt = Math.floor(Date.now() / 1000) } = {}) => {
+  // multi-Beat burst (absent when no Beat header was ever decoded). A `background` burst
+  // (a tip, Ambient Sync) is no question of the player's: only the addon hears about it.
+  const reportFailure = (message, errCode = 'unreadable', { burstId, background = false, failedAt = Math.floor(Date.now() / 1000) } = {}) => {
     try {
       downlink.sendControl({
         kind: 'failed',
@@ -115,7 +116,7 @@ export function startWatcher({
     } catch (e) {
       log(`Could not report read failure: ${e.message}`);
     }
-    onEvent({ type: 'problem', errCode, message });
+    if (!background) onEvent({ type: 'problem', errCode, message });
   };
 
   const submit = (payload, what) => {
@@ -136,7 +137,7 @@ export function startWatcher({
         log(`Could not send ${ctrl.kind}: ${e.message}`);
       }
     },
-    onComplete: (whole, { burstId, count, rounds }) => {
+    onComplete: (whole, { burstId, count, background, rounds }) => {
       // What /ai status calls "last send", so a live test can be read from the log alone.
       log(`Burst ${burstId}: ${whole.length} bytes in ${count} Beats${rounds ? ` after ${rounds} retransmit round(s)` : ''}.`);
       let payload;
@@ -144,14 +145,18 @@ export function startWatcher({
         payload = parseFrame(whole);
       } catch (e) {
         log(`Invalid request: reassembled burst ${burstId} is corrupt (${e.message})`);
-        reportFailure(t('unreadableUplink'), 'unreadable', { burstId });
+        reportFailure(t('unreadableUplink'), 'unreadable', { burstId, background });
         return;
       }
       submit(payload, 'request');
     },
     onFailed: (info) => {
-      log(`Unreadable Uplink${info.burstId ? ` (burst ${info.burstId})` : ''}: giving up.`);
-      reportFailure(info.message, info.errCode, { burstId: info.burstId, failedAt: info.failedAt });
+      // The addon stops a background burst partway on purpose (combat, loading, Alt+Z, Move Mode),
+      // so missing Beats say nothing about the runes being covered.
+      log(info.background
+        ? `Background burst ${info.burstId} stopped after ${info.got} of ${info.count} Beats.`
+        : `Unreadable Uplink${info.burstId ? ` (burst ${info.burstId})` : ''}: giving up.`);
+      reportFailure(info.message, info.errCode, info);
     },
     failMessage: () => t('unreadableUplink'),
     log,

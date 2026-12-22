@@ -363,3 +363,75 @@ test('a manual ask while a tip turn is in flight: the tip is answered skipped an
   assert.equal(x.results().filter((r) => r.startsWith(`tip:${tip}:`)).length, 1, 'one result for the tip: its ack');
   assert.equal(x.lua('RESULT = tostring(ns.Core:HasPending())'), 'false');
 });
+
+// -------------------------------------------------------------------- 7. a background burst cut short on purpose (#96)
+
+// The player gets into a fight, or out of it. Combat makes the addon stop drawing a background cast partway.
+const COMBAT = 'InCombatLockdown = function() return true end; ns.Proactive:OnEvent("PLAYER_REGEN_DISABLED"); RESULT = "ok"';
+const PEACE = 'InCombatLockdown = function() return false end; RESULT = "ok"';
+const problems = (x) => x.c.events.filter((e) => e.type === 'problem');
+
+// Shows the companion the first two Beats of the background cast on screen, starts a fight, and lets
+// both retransmit rounds expire with the addon hearing every one of them. Returns the cast's figures.
+async function cutShort(x) {
+  const { burstId, beats } = x.a.last();
+  assert.ok(Number(beats) > 2, `needs a burst with Beats left to lose, got ${beats}`);
+  const drawn = x.a.capture(1);
+  assert.deepEqual(drawn.map((h) => h.j), [0, 1]);
+  x.lua(COMBAT);
+  assert.equal(x.a.state().playing, 'false', 'combat took the runes off the screen');
+  for (const h of drawn) x.c.feed(h.img);
+  for (let i = 0; i < 6; i++) {
+    x.c.advance(5000);
+    x.deliver();
+    assert.equal(x.a.state().playing, 'false', 'nothing is drawn again during the fight');
+  }
+  assert.deepEqual(x.c.controls('retransmit').map((p) => p.round), [1, 2]);
+  assert.deepEqual(x.c.controls('failed').map((p) => p.burstId), [Number(burstId)], 'the addon is still told');
+  return { burstId, beats };
+}
+
+test('combat cuts an Ambient Sync short: no problem is reported, and a later sync goes through', async (t) => {
+  const x = setup(t);
+  const id = x.lua('RESULT = SEND_SYNC()');
+  const { burstId, beats } = await cutShort(x);
+
+  assert.deepEqual(problems(x), [], 'nobody asked anything, so no question was lost');
+  assert.deepEqual(x.results(), [`sync:${id}:aborted`]);
+  assert.ok(x.c.logs.includes(`Background burst ${burstId} stopped after 2 of ${beats} Beats.`), x.c.logs.join('\n'));
+  assert.deepEqual(x.c.logs.filter((m) => /unreadable/i.test(m)), [], 'the log does not blame the runes');
+
+  x.lua(PEACE);
+  x.a.run_for(61); // an aborted sync waits a minute
+  const later = x.lua('RESULT = SEND_SYNC()');
+  await x.send();
+  assert.deepEqual(x.results(), [`sync:${id}:aborted`, `sync:${later}:acked`]);
+  assert.deepEqual(problems(x), []);
+});
+
+test('combat cuts a tip short: no problem is reported, and the tip stays queued', async (t) => {
+  const x = setup(t);
+  const id = x.lua('RESULT = SEND_TIP("level:12", 12)');
+  await cutShort(x);
+  assert.deepEqual(problems(x), []);
+  assert.deepEqual(x.results(), [`tip:${id}:level:12:aborted`]);
+  assert.equal(x.lua('RESULT = #ns.Proactive.queue'), '1');
+  assert.equal(x.lua('RESULT = FIELD_NOTES()'), '');
+});
+
+test('an Ambient Sync that really loses a Beat gets it back through retransmit', async (t) => {
+  const x = setup(t);
+  const id = x.lua('RESULT = SEND_SYNC()');
+  const burstId = Number(x.a.last().burstId);
+  for (const h of x.a.capture()) if (h.j !== 1) x.c.feed(h.img);
+  assert.deepEqual(x.c.controls('retransmit'), [{ kind: 'retransmit', burstId, round: 1, missing: [1] }]);
+  x.deliver(1, { untilPlay: true });
+  const again = x.a.capture();
+  assert.deepEqual(again.map((h) => h.j), [1], 'only the lost Beat is drawn again');
+  for (const h of again) x.c.feed(h.img);
+  await x.c.settle();
+  x.deliver();
+  assert.deepEqual(x.results(), [`sync:${id}:acked`]);
+  assert.deepEqual(x.c.controls('failed'), []);
+  assert.deepEqual(problems(x), []);
+});

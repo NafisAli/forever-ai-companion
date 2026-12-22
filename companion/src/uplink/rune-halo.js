@@ -23,7 +23,9 @@ import { FRAME_MAGIC } from '../identity.js';
 export const RUNE_G = 14; // glyph box, in cells
 export const KEY_CORE_W = 11; // Capstone width, in cells (rows 0..7)
 export const RUNE_DARK = Object.freeze([8, 9, 11]); // `D` cells
-export const BEAT_HEADER = 6; // 0x1E 0x42 idHi idLo index count
+export const BEAT_HEADER = 6; // 0x1E tag idHi idLo index count
+const BEAT_TAG = 0x42; // 'B'
+const BEAT_TAG_BACKGROUND = 0x62; // 'b': a tip or Ambient Sync, which the addon may cut short on purpose
 export const V1_OVERHEAD = 12; // FAIN v1: magic(4) ver(1) len(3) adler32(4)
 
 // The one production layout. Per Beat only `phase` and `seed` change (beatLayout).
@@ -387,9 +389,10 @@ export function frameV1(payload) {
 
 // Splits one single frame into Beats (contract section 1). One Beat when it fits
 // in capacityBytes(0): the frame itself, no header. Otherwise forced-v1 FAIN
-// frames of `0x1E 0x42 idHi idLo j count chunk`, chunk = capacityBytes(j) - 12 - 6.
-// Returns [{ index, h, frame }]. burstId is a u16 in 1..65535 (multi-Beat only).
-export function splitBeats(singleFrame, burstId) {
+// frames of `0x1E tag idHi idLo j count chunk`, chunk = capacityBytes(j) - 12 - 6.
+// Returns [{ index, h, frame }]. burstId is a u16 in 1..65535 and `background` picks
+// the tag (both multi-Beat only).
+export function splitBeats(singleFrame, burstId, { background = false } = {}) {
   if (capacityBytes(0) >= singleFrame.length) return [{ index: 0, h: beatLayout(0), frame: singleFrame }];
   if (!Number.isInteger(burstId) || burstId < 1 || burstId > 65535) throw new RangeError('burstId must be 1..65535');
   const chunks = [];
@@ -400,22 +403,25 @@ export function splitBeats(singleFrame, burstId) {
     if (j > 254) throw new Error('too many Beats');
   }
   const count = chunks.length;
+  const tag = background ? BEAT_TAG_BACKGROUND : BEAT_TAG;
   return chunks.map((chunk, j) => ({
     index: j,
     h: beatLayout(j),
-    frame: frameV1(Buffer.concat([Buffer.from([0x1e, 0x42, burstId >> 8, burstId & 255, j, count]), chunk])),
+    frame: frameV1(Buffer.concat([Buffer.from([0x1e, tag, burstId >> 8, burstId & 255, j, count]), chunk])),
   }));
 }
 
-// Parses a Beat payload (what parseFrame returns): { burstId, index, count, chunk },
+// Parses a Beat payload (what parseFrame returns): { burstId, index, count, background, chunk },
 // or null when it is not a well-formed Beat header.
 export function parseBeat(payload) {
-  if (payload.length < BEAT_HEADER || payload[0] !== 0x1e || payload[1] !== 0x42) return null;
+  if (payload.length < BEAT_HEADER || payload[0] !== 0x1e) return null;
+  const background = payload[1] === BEAT_TAG_BACKGROUND;
+  if (!background && payload[1] !== BEAT_TAG) return null;
   const burstId = (payload[2] << 8) | payload[3];
   const index = payload[4];
   const count = payload[5];
   if (burstId < 1 || count < 1 || index >= count) return null;
-  return { burstId, index, count, chunk: Buffer.from(payload.subarray(BEAT_HEADER)) };
+  return { burstId, index, count, background, chunk: Buffer.from(payload.subarray(BEAT_HEADER)) };
 }
 
 // -------------------------------------------------------------------- locator

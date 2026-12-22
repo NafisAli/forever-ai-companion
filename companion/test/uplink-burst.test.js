@@ -241,6 +241,24 @@ test('a one-Beat frame is the single frame itself, no header; a multi-Beat chunk
   assert.equal(r.hdr, '30,66,1,4', '0x1E 0x42 ... index count');
 });
 
+test('every Beat of a background cast carries the background tag; a one-Beat one is still the bare frame', () => {
+  const out = run(`
+    SETUP({ fake = { capacity = function() return 359 end } })
+    local function tags(frame, background)
+      FAKE.builds = {}
+      assert(ns.Uplink:Prepare(frame, nil, { id = "x", background = background, onFail = function() end, onAbort = function() end }))
+      local list = {}
+      for i, b in ipairs(FAKE.builds) do list[i] = b.frame:byte(10) end
+      local bare = #FAKE.builds == 1 and FAKE.builds[1].frame == frame
+      ns.Uplink:Release("x", "ack")
+      return bare and "bare" or table.concat(list, ",")
+    end
+    local big, small = ns.Uplink.Frame(PAYLOAD(1200)), ns.Uplink.Frame("{}")
+    RESULT = KV({ background = tags(big, true), manual = tags(big, false), small = tags(small, true) })
+  `);
+  assert.deepEqual(kv(out), { background: '98,98,98,98', manual: '66,66,66,66', small: 'bare' });
+});
+
 test('Fits: at most 255 Beats and MAX_FRAME_BYTES', () => {
   const out = run(`
     SETUP({ fake = { capacity = function() return 30 end } }) -- 12-byte chunks

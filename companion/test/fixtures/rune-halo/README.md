@@ -27,8 +27,9 @@ The first command emits `generator/gen.mjs`. Don't commit it.
 2. **One Beat** applies when `capacityBytes(beat 0) >= #single`. The Beat's frame is then the single frame itself, with **no** Beat header. Cancels and most tips take this path.
 3. **A multi-Beat burst** is used otherwise. The single frame is cut into chunks, and chunk `j` holds `capacityBytes(j) - 12 - 6` bytes. Beat `j` carries the forced-v1 FAIN frame of:
    ```
-   0x1E | 0x42 ('B') | burstId hi | burstId lo | index j (u8, 0-based) | count (u8) | chunk_j
+   0x1E | tag | burstId hi | burstId lo | index j (u8, 0-based) | count (u8) | chunk_j
    ```
+   - `tag` is `0x62` (`'b'`) for a **background** burst (**Field Notes**, **Ambient Sync**) and `0x42` (`'B'`) for every other one. All Beats of a burst carry the same tag, and a retransmitted Beat keeps its own. Any other value is not a Beat.
    - `BEAT_HEADER = 6`. The FAIN v1 overhead is 12 bytes: `FAIN`, the version byte, a 3-byte length and a 4-byte Adler-32.
    - `count <= 255`.
    - To reassemble, concatenate the chunks in index order. The result is byte-identical to the single frame, whose own Adler-32 guards the whole message.
@@ -184,6 +185,7 @@ A pure state machine. Its clock and timers are injected.
 - **After the companion sends round `r`:** arm `max(750, missing.length × 250 + 500) + 1000` ms. The +1000 ms covers the Downlink delivery to the addon plus `pre`, and is an internal choice.
   - If it expires with round < 2, send round `r + 1` with the current missing set.
   - If it expires after round 2, discard the burst and emit `failed` with its `burstId`.
+- **Background bursts** (tag `0x62`) get the same rounds and the same `failed`, but the companion app reports no problem to the player, only a log line. The addon stops them partway on purpose, for example when combat starts, and can't say so: missing Beats are normal there and no question was lost. The same goes for a background burst that completes but is corrupt.
 - **Cap:** 2 rounds per burst.
 - **Unreadable deferral:**
   - A `GridUnreadableError` with `attempt >= 3` and **no active multi-Beat burst** schedules `failed` (no `burstId`) after **750 ms**.

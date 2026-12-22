@@ -28,3 +28,13 @@ The exact constants live in [`companion/test/fixtures/rune-halo/README.md`](../.
 In the live run (M2-11), asks made while the companion app was stopped ended with the `unreadable` cue ("keep those runes clear…"), which sent the player looking for a covering window. The fail-fast fires only when **nothing** confirmed the burst, even after the blind replay: no `ack`, no `retransmit`, no `failed`. A companion that is running and sees a Halo it cannot read reports that itself. So the usual cause of a fail-fast is that the app is not listening. Its liveness state stays `ready` for up to `Live.STALE` (11 min) after the app stops, so the addon cannot rule that out sooner.
 
 **Decision:** the fail-fast now uses ADR-0012's `timeout` cue ("nobody picked up on the other end… Check that the companion app is open"). A manual cast cut short (UI hidden, Move Mode) keeps `unreadable`, whose recovery line already says to keep the interface showing. So does the companion's own `CONTROL(failed)`. A late `REPLY` still heals the entry either way.
+
+## Amendment (#96): Background Bursts Are Tagged, and Fail Quietly
+
+ADR-0016 has the addon stop drawing a background burst as soon as combat, a loading screen, Alt+Z or Move Mode starts. The addon has no way to tell the companion, so the companion asked for the missing **Beats** twice, gave up, and listed an "(unreadable question)" blamed on covered runes. Nobody had asked anything, and nothing was covered.
+
+**Decision:** the second byte of the **Beat** header now says what kind of burst it is: `0x62` (`'b'`) for background **Field Notes** and **Ambient Sync**, and still `0x42` (`'B'`) for everything else. The header stays 6 bytes. A background burst keeps its retransmit rounds and its `CONTROL(failed)`, which help when **Beats** really are lost, but the companion app reports no problem for it and only logs how many **Beats** arrived. Manual bursts are unchanged.
+
+The marker has to be in every **Beat**, because `op` and `proactive` can only be read once the whole burst has arrived. A "stopped" notice from the addon was not an option: it would need another cast on screen, at the very moment the screen has to stay clear.
+
+**Limits:** a one-**Beat** background cast has no header, so it stays unmarked. A companion older than this change ignores the new tag, so the addon and the companion must be updated together.

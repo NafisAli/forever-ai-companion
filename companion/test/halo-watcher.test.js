@@ -187,6 +187,19 @@ test('a burst that never completes fails with its burstId after two rounds and r
   assert.deepEqual(r.asked, []);
 });
 
+// A whole burst whose Beats are all readable but whose request is not.
+for (const background of [false, true]) {
+  test(`a complete but corrupt ${background ? 'background' : 'manual'} burst fails with its burstId and reports ${background ? 'no' : 'one'} problem`, async (t) => {
+    const r = rig(t);
+    for (const b of paintRequest(REQ, { background, corrupt: true })) r.feed(b.img);
+    await r.settle();
+    assert.equal(r.invalid(), 1);
+    assert.deepEqual(r.controls('failed').map((x) => x.burstId), [BURST_ID]);
+    assert.equal(r.events.filter((e) => e.type === 'problem').length, background ? 0 : 1);
+    assert.deepEqual(r.asked, []);
+  });
+}
+
 test('an unreadable frame (attempt 3) reports failed after 750 ms with no burstId; attempts 1-2 do nothing', async (t) => {
   const r = rig(t);
   const bad = damaged(paintRequest(REQ)[0].img);

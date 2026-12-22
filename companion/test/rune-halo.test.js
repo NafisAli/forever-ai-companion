@@ -248,8 +248,10 @@ test('capstoneSignature is FNV-1a over the 26 header digits', () => {
 test('parseBeat validation', () => {
   const ok = Buffer.from([0x1e, 0x42, 0xa5, 0xc3, 1, 3, 9, 8, 7]);
   const p = parseBeat(ok);
-  assert.deepEqual({ burstId: p.burstId, index: p.index, count: p.count }, { burstId: 0xa5c3, index: 1, count: 3 });
+  assert.deepEqual({ burstId: p.burstId, index: p.index, count: p.count, background: p.background }, { burstId: 0xa5c3, index: 1, count: 3, background: false });
   assert.deepEqual([...p.chunk], [9, 8, 7]);
+  const bg = parseBeat(Buffer.from([0x1e, 0x62, 0xa5, 0xc3, 1, 3, 9, 8, 7]));
+  assert.deepEqual({ ...bg, chunk: [...bg.chunk] }, { burstId: 0xa5c3, index: 1, count: 3, background: true, chunk: [9, 8, 7] });
   assert.deepEqual([...parseBeat(Buffer.from([0x1e, 0x42, 0, 1, 0, 1])).chunk], []);
   assert.equal(parseBeat(Buffer.from([0x1e, 0x42, 0xa5, 0xc3, 1])), null, 'too short');
   assert.equal(parseBeat(Buffer.from([0x1e, 0x43, 0xa5, 0xc3, 0, 1, 1])), null, 'wrong tag');

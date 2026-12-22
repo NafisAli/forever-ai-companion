@@ -13,7 +13,9 @@
 -- Beat framing (contract section 1). One Beat carries the single frame as is.
 -- A longer frame is cut into chunks of (capacity of Beat j - 12 - 6) bytes and
 -- each Beat carries the forced-v1 FAIN frame of
---   0x1E | 0x42 | burstId hi | burstId lo | index (u8) | count (u8) | chunk
+--   0x1E | tag | burstId hi | burstId lo | index (u8) | count (u8) | chunk
+-- The tag is 0x42 ('B'), or 0x62 ('b') for a background cast: the companion then
+-- knows that a burst it never gets the rest of was no question of the player's.
 --
 -- Legacy strip layout, kept as pure encoders (BuildGrid / ToSymbols) because
 -- the companion's decoder tests still use them (cell coordinates, row r /
@@ -43,7 +45,9 @@ Uplink.MAX_COLS = 4095  -- limit of the 12-bit width field (legacy strip encoder
 Uplink.MAX_FRAME_BYTES = 7000
 Uplink.MAX_BEATS = 255
 Uplink.FAIN_OVERHEAD = 12 -- "FAIN", version, 3-byte length, Adler-32
-Uplink.BEAT_HEADER = 6    -- 0x1E 0x42 burstId(2) index count
+Uplink.BEAT_HEADER = 6    -- 0x1E tag burstId(2) index count
+Uplink.BEAT_TAG = 0x42            -- 'B'
+Uplink.BEAT_TAG_BACKGROUND = 0x62 -- 'b'
 Uplink.BLIND_REPLAY_DELAY = 3.0 -- seconds of silence after the last Beat
 Uplink.FAIL_FAST_DELAY = 4.0    -- seconds of silence after a replay
 
@@ -210,11 +214,12 @@ function Uplink:Fits(frameLen)
 end
 
 -- The frame each Beat draws. A single Beat is the frame itself.
-function Uplink:SplitBeats(frame, burstId, sizes)
+function Uplink:SplitBeats(frame, burstId, sizes, background)
   if #sizes == 1 then return { frame } end
+  local tag = background and self.BEAT_TAG_BACKGROUND or self.BEAT_TAG
   local beats, pos = {}, 1
   for j, size in ipairs(sizes) do
-    local header = string.char(30, 66, floor(burstId / 256), burstId % 256, j - 1, #sizes)
+    local header = string.char(30, tag, floor(burstId / 256), burstId % 256, j - 1, #sizes)
     beats[j] = Uplink.Frame(header .. frame:sub(pos, pos + size - 1), nil, true)
     pos = pos + size
   end
@@ -392,7 +397,7 @@ function Uplink:Prepare(frame, step, opts)
 
   if self.cast then self:Retire(self.cast, "superseded") end
   local burstId = self:NextBurstId()
-  local beats = self:SplitBeats(frame, burstId, sizes)
+  local beats = self:SplitBeats(frame, burstId, sizes, background)
   local cast = {
     id = opts.id, burstId = burstId, background = background, oneshot = opts.oneshot and true or false,
     onAbort = opts.onAbort, onFail = opts.onFail, job = opts.job,

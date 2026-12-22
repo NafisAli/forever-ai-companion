@@ -29,7 +29,7 @@ export function createRetransmit({
   log = () => {},
   failMessage = () => 'The request could not be read.',
 } = {}) {
-  let burst = null; // { burstId, count, chunks: [], got, round, missing, timer }
+  let burst = null; // { burstId, count, background, chunks: [], got, round, missing, timer }
   let unreadableTimer = null;
   // The last few bursts that completed or failed: their late or blind-replayed Beats are
   // ignored, so they never restart a burst or earn a second failed.
@@ -55,10 +55,13 @@ export function createRetransmit({
   const fail = (b) => {
     discard();
     close(b.burstId);
-    log(`Burst ${b.burstId} unreadable after ${b.round} retransmit round(s): giving up.`);
+    log(`Burst ${b.burstId} incomplete after ${b.round} retransmit round(s): giving up.`);
     onFailed({
       kind: 'failed',
       burstId: b.burstId,
+      background: b.background,
+      got: b.got,
+      count: b.count,
       errCode: 'unreadable',
       failedAt: Math.floor(now() / 1000),
       message: failMessage({ burstId: b.burstId }),
@@ -80,18 +83,18 @@ export function createRetransmit({
   const complete = (b) => {
     discard();
     close(b.burstId);
-    onComplete(Buffer.concat(b.chunks), { burstId: b.burstId, count: b.count, rounds: b.round });
+    onComplete(Buffer.concat(b.chunks), { burstId: b.burstId, count: b.count, background: b.background, rounds: b.round });
   };
 
   return {
-    // A decoded Beat: { burstId, index, count, chunk }.
-    onBeat({ burstId, index, count, chunk }) {
+    // A decoded Beat: { burstId, index, count, background, chunk }.
+    onBeat({ burstId, index, count, background = false, chunk }) {
       cancelUnreadable();
       // Late duplicate (blind replay) of a burst that already ended: it was handled,
       // and it must not disturb a newer active burst either.
       if (closedBurstIds.includes(burstId)) return;
       if (burst && (burst.burstId !== burstId || burst.count !== count)) discard();
-      if (!burst) burst = { burstId, count, chunks: new Array(count), got: 0, round: 0, missing: null, timer: null };
+      if (!burst) burst = { burstId, count, background, chunks: new Array(count), got: 0, round: 0, missing: null, timer: null };
       const b = burst;
       if (b.chunks[index] !== undefined) return; // duplicate: neither fires nor delays anything
       b.chunks[index] = chunk;

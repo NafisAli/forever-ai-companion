@@ -36,10 +36,12 @@ export function paintBeat(frameBytes, h, { palette = 'fizzi4', cell = 2, margin 
 
 // A request as one burst of painted Beats: [{ index, img }]. Uses forced-v1 frames,
 // so a long question reliably needs several Beats. `burstId` is only on the wire
-// for multi-Beat bursts.
-export function paintRequest(req, { burstId = 0xa5c3, ...opts } = {}) {
+// for multi-Beat bursts. `background`: tagged as a tip or Ambient Sync. `corrupt`: every
+// Beat reads fine, but the request they add up to fails its checksum.
+export function paintRequest(req, { burstId = 0xa5c3, background = false, corrupt = false, ...opts } = {}) {
   const single = frameV1(Buffer.from(JSON.stringify(req), 'utf8'));
-  return splitBeats(single, burstId).map((beat) => ({ index: beat.index, img: paintBeat(beat.frame, beat.h, opts) }));
+  if (corrupt) single[single.length - 1] ^= 0xff;
+  return splitBeats(single, burstId, { background }).map((beat) => ({ index: beat.index, img: paintBeat(beat.frame, beat.h, opts) }));
 }
 
 export { beatLayout };

@@ -73,15 +73,27 @@ test('a Beat header with count 1 completes immediately', () => {
   assert.deepEqual([...h.completed[0]], [0]);
 });
 
-test('a completed burst reports its Beat count and retransmit rounds (for the app log)', () => {
+test('a completed burst reports its Beat count, retransmit rounds and whether it was background', () => {
   const infos = [];
   const h = harness({ onComplete: (_, info) => infos.push(info) });
   h.beat(0, 3); h.beat(1, 3); h.beat(2, 3);
-  h.beat(0, 4, 7); h.beat(1, 4, 7); h.beat(3, 4, 7); h.beat(2, 4, 7);
+  for (const index of [0, 1, 3, 2]) h.rt.onBeat({ burstId: 7, index, count: 4, background: true, chunk: Buffer.from([index]) });
   assert.deepEqual(infos, [
-    { burstId: ID, count: 3, rounds: 0 },
-    { burstId: 7, count: 4, rounds: 1 },
+    { burstId: ID, count: 3, background: false, rounds: 0 },
+    { burstId: 7, count: 4, background: true, rounds: 1 },
   ]);
+});
+
+test('a burst that fails says how many of its Beats arrived and whether it was background', () => {
+  for (const background of [false, true]) {
+    const h = harness();
+    for (const index of [0, 2]) h.rt.onBeat({ burstId: ID, index, count: 5, background, chunk: Buffer.from([index]) });
+    h.advance(60000);
+    assert.deepEqual(h.controls.map((c) => c.round), [1, 2], 'background bursts get the same two rounds');
+    assert.equal(h.failed.length, 1);
+    const { burstId, got, count, background: reported } = h.failed[0];
+    assert.deepEqual({ burstId, got, count, reported }, { burstId: ID, got: 2, count: 5, reported: background });
+  }
 });
 
 test('final expected Beat arriving with a gap fires the NACK immediately (0 ms)', () => {
