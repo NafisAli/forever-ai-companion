@@ -7,10 +7,11 @@ import { claudeAcpStatus, installClaudeAcp } from '../acp/claude.js';
 import {
   codexAuthStatus, codexInstallState, codexSearchState, codexVersion, findCodex, installCodex, openCodexLogin, searchCodex,
 } from '../providers/legacy/codex.js';
+import { antigravityAuthStatus, findAntigravity, resetAntigravityAuthCache } from '../acp/antigravity.js';
 import {
-  antigravityAuthStatus, antigravityLoginState, cancelAntigravityLogin, findAntigravity, notifyAntigravityLoggedIn,
-  openAntigravityInstall, resetAntigravityAuthCache, startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
-} from '../acp/antigravity.js';
+  antigravityLoginState, cancelAntigravityLogin, notifyAntigravityLoggedIn, openAntigravityInstall,
+  startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
+} from '../acp/antigravity-login.js';
 import { err, t } from '../i18n.js';
 
 async function checkCliLogin(find, status) {

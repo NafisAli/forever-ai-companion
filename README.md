@@ -356,7 +356,7 @@ companion/
   src/
     identity.js config.js secrets.js guide.js prompt.js i18n.js context-cache.js
     assets.js detect.js install.js migrate.js tray.js updater.js claude-code.js
-    acp/                        engine, rpc, denials, claude, antigravity
+    acp/                        engine, turn, rpc, denials, claude, antigravity, antigravity-login
     app/                        main, controller, server, system, ui.html
     context/                    almanac, cache, charkey, compactor, memory, proactive, prompt,
                                 summary, topic, transcripts, wow-mcp

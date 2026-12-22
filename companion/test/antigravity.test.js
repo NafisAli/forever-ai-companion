@@ -5,14 +5,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  ANTIGRAVITY_CODE_REDIRECT_URI, ANTIGRAVITY_NOTE, antigravityAcpArgs, antigravityAuthStatus,
-  antigravityLoginArgs, antigravityLoginState, antigravityProfileDir, antigravityUsage,
-  cancelAntigravityLogin, classifyAntigravityResult, cleanAntigravityEnv, fallbackAntigravityEffort,
-  findAntigravity, friendlyAntigravityError, friendlyAntigravityLoginError, isAntigravityAuthError,
-  parseAntigravityAuthStatus, parseAntigravityAuthUrl, parseAntigravityLoginCode, parseAntigravityModels,
-  resetAntigravityAuthCache, resolveAntigravityModel, startAntigravityLogin,
-  stopAntigravityLogin, submitAntigravityLoginCode,
+  ANTIGRAVITY_NOTE, antigravityAcpArgs, antigravityAuthStatus, antigravityProfileDir, antigravityUsage,
+  classifyAntigravityResult, cleanAntigravityEnv, fallbackAntigravityEffort, findAntigravity,
+  friendlyAntigravityError, isAntigravityAuthError, parseAntigravityAuthStatus, parseAntigravityModels,
+  resetAntigravityAuthCache, resolveAntigravityModel,
 } from '../src/acp/antigravity.js';
+import {
+  ANTIGRAVITY_CODE_REDIRECT_URI, antigravityLoginArgs, antigravityLoginState, cancelAntigravityLogin,
+  friendlyAntigravityLoginError, parseAntigravityAuthUrl, parseAntigravityLoginCode, startAntigravityLogin,
+  stopAntigravityLogin, submitAntigravityLoginCode,
+} from '../src/acp/antigravity-login.js';
 import { ROOT, applyPreset, canSearch, env, loadConfig } from '../src/config.js';
 import modelCatalog from '../src/models/catalog.js';
 import { runInLang, t } from '../src/i18n.js';
