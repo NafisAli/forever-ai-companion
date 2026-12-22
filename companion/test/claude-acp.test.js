@@ -306,10 +306,11 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
 
   const system = 'You are Fizzi.\n\n## Date and version\nToday is December 16, 2026.\n\n## Base guide\n<forever-guide>\nForever.\n</forever-guide>';
   const messages = [{ role: 'user', content: 'Where should I go?' }];
+  const context = { character: { name: 'Thrall', class: 'Shaman', level: 18 } };
 
   // 1. Not installed yet -> automatic fallback to claude -p.
   assert.equal(findClaudeAcp(cfg.claudeCode), null);
-  const fb1 = await runInLang('en', () => ask(cfg, system, messages, {}));
+  const fb1 = await runInLang('en', () => ask(cfg, system, messages, { context }));
   assert.equal(fb1.text, 'Legacy claude -p fallback answer.');
   assert.match(fb1.model, /Claude Sonnet 5\.5/);
   assert.ok(fs.existsSync(legacyLog));
@@ -327,10 +328,11 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
     cfg,
     system,
     messages,
-    { chat: { id: 'cc-1' }, id: 't1' },
+    { chat: { id: 'cc-1' }, id: 't1', context },
     {
       mcpServers: [{ type: 'acp', name: 'forever_ai_companion_wow', serverId: 'forever_ai_companion_wow' }],
       allowedMcpTools: ['mcp__forever_ai_companion_wow__*'],
+      now: new Date(2026, 11, 16, 12),
     },
   ));
   assert.equal(acpRes1.text, 'Go to Deadmines.');
@@ -352,7 +354,7 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   const newCall = calls.find((c) => c.cmd === 'new');
   assert.deepEqual(newCall.params.mcpServers, [{ type: 'acp', name: 'forever_ai_companion_wow', serverId: 'forever_ai_companion_wow' }]);
   assert.equal(newCall.params.systemPrompt.mode, 'override');
-  assert.ok(newCall.params.systemPrompt.content[0].text.includes('You are Fizzi.'));
+  assert.ok(newCall.params.systemPrompt.content[0].text.includes('You are Fizzi'));
   assert.ok(!newCall.params.systemPrompt.content[0].text.includes('Today is December 16, 2026'), 'ADR-0013: freshness kept outside anchored prefix');
   assert.deepEqual(newCall.params._meta.claudeCode.options, {
     strictMcpConfig: true,
@@ -377,16 +379,27 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   // 3. Cross-process session/resume preserves lockdown options and reuses sessionId.
   await closeProviderSessions();
   const acpRes2 = await runInLang('en', () => ask(
-    { ...cfg, webSearch: false },
+    cfg,
     system,
     [{ role: 'user', content: 'Follow-up' }],
-    { chat: { id: 'cc-1' }, lastTurnId: 't1', id: 't2' },
+    { chat: { id: 'cc-1' }, lastTurnId: 't1', id: 't2', context },
   ));
   assert.equal(acpRes2.text, 'Go to Deadmines.');
   calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
   const resumeCall = calls.find((c) => c.cmd === 'resume');
   assert.equal(resumeCall.params.sessionId, 'c-sess-1');
-  assert.deepEqual(resumeCall.params._meta.claudeCode.options.tools, []);
+  assert.equal(resumeCall.params.systemPrompt.mode, 'override');
+  assert.deepEqual(resumeCall.params._meta.claudeCode.options, newCall.params._meta.claudeCode.options);
+
+  // Web search off changes the instructions, so the chat rolls over to a session without web tools.
+  await runInLang('en', () => ask(
+    { ...cfg, webSearch: false },
+    system,
+    [{ role: 'user', content: 'Offline follow-up' }],
+    { chat: { id: 'cc-1' }, lastTurnId: 't2', id: 't3', context },
+  ));
+  const offlineCall = JSON.parse(fs.readFileSync(logFile, 'utf8')).filter((c) => c.cmd === 'new').at(-1);
+  assert.deepEqual(offlineCall.params._meta.claudeCode.options.tools, []);
 
   // 4. Fast cancel keeps warm subprocess alive (recycled: false).
   await closeProviderSessions();
@@ -394,7 +407,7 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   let markRunning;
   const isRunning = new Promise((resolve) => { markRunning = resolve; });
   const slowCheck = assert.rejects(
-    ask(cfg, system, messages, { chat: { id: 'cc-2' }, id: 'tc' }, {
+    ask(cfg, system, messages, { chat: { id: 'cc-2' }, id: 'tc', context }, {
       onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markRunning(); },
     }),
     (e) => e?.code === 'ACP_CANCELLED',
@@ -410,7 +423,7 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   await closeProviderSessions();
   fs.rmSync(legacyLog, { force: true });
   process.env.FAKE_CLAUDE_ACP_UNLOCKED = '1';
-  const fb2 = await runInLang('en', () => ask(cfg, system, messages, {}));
+  const fb2 = await runInLang('en', () => ask(cfg, system, messages, { context }));
   assert.equal(fb2.text, 'Legacy claude -p fallback answer.');
   assert.ok(fs.existsSync(legacyLog));
 });
@@ -437,7 +450,7 @@ test('Claude ACP 0.117.1 turns end on state_update idle, not on the session/prom
   process.env.FAKE_CLAUDE_ACP_ASYNC_TURN = '1';
 
   // Chat turn on a warm session.
-  const res = await runInLang('en', () => ask(cfg, system, [{ role: 'user', content: 'Say hello.' }], { chat: { id: 'async-1' }, id: 'a1' }));
+  const res = await runInLang('en', () => ask(cfg, system, [{ role: 'user', content: 'Say hello.' }], { chat: { id: 'async-1' }, id: 'a1', context: {} }));
   assert.equal(res.text, 'Hello there, nice to meet you!');
   assert.deepEqual(res.usage, { input: 916, cached: 0, output: 14 });
 
@@ -452,7 +465,7 @@ test('Claude ACP 0.117.1 turns end on state_update idle, not on the session/prom
   let markAsyncRunning;
   const asyncRunning = new Promise((resolve) => { markAsyncRunning = resolve; });
   const stopped = assert.rejects(
-    ask(cfg, system, [{ role: 'user', content: 'Long one' }], { chat: { id: 'async-2' }, id: 'a2' }, {
+    ask(cfg, system, [{ role: 'user', content: 'Long one' }], { chat: { id: 'async-2' }, id: 'a2', context: {} }, {
       onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markAsyncRunning(); },
     }),
     (e) => e?.code === 'ACP_CANCELLED',

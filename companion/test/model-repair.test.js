@@ -210,7 +210,7 @@ test('askClaudeCode runs the resolved model and flags a model rejection', async 
   const reports = [];
   setModelRepairHook((r) => reports.push(r));
   try {
-    const out = await askClaudeCode(engine, cfg, 'sys', [{ role: 'user', content: 'hi' }], { chat: { id: 'c' } }, opts);
+    const out = await askClaudeCode(engine, cfg, 'sys', [{ role: 'user', content: 'hi' }], { chat: { id: 'c' }, context: {} }, opts);
     assert.equal(out.text, 'Hi there.');
     assert.deepEqual(seen, ['sonnet']);
     assert.equal(reports[0].substitutedFrom, 'claude-sonnet-3-7');
@@ -218,7 +218,7 @@ test('askClaudeCode runs the resolved model and flags a model rejection', async 
     // The agent rejects the model once: the error is flagged and retried with the fallback.
     seen.length = 0;
     const flaky = { prompt: async (o) => { seen.push(o.model); if (o.model === 'opus') throw new Error('Invalid params: unknown model opus'); return { text: 'Back.', model: o.model, stopReason: 'end_turn' }; } };
-    const out2 = await askClaudeCode(flaky, { ...cfg, claudeCode: { model: 'opus', effort: 'low' } }, 'sys', [{ role: 'user', content: 'hi' }], { chat: { id: 'c2' } }, { ...opts, modelCatalog: liveClaude() });
+    const out2 = await askClaudeCode(flaky, { ...cfg, claudeCode: { model: 'opus', effort: 'low' } }, 'sys', [{ role: 'user', content: 'hi' }], { chat: { id: 'c2' }, context: {} }, { ...opts, modelCatalog: liveClaude() });
     assert.equal(out2.text, 'Back.');
     assert.deepEqual(seen, ['opus', 'default']);
   } finally { setModelRepairHook(null); }

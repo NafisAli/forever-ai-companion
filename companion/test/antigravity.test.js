@@ -293,7 +293,7 @@ if (args[0] === 'acp' && args.includes('--stdio')) {
             protocolVersion: 1,
             agentCapabilities: {
               sessionCapabilities: { resume: {} },
-              _meta: { antigravity: { systemPrompt: { append: true } } },
+              _meta: { antigravity: { systemPrompt: { append: process.env.FAKE_AGY_NO_APPEND !== '1' } } },
             },
             agentInfo: { name: 'Antigravity ACP Server', version: '1.5.29' },
           },
@@ -438,7 +438,7 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
     for (const k of [
       'FAKE_AGY_LOG', 'FAKE_AGY_FAIL', 'FAKE_AGY_SIGNED_OUT', 'FAKE_AGY_ORCHESTRATOR',
       'FAKE_AGY_TEST_PERMS', 'FAKE_AGY_NO_LOW_EFFORT', 'FAKE_AGY_REJECT_LOW_EFFORT',
-      'FAKE_AGY_REJECT_MODEL', 'FAKE_AGY_QUOTA_REFUSAL', 'FAKE_AGY_SLOW_CANCEL',
+      'FAKE_AGY_REJECT_MODEL', 'FAKE_AGY_QUOTA_REFUSAL', 'FAKE_AGY_SLOW_CANCEL', 'FAKE_AGY_NO_APPEND',
       'ANTIGRAVITY_TOKEN', 'GEMINI_API_KEY', 'AGY_ACP_FORCE_FILE_STORAGE', 'SSH_CONNECTION',
     ]) {
       delete process.env[k];
@@ -449,16 +449,17 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', timeoutMs: 30000 });
   cfg.antigravity = { ...cfg.antigravity, bin };
   const messages = [{ role: 'user', content: '¿Qué hago ahora?' }];
+  const req = { context: { character: { name: 'Thrall', class: 'Shaman', level: 18 } } };
 
   // 1. Signed out: session/list returns -32000 Authentication required (never runs agy models).
   process.env.FAKE_AGY_SIGNED_OUT = '1';
-  await assert.rejects(runInLang('es', () => ask(cfg, 'Eres Fizzi.', messages, {})), /sesión iniciada/);
+  await assert.rejects(runInLang('es', () => ask(cfg, 'Eres Fizzi.', messages, req)), /sesión iniciada/);
   delete process.env.FAKE_AGY_SIGNED_OUT;
 
   // 2. Normal ACP request: isolated profile flags, stripped env vars, _meta.antigravity.systemPrompt.append,
   // exclusive Gemini inputTokens (10000 + 5000 = 15000 even when cached <= input), usage_update preserved.
   process.env.FAKE_AGY_TEST_PERMS = '1';
-  const r1 = await runInLang('es', () => ask(cfg, 'Eres Fizzi.', messages, {}));
+  const r1 = await runInLang('es', () => ask(cfg, 'Eres Fizzi.', messages, req));
   assert.equal(r1.text, 'Ve a Minas de la Muerte.');
   assert.match(r1.model, /Gemini 4 Hydrogen.*suscripción/);
   assert.deepEqual(r1.usage, { input: 15000, cached: 5000, output: 100 });
@@ -479,7 +480,7 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
     ANTIGRAVITY_TOKEN: null, GEMINI_API_KEY: null, AGY_ACP_FORCE_FILE_STORAGE: null, SSH_CONNECTION: null,
   });
   assert.equal(calls[5].cmd, 'acp-new');
-  assert.match(calls[5].params._meta.antigravity.systemPrompt.append, /^Eres Fizzi\./);
+  assert.match(calls[5].params._meta.antigravity.systemPrompt.append, /You are Fizzi/);
   assert.ok(calls[5].params._meta.antigravity.systemPrompt.append.includes(ANTIGRAVITY_NOTE));
   assert.deepEqual(calls[6], { cmd: 'acp-config', params: { sessionId: 'sess-1', configId: 'thought_level', value: 'low' } });
   const prompt1 = calls[7];
@@ -489,12 +490,20 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
     { tool: 'web', outcome: { outcome: 'selected', optionId: 'allow-once' } },
   ]);
   // Anchored prefix is NOT duplicated inside user prompt when server supports _meta.antigravity.systemPrompt.append.
-  assert.ok(!prompt1.params.prompt[0].text.includes('Eres Fizzi.'));
+  assert.ok(!prompt1.params.prompt[0].text.includes('You are Fizzi'));
+  assert.match(prompt1.params.prompt[0].text, /Thrall/);
   assert.match(prompt1.params.prompt[0].text, /¿Qué hago ahora\?/);
+
+  // An agent that cannot append to its system prompt gets the instructions inside the prompt instead.
+  process.env.FAKE_AGY_NO_APPEND = '1';
+  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, req));
+  assert.match(readFakeLog(logFile).at(-1).params.prompt[0].text, /You are Fizzi[\s\S]*¿Qué hago ahora\?/);
+  delete process.env.FAKE_AGY_NO_APPEND;
+  calls = readFakeLog(logFile);
 
   // 3. Second request with webSearch: false reuses cached login and rejects web lookup permission.
   const countBefore = calls.length;
-  await runInLang('en', () => ask({ ...cfg, webSearch: false }, 'You are Fizzi.', messages, {}));
+  await runInLang('en', () => ask({ ...cfg, webSearch: false }, 'You are Fizzi.', messages, req));
   calls = readFakeLog(logFile);
   const slice2 = calls.slice(countBefore);
   assert.ok(!slice2.some((c) => c.cmd === 'acp-list'), 'cached login skipped session/list');
@@ -506,47 +515,47 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
 
   // 4. Explicit bare model + effort, and explicit effort-suffixed model.
   const cfgBare = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon', effort: 'low' } };
-  const rBare = await runInLang('en', () => ask(cfgBare, 'You are Fizzi.', messages, {}));
+  const rBare = await runInLang('en', () => ask(cfgBare, 'You are Fizzi.', messages, req));
   assert.match(rBare.model, /Gemini 4 Neon · your subscription/);
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).model, 'gemini-4-neon');
   assert.equal(calls.at(-1).effort, 'low');
 
   const cfgSuffixed = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-hydrogen-xhigh', effort: 'low' } };
-  await runInLang('en', () => ask(cfgSuffixed, 'You are Fizzi.', messages, {}));
+  await runInLang('en', () => ask(cfgSuffixed, 'You are Fizzi.', messages, req));
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).model, 'gemini-4-hydrogen');
   assert.equal(calls.at(-1).effort, 'xhigh');
 
   // 5a. Orchestrator default omits thought_level config option.
   process.env.FAKE_AGY_ORCHESTRATOR = '1';
-  const rOrch = await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, {}));
+  const rOrch = await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, req));
   assert.equal(rOrch.text, 'Ve a Minas de la Muerte.');
   assert.match(rOrch.model, /Orchestrator \(Neon\) · your subscription/);
   delete process.env.FAKE_AGY_ORCHESTRATOR;
 
   // 5b. Model without 'low' in advertised thought_level options selects 'medium' directly.
   process.env.FAKE_AGY_NO_LOW_EFFORT = '1';
-  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, {}));
+  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, req));
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_NO_LOW_EFFORT;
 
   // 5c. Server rejects 'low' with Thinking level error: falls back to 'medium'.
   process.env.FAKE_AGY_REJECT_LOW_EFFORT = '1';
-  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, {}));
+  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, req));
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_REJECT_LOW_EFFORT;
 
   // 6. A rejected model is retried once with the plan's default (#72): the question is answered.
   process.env.FAKE_AGY_REJECT_MODEL = '1';
-  const rFallback = await runInLang('en', () => ask({ ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } }, 's', messages, {}));
+  const rFallback = await runInLang('en', () => ask({ ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } }, 's', messages, req));
   assert.equal(rFallback.text, 'Ve a Minas de la Muerte.');
   // ...and when even the default is refused, the localized model error surfaces.
   process.env.FAKE_AGY_FAIL = 'Unknown model ID: whatever';
   await assert.rejects(
-    runInLang('en', () => ask({ ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } }, 's', messages, {})),
+    runInLang('en', () => ask({ ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } }, 's', messages, req)),
     /does not include/,
   );
   delete process.env.FAKE_AGY_FAIL;
@@ -554,19 +563,19 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
 
   // 7. Quota error via RPC error AND via stopReason='refusal' + QUOTA_EXHAUSTED stderr.
   process.env.FAKE_AGY_FAIL = 'weekly rate limit reached';
-  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Google AI plan's usage limit/);
-  await assert.rejects(runInLang('es', () => ask(cfg, 's', messages, {})), /límite de uso de tu plan de Google AI/);
+  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, req)), /Google AI plan's usage limit/);
+  await assert.rejects(runInLang('es', () => ask(cfg, 's', messages, req)), /límite de uso de tu plan de Google AI/);
   delete process.env.FAKE_AGY_FAIL;
 
   process.env.FAKE_AGY_QUOTA_REFUSAL = '1';
-  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Google AI plan's usage limit/);
+  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, req)), /Google AI plan's usage limit/);
   delete process.env.FAKE_AGY_QUOTA_REFUSAL;
 
   // 8. Auth error clears cached login so next call re-checks `agy acp` session/list.
   process.env.FAKE_AGY_FAIL = 'Authentication required';
-  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, {})), /Sign in/);
+  await assert.rejects(runInLang('en', () => ask(cfg, 's', messages, req)), /Sign in/);
   delete process.env.FAKE_AGY_FAIL;
-  await runInLang('en', () => ask(cfg, 's', messages, {}));
+  await runInLang('en', () => ask(cfg, 's', messages, req));
   calls = readFakeLog(logFile);
   assert.ok(calls.slice(-5).some((c) => c.cmd === 'acp-list'), 'login cache was invalidated by auth failure');
 });
@@ -623,83 +632,39 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
   const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', model: 'gemini-4-hydrogen', effort: 'low', timeoutMs: 30000 });
   cfg.antigravity = { ...cfg.antigravity, bin, model: 'gemini-4-hydrogen', effort: 'low' };
 
-  const day1Freshness = '## Date and version\nToday is December 16, 2026.';
-  const day2Freshness = '## Date and version\nToday is December 17, 2026.';
-  const deadminesDetails = [
-    '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
-    '<forever-guide>',
-    '### Deadmines',
-    '</forever-guide>',
-  ].join('\n');
-  const wailingDetails = [
-    '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
-    '<forever-guide>',
-    '### Wailing Caverns',
-    '</forever-guide>',
-  ].join('\n');
-  const baseFizzi = 'You are Fizzi.\n\n## Base guide\n<forever-guide>\nCore guide\n</forever-guide>';
-  const baseRizzik = 'You are Rizzik.\n\n## Base guide\n<forever-guide>\nCore guide\n</forever-guide>';
+  const day1 = new Date(2026, 11, 16, 12);
+  const day2 = new Date(2026, 11, 17, 12);
+  const context = { character: { name: 'Thrall', class: 'Shaman', level: 18 } };
+  const c1 = { id: 'c1', title: 'Deadmines' };
+  const askTurn = (req, opts = {}) => runInLang('en', () => ask(
+    cfg, '', [{ role: 'user', content: req.question }], { context, ...req }, { now: day2, ...opts },
+  ));
 
   // Turn 1 in chat c1: freshness goes in user turn 1, NOT in _meta.antigravity.systemPrompt.append.
-  await runInLang('en', () => ask(
-    cfg,
-    `${baseFizzi}\n\n${day1Freshness}\n\n${deadminesDetails}`,
-    [{ role: 'user', content: 'State 1\n\nQuestion: What level is Deadmines?' }],
-    { chat: { id: 'c1', title: 'Deadmines' }, id: 't1' },
-  ));
+  await askTurn({ chat: c1, id: 't1', question: 'What level is Deadmines?' }, { now: day1 });
 
-  // Turn 2 in chat c1 with same freshness + same topic details: purely incremental.
-  await runInLang('en', () => ask(
-    cfg,
-    `${baseFizzi}\n\n${day1Freshness}\n\n${deadminesDetails}`,
-    [
-      { role: 'user', content: 'What level is Deadmines?' },
-      { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
-      { role: 'user', content: 'State 2\n\nQuestion: Who is the last boss there?' },
-    ],
-    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't1', id: 't2' },
-  ));
+  // Turn 2 in chat c1 with same freshness and no new topic: purely incremental.
+  await askTurn({ chat: c1, lastTurnId: 't1', id: 't2', question: 'Thanks!' }, { now: day1 });
 
-  // Turn 3 in chat c1 with NEW day freshness + NEW topic details: keeps SAME session (no rollover!), sends deltas.
-  await runInLang('en', () => ask(
-    cfg,
-    `${baseFizzi}\n\n${day2Freshness}\n\n${wailingDetails}`,
-    [
-      { role: 'user', content: 'What level is Deadmines?' },
-      { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
-      { role: 'user', content: 'State 3\n\nQuestion: What about Wailing Caverns?' },
-    ],
-    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't2', id: 't3' },
-  ));
+  // Turn 3 in chat c1 on a NEW day + NEW topic: keeps SAME session (no rollover!), sends deltas.
+  await askTurn({ chat: c1, lastTurnId: 't2', id: 't3', question: 'What about The Drowned City?' });
 
   // Turn 4 in chat c2 on SAME warm server.
-  await runInLang('en', () => ask(
-    cfg,
-    `${baseFizzi}\n\n${day2Freshness}`,
-    [{ role: 'user', content: 'State 4\n\nQuestion: Best hunter pet?' }],
-    { chat: { id: 'c2', title: 'Hunter pet' }, id: 't4' },
-  ));
+  await askTurn({ chat: { id: 'c2', title: 'Hunter pet' }, id: 't4', question: 'Best hunter pet?' });
 
   // Simulate process restart: close warm subprocesses, verify next turn on c1 uses session/resume + re-applies model & thought_level!
   await closeProviderSessions();
-  await runInLang('en', () => ask(
-    cfg,
-    `${baseFizzi}\n\n${day2Freshness}`,
-    [{ role: 'user', content: 'State 4b\n\nQuestion: Follow-up after restart' }],
-    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't3', id: 't5' },
-  ));
+  await askTurn({ chat: c1, lastTurnId: 't3', id: 't5', question: 'Are you back?' });
 
   // Turn 6 in chat c1 after persona change (Fizzi -> Rizzik): rolls over to fresh session seeded with history.
-  await runInLang('en', () => ask(
-    cfg,
-    `${baseRizzik}\n\n${day2Freshness}`,
-    [
-      { role: 'user', content: 'What level is Deadmines?' },
-      { role: 'assistant', content: 'Ve a Minas de la Muerte.' },
-      { role: 'user', content: 'State 5\n\nQuestion: Summarize our chat.' },
-    ],
-    { chat: { id: 'c1', title: 'Deadmines' }, lastTurnId: 't5', id: 't6' },
-  ));
+  await askTurn({
+    chat: c1,
+    lastTurnId: 't5',
+    id: 't6',
+    assistant: 'rizzik',
+    history: [{ q: 'What level is Deadmines?', a: 'Ve a Minas de la Muerte.' }],
+    question: 'Summarize our chat.',
+  });
 
   const calls = readFakeLog(logFile);
   const sessionCreates = calls.filter((c) => c.cmd === 'acp-new');
@@ -710,34 +675,41 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
   const resumes = calls.filter((c) => c.cmd === 'acp-resume');
   assert.equal(resumes.length, 1, 'cross-process recovery used session/resume');
   assert.equal(resumes[0].params.sessionId, 'sess-1');
-  assert.ok(resumes[0].params._meta.antigravity.systemPrompt.append.includes('You are Fizzi.'));
+  assert.match(resumes[0].params._meta.antigravity.systemPrompt.append, /You are Fizzi/);
   assert.ok(!resumes[0].params._meta.antigravity.systemPrompt.append.includes('Today is December'));
 
   const prompts = calls.filter((c) => c.cmd === 'acp-prompt');
   assert.equal(prompts.length, 6);
   assert.equal(prompts[0].params.sessionId, 'sess-1');
   assert.ok(prompts[0].params.prompt[0].text.includes('Today is December 16, 2026'));
-  assert.ok(prompts[0].params.prompt[0].text.includes('### Deadmines'));
-  assert.ok(!prompts[0].params.prompt[0].text.includes('You are Fizzi.'));
+  assert.match(prompts[0].params.prompt[0].text, /### Dungeon overview/);
+  assert.doesNotMatch(prompts[0].params.prompt[0].text, /You are Fizzi/);
 
   // Turn 2 is purely incremental.
   assert.equal(prompts[1].params.sessionId, 'sess-1');
-  assert.equal(prompts[1].params.prompt[0].text, 'State 2\n\nQuestion: Who is the last boss there?');
+  assert.equal(
+    prompts[1].params.prompt[0].text,
+    '[Character state unchanged since last turn.]\n\nQuestion: Thanks!',
+  );
 
   // Turn 3 sends updated date freshness + new topic delta.
   assert.equal(prompts[2].params.sessionId, 'sess-1');
-  assert.ok(prompts[2].params.prompt[0].text.includes('Today is December 17, 2026'));
-  assert.ok(prompts[2].params.prompt[0].text.includes('### Wailing Caverns'));
-  assert.ok(!prompts[2].params.prompt[0].text.includes('You are Fizzi.'));
+  assert.match(prompts[2].params.prompt[0].text, /December 17, 2026/);
+  assert.match(prompts[2].params.prompt[0].text, /### The Drowned City/);
+  assert.doesNotMatch(prompts[2].params.prompt[0].text, /You are Fizzi/);
 
   // Turn 5 (after resume) re-applied model='gemini-4-hydrogen' and effort='low' on resumed sess-1!
   assert.equal(prompts[4].params.sessionId, 'sess-1');
   assert.equal(prompts[4].model, 'gemini-4-hydrogen');
   assert.equal(prompts[4].effort, 'low');
-  assert.equal(prompts[4].params.prompt[0].text, 'State 4b\n\nQuestion: Follow-up after restart');
+  assert.equal(
+    prompts[4].params.prompt[0].text,
+    '[Character state unchanged since last turn.]\n\nQuestion: Are you back?',
+  );
 
   // Turn 6 rolled over to sess-3 with Rizzik anchored in _meta and history replayed.
   assert.equal(prompts[5].params.sessionId, 'sess-3');
+  assert.match(sessionCreates[2].params._meta.antigravity.systemPrompt.append, /You are Rizzik/);
   assert.ok(prompts[5].params.prompt[0].text.includes('ASSISTANT:'));
 
   // Verify acp-sessions.json was persisted cleanly inside temp dir.
@@ -751,7 +723,7 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
   let markSlowRunning;
   const slowRunning = new Promise((resolve) => { markSlowRunning = resolve; });
   const slowCheck = assert.rejects(
-    ask(cfg, `${baseFizzi}\n\n${day2Freshness}`, [{ role: 'user', content: 'Cancel me' }], { chat: { id: 'c3' }, id: 'tc' }, {
+    askTurn({ chat: { id: 'c3' }, id: 'tc', question: 'Cancel me' }, {
       onUpdate: (ev) => { if (ev?.type === 'status' && ev.state === 'running') markSlowRunning(); },
     }),
     (e) => e?.code === 'ACP_CANCELLED',
