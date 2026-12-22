@@ -44,7 +44,7 @@ function Probe:Run()
     ns.UI:SetStatus("|cffff6060" .. L.PROBE_COMBAT .. "|r")
     return
   end
-  if ns.Core.working or ns.Uplink.busy then
+  if not ns.Uplink:CanSend() then
     ns.UI:SetStatus(L.WAIT_PREVIOUS)
     return
   end

@@ -156,7 +156,7 @@ test('asking plays a Rune Halo burst (no screenshot, UI untouched) that decodes,
     RUN_FRAMES(40)
     local id = ns.Chats:Current().messages[1].id
     local entry = ns.Chats:Current().messages[1]
-    local held = tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Core.working) .. "/" .. tostring(entry.burstId == ns.Uplink:ActiveBurst().burstId)
+    local held = tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Uplink.job ~= nil) .. "/" .. tostring(entry.burstId == ns.Uplink:ActiveBurst().burstId)
     ns.Core:ApplyControl({ kind = "ack", id = id })
     RESULT = first .. "#" .. frames .. ";" .. SHOTS .. ";" .. held .. ";" .. tostring(ns.Uplink.busy) .. ";" .. UIParent.alpha .. ";" .. beats
   `, {}, FILES, FAKE_UI + PRELUDE_DRIVE);
@@ -227,7 +227,7 @@ test('/ia probar-canales runs every probe, undoes it and reports through the str
     end
     function UNTIL_SENT()
       for i = 1, 4000 do
-        if not ns.Core.working then return end
+        if not ns.Uplink.job then return end
         RUN_FRAMES(1)
       end
     end
@@ -830,7 +830,7 @@ const VOICE_ON = RECORD_TEXT + PRELUDE_DRIVE + `
   C_Timer.After = function(_, fn) fn() end
   function UNTIL_IDLE()
     for i = 1, 6000 do
-      if not ns.Core.working then return end
+      if not ns.Uplink.job then return end
       RUN_FRAMES(1)
     end
   end
@@ -1166,7 +1166,6 @@ test('a proactive tip goes out silently by the voice to Field Notes as structure
       waited, #ns.RuneHalo.plays, tostring(tips.pinned),
     }, "#")
     -- The app turned it down: the tip disappears without an error or a card, while Field Notes stays pinned.
-    ns.Core.working, ns.Uplink.busy = false, false
     ns.Core:ApplyReply({ id = tip.id, ok = false, text = "", skipped = true })
     TIPS_AFTER = #tips.messages
     RESULT = RESULT .. "#" .. TIPS_AFTER .. "#" .. tostring(tips.unread)
@@ -1238,7 +1237,7 @@ test('an ask nobody confirms: blind replay at 3 s, fail-fast as timeout 4 s late
     TICK(3.9)
     r.before = entry.status
     TICK(0.2)
-    r.after = entry.status .. "/" .. tostring(entry.errCode) .. "/" .. tostring(entry.timedOut) .. "/" .. tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Core.working)
+    r.after = entry.status .. "/" .. tostring(entry.errCode) .. "/" .. tostring(entry.timedOut) .. "/" .. tostring(ns.Uplink.busy) .. "/" .. tostring(ns.Uplink.job ~= nil)
     TICK(30)
     r.plays = #ns.RuneHalo.plays
     ns.Core:ApplyReply({ id = entry.id, ok = true, text = "Aqui estoy." })

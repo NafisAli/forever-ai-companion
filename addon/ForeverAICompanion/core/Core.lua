@@ -267,7 +267,7 @@ function Core:DropTip(entry, result)
   if type(entry) ~= "table" then return false end
   local id = entry.id
   local key = entry.proactive and entry.proactive.key
-  self.inflightForget[id] = nil
+  self:SettleForget(id, false)
   local first = claimReport("tip:" .. tostring(id))
   ns.Uplink:Release(id, "dropped") -- (the claim above keeps its onAbort quiet)
   ns.Chats:RemoveEntry(id)
@@ -288,12 +288,8 @@ function Core:FinishSync(id, result)
   local rec = self.syncs[id]
   if not rec then return false end
   self.syncs[id] = nil
-  if result == "acked" then
-    mergeAcked(self:CharData(), rec)
-    self:AckPendingForget(id)
-  else
-    self.inflightForget[id] = nil
-  end
+  if result == "acked" then mergeAcked(self:CharData(), rec) end
+  self:SettleForget(id, result == "acked")
   ns.Uplink:Release(id, result == "acked" and "ack" or "dropped")
   if claimReport("sync:" .. tostring(id)) then fireSync(id, result) end
   return true
@@ -369,7 +365,7 @@ function Core:HasPending()
     end
     any = true
     -- (A tip is re-sent the same way: as a background Rune Halo cast, same id.)
-    if e.viaVoice and not e.resent and not e.acked and not e.cancelling and not resend and not self.working and now - (e.resyncRetryAt or e.t or now) > VOICE_TIMEOUT then
+    if e.viaVoice and not e.resent and not e.acked and not e.cancelling and not resend and ns.Uplink:CanSend(e.proactive ~= nil) and now - (e.resyncRetryAt or e.t or now) > VOICE_TIMEOUT then
       if e.proactive and ns.Uplink:BackgroundMustWait() then
         -- A tip's copy never starts drawing while nothing may be drawn (combat,
         -- Alt+Z...). It keeps its id and waits for the next quiet poll: a new
@@ -433,6 +429,11 @@ end
 -- Only valid inside the preparation coroutine.
 function Core.step()
   if now() > (Core.deadline or 0) then coroutine.yield() end
+end
+
+-- Starts this frame's budget: call it before resuming a preparation coroutine.
+function Core.BeginFrame()
+  Core.deadline = now() + Core.BUDGET_MS
 end
 
 -- Copies of a list of tables without some keys (cached data is never modified).
@@ -734,45 +735,6 @@ function Core:RememberTurnIn(questID)
   while #data.turnedIn > 10 do table.remove(data.turnedIn) end
 end
 
--- Runs `co` (a preparation coroutine, see Core.step) a few milliseconds per
--- frame. onDone(resumed, ok, err, frames) runs once it has finished; onAbort is
--- what a manual ask calls to give up a background preparation (see
--- Core:PreemptBackgroundWork).
-function Core:RunPrep(co, onDone, onAbort)
-  local prep = { co = co, onAbort = onAbort }
-  self.prep = prep
-  self.driver = self.driver or CreateFrame("Frame")
-  local frames = 0
-  self.driver:SetScript("OnUpdate", function(f)
-    if Core.prep ~= prep then f:SetScript("OnUpdate", nil) return end
-    frames = frames + 1
-    Core.deadline = now() + Core.BUDGET_MS
-    local resumed, ok, err = coroutine.resume(co)
-    if coroutine.status(co) ~= "dead" then return end
-    f:SetScript("OnUpdate", nil)
-    Core.prep = nil
-    onDone(resumed, ok, err, frames)
-  end)
-end
-
--- A manual ask beats a tip or an Ambient Sync at every stage (ADR-0017): one that is
--- still being prepared is dropped (its coroutine is never resumed), one that is
--- being drawn is stopped. Either way its owner hears "aborted".
-function Core:PreemptBackgroundWork(reason)
-  if not (self.working and self.bgWork) then return false end
-  local prep = self.prep
-  self.prep = nil
-  self.working, self.bgWork = false, false
-  if prep then
-    if self.driver then self.driver:SetScript("OnUpdate", nil) end
-    if ns.Uplink.preparing then ns.Uplink:CancelPrepare(reason) end -- the half built cast
-    if prep.onAbort then prep.onAbort(reason) end
-  else
-    ns.Uplink:AbortBackground(reason) -- playing: its Reveal callback lets go
-  end
-  return true
-end
-
 -- A check of what changed ends early when a turn is prepared: they share the collector.
 function Core:AbortCheck()
   local check = self.check
@@ -810,12 +772,12 @@ function Core:Ask(question, extra, chatId, again, opts)
   -- eye on the game (see Combat.lua).
   if not quiet then ns.UI:Show() end
   -- The player's question gives way to nothing, but a tip or sync still being
-  -- prepared (or drawn) gives way to it.
+  -- prepared, drawn or waiting for its answer gives way to it.
   if not silent then
     self:AbortCheck()
-    self:PreemptBackgroundWork("preempted")
+    ns.Uplink:PreemptBackground()
   end
-  if self.working or ns.Uplink.busy then
+  if not ns.Uplink:CanSend(silent) then
     if not quiet then ns.UI:SetStatus(L.WAIT_PREVIOUS) end
     return
   end
@@ -823,8 +785,6 @@ function Core:Ask(question, extra, chatId, again, opts)
     self:AbortCheck()
     if self:BackgroundInFlight(again and again.id) then return end
   end
-  -- A tip drawn on screen (or waiting for its answer) gives way to the player.
-  if not silent then ns.Uplink:PreemptBackground() end
   local function status(msg)
     if not quiet then ns.UI:SetStatus(msg) end
   end
@@ -838,25 +798,16 @@ function Core:Ask(question, extra, chatId, again, opts)
   -- The question belongs to the open chat (or to the given one, for resends).
   local chatData = ns.Chats:Get(chatId) or (silent and ns.Chats:FieldNotes(nil, true)) or (not silent and ns.Chats:Current())
   if not chatData then return end -- a tip before the character key is known
-  local charKey = ns.CharKey.Current() or ns.CharKey.Legacy()
-  local id = again and again.id or string.format("%d%04d", time(), math.random(0, 9999))
-  local req = {
-    v = 2,
-    id = id,
-    question = question,
-    downlink = ns.Live:RequestFields(),
-    charKey = charKey,
-    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey), -- the companion moves its data from it
-    assistant = ns.Personas:Current().id,
-    lang = L.code,                  -- the app writes its error messages in this language
-    history = silent and {} or self:RecentTurns(chatData, HISTORY_TURNS_SENT),
-    prefs = {
-      thoughts = self:ThoughtsEnabled(),
-      replyLength = self:ReplyLength(),
-      retention = self:RetentionMode(),
-    },
+  local req = self:NewRequest(again and again.id, ns.CharKey.Current() or ns.CharKey.Legacy())
+  local id = req.id
+  req.question = question
+  req.assistant = ns.Personas:Current().id
+  req.history = silent and {} or self:RecentTurns(chatData, HISTORY_TURNS_SENT)
+  req.prefs = {
+    thoughts = self:ThoughtsEnabled(),
+    replyLength = self:ReplyLength(),
+    retention = self:RetentionMode(),
   }
-  self:AttachRestoreFields(req)
   for k, v in pairs(extra or {}) do req[k] = v end
 
   local entry = again or {
@@ -891,105 +842,101 @@ function Core:Ask(question, extra, chatId, again, opts)
     iconManual = chatIconManual,
   }
 
-  local function fail(msg, errCode)
-    Core.working, Core.bgWork = false, false
-    Core.inflightForget[id] = nil
-    -- A tip that could not be prepared is dropped, not shown as an error.
-    if entry.proactive then
-      Core:DropTip(entry, "failed")
-      ns.Uplink:CancelPrepare()
-      return
-    end
-    ns.Uplink:CancelPrepare()
-    if entry.cancelling then
-      -- Stop released the burst while it was being prepared: the cancel is on its
-      -- way and the entry ends as cancelled, not as a preparation error.
-      status("")
-      ns.UI:Refresh()
-      return
-    end
-    entry.status = "error"
-    entry.phase = "error"
-    if errCode then entry.errCode = errCode end
-    entry.answer = msg
-    status("")
-    ns.UI:Refresh()
-  end
-
   ns.UI:Refresh()
   status(L.PREPARING)
-  self.working = true
-  self.bgWork = silent and true or false
 
-  -- The preparation runs a few milliseconds per frame (see Core.step).
-  -- Invisible voice channel when available; otherwise the Rune Halo on screen.
-  -- A tip that cannot use the voice goes as a background cast instead.
   local context = linked and { linkedItems = linked } or nil
-  local co = coroutine.create(function()
-    if (not again or (retry and again.viaVoice)) and ns.Voice:Available() then
-      local frame = Core:BuildFrame(req, Core.step, ns.Voice.MAX_FRAME_BYTES, context)
-      if frame and ns.Voice:Send(frame, req.id, Core.step) then
-        Core.lastChannel = "voice"
-        return true, "voice"
+  self:Send(req, {
+    background = silent,
+    -- A question sent again after its voice copy went unanswered is drawn instead.
+    voice = not again or (retry and again.viaVoice),
+    build = function(step, maxBytes) return Core:BuildFrame(req, step, maxBytes, context) end,
+    onReady = function(info)
+      if Core.lastEncode then Core.lastEncode.frames = info.frames end
+      entry.sent, entry.gone = req.hashes, req.gone
+      if info.channel == "voice" then
+        entry.viaVoice = true
+      else
+        entry.burstId = info.burstId -- CONTROL(failed) names the burst (see ApplyControl)
+        status(string.format(L.SENDING, info.bytes / 1024))
       end
-    end
-    Core.lastChannel = "strip"
-    local frame, why = Core:BuildFrame(req, Core.step, nil, context)
-    if not frame then return false, why end
-    return ns.Uplink:Prepare(frame, Core.step, {
-      id = id,
-      background = silent and true or false,
-      onAbort = silent and function()
-        Core.inflightForget[id] = nil
-        Core:TipAborted(entry)
-      end or function()
-        Core.inflightForget[id] = nil
-      end,
-      -- The companion never confirmed the burst (ADR-0017): fail like CONTROL(failed).
-      onFail = (not silent) and function(errCode) Core:FailUnreadable(id, errCode) end or nil,
-    })
-  end)
-  self:RunPrep(co, function(resumed, ok, err, frames)
-    if not resumed then
-      fail(string.format(L.PREP_ERROR, tostring(ok)))
-      return
-    end
-    if not ok then
-      local why = tostring(err)
-      local errCode = (why == L.DOESNT_FIT or why:find("bytes")) and "too_big" or (why == L.SEND_IN_PROGRESS and "busy_sending" or nil)
-      fail(string.format(L.PREP_FAILED, why), errCode)
-      return
-    end
-    if Core.lastEncode then Core.lastEncode.frames = frames end
-    entry.sent, entry.gone = req.hashes, req.gone
-    if err == "voice" then
-      entry.viaVoice = true
-      Core.working, Core.bgWork = false, false
-      Core.lastUplinkAt = GetTime()
-      status(string.format(L.SENT_TO, ns.Personas:Current().name))
-      ns.Live:OnSent()
-      return
-    end
-    entry.burstId = ns.Uplink.last.burstId -- CONTROL(failed) names the burst (see ApplyControl)
-    status(string.format(L.SENDING, ns.Uplink.last.bytes / 1024))
-    ns.Uplink:Reveal(function(ok)
-      Core.working, Core.bgWork = false, false
-      if not ok then
-        Core.inflightForget[id] = nil
-        status("") -- stopped or aborted: whoever did it says what happened
-        return
+    end,
+    onOutcome = function(outcome)
+      local result = outcome.result
+      if result == "sent" then
+        status(string.format(L.SENT_TO, ns.Personas:Current().name))
+      elseif result == "confirmed" then
+        status("")
+      elseif silent then
+        -- A tip that did not go out is dropped, not shown as an error.
+        if result == "failed" then Core:DropTip(entry, "failed") else Core:TipAborted(entry) end
+      elseif result == "failed" then
+        local why = outcome.reason
+        entry.status = "error"
+        entry.phase = "error"
+        if outcome.crashed then
+          entry.answer = string.format(L.PREP_ERROR, why)
+        else
+          entry.errCode = (why == L.DOESNT_FIT or why:find("bytes")) and "too_big"
+            or (why == L.SEND_IN_PROGRESS and "busy_sending" or entry.errCode)
+          entry.answer = string.format(L.PREP_FAILED, why)
+        end
+        status("")
+        ns.UI:Refresh()
+      else
+        status("") -- stopped: whoever did it says what happened
+        if outcome.errCode then Core:FailUnreadable(id, outcome.errCode) end
       end
-      Core.lastUplinkAt = GetTime()
-      status(string.format(L.SENT_TO, ns.Personas:Current().name))
-      ns.Live:OnSent()
-    end)
-  end, function()
-    Core.inflightForget[id] = nil
-    if silent then Core:TipAborted(entry) end
-  end)
+    end,
+    -- The companion never confirmed the burst: a question fails like CONTROL(failed) (ADR-0017).
+    onLost = function(_, errCode)
+      if silent then Core:TipAborted(entry) else Core:FailUnreadable(id, errCode) end
+    end,
+  })
   return id
 end
 
+-- What every request carries, whatever it is for. `id`: the one of a request sent
+-- again (default: a new one).
+function Core:NewRequest(id, charKey, op)
+  local req = {
+    v = 2,
+    id = id or string.format("%d%04d", time(), math.random(0, 9999)),
+    op = op,
+    charKey = charKey,
+    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey), -- the companion moves its data from it
+    downlink = ns.Live:RequestFields(),
+    lang = L.code, -- the app writes its error messages in this language
+  }
+  self:AttachRestoreFields(req)
+  return req
+end
+
+-- Hands a request to the Uplink (see Uplink:Dispatch for opts), keeping the books of
+-- the deleted chats it carries: they wait for the ack while the companion may
+-- still have it, and go again with the next request when it was never delivered.
+-- (A question given up waiting may still be answered: its record stays.)
+function Core:Send(req, opts)
+  local id = req.id
+  ns.Uplink:Dispatch({
+    id = id,
+    background = opts.background,
+    voice = opts.voice,
+    build = opts.build,
+    onReady = opts.onReady,
+    onOutcome = function(outcome)
+      if outcome.result == "aborted" or outcome.result == "failed" then Core:SettleForget(id, false) end
+      opts.onOutcome(outcome)
+    end,
+    onLost = function(reason, errCode)
+      if opts.background then Core:SettleForget(id, false) end
+      if opts.onLost then opts.onLost(reason, errCode) end
+    end,
+  })
+end
+
+-- Request id -> the deleted chats it told the companion to forget, until the
+-- request is settled (SettleForget, the only place that ends a record).
 Core.inflightForget = {}
 
 -- Attaches DB Token, dbFresh flag, and pending deleted-chat tombstones (#54, ADR-0020).
@@ -1013,11 +960,13 @@ function Core:AttachRestoreFields(req)
   end
 end
 
-function Core:AckPendingForget(id)
+-- The request `id` is over. acked: the companion has it, so the deleted chats it
+-- named need not be sent again. Otherwise they stay pending for the next request.
+function Core:SettleForget(id, acked)
   if not id then return end
   local sent = self.inflightForget[id]
   self.inflightForget[id] = nil
-  if not sent or not ns.db or type(ns.db.pendingForget) ~= "table" then return end
+  if not acked or not sent or not ns.db or type(ns.db.pendingForget) ~= "table" then return end
   local drop = {}
   for _, fid in ipairs(sent) do drop[fid] = true end
   local keep = {}
@@ -1027,80 +976,39 @@ function Core:AckPendingForget(id)
   ns.db.pendingForget = #keep > 0 and keep or nil
 end
 
+function Core:AckPendingForget(id)
+  self:SettleForget(id, true)
+end
+
 -- One-shot quiet hello after a fresh/wiped SavedVariables DB when Ambient Sync
 -- is disabled or paused (#54). Zero AI cost; returns request id or nil, why.
--- Optional onFail() fires on async prep/reveal failure so callers can retry.
+-- onFail() (optional) runs once if it did not go out after all, whatever the
+-- reason (preempted, stopped, not prepared), so the caller can retry.
 function Core:SendHello(onFail)
   if not ns.db then return nil, "no-db" end
   if ns.db.dbFresh ~= true then return nil, "not-fresh" end
   if self.helloSent then return nil, "already-sent" end
   local charKey = ns.CharKey.Current()
   if not charKey then return nil, "no-key" end
-  if self.working or ns.Uplink.busy or (ns.Uplink.IsBusy and ns.Uplink:IsBusy()) or self:BackgroundInFlight() then return nil, "busy" end
-  if ns.Uplink.BackgroundMustWait and ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
+  if not ns.Uplink:CanSend(true) or self:BackgroundInFlight() then return nil, "busy" end
+  if ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
   self:AbortCheck()
 
-  local id = string.format("%d%04d", time(), math.random(0, 9999))
-  local req = {
-    v = 2,
-    id = id,
-    op = "hello",
-    charKey = charKey,
-    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey),
-    downlink = ns.Live:RequestFields(),
-    lang = L.code,
-  }
-  self:AttachRestoreFields(req)
+  local req = self:NewRequest(nil, charKey, "hello")
   local json = ns.Json.Encode(req)
-  self.working, self.bgWork = true, true
-
-  local co = coroutine.create(function()
-    if ns.Voice:Available() then
-      local frame = ns.Uplink.Frame(json, Core.step)
-      if frame and ns.Voice:Send(frame, id, Core.step) then
-        Core.lastChannel = "voice"
-        return true, "voice"
+  self:Send(req, {
+    background = true,
+    voice = true,
+    build = function(step) return ns.Uplink.Frame(json, step) end, -- (tiny: it fits either way)
+    onOutcome = function(outcome)
+      if outcome.result == "sent" or outcome.result == "confirmed" then
+        Core.helloSent = true
+      elseif type(onFail) == "function" then
+        onFail()
       end
-    end
-    Core.lastChannel = "strip"
-    local frame = ns.Uplink.Frame(json, Core.step)
-    if not frame then return false, "no-frame" end
-    return ns.Uplink:Prepare(frame, Core.step, {
-      id = id,
-      background = true,
-      onAbort = function() Core.inflightForget[id] = nil end,
-    })
-  end)
-  self:RunPrep(co, function(resumed, ok, err)
-    if not (resumed and ok) then
-      Core.working, Core.bgWork = false, false
-      Core.inflightForget[id] = nil
-      ns.Uplink:CancelPrepare()
-      if type(onFail) == "function" then onFail() end
-      return
-    end
-    if err == "voice" then
-      Core.working, Core.bgWork = false, false
-      Core.helloSent = true
-      Core.lastUplinkAt = GetTime()
-      ns.Live:OnSent()
-      return
-    end
-    ns.Uplink:Reveal(function(played)
-      Core.working, Core.bgWork = false, false
-      if not played then
-        Core.inflightForget[id] = nil
-        if type(onFail) == "function" then onFail() end
-        return
-      end
-      Core.helloSent = true
-      Core.lastUplinkAt = GetTime()
-      ns.Live:OnSent()
-    end)
-  end, function()
-    Core.inflightForget[id] = nil
-  end)
-  return id
+    end,
+  })
+  return req.id
 end
 
 -- Ambient Sync (contract section 3): tells the companion which sections changed
@@ -1113,76 +1021,29 @@ function Core:Sync(reason)
   if not ns.db then return nil, "no-db" end
   local charKey = ns.CharKey.Current()
   if not charKey then return nil, "no-key" end
-  if self.working or ns.Uplink.busy or ns.Uplink:IsBusy() or self:BackgroundInFlight() then return nil, "busy" end
+  if not ns.Uplink:CanSend(true) or self:BackgroundInFlight() then return nil, "busy" end
   -- It may have turned busy (combat, Alt+Z...) while the check collected: the caller backs off.
   if ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
   self:AbortCheck()
 
-  local id = string.format("%d%04d", time(), math.random(0, 9999))
-  local req = {
-    v = 2,
-    id = id,
-    op = "sync",
-    charKey = charKey,
-    legacyCharKey = ns.CharKey.ClaimedLegacy(ns.db, charKey),
-    downlink = ns.Live:RequestFields(),
-    lang = L.code,
-  }
-  self:AttachRestoreFields(req)
+  local req = self:NewRequest(nil, charKey, "sync")
+  local id = req.id
   local rec = { id = id, t = time(), reason = reason }
   self.syncs[id] = rec
-  self.working, self.bgWork = true, true
-
-  local co = coroutine.create(function()
-    if ns.Voice:Available() then
-      local frame = Core:BuildFrame(req, Core.step, ns.Voice.MAX_FRAME_BYTES)
-      if frame and ns.Voice:Send(frame, id, Core.step) then
-        Core.lastChannel = "voice"
-        return true, "voice"
-      end
-    end
-    Core.lastChannel = "strip"
-    local frame, why = Core:BuildFrame(req, Core.step)
-    if not frame then return false, why end
-    return ns.Uplink:Prepare(frame, Core.step, {
-      id = id,
-      background = true,
-      onAbort = function()
-        Core.inflightForget[id] = nil
-        Core:FinishSync(id, "aborted")
-      end,
-    })
-  end)
-  self:RunPrep(co, function(resumed, ok, err, frames)
-    if not (resumed and ok) then
-      Core.working, Core.bgWork = false, false
-      Core.inflightForget[id] = nil
-      Core:FinishSync(id, "failed") -- silently: nobody asked for a sync
-      ns.Uplink:CancelPrepare()
-      return
-    end
-    if Core.lastEncode then Core.lastEncode.frames = frames end
-    rec.sent, rec.gone = req.hashes, req.gone
-    if err == "voice" then
-      Core.working, Core.bgWork = false, false
-      Core.lastUplinkAt = GetTime()
-      ns.Live:OnSent()
-      return
-    end
-    rec.burstId = ns.Uplink.last.burstId
-    ns.Uplink:Reveal(function(played)
-      Core.working, Core.bgWork = false, false
-      if not played then
-        Core.inflightForget[id] = nil
-        return
-      end -- aborted: onAbort told the owner
-      Core.lastUplinkAt = GetTime()
-      ns.Live:OnSent()
-    end)
-  end, function()
-    Core.inflightForget[id] = nil
-    Core:FinishSync(id, "aborted")
-  end)
+  self:Send(req, {
+    background = true,
+    voice = true,
+    build = function(step, maxBytes) return Core:BuildFrame(req, step, maxBytes) end,
+    onReady = function(info)
+      if Core.lastEncode then Core.lastEncode.frames = info.frames end
+      rec.sent, rec.gone, rec.burstId = req.hashes, req.gone, info.burstId
+    end,
+    -- (Silently: nobody asked for a sync. Once sent, the ack or a timeout ends it.)
+    onOutcome = function(outcome)
+      if outcome.result == "aborted" or outcome.result == "failed" then Core:FinishSync(id, outcome.result) end
+    end,
+    onLost = function() Core:FinishSync(id, "aborted") end,
+  })
   return id
 end
 
@@ -1191,11 +1052,11 @@ end
 -- the per-frame budget. cb(dirtyNames, ackedEmpty, aborted) runs once, in a later
 -- frame. It runs early, with an empty list and aborted = true, when an ask starts
 -- (they share the collector): that says nothing about what changed.
--- Returns false, "busy" (and never calls back) while a turn is being prepared or
+-- Returns false, "busy" (and never calls back) while a send is under way or
 -- another check runs: the caller tries again later.
 function Core:CheckDirty(names, cb)
   if type(cb) ~= "function" then return false, "no-callback" end
-  if self.working or self.check then return false, "busy" end
+  if not ns.Uplink:CanSend(true) or self.check then return false, "busy" end
   local want
   if names then
     want = {}
@@ -1232,7 +1093,7 @@ function Core:CheckDirty(names, cb)
   self.checkDriver = self.checkDriver or CreateFrame("Frame")
   self.checkDriver:SetScript("OnUpdate", function(f)
     if Core.check ~= check then f:SetScript("OnUpdate", nil) return end
-    Core.deadline = now() + Core.BUDGET_MS
+    Core.BeginFrame()
     local resumed, result = coroutine.resume(co)
     if coroutine.status(co) ~= "dead" then return end
     -- A collector that errored found nothing out: it is told so, not as "nothing changed".

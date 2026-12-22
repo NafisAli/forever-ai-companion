@@ -81,7 +81,7 @@ function AmbientSync:Due(now)
   if self.manual then return "manual" end
   if self.cold and now >= self.coldAt then return "login" end
   if self.t3At and now - self.t3At >= TIER3_DEBOUNCE then return "window", TIER3 end
-  local last = ns.Core.lastUplinkAt or self.startedAt
+  local last = ns.Uplink.lastUplinkAt or self.startedAt
   if now - last >= DELTA_AFTER and now - (self.deltaAt or -DELTA_EVERY) >= DELTA_EVERY then
     return "changes", DELTAS
   end

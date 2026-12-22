@@ -219,8 +219,8 @@ A pure state machine. Its clock and timers are injected.
 - **Hooks for Track 9 (#44):**
   - `Uplink:IsBusy()`
   - `Uplink:ActiveBurst()` → `{ burstId, id, background }`
-  - `Uplink:AbortBackground(reason)`, which fires the cast's `onAbort(reason)`
-  - `Uplink.preparing`
+  - `Uplink:AbortBackground(reason)`, which fires the cast's `onAbort(reason)` and ends a background send still being prepared
+  - `Uplink:CanSend(background)`, whether a send may start now
   - A pluggable quiet check, `Uplink:SetQuietCheck(fn)`. When it returns true, a background burst aborts on `retransmit` instead of replaying.
 
 ## 6. Mover and SavedVariables

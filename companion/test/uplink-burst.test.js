@@ -1006,9 +1006,9 @@ test('Core:Ask preempts a background cast that is preparing (it used to answer "
     coroutine.resume(co)
     local id = ns.Core:Ask("what now")
     local guard = 0
-    while ns.Core.driver.scripts.OnUpdate and guard < 400 do
+    while ns.Uplink.driver.scripts.OnUpdate and guard < 400 do
       guard = guard + 1
-      ns.Core.driver.scripts.OnUpdate(ns.Core.driver)
+      ns.Uplink.driver.scripts.OnUpdate(ns.Uplink.driver)
     end
     local e = ns.Chats:FindEntry(id)
     RESULT = KV({ aborted = JS(aborted), status = e.status, active = tostring(ns.Uplink:ActiveBurst() and ns.Uplink:ActiveBurst().id == id) })
@@ -1103,16 +1103,16 @@ test('Stop while the question is still being prepared sends the cancel at once a
     ns.Core.BUDGET_MS = 0 -- yield at every step
     local id = ns.Core:Ask("a question that takes a few frames to prepare")
     local frames = 0
-    while not ns.Uplink.preparing and frames < 50 do frames = frames + 1; ns.Core.driver.scripts.OnUpdate(ns.Core.driver) end
+    while not ns.Uplink.preparing and frames < 50 do frames = frames + 1; ns.Uplink.driver.scripts.OnUpdate(ns.Uplink.driver) end
     local r = { preparing = tostring(ns.Uplink.preparing) }
     ns.Core:CancelPending(id)
     r.cancelPlays = #FAKE.plays
     r.cancelBeats = FAKE.plays[#FAKE.plays] and #FAKE.plays[#FAKE.plays].list or 0
     FAKE:Finish(true)
     -- the abandoned preparation wakes up: it must not play, fail the entry or leave Core stuck
-    for _ = 1, 200 do if ns.Core.working then ns.Core.driver.scripts.OnUpdate(ns.Core.driver) end end
+    for _ = 1, 200 do if ns.Uplink.job then ns.Uplink.driver.scripts.OnUpdate(ns.Uplink.driver) end end
     local e = ns.Chats:FindEntry(id)
-    r.working = tostring(ns.Core.working)
+    r.working = tostring(ns.Uplink.job ~= nil)
     r.status = e.status .. "/" .. tostring(e.cancelling)
     r.plays = #FAKE.plays
     r.busy = tostring(ns.Uplink.busy)

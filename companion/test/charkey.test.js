@@ -139,7 +139,7 @@ const CORE_PRELUDE = `
     end
   end
   function STUB_GAME()
-    ns.Uplink = { busy = false, Init = noop, Warmup = noop, PreemptBackground = noop, Release = noop, ReleaseBurst = noop, CancelPrepare = noop }
+    ns.Uplink = { CanSend = function() return true end, Dispatch = function(_, req) req.build(noop) end, Init = noop, Warmup = noop, PreemptBackground = noop, Release = noop, ReleaseBurst = noop, CancelPrepare = noop }
     ns.Live = { Init = noop, RequestFields = function() return {} end }
     ns.Voice = { Available = function() return false end }
     ns.UI = stub()
@@ -226,7 +226,6 @@ test('requests carry the new key, plus the old one only from the character that 
     local sent
     ns.Core.BuildFrame = function(_, req) sent = req; return nil, "stop" end
     ns.Core:Ask("Where is Hogger?")
-    for _, f in ipairs(FRAMES) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f) end end
     RESULT = tostring(sent.charKey) .. "|" .. tostring(sent.legacyCharKey)`;
   assert.equal(loginLua(ask, forever()), 'Packetloss-Protocol|Packetloss-');
   assert.equal(loginLua(ask, forever(), 'ForeverAICompanionNext_DB = nil'), 'Packetloss-Protocol|nil');

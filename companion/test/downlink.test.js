@@ -661,7 +661,7 @@ const LIVE_PRELUDE = `
 
 const LIVE_HARNESS = `
   local noop = function() end
-  ns.Uplink = { busy = false, Init = noop, Warmup = noop, PreemptBackground = noop, Release = noop, ReleaseBurst = noop, CancelPrepare = noop, ActiveBurst = noop, OnRetransmit = noop }
+  ns.Uplink = { CanSend = function() return true end, Init = noop, Warmup = noop, PreemptBackground = noop, Release = noop, ReleaseBurst = noop, CancelPrepare = noop, ActiveBurst = noop, OnRetransmit = noop }
   ns.Voice = { Find = function() return nil end, Available = function() return false end }
   ns.Collect = { Gather = function() return {}, {}, {} end, Links = function() return nil end, Clean = function(_, s) return s end }
   ns.db = ForeverAICompanion_DB or {}

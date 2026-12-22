@@ -2933,7 +2933,7 @@ function Window:RefreshConversation(keepScroll)
 end
 
 function Window:Retry(entry, chatData)
-  if ns.Core.working or ns.Uplink.busy then
+  if not ns.Uplink:CanSend() then
     self:SetStatus(L.WAIT_OTHER)
     return
   end
@@ -3259,8 +3259,7 @@ function Window:WhatsNewBlocked()
   elseif InCombatLockdown and InCombatLockdown() then
     return true
   end
-  if ns.Core and ns.Core.working then return true end
-  if ns.Uplink and ns.Uplink.busy then return true end
+  if ns.Uplink and not ns.Uplink:CanSend() then return true end
   if ns.Theme and ns.Theme:IsSuppressedOverlay() then return true end
   return false
 end

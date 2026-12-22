@@ -269,15 +269,16 @@ const SEND_STUBS = `
   end
 `;
 const SEND_SETUP = `
-  ns.Core.working, ns.Core.HasPending = false, function() return false end
+  ns.Core.HasPending = function() return false end
   ns.Core.Ask = function(_, question, extra, chatId, again, opts)
     ASKED[#ASKED + 1] = extra.proactive.key .. ":" .. tostring(opts and opts.silent)
     CALLS[#CALLS + 1] = { question = question, key = extra.proactive.key, wire = wire(extra.proactive), opts = opts }
     return "id" .. #ASKED
   end
-  ns.Core.PreemptBackgroundWork = function(_, reason) ABORTS[#ABORTS + 1] = reason return true end
   ns.Uplink = {
-    busy = false, preparing = false,
+    -- (which state blocks what is uplink-dispatch.test.js's; a tip must ask as background work)
+    CanSend = function(_, background) return background == true and not SENDING end,
+    AbortBackgroundDrawing = function(_, reason) ABORTS[#ABORTS + 1] = reason return true end,
     SetQuietCheck = function(_, fn) QUIET_CHECK = fn end,
   }
   ns.RuneHalo = {
@@ -338,13 +339,11 @@ test('nothing is sent in combat, dead, on a flight path, in a loading screen or 
     block("taxi", nil, function(on) UnitOnTaxi = function() return on end end)
     block("loading", nil, function(on) ns.Proactive.loading = on end)
     block("pending", nil, function(on) ns.Core.HasPending = function() return on end end)
-    block("working", nil, function(on) ns.Core.working = on end)
-    block("building", nil, function(on) ns.Uplink.preparing = on end)
-    block("sending", nil, function(on) ns.Uplink.busy = on end)
+    block("sending", nil, function(on) SENDING = on end)
     tick(4)
     RESULT = table.concat(blocked, ",") .. "|" .. #ASKED
   `);
-  assert.equal(out, 'combat=0,dead=0,taxi=0,loading=0,pending=0,working=0,building=0,sending=0|1');
+  assert.equal(out, 'combat=0,dead=0,taxi=0,loading=0,pending=0,sending=0|1');
 });
 
 test('in an instance only the dungeon tip goes out', () => {
@@ -590,14 +589,13 @@ test('Quiet and VisualQuiet: every gate, and no voice needed', () => {
     row("loading", function(on) ns.Proactive.loading = on end)
     row("dead", function(on) UnitIsDeadOrGhost = function() return on end end)
     row("taxi", function(on) UnitOnTaxi = function() return on end end)
-    row("building", function(on) ns.Uplink.preparing = on end)
-    row("sending", function(on) ns.Uplink.busy = on end)
+    row("sending", function(on) SENDING = on end)
     row("pending", function(on) ns.Core.HasPending = function() return on end end)
     RESULT = table.concat(out, ",")
   `);
   assert.equal(out, [
     'base=1/1', 'altz=0/0', 'cinematic=0/0', 'movie=0/0', 'afk=0/0', 'move=0/0', 'combat=0/0', 'aggro=0/0', 'loading=0/0',
-    'dead=0/1', 'taxi=0/1', 'building=0/1', 'sending=0/1', 'pending=0/1',
+    'dead=0/1', 'taxi=0/1', 'sending=0/1', 'pending=0/1',
   ].join(','));
 });
 

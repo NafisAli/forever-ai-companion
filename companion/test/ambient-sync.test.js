@@ -40,7 +40,6 @@ const SETUP = `
   ns.db = { chats = {}, proactive = ns.Proactive.Sanitize({ enabled = false }) }
   ns.CharKey = { Current = function() return KEY end }
   ns.Core = {
-    working = false,
     HasPending = function() return false end,
     CharData = function() ns.db.char = ns.db.char or {}; return ns.db.char end,
     CheckDirty = function(_, names, cb)
@@ -52,12 +51,11 @@ const SETUP = `
     Sync = function(_, reason)
       if SYNC_FAILS then return nil, "busy" end
       SYNCS[#SYNCS + 1] = reason
-      ns.Core.lastUplinkAt = NOW
+      ns.Uplink.lastUplinkAt = NOW
       return "sync" .. #SYNCS
     end,
   }
-  ns.Core.PreemptBackgroundWork = function() return true end
-  ns.Uplink = { busy = false, preparing = false, SetQuietCheck = function() end }
+  ns.Uplink = { CanSend = function() return true end, AbortBackgroundDrawing = function() return true end, SetQuietCheck = function() end }
   ns.RuneHalo = { IsMoveMode = function() return false end, OnMoveModeChanged = function() end }
   ns.Personas = { Chosen = function() return true end }
   ns.Live = {
@@ -181,10 +179,10 @@ test('dirty deltas: only five minutes after the last uplink of any kind, checked
   const out = run(`
     coldDone()
     DIRTY = {}
-    ns.Core.lastUplinkAt = NOW - 100
+    ns.Uplink.lastUplinkAt = NOW - 100
     tick(3)
     local recent = summary()
-    ns.Core.lastUplinkAt = NOW - 298
+    ns.Uplink.lastUplinkAt = NOW - 298
     tick(1)                                        -- 300 s: due, nothing changed
     local checked = summary() .. ":" .. CHECKS[1]
     tick(20)                                       -- 40 s: not again yet

@@ -843,7 +843,7 @@ const CORE_EXTRA = `
   end
   function STUB_GAME()
     local function noop() end
-    ns.Uplink = { busy = false, Init = noop, Warmup = noop }
+    ns.Uplink = { CanSend = function() return true end, Init = noop, Warmup = noop }
     ns.Live = { Init = noop, RequestFields = function() return {} end }
     ns.Voice = { Available = function() return false end }
     ns.UI = setmetatable({}, { __index = function() return noop end })

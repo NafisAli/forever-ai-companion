@@ -113,7 +113,7 @@ test('a tip that cannot be prepared reports "failed" after Ask returned, uses it
     PUMP()
     local item = ns.Proactive.queue[1]
     local r = { before = before, after = #RES, entries = #TIPS(), failures = tostring(item and item.failures), seen = tostring(ns.Proactive:Store().seen["level:12"]),
-      working = tostring(ns.Core.working), notBefore = tostring(item and item.notBefore - GetTime()) }
+      working = tostring(ns.Uplink.job ~= nil), notBefore = tostring(item and item.notBefore - GetTime()) }
     SEAMS_DONE(r)
   `);
   assert.equal(r.before, 'true/0', 'nothing is reported inside Ask');
@@ -171,7 +171,7 @@ test('a background cast aborted by combat (mid-playback) reports "aborted" and r
     ns.Proactive:OnEvent("PLAYER_REGEN_DISABLED")
     local item = ns.Proactive.queue[1]
     r.queued = tostring(item ~= nil) .. "/" .. tostring(item and item.failures) .. "/" .. tostring(item and item.notBefore)
-    r.entries, r.pending, r.working = #TIPS(), tostring(ns.Core:HasPending()), tostring(ns.Core.working)
+    r.entries, r.pending, r.working = #TIPS(), tostring(ns.Core:HasPending()), tostring(ns.Uplink.job ~= nil)
     SEAMS_DONE(r)
   `);
   assert.equal(r.playing, 'true');
@@ -194,7 +194,7 @@ test('a cast aborted while it is still being prepared reports "aborted" once, an
     local r = { preparing = tostring(ns.Uplink.preparing) }
     ns.Proactive:OnEvent("PLAYER_LEAVING_WORLD")
     PUMP()                                          -- the coroutine finds its cast gone
-    r.working = tostring(ns.Core.working)
+    r.working = tostring(ns.Uplink.job ~= nil)
     r.entries = #TIPS()
     r.queued = #ns.Proactive.queue
     SEAMS_DONE(r)
@@ -352,7 +352,7 @@ test('a sync that cannot be prepared reports "failed" once, after Sync returned,
     ns.AmbientSync.inflight = { id = id, at = GetTime(), served = {} }
     local r = { before = #RES }
     PUMP()
-    r.working = tostring(ns.Core.working)
+    r.working = tostring(ns.Uplink.job ~= nil)
     r.inflight = tostring(ns.AmbientSync.inflight)
     SEAMS_DONE(r)
   `);
@@ -462,11 +462,10 @@ test('a dirty check Core refuses (busy) is retried later, not waited for', () =>
   const r = lua(`
     REAL({ voice = true })
     local am = ns.AmbientSync
-    ns.Core.working = true                              -- a turn is being prepared
+    ns.Core:Ask("a question")                           -- a turn is being prepared
     local started = GetTime()
     am:Check("changes", { "gear" }, started)
     local r = { checking = tostring(am.checking), retry = tostring(am.retryAt and am.retryAt - started) }
-    ns.Core.working = false
     SEAMS_DONE(r)
   `);
   assert.equal(r.checking, 'nil', 'no callback is coming, so nothing waits for it');
@@ -648,10 +647,10 @@ test('a tip still being COLLECTED (no cast yet) when combat, a loading screen, A
       local fake = REAL({ voice = false })
       local id = SEND_TIP()
       PUMP(1)                                         -- collecting: no cast exists yet
-      local r = { collecting = tostring(ns.Core.prep ~= nil and ns.Uplink.cast == nil and ns.Core.working) }
+      local r = { collecting = tostring(ns.Uplink.job ~= nil and ns.Uplink.cast == nil) }
       ${fire}
       PUMP()
-      r.plays, r.working, r.entries, r.sent = #fake.plays, tostring(ns.Core.working), #TIPS(), #SENT
+      r.plays, r.working, r.entries, r.sent = #fake.plays, tostring(ns.Uplink.job ~= nil), #TIPS(), #SENT
       local item = ns.Proactive.queue[1]
       r.queued = tostring(item ~= nil) .. "/" .. tostring(item and item.failures) .. "/" .. tostring(item and item.notBefore)
       SEAMS_DONE(r)
@@ -674,7 +673,7 @@ test('a cast that is ready to be drawn gives up when it is no longer quiet, even
     SEND_TIP()
     InCombatLockdown = function() return true end    -- (no PLAYER_REGEN_DISABLED reached us)
     PUMP()
-    local r = { plays = #fake.plays, working = tostring(ns.Core.working), entries = #TIPS(), queued = #ns.Proactive.queue }
+    local r = { plays = #fake.plays, working = tostring(ns.Uplink.job ~= nil), entries = #TIPS(), queued = #ns.Proactive.queue }
     SEAMS_DONE(r)
   `);
   assert.equal(r.plays, '0');
@@ -691,7 +690,7 @@ test('a manual ask is never gated by the quiet check', () => {
     InCombatLockdown = function() return true end
     local id = ns.Core:Ask("a real question")
     PUMP()
-    local r = { plays = #fake.plays, id = tostring(id ~= nil), working = tostring(ns.Core.working) }
+    local r = { plays = #fake.plays, id = tostring(id ~= nil), working = tostring(ns.Uplink.job ~= nil) }
     SEAMS_DONE(r)
   `);
   assert.equal(r.id, 'true');
@@ -735,7 +734,7 @@ test('Ambient Sync: combat starting while the dirty check collects means no sync
     InCombatLockdown = function() return true end
     PUMP()
     local r = { syncs = tostring(next(ns.Core.syncs)), inflight = tostring(am.inflight), plays = #fake.plays, sent = #SENT,
-      cold = tostring(am.cold), retry = tostring(am.retryAt ~= nil), working = tostring(ns.Core.working and true or false) }
+      cold = tostring(am.cold), retry = tostring(am.retryAt ~= nil), working = tostring(ns.Uplink.job ~= nil) }
     SEAMS_DONE(r)
   `);
   assert.equal(r.syncs, 'nil');
@@ -755,7 +754,7 @@ test('a sync being COLLECTED (no cast yet) when combat starts is aborted once, n
     PUMP(1)
     ns.Proactive:OnEvent("PLAYER_REGEN_DISABLED")
     PUMP()
-    local r = { plays = #fake.plays, working = tostring(ns.Core.working), syncs = tostring(next(ns.Core.syncs)) }
+    local r = { plays = #fake.plays, working = tostring(ns.Uplink.job ~= nil), syncs = tostring(next(ns.Core.syncs)) }
     SEAMS_DONE(r)
   `);
   assert.equal(r.plays, '0');
@@ -770,7 +769,7 @@ test('a background cast that has finished playing draws nothing, so combat and A
     const r = lua(`
       local fake = REAL({ voice = false })
       local id = SEND_TIP(); PUMP(); fake:Finish(true)  -- played: waiting for the companion
-      local r = { held = tostring(ns.Uplink:ActiveBurst() ~= nil), working = tostring(ns.Core.working) }
+      local r = { held = tostring(ns.Uplink:ActiveBurst() ~= nil), working = tostring(ns.Uplink.job ~= nil) }
       ${fire}
       r.afterHeld = tostring(ns.Uplink:ActiveBurst() ~= nil)
       r.resBefore, r.queued, r.entries = #RES, #ns.Proactive.queue, #TIPS()

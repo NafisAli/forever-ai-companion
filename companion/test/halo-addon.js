@@ -61,7 +61,7 @@ export const DRIVER = `
     return table.concat({
       "busy=" .. tostring(ns.Uplink.busy and true or false),
       "retained=" .. tostring(active ~= nil),
-      "working=" .. tostring(ns.Core.working and true or false),
+      "working=" .. tostring(ns.Uplink.job ~= nil),
       "playing=" .. tostring(ns.RuneHalo.playing ~= nil),
     }, ";")
   end

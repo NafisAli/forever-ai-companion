@@ -805,10 +805,11 @@ test('Composer: Send keeps the draft when the question is refused (WAIT_PREVIOUS
     local a = NEWCHAT("A")
     ns.Chats:Select("A"); ns.Window:Refresh()
     TYPE("which trainer for Dual Wield?")
-    ns.Core.working = true                    -- the previous question is still being sent
+    local canSend = ns.Uplink.CanSend
+    ns.Uplink.CanSend = function() return false end -- the previous question is still being sent
     ns.Window:Submit()
     local r = { "busy=[" .. BOX() .. "]", tostring(a.draft), tostring(ns.Window.statusMessage == ns.L.WAIT_PREVIOUS), tostring(#a.messages) }
-    ns.Core.working = false
+    ns.Uplink.CanSend = canSend
     ns.Window:Submit()
     r[#r + 1] = "sent=[" .. BOX() .. "]"
     r[#r + 1] = tostring(a.draft)
@@ -953,7 +954,7 @@ test('Composer: Enter sends without the newline the client inserted, Shift+Enter
     TYPENL("which trainer?")                      -- the client inserted the newline, then fired OnEnterPressed
     box.scripts.OnEnterPressed(box)
     r[#r + 1] = "sent=" .. tostring(#a.messages) .. ":[" .. tostring(last().question) .. "][" .. BOX() .. "]"
-    ns.Core.working = false; a.messages[#a.messages].status = "done"
+    ns.Uplink:Release(nil, "ack"); a.messages[#a.messages].status = "done"
     SHIFT = true
     TYPENL("first")                               -- client already inserted newline: keep it, do not double-insert
     box.scripts.OnEnterPressed(box)
@@ -965,7 +966,7 @@ test('Composer: Enter sends without the newline the client inserted, Shift+Enter
     TYPE("first\\nsecond")                          -- Enter with no newline inserted (a client that does not): still sends
     box.scripts.OnEnterPressed(box)
     r[#r + 1] = "multi=" .. tostring(#a.messages) .. ":" .. tostring(last().question):gsub("\\n", "~") .. "[" .. BOX() .. "]"
-    ns.Core.working = false; a.messages[#a.messages].status = "done"
+    ns.Uplink:Release(nil, "ack"); a.messages[#a.messages].status = "done"
     TYPE("  \\n")                                   -- whitespace only: nothing sent
     local n = #a.messages
     box.scripts.OnEnterPressed(box)
@@ -982,7 +983,7 @@ test('Composer: Enter strips only the newline it just inserted, wherever the cur
   `) + `
     local r = {}
     local function last() return a.messages[#a.messages] end
-    local function done() ns.Core.working = false; a.messages[#a.messages].status = "done" end
+    local function done() ns.Uplink:Release(nil, "ack"); a.messages[#a.messages].status = "done" end
     -- The client inserted the newline mid-text (cursor just after it): it goes, the rest stays.
     TYPE("ab"); TYPE("a\\nb"); CURSOR = 2
     box.scripts.OnEnterPressed(box)
@@ -1116,10 +1117,11 @@ test('Composer: a refused question keeps its text, and shift-click links still i
   `) + `
     local r = {}
     TYPENL(LINES(3))
-    ns.Core.working = true
+    local canSend = ns.Uplink.CanSend
+    ns.Uplink.CanSend = function() return false end
     box.scripts.OnEnterPressed(box)
     r[#r + 1] = "kept=" .. tostring(BOX() == LINES(3)) .. ":" .. tostring(a.draft == LINES(3)) .. ":" .. holder.h
-    ns.Core.working = false
+    ns.Uplink.CanSend = canSend
     local link = "|cff1eff00|Hitem:2589::::::::10:::::|h[Linen Cloth]|h|r"
     r[#r + 1] = "hooks=" .. #HOOKS
     for _, h in ipairs(HOOKS) do h(link) end
@@ -1431,14 +1433,13 @@ test('What\'s new: combat, a running turn or a DaylightUI overlay hold it back w
     LOGIN()
     r[#r + 1] = tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == "0.0.1")
     INCOMBAT = false
-    ns.Core.working = true
+    local canSend = ns.Uplink.CanSend
+    ns.Uplink.CanSend = function() return false end
     TICK()
     r[#r + 1] = tostring(SHOWN()) .. tostring(ns.db.prefs.seenVersion == "0.0.1")
-    ns.Core.working = false
-    ns.Uplink.busy = true
-    TICK()
+    TICK()                                    -- still under way at the next retry
     r[#r + 1] = tostring(SHOWN())
-    ns.Uplink.busy = false
+    ns.Uplink.CanSend = canSend
     ns.Window.whatsNewPending = nil
     INCOMBAT = true
     LOGIN()
@@ -1497,13 +1498,14 @@ test('What\'s new: retries never stack, and the X button of the What\'s new and 
   const out = runLua(`
     ${whatsNewSetup()}
     ns.db.prefs.seenVersion = "0.0.1"
-    ns.Core.working = true
+    local canSend = ns.Uplink.CanSend
+    ns.Uplink.CanSend = function() return false end
     LOGIN(); LOGIN(); ns.Window:ScheduleWhatsNew(1)
     local live = 0
     local t = C_Timer.timers; C_Timer.timers = {}
     for _, x in ipairs(t) do x.fn() end
     live = #C_Timer.timers
-    ns.Core.working = false
+    ns.Uplink.CanSend = canSend
     TICK()
     ns.Window:ShowCopy("x")
     local r = { live, tostring(SHOWN()) }

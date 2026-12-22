@@ -851,7 +851,7 @@ function Live:Status()
   )
   local p = ns.Personas:Current()
   s = s .. string.format(L.STATUS_ASSISTANT, p.name, ns.Personas.PortraitName(p))
-  local channel = ns.Core.lastChannel
+  local channel = ns.Uplink.lastChannel
   channel = channel == "voice" and L.CHANNEL_VOICE or channel == "strip" and L.CHANNEL_STRIP or "-"
   s = s .. string.format(L.STATUS_CHANNEL, channel,
     ns.Voice:Find() and L.INSTALLED or L.NOT_INSTALLED)

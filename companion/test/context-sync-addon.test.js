@@ -217,10 +217,11 @@ test('a resync_retry resend that cannot start yet is not shown to the player', (
     ${SECTIONS_LUA}
     local id = ns.Core:Ask("q"); PUMP()
     local shownBefore = #STATUS
-    ns.Core.working = true -- another preparation holds the driver for a moment
+    local canSend = ns.Uplink.CanSend
+    ns.Uplink.CanSend = function() return false end -- another send is under way for a moment
     ns.Core:ApplyControl({ kind = "resync_retry", id = id, resync = EPOCH + 1 })
     local r = { status = #STATUS - shownBefore }
-    ns.Core.working = false
+    ns.Uplink.CanSend = canSend
     FINISH(r)
   `);
   assert.equal(r.status, '0');
@@ -285,12 +286,12 @@ test('without the voice a tip goes as a background Rune Halo cast with its struc
     local r = { id = tostring(id ~= nil), active = tostring(ns.Uplink:ActiveBurst().background) .. "/" .. ns.Uplink:ActiveBurst().id,
       busy = tostring(ns.Uplink.busy), entries = #TIPS(), pending = tostring(ns.Core:HasPending()) }
     FAKE:Finish(true)
-    r.working = tostring(ns.Core.working)
+    r.working = tostring(ns.Uplink.job ~= nil)
     -- The player is busy: Proactive aborts the cast.
     ns.Uplink:AbortBackground("combat")
     r.after = #TIPS() .. "/" .. tostring(ns.Core:HasPending())
     r.statusCalls = #STATUS
-    r.lastUplinkAt = tostring(ns.Core.lastUplinkAt ~= nil)
+    r.lastUplinkAt = tostring(ns.Uplink.lastUplinkAt ~= nil)
     FINISH(r)
   `);
   assert.equal(r.id, 'true');
@@ -397,7 +398,7 @@ for (const stage of [{ name: 'collecting (BuildFrame)', frames: 1 }, { name: 'bu
       else
         PUMP(frames)
       end
-      local r = { working = tostring(ns.Core.working), preparing = tostring(ns.Uplink.preparing), tipEntries = #TIPS() }
+      local r = { working = tostring(ns.Uplink.job ~= nil), preparing = tostring(ns.Uplink.preparing), tipEntries = #TIPS() }
       local manual = ns.Core:Ask("what now")
       r.manual = tostring(manual ~= nil)
       r.tipAfter = #TIPS()
@@ -456,7 +457,7 @@ test('Core:Sync builds a bare sync request, keeps no UI, and reports "acked" onc
     local entries = #TIPS() + #MANUALS()
     local statusBefore = #STATUS
     local id, why = ns.Core:Sync("scheduled")
-    local r = { started = tostring(id ~= nil), why = tostring(why), working = tostring(ns.Core.working) }
+    local r = { started = tostring(id ~= nil), why = tostring(why), working = tostring(ns.Uplink.job ~= nil) }
     PUMP()
     r.pending = tostring(ns.Core:HasPending())
     r.chats = #ns.db.chats - chats
@@ -468,7 +469,7 @@ test('Core:Sync builds a bare sync request, keeps no UI, and reports "acked" onc
     ns.Core:ApplyControl({ kind = "ack", id = id, op = "sync" })
     r.afterAck = tostring(data.acked.bank == nil) .. "/" .. tostring(data.acked.gear ~= nil)
     r.pendingAfter = tostring(ns.Core:HasPending())
-    r.uplinkAt = tostring(ns.Core.lastUplinkAt ~= nil)
+    r.uplinkAt = tostring(ns.Uplink.lastUplinkAt ~= nil)
     r.syncId = id
     FINISH(r)
   `);
@@ -520,7 +521,7 @@ test('Core:Sync reports "failed" on CONTROL(failed) by id and by burstId, on tim
     GATHER_ERROR = "collector exploded"
     local e = ns.Core:Sync("e"); PUMP()
     GATHER_ERROR = nil
-    out.prepareFailed = tostring(ns.Core:HasPending()) .. "/" .. tostring(ns.Core.working)
+    out.prepareFailed = tostring(ns.Core:HasPending()) .. "/" .. tostring(ns.Uplink.job ~= nil)
     out.ids = JS({ a, b, c, d, e })
     out.status = #STATUS
     FINISH(out)
@@ -613,15 +614,15 @@ test('lastUplinkAt is the time of the last manual, tip or sync request actually 
   const { r } = run(`
     SETUP({ voice = true })
     ${SECTIONS_LUA}
-    local r = { none = tostring(ns.Core.lastUplinkAt) }
+    local r = { none = tostring(ns.Uplink.lastUplinkAt) }
     NOW = 2000; local id = ns.Core:Ask("first"); PUMP()
-    r.manual = tostring(ns.Core.lastUplinkAt)
+    r.manual = tostring(ns.Uplink.lastUplinkAt)
     ns.Core:ApplyControl({ kind = "ack", id = id })
     NOW = 2100; local tip = TIP("level:12"); PUMP()
-    r.tip = tostring(ns.Core.lastUplinkAt)
+    r.tip = tostring(ns.Uplink.lastUplinkAt)
     ns.Core:ApplyControl({ kind = "ack", id = tip })
     NOW = 2200; ns.Core:Sync("x"); PUMP()
-    r.sync = tostring(ns.Core.lastUplinkAt)
+    r.sync = tostring(ns.Uplink.lastUplinkAt)
     FINISH(r)
   `);
   assert.equal(r.none, 'nil');

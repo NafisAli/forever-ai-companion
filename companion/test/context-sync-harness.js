@@ -179,7 +179,7 @@ export const HARNESS = `
   -- Pumps the preparation coroutine one frame at a time until it is done (or n frames).
   function PUMP(n)
     for i = 1, n or 400 do
-      local f = ns.Core.driver
+      local f = ns.Uplink.driver
       local g = ns.Core.checkDriver
       if f and f.scripts.OnUpdate then
         f.scripts.OnUpdate(f, 0.016)

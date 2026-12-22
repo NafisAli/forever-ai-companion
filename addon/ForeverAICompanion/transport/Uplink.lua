@@ -7,7 +7,8 @@
 -- This file owns everything around the drawing (ADR-0017, wire contract in
 -- companion/test/fixtures/rune-halo/README.md): the FAIN framing, cutting a
 -- request into Beats, the burst id, retaining the active burst for selective
--- retransmit and blind replay, and the send lock.
+-- retransmit and blind replay, the send lock, and the one way a request goes
+-- out (see Sends: Core builds requests, Dispatch sends them).
 --
 -- Beat framing (contract section 1). One Beat carries the single frame as is.
 -- A longer frame is cut into chunks of (capacity of Beat j - 12 - 6) bytes and
@@ -231,7 +232,7 @@ end
 -- answers, fails, is stopped or is replaced by the next cast.
 --
 -- cast = { id, burstId, background, oneshot, beats, built, count, lastRound,
---          onAbort, onFail, playing, dead, queued, seq }
+--          onAbort, onFail, job, playing, dead, queued, seq }
 --
 -- A manual cast (the player's question) holds the send lock, Uplink.busy, from
 -- Prepare until the companion answers it, the player stops it or it fails. A
@@ -253,9 +254,13 @@ function Uplink:Arm(cast, delay, fn)
   end)
 end
 
+-- Reasons that are good news: nobody needs to hear the cast stopped.
+local DONE = { ack = true, reply = true, done = true }
+
 -- Ends a cast: stops it if it is playing, drops its Beats and its lock. Whoever is
 -- waiting for the first playback to end (Reveal's callback) hears it did not
--- finish, or Core would stay "working" for good after a Stop or an early ack.
+-- finish, and the send it belongs to ends with it (see Settle), or nothing could be
+-- sent any more after a Stop or an early ack.
 function Uplink:Drop(cast, reason)
   if cast.dead then return end
   cast.dead = true
@@ -271,10 +276,8 @@ function Uplink:Drop(cast, reason)
     ns.RuneHalo:Stop(reason or "stopped")
   end
   if callback then callback(false, reason or "stopped") end
+  if cast.job then self:SettleEnded(cast.job, reason or "stopped") end
 end
-
--- Reasons that are good news: nobody needs to hear the cast stopped.
-local DONE = { ack = true, reply = true, done = true }
 
 -- Drops a cast; a background cast also tells its owner why (to requeue it).
 function Uplink:Retire(cast, reason)
@@ -283,12 +286,20 @@ function Uplink:Retire(cast, reason)
 end
 
 -- The companion answered, or the player stopped the question: let go of the
--- cast of request `id` (any cast when id is nil).
+-- cast of request `id` (any cast when id is nil), and of its send when that is
+-- still being collected and has no cast yet.
 function Uplink:Release(id, reason)
-  local cast = self.cast
-  if not cast or (id ~= nil and cast.id ~= id) then return false end
-  self:Retire(cast, reason)
-  return true
+  local cast, job = self.cast, self.job
+  local released = false
+  if cast and (id == nil or cast.id == id) then
+    self:Retire(cast, reason)
+    released = true
+  end
+  if job and (id == nil or job.id == id) then
+    self:SettleEnded(job, reason) -- (nothing more to say when its cast just did)
+    released = true
+  end
+  return released
 end
 
 function Uplink:ReleaseBurst(burstId, reason)
@@ -310,22 +321,33 @@ function Uplink:ActiveBurst()
   return { burstId = cast.burstId, id = cast.id, background = cast.background }
 end
 
+-- Gives up any background work, at whatever stage: a send still being prepared
+-- (its coroutine is never resumed), a cast being drawn, or one already played and
+-- waiting for the companion (ADR-0017: the player's question beats them all).
 function Uplink:AbortBackground(reason)
-  local cast = self.cast
-  if not cast or not cast.background then return false end
-  self:Retire(cast, reason)
-  return true
+  local cast, job = self.cast, self.job
+  local aborted = false
+  if cast and cast.background then
+    self:Retire(cast, reason)
+    aborted = true
+  end
+  if job and job.background then
+    self:SettleEnded(job, reason)
+    aborted = true
+  end
+  return aborted
 end
 
 function Uplink:PreemptBackground()
   return self:AbortBackground("preempted")
 end
 
--- A background cast that is being built or drawn gives up (a tip or sync that
--- must not be on screen now: combat, Alt+Z...). One that has finished playing
+-- A background send that is being prepared, built or drawn gives up (a tip or sync
+-- that must not be on screen now: combat, Alt+Z...). One that has finished playing
 -- draws nothing: its Beats just wait for the companion's ack, retransmit or the
 -- timeout, and aborting it would only get the tip asked (and answered) twice.
 function Uplink:AbortBackgroundDrawing(reason)
+  if self.job and self.job.background then return self:AbortBackground(reason) end
   local cast = self.cast
   if not cast or not cast.background or not (self.preparing or cast.playing) then return false end
   self:Retire(cast, reason)
@@ -346,8 +368,9 @@ end
 -- Builds every Beat of `frame` (from Uplink.Frame) while it is hidden.
 -- step() is called regularly so the work can span several frames.
 -- opts: id (the request id), background, oneshot, onAbort(reason) (background
--- casts), onFail(errCode) (manual casts: the burst could not be delivered;
--- errCode "timeout" when nothing confirmed it, "unreadable" when a cast was cut short).
+-- casts), onFail(errCode, reason) (manual casts: the burst could not be delivered;
+-- errCode "timeout" when nothing confirmed it, "unreadable" when a cast was cut
+-- short), job (the send this cast belongs to, see Dispatch).
 function Uplink:Prepare(frame, step, opts)
   opts = opts or {}
   local background = opts.background and true or false
@@ -358,7 +381,8 @@ function Uplink:Prepare(frame, step, opts)
     if background or not (building and building.background) then return false, ns.L.SEND_IN_PROGRESS end
     self:CancelPrepare("preempted")
   end
-  if not background then self:PreemptBackground() end
+  -- (Only the cast: a background send still collecting has nothing on screen to give up.)
+  if not background and self.cast and self.cast.background then self:Retire(self.cast, "preempted") end
   if self.busy then return false, ns.L.SEND_IN_PROGRESS end
   -- A tip never retires a manual burst, even one whose lock was let go but whose
   -- Beats are kept for a late retransmit.
@@ -371,7 +395,7 @@ function Uplink:Prepare(frame, step, opts)
   local beats = self:SplitBeats(frame, burstId, sizes)
   local cast = {
     id = opts.id, burstId = burstId, background = background, oneshot = opts.oneshot and true or false,
-    onAbort = opts.onAbort, onFail = opts.onFail,
+    onAbort = opts.onAbort, onFail = opts.onFail, job = opts.job,
     beats = beats, count = #beats, built = {}, lastRound = 0,
   }
   self.cast = cast
@@ -389,7 +413,7 @@ function Uplink:Prepare(frame, step, opts)
   return true
 end
 
--- Preparation failed half way (see Core) or was preempted: let go of the half built cast.
+-- Preparation failed half way or was preempted: let go of the half built cast.
 function Uplink:CancelPrepare(reason)
   if not self.preparing then return end
   self.preparing = false
@@ -410,8 +434,8 @@ function Uplink:PlayCast(cast, indices, kind)
   if not ok then self:OnPlayDone(cast, playId, kind, false, why or "unavailable") end
 end
 
--- Shows the prepared burst. callback(ok, reason) runs once it is gone (or
--- could not be shown).
+-- Shows the prepared burst. callback(ok, reason, errCode) runs once it is gone (or
+-- could not be shown); errCode is set for a manual burst that was cut short.
 function Uplink:Reveal(callback)
   local cast = self.cast
   if not cast then
@@ -453,9 +477,10 @@ function Uplink:OnPlayDone(cast, playId, kind, ok, reason)
   if kind == "initial" then cast.revealCb = nil end
   if not ok then
     reason = reason or "aborted"
-    if callback then callback(false, reason) end
+    local manual = not (cast.background or cast.oneshot)
+    if callback then callback(false, reason, manual and "unreadable" or nil) end
     if cast.dead then return end
-    if cast.background or cast.oneshot then
+    if not manual then
       self:Retire(cast, reason)
     else
       self:FailManual(cast, reason)
@@ -532,6 +557,135 @@ function Uplink:OnRetransmit(ctrl)
     self:Replay(cast, missing, "retransmit")
   end
   return true
+end
+
+-- Sends ------------------------------------------------------------------------
+-- One send is one request on its way out: its frame is built a few milliseconds
+-- per game frame (Core.step), then it goes by the invisible voice, or else as a
+-- Rune Halo cast. Core:Ask, Core:Sync and Core:SendHello only describe what to
+-- send; everything about sending it happens here.
+--
+-- Uplink.job is the send being prepared or played for the first time, at most
+-- one. That is not the manual lock (Uplink.busy, see Casts): a manual cast keeps
+-- the lock after its job ended, until the companion answers it.
+
+-- Whether a send may start now. A background one also waits for any cast on
+-- screen, a replay included. The player's question gives way to nothing: preempt
+-- the background work first (PreemptBackground), then ask.
+function Uplink:CanSend(background)
+  if self.job or self.busy then return false end
+  return not (background and self:IsBusy())
+end
+
+-- Sends a request. The caller has checked CanSend.
+-- req = {
+--   id, background,
+--   voice,                  -- it may go by the invisible voice
+--   build(step, maxBytes),  -- returns the frame, or nil and why; maxBytes: the
+--                           -- voice's limit, nil for the Rune Halo
+--   onReady(info),          -- (optional) built, nothing drawn yet: { channel = "voice" | "strip",
+--                           -- frames, burstId, bytes } (the last two: casts only). An
+--                           -- ack can come while it plays, so note what it needs here.
+--   onOutcome(outcome),     -- exactly once, never from inside Dispatch
+--   onLost(reason, errCode) -- after "sent" only: the burst kept for the companion is
+--                           -- gone unconfirmed (errCode: manual ones, see Prepare)
+-- }
+-- outcome = { result, reason, errCode, crashed }, where result is
+--   "sent"       the voice took it, or its first playback ended
+--   "confirmed"  the companion acked or answered it before that
+--   "aborted"    preempted, stopped or cut short, at any stage; errCode is set when
+--                it was a manual burst the game cut short
+--   "failed"     it could not be prepared: reason says why, crashed that it errored
+function Uplink:Dispatch(req)
+  assert(self:CanSend(req.background), "Uplink:Dispatch: another send is under way")
+  local job = {
+    id = req.id, background = req.background and true or false, voice = req.voice, build = req.build,
+    onReady = req.onReady, onOutcome = req.onOutcome, onLost = req.onLost, frames = 0,
+  }
+  job.co = coroutine.create(function() return Uplink:PrepareJob(job, ns.Core.step) end)
+  self.job = job
+  self.driver = self.driver or CreateFrame("Frame")
+  self.driver:SetScript("OnUpdate", function() Uplink:StepJob(job) end)
+end
+
+-- The preparation, inside its coroutine. Returns true and the channel, or false and why.
+function Uplink:PrepareJob(job, step)
+  if job.voice and ns.Voice:Available() then
+    local frame = job.build(step, ns.Voice.MAX_FRAME_BYTES)
+    if frame and ns.Voice:Send(frame, job.id, step) then
+      self.lastChannel = "voice"
+      return true, "voice"
+    end
+  end
+  self.lastChannel = "strip"
+  local frame, why = job.build(step)
+  if not frame then return false, why end
+  local function lost(reason, errCode)
+    if job.result == "sent" and job.onLost then job.onLost(reason, errCode) end
+  end
+  local ok, err = self:Prepare(frame, step, {
+    id = job.id, background = job.background, job = job,
+    onAbort = lost,
+    onFail = function(errCode, reason) lost(reason, errCode) end,
+  })
+  return ok, ok and "strip" or err
+end
+
+-- One game frame of preparation.
+function Uplink:StepJob(job)
+  job.frames = job.frames + 1
+  ns.Core.BeginFrame()
+  local resumed, ok, detail = coroutine.resume(job.co)
+  if job.result or coroutine.status(job.co) ~= "dead" then return end
+  self.driver:SetScript("OnUpdate", nil)
+  if not resumed then
+    self:Settle(job, { result = "failed", reason = tostring(ok), crashed = true })
+    return
+  end
+  if not ok then
+    self:Settle(job, { result = "failed", reason = tostring(detail) })
+    return
+  end
+  local drawn = detail == "strip"
+  if job.onReady then
+    job.onReady({
+      channel = detail, frames = job.frames,
+      burstId = drawn and self.last.burstId or nil, bytes = drawn and self.last.bytes or nil,
+    })
+  end
+  if not drawn then
+    self:Settle(job, { result = "sent" })
+    return
+  end
+  self:Reveal(function(played, reason, errCode)
+    if played then
+      self:Settle(job, { result = "sent" })
+    else
+      self:SettleEnded(job, reason, errCode)
+    end
+  end)
+end
+
+-- A send that ended before its first playback did: the companion already had it,
+-- or somebody stopped it.
+function Uplink:SettleEnded(job, reason, errCode)
+  self:Settle(job, { result = DONE[reason] and "confirmed" or "aborted", reason = reason, errCode = errCode })
+end
+
+-- Ends a send, once: lets go of everything it held, then tells its owner (who may
+-- send again right there).
+function Uplink:Settle(job, outcome)
+  if job.result then return end
+  job.result = outcome.result
+  self.job = nil
+  self.driver:SetScript("OnUpdate", nil)
+  local cast = self.cast
+  if outcome.result == "failed" and cast and cast.job == job then self:Retire(cast, "failed") end -- half built
+  if outcome.result == "sent" then
+    self.lastUplinkAt = GetTime()
+    ns.Live:OnSent()
+  end
+  job.onOutcome(outcome)
 end
 
 -- Compact out-of-band cancel payload (~80-120 B JSON; zero character collection).

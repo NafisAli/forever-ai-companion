@@ -368,7 +368,7 @@ function Proactive:Quiet()
   if not self:VisualQuiet() then return false end
   if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return false end
   if UnitOnTaxi and UnitOnTaxi("player") then return false end
-  if ns.Core.working or ns.Uplink.busy or ns.Uplink.preparing or ns.Core:HasPending() then return false end
+  if not ns.Uplink:CanSend(true) or ns.Core:HasPending() then return false end
   return ns.Personas:Chosen() and true or false
 end
 
@@ -377,7 +377,6 @@ end
 -- (no cast yet) and one being drawn; a cast that already finished playing draws
 -- nothing and is left to its ack (see Uplink:AbortBackgroundDrawing).
 function Proactive:AbortCast(reason)
-  if ns.Core:PreemptBackgroundWork(reason) then return end
   if ns.Uplink and ns.Uplink.AbortBackgroundDrawing then ns.Uplink:AbortBackgroundDrawing(reason) end
 end
 
