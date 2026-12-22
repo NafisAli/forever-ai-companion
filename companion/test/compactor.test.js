@@ -23,7 +23,7 @@ import {
   evaluateCompaction, isContextOverflowError, renderCompactContext,
 } from '../src/context/compactor.js';
 import { ask, closeProviderSessions, setCompactionSummaryHook } from '../src/providers/index.js';
-import { handleRequest } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
 import { runInLang } from '../src/i18n.js';
 
 function heavyLevel60Context() {
@@ -454,7 +454,7 @@ test('compactor coordinates soft background rollover, preemption, hard inline co
   assert.match(buildHistoryFallbackSummary([{ q: 'Hi', a: 'Hello' }]), /Hi/);
 });
 
-test('watcher handleRequest invokes afterDelivery background compaction after Downlink reply', async (t) => {
+test('turn dispatcher invokes afterDelivery background compaction after Downlink reply', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-watch-after-'));
   const wowDir = path.join(dir, '_forever_');
   const stateFile = path.join(dir, 'state.json');
@@ -516,18 +516,20 @@ test('watcher handleRequest invokes afterDelivery background compaction after Do
   const cfg = applyPreset({ ...loadConfig(path.join(dir, 'none.json')), preset: 'antigravity', timeoutMs: 20000 });
   cfg.antigravity = { ...cfg.antigravity, bin };
 
-  const ans = await handleRequest({
+  const dispatcher = createTurnDispatcher({
+    cfg,
+    downlink,
+    system: () => '',
+    contextCache: {},
+    almanac: createForeverAlmanac({ autoStart: false }),
+    log: () => {},
+  });
+  const ans = await dispatcher.submit({
     id: 'w-1',
     charKey: 'Sharp-Forever',
     chat: { id: 'watch-chat-1', title: 'Hyjal' },
     question: 'Where next?',
     context: { character: { name: 'Sharp', level: 60 }, position: { zone: 'Winterspring' } },
-  }, {
-    cfg,
-    downlink,
-    system: () => '',
-    almanac: createForeverAlmanac({ autoStart: false }),
-    log: () => {},
   });
 
   assert.equal(ans.ok, true);

@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULTS, wowPaths } from '../src/config.js';
 import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool.js';
-import { buildMessages, buildSystem } from '../src/prompt.js';
-import { handleRequest } from '../src/uplink/watcher.js';
+import { buildMessages, buildSystem } from '../src/context/prompt.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
 import { runLua } from './helpers.js';
 
 // App side ------------------------------------------------------------------------
@@ -40,17 +40,19 @@ test('an unknown tip is dropped; a known one is answered (the game decides which
   const calls = [];
   const cfg = { ...DEFAULTS, provider: 'echo' };
   const system = () => { calls.push('system'); return ''; };
-  const base = { cfg, downlink, system, log: () => {} };
+  const events = [];
+  const dispatcher = createTurnDispatcher({
+    cfg, downlink, system, contextCache: {}, transcripts: null, usageLedger: null, log: () => {}, onEvent: (e) => events.push(e),
+  });
 
-  const unknown = await handleRequest({ id: 'a1', question: 'x', proactive: { kind: 'nope' } }, base);
+  const unknown = await dispatcher.submit({ id: 'a1', question: 'x', proactive: { kind: 'nope' } });
   assert.equal(unknown, null);
   assert.deepEqual(calls, [], 'no AI call');
   const slot1 = decodeSlotFont(fs.readFileSync(paths.downlinkSlot(1)));
   assert.equal(slot1.payload.id, 'a1');
   assert.equal(slot1.payload.skipped, true);
 
-  const events = [];
-  const answered = await handleRequest({ id: 'a2', question: 'We entered Westfall', proactive: { kind: 'zone', key: 'zone:Westfall' } }, { ...base, onEvent: (e) => events.push(e) });
+  const answered = await dispatcher.submit({ id: 'a2', question: 'We entered Westfall', proactive: { kind: 'zone', key: 'zone:Westfall' } });
   assert.equal(answered.ok, true, 'the game already decided this moment is on');
   assert.equal(events[0].type, 'question');
 });

@@ -25,7 +25,8 @@ import { iconForKind } from '../src/context/topic.js';
 import { createDownlink, decodeSlotFont } from '../src/downlink/pool.js';
 import { FRAME_TYPE, SOFT_WIRE_CAP, encodeFrames } from '../src/downlink/frame.js';
 import { contextSyncToken } from '../src/context/cache.js';
-import { handleRequest, parseRequest, startWatcher } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
+import { parseRequest } from '../src/uplink/watcher.js';
 import { createAcpEngine } from '../src/acp/engine.js';
 import { runLua } from './helpers.js';
 
@@ -292,37 +293,36 @@ test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+se
   assert.equal(helloParsed.op, 'hello');
   assert.equal(helloParsed.question, '');
 
+  const submitWith = (downlink, req, extra = {}) => createTurnDispatcher({
+    cfg: { provider: 'claude-code' },
+    downlink,
+    system: 'sys',
+    contextCache: {},
+    transcripts,
+    usageLedger: null,
+    forgetSessionFn,
+    ...extra,
+  }).submit(req);
+
   // 2. Upgrade (dbFresh=false) -> no restore.
   const dlUpgrade = makeMockDownlink({ tier: 'full' });
-  await handleRequest(
-    { id: 'h-up', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-up', dbFresh: false },
-    { cfg: { provider: 'claude-code' }, downlink: dlUpgrade, system: 'sys', transcripts, forgetSessionFn },
-  );
+  await submitWith(dlUpgrade, { id: 'h-up', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-up', dbFresh: false });
   assert.deepEqual(dlUpgrade.controls.map((c) => c.kind), ['ack']);
 
   // 3. Brand-new character (0 stored chats) -> no restore.
   const dlAlt = makeMockDownlink({ tier: 'full' });
-  await handleRequest(
-    { id: 'h-alt', op: 'hello', charKey: 'BrandNew-Alt', dbToken: 'db-alt', dbFresh: true },
-    { cfg: { provider: 'claude-code' }, downlink: dlAlt, system: 'sys', transcripts, forgetSessionFn },
-  );
+  await submitWith(dlAlt, { id: 'h-alt', op: 'hello', charKey: 'BrandNew-Alt', dbToken: 'db-alt', dbFresh: true });
   assert.deepEqual(dlAlt.controls.map((c) => c.kind), ['ack']);
 
   // 4. final-only budget tier defers WITHOUT marking token restored.
   const dlFinal = makeMockDownlink({ tier: 'final-only' });
-  await handleRequest(
-    { id: 'h-fin', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-1', dbFresh: true },
-    { cfg: { provider: 'claude-code' }, downlink: dlFinal, system: 'sys', transcripts, forgetSessionFn },
-  );
+  await submitWith(dlFinal, { id: 'h-fin', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-1', dbFresh: true });
   assert.deepEqual(dlFinal.controls.map((c) => c.kind), ['ack']);
   assert.equal(transcripts.shouldRestore('Arthas-Menethil', null, 'db-wipe-1', true), true);
 
   // 5. phase-only budget tier caps restore to <= 6 chats and <= 4 frames.
   const dlPhase = makeMockDownlink({ tier: 'phase-only' });
-  await handleRequest(
-    { id: 'h-ph', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-1', dbFresh: true },
-    { cfg: { provider: 'claude-code' }, downlink: dlPhase, system: 'sys', transcripts, forgetSessionFn },
-  );
+  await submitWith(dlPhase, { id: 'h-ph', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-1', dbFresh: true });
   const phaseRestores = dlPhase.controls.filter((c) => c.kind === 'restore');
   assert.ok(phaseRestores.length >= 1 && phaseRestores.length <= 4);
   const phaseChatCount = phaseRestores.reduce((sum, f) => sum + f.chats.length, 0);
@@ -331,10 +331,7 @@ test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+se
 
   // 6. Repeat dbToken never re-restores.
   const dlDup = makeMockDownlink({ tier: 'full' });
-  await handleRequest(
-    { id: 'h-dup', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-1', dbFresh: true },
-    { cfg: { provider: 'claude-code' }, downlink: dlDup, system: 'sys', transcripts, forgetSessionFn },
-  );
+  await submitWith(dlDup, { id: 'h-dup', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-1', dbFresh: true });
   assert.deepEqual(dlDup.controls.map((c) => c.kind), ['ack']);
 
   // 7. Partial mid-bundle failure (failAt: 1 with >=2 frames) does NOT mark token restored.
@@ -349,10 +346,7 @@ test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+se
       message: { id: `bm-${i}`, question: `Q${i} ` + 'x'.repeat(1800), answer: crypto.createHash('sha512').update(String(i)).digest('hex').repeat(12), status: 'done', t: 100 + i },
     });
   }
-  await handleRequest(
-    { id: 'h-fail', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-fail', dbFresh: true },
-    { cfg: { provider: 'claude-code' }, downlink: dlFail, system: 'sys', transcripts: bigStore, forgetSessionFn },
-  );
+  await submitWith(dlFail, { id: 'h-fail', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-fail', dbFresh: true }, { transcripts: bigStore });
   assert.equal(dlFail.controls.filter((c) => c.kind === 'restore').length, 1, 'part 1 emitted before mid-bundle failure');
   assert.equal(bigStore.shouldRestore('Arthas-Menethil', null, 'db-wipe-fail', true), true, 'token must stay unrestored after mid-bundle failure');
 
@@ -374,9 +368,10 @@ test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+se
     message: { id: 'ld1', question: 'Drop?', answer: 'Yes', status: 'done', t: 11 },
   });
   const dlLeg = makeMockDownlink({ tier: 'full' });
-  await handleRequest(
+  await submitWith(
+    dlLeg,
     { id: 'h-leg', op: 'hello', charKey: 'Legacy-New', legacyCharKey: 'Legacy-Old', dbToken: 'db-leg-1', dbFresh: true, forget: ['c-leg-drop'] },
-    { cfg: { provider: 'claude-code' }, downlink: dlLeg, system: 'sys', transcripts: legStore, forgetSessionFn },
+    { transcripts: legStore },
   );
   const legRestored = dlLeg.controls.filter((c) => c.kind === 'restore').flatMap((f) => f.chats.map((c) => c.id));
   assert.deepEqual(legRestored, ['c-leg-keep']);
@@ -386,10 +381,7 @@ test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+se
 
   // 8. Deleted-chat tombstone prevents restore AND calls forgetSessionFn.
   const dlForget = makeMockDownlink({ tier: 'full' });
-  await handleRequest(
-    { id: 'h-fgt', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-2', dbFresh: true, forget: ['c-10', 'c-9', 'fn:Arthas-Menethil'] },
-    { cfg: { provider: 'claude-code' }, downlink: dlForget, system: 'sys', transcripts, forgetSessionFn },
-  );
+  await submitWith(dlForget, { id: 'h-fgt', op: 'hello', charKey: 'Arthas-Menethil', dbToken: 'db-wipe-2', dbFresh: true, forget: ['c-10', 'c-9', 'fn:Arthas-Menethil'] });
   assert.deepEqual(forgottenSessions, ['c-leg-drop', 'c-10', 'c-9']);
   const restoredIds = dlForget.controls.filter((c) => c.kind === 'restore').flatMap((f) => f.chats.map((c) => c.id));
   assert.equal(restoredIds.includes('c-10'), false);
@@ -397,7 +389,7 @@ test('watcher detection matrix: upgrade, new char, wipe, repeat token, forget+se
   assert.equal(restoredIds.length, 8);
 });
 
-test('watcher sync with stale contextCache still restores immediately on packet #1 and records done/partial turns', async (t) => {
+test('turn dispatcher sync with stale contextCache still restores immediately on packet #1 and records done/partial turns', async (t) => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const transcripts = createTranscriptStore({ file: path.join(dir, 'transcripts.json') });
@@ -409,12 +401,10 @@ test('watcher sync with stale contextCache still restores immediately on packet 
   let releaseCancelTurn;
   const cancelGate = new Promise((r) => { releaseCancelTurn = r; });
 
-  const watcher = startWatcher({
-    cfg: { provider: 'claude-code', pollMs: 60000 },
-    wowDir: dir,
+  const dispatcher = createTurnDispatcher({
+    cfg: { provider: 'claude-code' },
     downlink: dl,
-    screenReader: false,
-    voiceInbox: false,
+    contextCache: {},
     transcripts,
     forgetSessionFn: () => {},
     usageLedger: null,
@@ -429,10 +419,10 @@ test('watcher sync with stale contextCache still restores immediately on packet 
       return { text: 'Hit the fishing trainer near Stormwind canals.\n[[summary: Train fishing in Stormwind]]', model: 'claude' };
     },
   });
-  t.after(() => watcher.stop());
+  t.after(() => dispatcher.stop());
 
   // Complete a first turn -> recorded with topicIcon.
-  await watcher.enqueue({
+  await dispatcher.submit({
     id: 'q-1',
     question: 'Where is the fishing trainer?',
     charKey: 'Varian-Wrynn',
@@ -450,15 +440,20 @@ test('watcher sync with stale contextCache still restores immediately on packet 
 
   // Echo provider turns are excluded.
   const dlEcho = makeMockDownlink({ tier: 'full' });
-  await handleRequest(
-    { id: 'q-echo', question: 'echo test', charKey: 'Varian-Wrynn', chat: { id: 'c-echo' }, context: { character: { name: 'Varian' } } },
-    { cfg: { provider: 'echo' }, downlink: dlEcho, system: 'sys', transcripts, usageLedger: null, askFn: async () => ({ text: 'echoed', model: 'echo' }) },
-  );
+  await createTurnDispatcher({
+    cfg: { provider: 'echo' },
+    downlink: dlEcho,
+    system: 'sys',
+    contextCache: {},
+    transcripts,
+    usageLedger: null,
+    askFn: async () => ({ text: 'echoed', model: 'echo' }),
+  }).submit({ id: 'q-echo', question: 'echo test', charKey: 'Varian-Wrynn', chat: { id: 'c-echo' }, context: { character: { name: 'Varian' } } });
   assert.equal(transcripts.getRestoreBundle('Varian-Wrynn', null).chats.some((c) => c.id === 'c-echo'), false);
 
   // Stale contextCache triggers resync on op="sync", yet CONTROL(restore) still emits on packet #1.
   dl.controls.length = 0;
-  await watcher.enqueue({
+  await dispatcher.submit({
     id: 's-wipe',
     op: 'sync',
     charKey: 'Varian-Wrynn',
@@ -471,7 +466,7 @@ test('watcher sync with stale contextCache still restores immediately on packet 
   assert.equal(dl.controls[1].kind, 'resync');
 
   // Cancelled turn with partial reply records status='cancelled' with partial text.
-  const cancelTurn = watcher.enqueue({
+  const cancelTurn = dispatcher.submit({
     id: 'q-cancel',
     question: 'Explain engineering recipes',
     charKey: 'Varian-Wrynn',
@@ -482,7 +477,7 @@ test('watcher sync with stale contextCache still restores immediately on packet 
     sync: contextSyncToken({}),
   });
   await turnStarted;
-  await watcher.enqueue({ id: 'q-cancel', cancel: true });
+  await dispatcher.submit({ id: 'q-cancel', cancel: true });
   releaseCancelTurn();
   await cancelTurn;
   const afterCancel = transcripts.getRestoreBundle('Varian-Wrynn', null);

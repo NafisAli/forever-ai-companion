@@ -11,7 +11,8 @@ import { DEFAULTS, env, wowPaths } from '../src/config.js';
 import { FRAME_TYPE } from '../src/downlink/frame.js';
 import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool.js';
 import { contextSyncToken } from '../src/context/cache.js';
-import { parseRequest, startWatcher } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
+import { parseRequest } from '../src/uplink/watcher.js';
 
 const CHAR = 'Sharp-Forever';
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -33,12 +34,9 @@ function rig(t, { askFn, cancelTurnFn } = {}) {
   const events = [];
   const asked = [];
   const cancels = [];
-  const watcher = startWatcher({
-    cfg: { ...DEFAULTS, wowDir, provider: 'echo', pollMs: 60000 },
-    wowDir,
+  const dispatcher = createTurnDispatcher({
+    cfg: { ...DEFAULTS, wowDir, provider: 'echo' },
     downlink: dl,
-    screenReader: false,
-    voiceInbox: false,
     log: (m) => logs.push(m),
     onEvent: (e) => events.push(e),
     askFn: async (cfg, sys, msgs, req, opts) => {
@@ -50,7 +48,7 @@ function rig(t, { askFn, cancelTurnFn } = {}) {
     progressOpts: { phaseFloorMs: 0, steadyTickMs: 0 },
   });
   t.after(() => {
-    watcher.stop();
+    dispatcher.stop();
     env.dataDir = prevDataDir;
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -65,7 +63,7 @@ function rig(t, { askFn, cancelTurnFn } = {}) {
   const replies = () => frames().filter((f) => f.type === FRAME_TYPE.REPLY).map((f) => f.payload);
   const cacheFile = path.join(env.dataDir, 'context-cache.json');
   return {
-    enqueue: (req) => watcher.enqueue(req),
+    enqueue: (req) => dispatcher.submit(req),
     asked, cancels, logs, events, controls, replies, dl,
     slots: () => dl.getState().nextSlot - 1,
     savedCache: () => JSON.parse(fs.readFileSync(cacheFile, 'utf8')),

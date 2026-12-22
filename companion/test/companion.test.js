@@ -10,8 +10,9 @@ import { ADDON_COMPARTMENT_FUNC, ADDON_SAVED_VARS, DISPLAY_NAME } from '../src/i
 import { POOL_SIZE, createDownlink, decodeSlotFont } from '../src/downlink/pool.js';
 import { FRAME_TYPE } from '../src/downlink/frame.js';
 import { install } from '../src/install.js';
-import { handleRequest, readRequest } from '../src/uplink/watcher.js';
-import { cleanAnswer, buildSystem, flattenPrompt } from '../src/prompt.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
+import { readRequest } from '../src/uplink/watcher.js';
+import { cleanAnswer, buildSystem, flattenPrompt } from '../src/context/prompt.js';
 import { anthropicWebTools, ask, canSearch, openaiUsage } from '../src/providers/index.js';
 import { claudeCodeArgs } from '../src/providers/index.js';
 import { applyPreset } from '../src/config.js';
@@ -75,7 +76,10 @@ test('screenshot request -> Metric Font .ttf reply decoded by addon Lua', async 
   assert.equal(req.question, '¿Dónde estoy?');
 
   const logs = [];
-  const answer = await handleRequest(req, { cfg, downlink, system: buildSystem(''), log: (m) => logs.push(m) });
+  const dispatcher = createTurnDispatcher({
+    cfg, downlink, system: buildSystem(''), contextCache: {}, transcripts: null, usageLedger: null, log: (m) => logs.push(m),
+  });
+  const answer = await dispatcher.submit(req);
   assert.ok(answer.ok);
   // The request came from a Spanish game client: the app answers in Spanish.
   assert.match(answer.answer, /Thoradin, Enano Paladín nivel 24/);
@@ -84,16 +88,22 @@ test('screenshot request -> Metric Font .ttf reply decoded by addon Lua', async 
   assert.ok(logs.includes('Sections sent: character, position · unchanged: (none)'), logs.join('\n'));
   assert.ok(logs.some((m) => /^Reply \(.+, \d+\.\d s\):\n/.test(m)), logs.join('\n'));
 
-  // The addon reported nextSlot = 2 in the same poolGen, so slot 1 stayed 0 bytes and slot 2 got the REPLY .ttf.
+  // The addon reported nextSlot = 2 in the same poolGen, so slot 1 stayed 0 bytes,
+  // slot 2 got the immediate CONTROL(ack), and slot 3 got the REPLY .ttf.
   assert.equal(fs.statSync(p.downlinkSlot(1)).size, 0);
   assert.ok(fs.statSync(p.downlinkSlot(2)).size > 0);
-  assert.equal(downlink.getState().nextSlot, 3);
+  assert.ok(fs.statSync(p.downlinkSlot(3)).size > 0);
+  assert.equal(downlink.getState().nextSlot, 4);
 
   // Same request again (e.g. duplicate screenshot) is ignored.
-  assert.equal(await handleRequest(req, { cfg, downlink, system: '' }), null);
+  assert.equal(await dispatcher.submit(req), null);
 
-  // Verify the written .ttf slot decodes cleanly via both JS and real addon Lua DownlinkCodec.DecodeFrame.
-  const decoded = decodeSlotFont(fs.readFileSync(p.downlinkSlot(2)));
+  // Verify the written .ttf slots decode cleanly via JS DownlinkCodec.
+  const ack = decodeSlotFont(fs.readFileSync(p.downlinkSlot(2)));
+  assert.equal(ack.type, FRAME_TYPE.CONTROL);
+  assert.equal(ack.payload.kind, 'ack');
+  assert.equal(ack.payload.id, 'abc123');
+  const decoded = decodeSlotFont(fs.readFileSync(p.downlinkSlot(3)));
   assert.equal(decoded.type, FRAME_TYPE.REPLY);
   assert.equal(decoded.payload.id, 'abc123');
   assert.equal(decoded.payload.ok, true);

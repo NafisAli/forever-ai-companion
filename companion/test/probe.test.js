@@ -123,7 +123,7 @@ test('the addon\'s "start recording" request turns the monitor on and is answere
   const { loadConfig } = await import('../src/config.js');
   const { createDownlink } = await import('../src/downlink/pool.js');
   const { install } = await import('../src/install.js');
-  const { handleRequest } = await import('../src/uplink/watcher.js');
+  const { createTurnDispatcher } = await import('../src/turns/dispatcher.js');
   const wow = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-wow-'));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-data-'));
   fs.mkdirSync(path.join(wow, 'Interface', 'AddOns'), { recursive: true });
@@ -134,8 +134,10 @@ test('the addon\'s "start recording" request turns the monitor on and is answere
   const probeMonitor = { activate: () => { activated++; }, active: () => true, scan: () => {}, events: [] };
   const downlink = createDownlink({ wowDir: wow, stateFile, poolSize: 10 });
   try {
-    const answer = await handleRequest({ id: 'p1', question: 'Invisible channel test: start recording', probeStart: '123', lang: 'en' },
-      { cfg, downlink, system: '', probeMonitor });
+    const dispatcher = createTurnDispatcher({
+      cfg, downlink, system: '', contextCache: {}, probeMonitor, transcripts: null, usageLedger: null,
+    });
+    const answer = await dispatcher.submit({ id: 'p1', question: 'Invisible channel test: start recording', probeStart: '123', lang: 'en' });
     assert.equal(activated, 1);
     assert.equal(answer.ok, true, 'no AI was asked (the provider "nope" does not exist)');
     assert.match(answer.answer, /Recording/);

@@ -28,7 +28,7 @@ import { createWowMcpServer } from '../src/context/wow-mcp.js';
 import { openaiCompatible } from '../src/providers/legacy/openai.js';
 import { anthropic } from '../src/providers/legacy/anthropic.js';
 import { ask } from '../src/providers/index.js';
-import { handleRequest } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
 import { runInLang } from '../src/i18n.js';
@@ -694,7 +694,7 @@ test('ACP hybrid turn deduplicates MCP vs ACP tools, logs proactive denials, ove
   assert.equal(JSON.stringify(lines).includes('MUST-NEVER-HIT-LEDGER'), false);
 });
 
-test('watcher handleRequest records manual/proactive/error/timeout/cancelled and excludes echo/sync/probe/unknown tips', async (t) => {
+test('turn dispatcher records manual/proactive/error/timeout/cancelled and excludes echo/sync/probe/unknown tips', async (t) => {
   const dir = tmp('faic-usage-watch-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ledger = createUsageLedger({ dir });
@@ -709,38 +709,51 @@ test('watcher handleRequest records manual/proactive/error/timeout/cancelled and
   };
   const cfg = { provider: 'openai', preset: 'chatgpt', openai: { model: 'gpt-5-mini' }, webSearch: false };
   const probeMonitor = { activate: () => {}, report: () => ({ text: 'ok' }) };
+  const submit = (req, overrides = {}) => createTurnDispatcher({
+    cfg,
+    downlink,
+    system: 's',
+    contextCache: {},
+    probeMonitor,
+    usageLedger: ledger,
+    transcripts: null,
+    ...overrides,
+  }).submit(req);
 
   // Excluded zero-AI ops.
-  await handleRequest({ id: 'sync-1', op: 'sync', context: { character: { name: 'Thrall' } } }, { cfg, downlink, system: 's', probeMonitor, usageLedger: ledger });
-  await handleRequest({ id: 'probe-1', probeStart: true, question: 'probe', context: {} }, { cfg, downlink, system: 's', probeMonitor, usageLedger: ledger });
-  await handleRequest({ id: 'tip-bad', proactive: { kind: 'bogus_kind' }, question: '', context: {} }, { cfg, downlink, system: 's', usageLedger: ledger });
-  await handleRequest({ id: 'echo-1', question: 'echo me', context: {} }, { cfg: { provider: 'echo', preset: 'echo' }, downlink, system: 's', usageLedger: ledger, askFn: async () => ({ text: 'echo', model: 'echo' }) });
+  await submit({ id: 'sync-1', op: 'sync', context: { character: { name: 'Thrall' } } });
+  await submit({ id: 'probe-1', probeStart: true, question: 'probe', context: {} });
+  await submit({ id: 'tip-bad', proactive: { kind: 'bogus_kind' }, question: '', context: {} });
+  await submit(
+    { id: 'echo-1', question: 'echo me', context: {} },
+    { cfg: { provider: 'echo', preset: 'echo' }, askFn: async () => ({ text: 'echo', model: 'echo' }) },
+  );
   assert.equal(ledger.summary().totalRecords, 0, 'zero-AI ops must never be recorded');
 
   // Manual ok.
-  await handleRequest(
+  await submit(
     { id: 'man-1', chat: { id: 'c1' }, question: 'SUPER_SECRET_Q', addonVersion: '2.1.0', context: { character: { name: 'Thrall', realm: 'Forever' } } },
-    { cfg, downlink, system: 's', usageLedger: ledger, askFn: async () => ({ text: 'SUPER_SECRET_A', model: 'gpt-5-mini', resolvedModel: 'gpt-5-mini', usage: { input: 100, cached: 40, output: 20 }, rawUsage: { prompt_tokens: 100, completion_tokens: 20 } }) },
+    { askFn: async () => ({ text: 'SUPER_SECRET_A', model: 'gpt-5-mini', resolvedModel: 'gpt-5-mini', usage: { input: 100, cached: 40, output: 20 }, rawUsage: { prompt_tokens: 100, completion_tokens: 20 } }) },
   );
   // Proactive ok.
-  await handleRequest(
+  await submit(
     { id: 'tip-1', chat: { id: 'fn' }, proactive: { kind: 'level', level: 20 }, question: 'tip', context: { character: { name: 'Thrall', realm: 'Forever' } } },
-    { cfg, downlink, system: 's', usageLedger: ledger, askFn: async () => ({ text: 'Tip.', model: 'gpt-5-mini', resolvedModel: 'gpt-5-mini', usage: { input: 60, cached: 20, output: 15 } }) },
+    { askFn: async () => ({ text: 'Tip.', model: 'gpt-5-mini', resolvedModel: 'gpt-5-mini', usage: { input: 60, cached: 20, output: 15 } }) },
   );
   // Timeout with partial telemetry.
-  await handleRequest(
+  await submit(
     { id: 'to-1', question: 'slow', context: { character: { name: 'Thrall' } } },
-    { cfg, downlink, system: 's', usageLedger: ledger, askFn: async () => { const e = new Error('timed out'); e.code = 'ACP_TIMEOUT'; e.usageTelemetry = { usage: { input: 40, cached: 0, output: 3 } }; throw e; } },
+    { askFn: async () => { const e = new Error('timed out'); e.code = 'ACP_TIMEOUT'; e.usageTelemetry = { usage: { input: 40, cached: 0, output: 3 } }; throw e; } },
   );
   // Cancelled with partial telemetry.
-  await handleRequest(
+  await submit(
     { id: 'can-1', question: 'stop', context: { character: { name: 'Thrall' } } },
-    { cfg, downlink, system: 's', usageLedger: ledger, askFn: async () => { const e = new Error('cancelled'); e.code = 'ACP_CANCELLED'; e.usageTelemetry = { usage: { input: 30, cached: 10, output: 2 } }; throw e; } },
+    { askFn: async () => { const e = new Error('cancelled'); e.code = 'ACP_CANCELLED'; e.usageTelemetry = { usage: { input: 30, cached: 10, output: 2 } }; throw e; } },
   );
   // Error with partial telemetry.
-  await handleRequest(
+  await submit(
     { id: 'err-1', question: 'fail', context: { character: { name: 'Thrall' } } },
-    { cfg, downlink, system: 's', usageLedger: ledger, askFn: async () => { const e = new Error('boom'); e.usageTelemetry = { usage: { input: 20, cached: 0, output: 1 } }; throw e; } },
+    { askFn: async () => { const e = new Error('boom'); e.usageTelemetry = { usage: { input: 20, cached: 0, output: 1 } }; throw e; } },
   );
 
   const q = ledger.query({ range: 'all', kind: 'all' });

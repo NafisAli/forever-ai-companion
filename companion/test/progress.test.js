@@ -31,7 +31,8 @@ import {
 } from '../src/downlink/progress.js';
 import { decodeGrid } from '../src/uplink/grid.js';
 import { createAssembler } from '../src/uplink/voice-inbox.js';
-import { parseRequest, startWatcher } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
+import { parseRequest } from '../src/uplink/watcher.js';
 import { runLua } from './helpers.js';
 
 const tmp = (prefix = 'faic-prog-') => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -422,7 +423,7 @@ test('TurnProgressEmitter enforces 0.75 s phase floor / 1.75 s steady tick, budg
 
 // --- 2. Companion watcher.js cancel preemption & progress integration -------
 
-test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempts queued & active turns on cancel', async (t) => {
+test('turn dispatcher streams CONTROL(progress), emits errCode on errors, and preempts queued & active turns on cancel', async (t) => {
   const root = tmp('faic-watch-prog-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const wowDir = path.join(root, '_forever_');
@@ -467,13 +468,11 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
     return { text: 'ok', model: 'test-model' };
   };
 
-  const cfg = { ...DEFAULTS, wowDir, provider: 'claude-code', pollMs: 60000 };
-  const watcher = startWatcher({
+  const cfg = { ...DEFAULTS, wowDir, provider: 'claude-code' };
+  const dispatcher = createTurnDispatcher({
     cfg,
-    wowDir,
     downlink: dl,
-    screenReader: false,
-    voiceInbox: false,
+    contextCache: {},
     log: () => {},
     onEvent: (ev) => events.push(ev),
     askFn,
@@ -483,23 +482,23 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
     },
     progressOpts: { phaseFloorMs: 0, steadyTickMs: 0 },
   });
-  t.after(() => watcher.stop());
+  t.after(() => dispatcher.stop());
 
-  // Enqueue q1 (starts) and q2 (queued). Cancel q2 ahead of serial queue!
-  const p1 = watcher.enqueue({
+  // Submit q1 (starts) and q2 (queued). Cancel q2 ahead of serial queue!
+  const p1 = dispatcher.submit({
     id: 'q1',
     question: 'Check frost gear',
     chat: { id: 'chat-a', title: 'Frost' },
     context: { character: { name: 'Sharp' }, gear: [{ slot: 'head' }] },
   });
-  const p2 = watcher.enqueue({
+  const p2 = dispatcher.submit({
     id: 'q2',
     question: 'Queued question',
     chat: { id: 'chat-a', title: 'Frost' },
   });
 
   // Cancel queued q2 synchronously while q1 is active.
-  const c2 = await watcher.enqueue({ id: 'q2', cancel: true, chat: { id: 'chat-a' } });
+  const c2 = await dispatcher.submit({ id: 'q2', cancel: true, chat: { id: 'chat-a' } });
   assert.equal(c2.cancelled, true);
   assert.equal(c2.wasQueued, true);
 
@@ -508,9 +507,9 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
   await Promise.all([p1, p2]);
 
   // Now start q3 (active), wait until it streams partial text, then cancel it out-of-band!
-  const p3 = watcher.enqueue({ id: 'q3', question: 'Slow turn', chat: { id: 'chat-b' } });
+  const p3 = dispatcher.submit({ id: 'q3', question: 'Slow turn', chat: { id: 'chat-b' } });
   await turn3Streaming;
-  const c3 = await watcher.enqueue({ id: 'q3', cancel: true, chat: { id: 'chat-b' } });
+  const c3 = await dispatcher.submit({ id: 'q3', cancel: true, chat: { id: 'chat-b' } });
   assert.equal(c3.cancelled, true);
   assert.equal(c3.hadPartial, true);
   assert.equal(cancelCalls.length, 1);
@@ -520,8 +519,8 @@ test('watcher.js streams CONTROL(progress), emits errCode on errors, and preempt
   resolveTurn3();
   await new Promise((r) => setImmediate(r));
 
-  // Enqueue q4 which throws quota error -> structured errCode: 'quota' on REPLY.
-  await watcher.enqueue({ id: 'q4', question: 'Quota fail', chat: { id: 'chat-c' } });
+  // Submit q4 which throws quota error -> structured errCode: 'quota' on REPLY.
+  await dispatcher.submit({ id: 'q4', question: 'Quota fail', chat: { id: 'chat-c' } });
 
   const frames = [];
   for (let s = 1; s < dl.getState().nextSlot; s++) {

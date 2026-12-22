@@ -13,7 +13,7 @@ import { CompanionMemory } from '../src/context/memory.js';
 import { migrateCharKey } from '../src/context/charkey.js';
 import { resolveCharKey } from '../src/context/compactor.js';
 import { createDownlink } from '../src/downlink/pool.js';
-import { handleRequest } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
 import { runLua } from './helpers.js';
 
 // --- Addon --------------------------------------------------------------------
@@ -280,7 +280,7 @@ test('companion merge keeps notes already under the new key and the character no
   assert.equal(cache['Packetloss-'], undefined);
 });
 
-test('handleRequest migrates before reading the cache, and the fallback key uses the surname', async (t) => {
+test('createTurnDispatcher migrates before reading the cache, and the fallback key uses the surname', async (t) => {
   const wowDir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-wow-'));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-data-'));
   t.after(() => {
@@ -297,7 +297,10 @@ test('handleRequest migrates before reading the cache, and the fallback key uses
     v: 2, id: 'k48', question: 'What is in my bank?', charKey: 'Packetloss-Protocol', legacyCharKey: 'Packetloss-',
     same: { bank: 'h1' }, context: { character: { name: 'Packetloss', surname: 'Protocol', realm: '' } },
   };
-  await handleRequest(req, { cfg, downlink, system: '', contextCache, memory, log: (m) => logs.push(m) });
+  const dispatcher = createTurnDispatcher({
+    cfg, downlink, system: '', contextCache, memory, transcripts: null, usageLedger: null, log: (m) => logs.push(m),
+  });
+  await dispatcher.submit(req);
   assert.deepEqual(req.context.bank, [{ name: 'Linen Cloth' }], 'the skipped section came from the migrated cache');
   assert.ok(!logs.some((m) => m.startsWith('Missing from the cache')), logs.join('\n'));
   assert.ok(logs.includes('Moved 1 memory note and 1 cached section from Packetloss- to Packetloss-Protocol.'), logs.join('\n'));

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { ICON_KINDS, classifyChatTopic } from '../src/context/topic.js';
 import { createDownlink, decodeSlotFont, ensurePool } from '../src/downlink/pool.js';
 import { wowPaths } from '../src/config.js';
-import { handleRequest } from '../src/uplink/watcher.js';
+import { createTurnDispatcher } from '../src/turns/dispatcher.js';
 import { runLua } from './helpers.js';
 import { DEFAULT_UI_FILES, DUI_MOCK, createWowUiPrelude } from './wow-ui-harness.js';
 
@@ -77,40 +77,45 @@ test('watcher sends structured topic on first turn only, and pool drops summary 
   const p = wowPaths(wowDir);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const first = await handleRequest({
+  const dispatcher = createTurnDispatcher({
+    cfg: { provider: 'echo', timeoutMs: 5000 },
+    downlink,
+    system: () => '',
+    contextCache: {},
+    transcripts: null,
+    usageLedger: null,
+    askFn: async (_cfg, _sys, _msgs, req) => (
+      req.id === 't1'
+        ? { text: 'Head to the Lushwater Oasis.<summary>Try Lushwater Oasis.</summary>', model: 'test' }
+        : { text: 'Try northern hills.', model: 'test' }
+    ),
+    log: () => {},
+  });
+
+  const first = await dispatcher.submit({
     id: 't1',
     charKey: 'Thrall-Forever',
     chat: { id: 'c1', title: 'Fish' },
     question: 'Best fishing spot in Barrens?',
     history: [],
     context: { character: { name: 'Thrall', level: 20 } },
-  }, {
-    cfg: { provider: 'echo', timeoutMs: 5000 },
-    downlink,
-    system: () => '',
-    askFn: async () => ({ text: 'Head to the Lushwater Oasis.<summary>Try Lushwater Oasis.</summary>', model: 'test' }),
-    log: () => {},
   });
   assert.equal(first.topic, 'fishing');
-  const firstFrame = decodeSlotFont(fs.readFileSync(p.downlinkSlot(1)));
+  // Slot 1 is CONTROL(ack); slot 2 is the REPLY frame.
+  const firstFrame = decodeSlotFont(fs.readFileSync(p.downlinkSlot(2)));
   assert.equal(firstFrame.payload.topic, 'fishing');
 
-  const followUp = await handleRequest({
+  const followUp = await dispatcher.submit({
     id: 't2',
     charKey: 'Thrall-Forever',
     chat: { id: 'c1', title: 'Fish' },
     question: 'What about mining?',
     history: [{ q: 'Best fishing spot?', a: 'Lushwater Oasis.' }],
     context: { character: { name: 'Thrall', level: 20 } },
-  }, {
-    cfg: { provider: 'echo', timeoutMs: 5000 },
-    downlink,
-    system: () => '',
-    askFn: async () => ({ text: 'Try northern hills.', model: 'test' }),
-    log: () => {},
   });
   assert.equal(followUp.topic, undefined, 'follow-up turns must not re-classify topic');
-  const followFrame = decodeSlotFont(fs.readFileSync(p.downlinkSlot(2)));
+  // Slot 3 is CONTROL(ack); slot 4 is the REPLY frame.
+  const followFrame = decodeSlotFont(fs.readFileSync(p.downlinkSlot(4)));
   assert.equal(followFrame.payload.topic, undefined);
 
   // Oversized summary triggers pool.js overflow catch: drops summary while preserving topic!
