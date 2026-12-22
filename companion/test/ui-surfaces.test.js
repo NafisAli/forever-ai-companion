@@ -2270,7 +2270,7 @@ test('Sidebar chat list: scroll child and rows fit viewport across blizzard scro
       tostring(rightOffset),
       tostring(ns.Window.list:GetWidth()),
       tostring(row:GetWidth()),
-      tostring(ns.Theme:ScrollRightInset(ls, "list")),
+      tostring(ns.Theme:ScrollRightInset(ls)),
     }, ":")
     -- Reflows when sidebar widens and listScroll fires OnSizeChanged.
     ns.Window.side:SetWidth(280)
@@ -2373,6 +2373,7 @@ test('Sidebar divider: themed 1px->2px hairline/accent, tooltip, StyleChanged re
     }
     DaylightUI.API.CardColors = function() return { card = { 0.1, 0.1, 0.1, 1 }, cardEdge = { 0.2, 0.2, 0.2, 1 }, line = pal.line } end
     DaylightUI.API.Accent = function() return pal.accent[1], pal.accent[2], pal.accent[3] end
+    DaylightUI.API.PaintAccent = function(tex) tex:SetVertexColor(0.5, 0.2, 0.8, 1) end
     local tipLines, tipShown = {}, false
     GameTooltip = {
       SetOwner = function() tipLines = {} end,
@@ -2398,20 +2399,20 @@ test('Sidebar divider: themed 1px->2px hairline/accent, tooltip, StyleChanged re
     pal.accent = { 0.15, 0.75, 0.95 }
     onStyle()
     r[#r + 1] = "styleHover=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color)
-    -- Leave returns to 1px resting hairline and hides tooltip.
+    -- Leave returns to 1px resting hairline (untouched by PaintAccent vertex color) and hides tooltip.
     div.scripts.OnLeave(div)
-    r[#r + 1] = "leave=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color) .. ":" .. tostring(tipShown)
+    r[#r + 1] = "leave=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color) .. ":" .. tostring(tipShown) .. ":" .. tostring(rawget(div.line, "vertexColor") == nil and rawget(div.activeLine, "vertexColor") ~= nil)
     -- StyleChanged repaints resting line live.
     pal.line = { 0.60, 0.61, 0.62, 0.30 }
     onStyle()
     r[#r + 1] = "styleRest=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color)
 
-    -- Visibility: hidden in Compact HUD, restored on Expand, hidden when sidebar off (and stays hidden across Collapse/Expand).
-    r[#r + 1] = "visOpen=" .. tostring(div:IsShown())
+    -- Hiding/collapsing while hovered clears stale hover state so reopening shows the 1px resting hairline.
+    div.scripts.OnEnter(div)
     ns.Window:Collapse()
-    r[#r + 1] = "visHud=" .. tostring(div:IsShown())
+    r[#r + 1] = "visHud=" .. tostring(div:IsShown()) .. ":" .. tostring(div.hovered) .. ":" .. tostring(div.line:GetWidth())
     ns.Window:Expand()
-    r[#r + 1] = "visExp=" .. tostring(div:IsShown())
+    r[#r + 1] = "visExp=" .. tostring(div:IsShown()) .. ":" .. tostring(div.line:GetWidth())
     ns.Window:SetSidebar(false)
     r[#r + 1] = "visSideOff=" .. tostring(div:IsShown())
     ns.Window:Collapse()
@@ -2425,11 +2426,10 @@ test('Sidebar divider: themed 1px->2px hairline/accent, tooltip, StyleChanged re
     'w=8:line=1:0.40,0.42,0.44',
     'hover=2:0.90,0.70,0.20:true:Drag to resize · Right-click to reset',
     'styleHover=2:0.15,0.75,0.95',
-    'leave=1:0.40,0.42,0.44:false',
+    'leave=1:0.40,0.42,0.44:false:true',
     'styleRest=1:0.60,0.61,0.62',
-    'visOpen=true',
-    'visHud=false',
-    'visExp=true',
+    'visHud=false:false:1',
+    'visExp=true:1',
     'visSideOff=false',
     'visSideOffExp=false',
     'visSideOn=true',
@@ -2529,6 +2529,14 @@ test('Sidebar divider drag: scaled cursor delta, live reflow, clamping, persiste
     -- Right-click resets sidebarWidth to nil (228px).
     div.scripts.OnMouseDown(div, "RightButton")
     r[#r + 1] = "rightReset=" .. tostring(s.sidebarWidth) .. ":" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.newChatBtn:GetWidth()
+    -- Right-clicking mid-drag when sidebarWidth is already nil still reflows back to 228px.
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    cursorX = 345 -- live width 288
+    div.scripts.OnUpdate(div, 0.016)
+    local beforeRightReflows = convReflows
+    div.scripts.OnMouseDown(div, "RightButton")
+    r[#r + 1] = "midDragReset=" .. tostring(s.sidebarWidth) .. ":" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.list:GetWidth() .. ":" .. tostring(convReflows > beforeRightReflows)
     r[#r + 1] = "noStartSizing=" .. tostring(startSizingCalls == 0)
     RESULT = table.concat(r, "|")
   `, {}, LIST_FILES, LUA_PRELUDE);
@@ -2544,6 +2552,7 @@ test('Sidebar divider drag: scaled cursor delta, live reflow, clamping, persiste
     'cancelHide=270:true:false',
     'afterHideShow=270',
     'rightReset=nil:228:210',
+    'midDragReset=nil:228:216:true',
     'noStartSizing=true',
   ].join('|'));
 });

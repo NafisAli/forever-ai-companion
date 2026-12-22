@@ -1121,15 +1121,12 @@ function Theme:CreateScroll(parent, name)
   return sf
 end
 
-function Theme:ScrollRightInset(sf, kind)
+function Theme:ScrollRightInset(sf)
   if not self.initialized then self:Init() end
   if self.mode == "daylight" then return 8 end
   local sk = (type(sf) == "table" and sf.scrollKind) or nil
   local isBare = (sk == "bare") or (sk == nil and self.used.scroll == "bare")
-  if isBare then
-    return kind == "list" and 6 or 8
-  end
-  return kind == "list" and 26 or 28
+  return isBare and 6 or 26
 end
 
 function Theme:SidebarGap()
@@ -1138,18 +1135,17 @@ function Theme:SidebarGap()
 end
 
 function Theme:PaintDivider(div)
-  if type(div) ~= "table" or type(div.line) ~= "table" then return end
+  if type(div) ~= "table" or type(div.restLine) ~= "table" or type(div.activeLine) ~= "table" then return end
   local t = self.tokens
-  if div.hovered or div.dragging then
-    div.line:SetWidth(2)
-    self.PaintColor(div.line, t.accent, 0.9)
-    if self.mode == "daylight" then
-      self:CallAPI("PaintAccent", div.line, 0.9, "VERTICAL")
-    end
-  else
-    div.line:SetWidth(1)
-    self.PaintColor(div.line, t.line)
+  local active = (div.hovered == true) or (div.dragging == true)
+  self.PaintColor(div.restLine, t.line)
+  self.PaintColor(div.activeLine, t.accent, 0.9)
+  if self.mode == "daylight" then
+    self:CallAPI("PaintAccent", div.activeLine, 0.9, "VERTICAL")
   end
+  div.restLine:SetShown(not active)
+  div.activeLine:SetShown(active)
+  div.line = active and div.activeLine or div.restLine
 end
 
 function Theme:CreateDivider(parent, opts)
@@ -1161,10 +1157,21 @@ function Theme:CreateDivider(parent, opts)
   div.hovered = false
   div.dragging = false
 
-  local line = div:CreateTexture(nil, "ARTWORK")
-  line:SetPoint("TOP", div, "TOP", 0, -4)
-  line:SetPoint("BOTTOM", div, "BOTTOM", 0, 4)
-  div.line = line
+  -- Separate rest and active textures avoid WoW vertex-gradient state from
+  -- DaylightUI.API.PaintAccent bleeding onto the 1px resting hairline.
+  local restLine = div:CreateTexture(nil, "ARTWORK")
+  restLine:SetPoint("TOP", div, "TOP", 0, -4)
+  restLine:SetPoint("BOTTOM", div, "BOTTOM", 0, 4)
+  restLine:SetWidth(1)
+  div.restLine = restLine
+
+  local activeLine = div:CreateTexture(nil, "ARTWORK")
+  activeLine:SetPoint("TOP", div, "TOP", 0, -4)
+  activeLine:SetPoint("BOTTOM", div, "BOTTOM", 0, 4)
+  activeLine:SetWidth(2)
+  activeLine:Hide()
+  div.activeLine = activeLine
+  div.line = restLine
 
   local tip = opts and opts.tip or nil
   div:SetScript("OnEnter", function(s)
@@ -1181,13 +1188,16 @@ function Theme:CreateDivider(parent, opts)
     Theme:PaintDivider(s)
     if GameTooltip then GameTooltip:Hide() end
   end)
+  div:SetScript("OnHide", function(s)
+    s.hovered = false
+    s.dragging = false
+    Theme:PaintDivider(s)
+    if GameTooltip then GameTooltip:Hide() end
+  end)
 
   function div:SetDragging(on)
     self.dragging = on and true or false
     if self.dragging and GameTooltip then GameTooltip:Hide() end
-    Theme:PaintDivider(self)
-  end
-  function div:Repaint()
     Theme:PaintDivider(self)
   end
 

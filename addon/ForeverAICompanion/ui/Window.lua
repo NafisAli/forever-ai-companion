@@ -573,6 +573,13 @@ function Window:RefreshContextArea()
   end
 end
 
+local function scaledCursorX(frame)
+  local scale = (frame and frame.GetEffectiveScale and frame:GetEffectiveScale()) or 1
+  if scale <= 0 then scale = 1 end
+  local cx = GetCursorPosition and GetCursorPosition() or 0
+  return cx / scale
+end
+
 -- Build window + Compact HUD (single frame tree) -----------------------------
 
 function Window:Build()
@@ -751,7 +758,7 @@ function Window:Build()
   self.newChatBtn = newChatBtn
 
   local listScroll = T:CreateScroll(side, "ForeverAICompanionChatList")
-  local sideRight = -T:ScrollRightInset(listScroll, "list")
+  local sideRight = -T:ScrollRightInset(listScroll)
   listScroll:SetPoint("TOPLEFT", side, "TOPLEFT", LIST_SCROLL_LEFT, -38)
   listScroll:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", sideRight, 8)
   listScroll:HookScript("OnSizeChanged", function() Window:RefreshList() end)
@@ -769,11 +776,8 @@ function Window:Build()
       return
     end
     if button ~= "LeftButton" then return end
-    local scale = (f.GetEffectiveScale and f:GetEffectiveScale()) or 1
-    if scale <= 0 then scale = 1 end
-    local cx = GetCursorPosition and GetCursorPosition() or 0
     local startW = Window.renderedSidebarW or Window:ClampSidebarWidth(Window:SavedSidebarWidth())
-    Window.sidebarDrag = { startX = cx / scale, startW = startW, currentW = startW }
+    Window.sidebarDrag = { startX = scaledCursorX(f), startW = startW, currentW = startW }
     if div.SetDragging then div:SetDragging(true) end
     div:SetScript("OnUpdate", function() Window:UpdateSidebarDrag() end)
   end)
@@ -1245,28 +1249,30 @@ function Window:UpdateSidebarDrag()
     self:CancelSidebarDrag()
     return
   end
-  local scale = (self.frame.GetEffectiveScale and self.frame:GetEffectiveScale()) or 1
-  if scale <= 0 then scale = 1 end
-  local cx = GetCursorPosition and GetCursorPosition() or 0
-  local wantW = self:ClampSidebarWidth(drag.startW + (cx / scale - drag.startX))
+  local wantW = self:ClampSidebarWidth(drag.startW + (scaledCursorX(self.frame) - drag.startX))
   if wantW ~= drag.currentW then
     drag.currentW = wantW
     self:ApplySidebarWidth(wantW)
   end
 end
 
-function Window:CancelSidebarDrag()
-  if not self.sidebarDrag then return end
+function Window:CancelSidebarDrag(skipRestore)
+  local hadDrag = self.sidebarDrag ~= nil
   self.sidebarDrag = nil
   if self.sidebarDivider then
     self.sidebarDivider:SetScript("OnUpdate", nil)
-    if self.sidebarDivider.SetDragging then self.sidebarDivider:SetDragging(false) end
+    if hadDrag then
+      if not skipRestore then self.sidebarDivider.hovered = false end
+      if self.sidebarDivider.SetDragging then self.sidebarDivider:SetDragging(false) end
+    end
   end
-  self:ApplySidebarWidth(nil, true)
+  if hadDrag and not skipRestore then
+    self:ApplySidebarWidth(nil, true)
+  end
 end
 
 function Window:ResetSidebarWidth()
-  self:CancelSidebarDrag()
+  self:CancelSidebarDrag(true)
   settings().sidebarWidth = nil
   self:ApplySidebarWidth()
 end
@@ -1808,9 +1814,6 @@ function Window:RepaintTheme()
       if btn.sel then T.PaintColor(btn.sel, t.accent) end
     end
   end
-  if self.sidebarDivider and self.sidebarDivider.Repaint then
-    self.sidebarDivider:Repaint()
-  end
   self:Refresh()
 end
 
@@ -2190,7 +2193,7 @@ end
 
 function Window:ListViewportWidth()
   local sideW = (self.side and self.side.GetWidth and self.side:GetWidth()) or SIDEBAR_DEFAULT_W
-  local inset = ns.Theme:ScrollRightInset(self.listScroll, "list")
+  local inset = ns.Theme:ScrollRightInset(self.listScroll)
   return max(40, floor(sideW - LIST_SCROLL_LEFT - inset))
 end
 
