@@ -88,7 +88,7 @@ A persistent agent-side conversation bound 1:1 to a (**Chat**, provider) pair, r
 _Avoid_: Native thread, agent thread, session key
 
 **Turn Tool Policy**:
-The set of tools one **ACP Session** turn may call: public web lookup and the companion's WoW MCP tools, narrowed on proactive **Field Notes** tips (no web, no **Companion Memory** writes) and empty for **Auto-Compaction** and **Handoff Summary** calls. A turn without a policy may call nothing. Every provider has it checked where a tool call lands at the WoW MCP server; providers that send `session/request_permission` have it checked there too.
+The set of tools one **ACP Session** turn may call: public web lookup and the companion's WoW MCP tools, narrowed on proactive **Field Notes** tips (no web, no **Companion Memory** writes) and empty for the **Handoff Summary** calls of **Auto-Compaction**. A turn without a policy may call nothing. Every provider has it checked where a tool call lands at the WoW MCP server; providers that send `session/request_permission` have it checked there too.
 _Avoid_: Permission policy, tool permissions
 
 **Context Delta**:

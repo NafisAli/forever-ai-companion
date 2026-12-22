@@ -258,7 +258,8 @@ const WORLD_SOURCES = {
   completedquests: 'Completed quests',
 };
 
-const KNOWN_TOOL_TITLE_RE = /(?:^|[^a-z0-9]|__)(get_storage|get_recipes|get_abilities|get_world_state|get_open_window|search_forever_guide|get_memories|read_memory|list_memories|save_memory|upsert_memory|add_memory|update_memory|forget_memory|delete_memory|remove_memory)\b/i;
+// A title that names one of our tools on its own, not after another server or in a URL.
+const KNOWN_TOOL_TITLE_RE = /(?:^|[^a-z0-9_.:/-])(get_storage|get_recipes|get_abilities|get_world_state|get_open_window|search_forever_guide|get_memories|read_memory|list_memories|save_memory|upsert_memory|add_memory|update_memory|forget_memory|delete_memory|remove_memory)\b/i;
 
 export function mapToolActivityToCue(event) {
   if (!event || typeof event !== 'object') return null;
@@ -267,7 +268,7 @@ export function mapToolActivityToCue(event) {
   if (category === 'other_mcp') return null; // not one of our tools, whatever it is called
   const title = typeof event.title === 'string' ? event.title.trim() : '';
   let name = tool;
-  if (!name && title) {
+  if (!name && title && (category === 'other' || category === 'wow_mcp')) {
     const m = KNOWN_TOOL_TITLE_RE.exec(title);
     if (m) name = m[1].toLowerCase();
   }

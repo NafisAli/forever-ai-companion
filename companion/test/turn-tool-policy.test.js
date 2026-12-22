@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAcpEngine } from '../src/acp/engine.js';
+import { runHybridAcpTurn } from '../src/acp/turn.js';
 import { env } from '../src/config.js';
 import { createWowMcpServer } from '../src/context/wow-mcp.js';
 import { NO_TOOLS_POLICY, WOW_MCP_SERVER_NAME, createTurnToolPolicy } from '../src/acp/tool-policy.js';
@@ -310,6 +311,46 @@ test('a tip cannot run a registered tool that writes memory under a name the pol
   const manual = await call({ proactive: false, toolPolicy: WOW_POLICY });
   assert.equal(manual.result.isError, false);
   assert.equal(ran, 1);
+});
+
+test('a compaction in the middle of an Antigravity turn may use no tools, and the retried turn gets its own back', async (t) => {
+  const { mcp, ran, refused } = spyServer();
+  t.after(() => mcp.close());
+  let binding = null;
+  const wowMcp = { ...mcp, getOrCreateHttpBinding: async (key) => { binding = await mcp.getOrCreateHttpBinding(key); return binding; } };
+  const probe = async (at) => (await (await fetch(binding.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${binding.token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'probe_tool', arguments: { at } } }),
+  })).json()).result?.isError;
+
+  const answers = [];
+  let attempts = 0;
+  await runHybridAcpTurn({
+    engine: {
+      getSessionInfo: () => null,
+      getPendingHandoff: () => null,
+      prompt: async (opts) => {
+        opts.onSessionActive('agy-1');
+        attempts += 1;
+        answers.push([`attempt ${attempts}`, await probe(`attempt ${attempts}`)]);
+        if (attempts === 1) throw new Error('maximum context length exceeded');
+        return { text: 'ok', stopReason: 'end_turn' };
+      },
+    },
+    compactor: {
+      preemptBackground: async () => {},
+      runInlineCompaction: async () => { answers.push(['compaction', await probe('compaction')]); },
+      scheduleBackgroundCompaction: () => {},
+    },
+    wowMcp, provider: 'antigravity', cfg: {}, messages: [{ role: 'user', content: 'hi' }],
+    req: { id: 'r1', chat: { id: 'chat-ovf' }, question: 'hi' }, transport: 'http',
+    buildBaseEngineOpts: () => ({ buildSessionParams: () => ({}) }),
+    formatAnswer: (r) => ({ text: r.text }),
+  });
+  assert.deepEqual(answers, [['attempt 1', false], ['compaction', true], ['attempt 2', false]]);
+  assert.deepEqual(ran.map((r) => r.at), ['attempt 1', 'attempt 2']);
+  assert.equal(refused.length, 1);
 });
 
 test('a server refusal is written to the denials log with its transport', async (t) => {

@@ -19,6 +19,7 @@ import {
 import { answerPermissionRequest, identifyToolCall } from './tool-policy.js';
 
 function safeToolName(raw, fallback) {
+  if (String(raw || '').includes('://')) return fallback; // never keep part of a URL
   const s = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_.:/-]/g, '');
   return s && s.length <= 80 ? s : fallback;
 }
@@ -29,8 +30,7 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
   let anonSeq = 0;
   let permissionDenials = 0;
 
-  function classify(tc) {
-    const { category, tool } = identifyToolCall(tc);
+  function classify(tc, { category, tool } = identifyToolCall(tc)) {
     const isWeb = category === 'web_search' || category === 'web_fetch';
     const kindFallback = typeof tc?.kind === 'string' && tc.kind.trim() ? tc.kind.trim().toLowerCase() : 'tool';
     const name = safeToolName(tool || (isWeb ? 'web_lookup' : kindFallback), isWeb ? 'web_lookup' : 'tool');
@@ -38,11 +38,11 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
   }
 
   return {
-    observeAcpToolCall(tc) {
+    observeAcpToolCall(tc, identity = undefined) {
       if (!tc || typeof tc !== 'object') return;
       const id = tc.toolCallId ? String(tc.toolCallId) : `anon-${++anonSeq}`;
       const prev = acpCalls.get(id);
-      const info = classify(tc);
+      const info = classify(tc, identity);
       acpCalls.set(id, {
         name: info.name !== 'tool' || !prev ? info.name : prev.name,
         isWowMcp: Boolean(prev?.isWowMcp || info.isWowMcp),
@@ -523,7 +523,8 @@ function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
     const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
     const merged = { ...(prev || {}), ...u };
     if (tcId && turn) turn.toolCalls.set(tcId, merged);
-    turn?.toolTracker?.observeAcpToolCall(merged);
+    const identity = identifyToolCall(merged);
+    turn?.toolTracker?.observeAcpToolCall(merged, identity);
     onUpdate?.({
       type: 'tool_activity',
       sessionId,
@@ -534,7 +535,7 @@ function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
       title: merged.title || null,
       rawInput: merged.rawInput ?? null,
       locations: merged.locations ?? null,
-      identity: identifyToolCall(merged),
+      identity,
     });
     return;
   }

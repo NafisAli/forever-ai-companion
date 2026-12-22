@@ -46,10 +46,18 @@ const CALLS = [
   { label: 'title only: Reading page', permit: null, is: 'web_fetch', ledger: 'web_lookup', cue: 'web_read', call: { title: 'Reading page https://wowhead.com/a' } },
   { label: 'title only: WebFetch', permit: null, is: 'web_fetch', ledger: 'web_lookup', cue: 'web_read', call: { title: 'WebFetch: https://wowhead.com/a' } },
 
+  { label: 'unnamed search quoting an MCP name', permit: 'web', is: 'web_search', ledger: 'web_lookup', cue: 'web_search', call: { kind: 'search', title: '"mcp__a__b"', rawInput: { query: 'mcp__a__b' } } },
+  { label: 'web search with a server in its input', permit: 'web', is: 'web_search', ledger: 'web_search', cue: 'web_search', call: { name: 'web_search', rawInput: { query: 'realm status', server: 'Whitemane' } } },
+  { label: 'web tool named only by toolName', permit: 'web', is: 'web_search', ledger: 'websearch', cue: 'web_search', call: { toolName: 'WebSearch', kind: 'search', rawInput: { query: 'Westfall' } } },
+  { label: 'title only: page named like our tool', permit: null, is: 'web_fetch', ledger: 'web_lookup', cue: 'web_read', call: { title: 'Reading page https://wowhead.com/get_storage' } },
+
   // Web lookup that is not safe, or not the web.
   { label: 'fetch of a private address', permit: null, is: 'web_fetch', ledger: 'webfetch', cue: 'web_read', call: { name: 'WebFetch', kind: 'fetch', rawInput: { url: 'http://127.0.0.1:47465/api/status' } } },
   { label: 'fetch of a file URL', permit: null, is: 'web_fetch', ledger: 'web_fetch', cue: 'web_read', call: { name: 'web_fetch', kind: 'fetch', rawInput: { url: 'file:///etc/passwd' } } },
   { label: 'private address in the title', permit: null, is: 'web_fetch', ledger: 'read_url_content', cue: 'web_read', call: { name: 'read_url_content', kind: 'fetch', title: 'Fetch http://192.168.1.1/' } },
+  { label: 'fetch of a private address, input as text', permit: null, is: 'web_fetch', ledger: 'webfetch', cue: 'web_read', call: { name: 'WebFetch', kind: 'fetch', rawInput: '{"url":"http://127.0.0.1:47465/"}' } },
+  { label: 'fetch with unreadable input', permit: null, is: 'web_fetch', ledger: 'webfetch', cue: 'web_read', call: { name: 'WebFetch', kind: 'fetch', rawInput: [{ url: 'http://127.0.0.1:47465/' }] } },
+  { label: 'search with no input', permit: null, is: 'other', ledger: 'search', cue: null, call: { kind: 'search', title: 'Looking things up' } },
   { label: 'search with a local pattern', permit: null, is: 'other', ledger: 'search', cue: null, call: { kind: 'search', title: 'Looking', rawInput: { pattern: 'foo' } } },
   { label: 'search with an empty input', permit: null, is: 'other', ledger: 'search', cue: null, call: { kind: 'search', title: 'Looking things up', rawInput: {} } },
   { label: 'search titled as a local one', permit: null, is: 'other', ledger: 'search', cue: null, call: { kind: 'search', title: 'Search files', rawInput: { query: 'foo' } } },
@@ -77,11 +85,16 @@ const CALLS = [
   { label: 'our tool with a path', permit: null, is: 'wow_mcp', ledger: 'get_storage', cue: 'storage', call: { name: `mcp__${WOW}__get_storage`, kind: 'other', rawInput: { path: '/etc/passwd' } } },
   { label: 'our server, dangerous tool', permit: null, is: 'wow_mcp', ledger: 'run_command', cue: null, call: { name: `${WOW_HASHED}/run_command`, kind: 'other' } },
   { label: 'our server, bad suffix', permit: null, is: 'other_mcp', ledger: 'get_storage', cue: null, call: { name: `${WOW}_evil/get_storage`, kind: 'other' } },
+  { label: 'our server, no tool', permit: null, is: 'wow_mcp', ledger: 'other', cue: null, call: { name: `mcp__${WOW}__`, serverName: WOW, kind: 'other' } },
+  { label: 'title only: bare tool name', permit: null, is: 'other', ledger: 'execute', cue: 'storage', call: { kind: 'execute', title: 'MCP Tool get_storage' } },
   { label: 'bare tool name', permit: null, is: 'other', ledger: 'get_storage', cue: 'storage', call: { name: 'get_storage', kind: 'other' } },
 
   // Other servers and local tools.
   { label: 'other server', permit: null, is: 'other_mcp', ledger: 'get_storage', cue: null, call: { name: 'mcp__other__get_storage', kind: 'other' } },
   { label: 'other server, explicit', permit: null, is: 'other_mcp', ledger: 'get_storage', cue: null, call: { name: 'get_storage', serverName: 'other', kind: 'other' } },
+  { label: 'other server, colon', permit: null, is: 'other_mcp', ledger: 'save_memory', cue: null, call: { name: 'other:save_memory', kind: 'other' } },
+  { label: 'other server, title only', permit: null, is: 'other', ledger: 'other', cue: null, call: { kind: 'other', title: 'other/get_storage' } },
+  { label: 'other server, tool given as a URL', permit: null, is: 'other_mcp', ledger: 'tool', cue: null, call: { name: 'call_mcp_tool', kind: 'execute', rawInput: { ServerName: 'other', ToolName: 'https://example.com/abc' } } },
   { label: 'other server titled as ours', permit: null, is: 'other_mcp', ledger: 'get_storage', cue: null, call: { name: 'call_mcp_tool', kind: 'execute', title: `${WOW}/get_storage`, rawInput: { ServerName: 'other', ToolName: 'get_storage' } } },
   { label: 'other server web_search', permit: null, is: 'other_mcp', ledger: 'web_search', cue: null, call: { name: 'call_mcp_tool', kind: 'execute', rawInput: { ServerName: 'other', ToolName: 'web_search' } } },
   { label: 'bash', permit: null, is: 'other', ledger: 'bash', cue: null, call: { name: 'bash', kind: 'execute', title: 'Run ls', rawInput: { command: 'ls' } } },
@@ -370,7 +383,7 @@ test('a permission request is answered with the agent\'s own allow or reject opt
     answer(agyLiveLazyMcp, WOW_ONLY),
     { outcome: { outcome: 'selected', optionId: 'allow-once' } },
   );
-  // `execute` stays fail-closed for anything that is not an allowlisted wrapped MCP tool.
+  // `execute` stays fail-closed for anything that is not one of our own tools in the wrapper.
   for (const deniedExecute of [
     { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, ServerName: 'other_mcp_server' } },
     { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, ToolName: 'run_command' } },

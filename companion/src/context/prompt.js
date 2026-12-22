@@ -184,7 +184,7 @@ ${PROACTIVE_TAIL}`;
 // ACP sessions: the instructions ride in the tip turn's own prompt (the user
 // message), so the anchored prefix is the same for tips and for the manual
 // follow-ups that share their Field Notes session (contract §6). The refusals
-// below are also enforced per turn by the tool permission layer.
+// below are also enforced per turn by the Turn Tool Policy.
 export const PROACTIVE_TURN = `## Proactive tip (this turn only)
 ${PROACTIVE_HEAD}
 - This turn has no internet and no Companion Memory writes: do not search the web or open pages, and do not save or forget notes. Rely only on the character state, the Forever Almanac and the notes you can read.

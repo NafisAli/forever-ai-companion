@@ -1,6 +1,6 @@
 // WowMcpServer tests: all 6 read-only tools + freshness metadata (`live`,
 // `cached`, `not yet scanned`), localhost HTTP `/mcp` bearer auth & JSON-RPC,
-// ACP `type: "acp"` `mcp/message` dispatch, fail-closed permission allowlist,
+// ACP `type: "acp"` `mcp/message` dispatch, fail-closed Turn Tool Policy,
 // normalized `tool_activity` events, and extensible `registerTools`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -385,7 +385,7 @@ process.stdin.on('data', async (chunk) => {
 });
 `;
 
-test('AcpEngine dispatches type: "acp" mcp/message end-to-end, enforces allowlist, and emits tool_activity', async (t) => {
+test('AcpEngine dispatches type: "acp" mcp/message end-to-end, enforces the Turn Tool Policy, and emits tool_activity', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-acp-mcp-'));
   const script = path.join(dir, 'fake-mcp-acp.mjs');
   const logFile = path.join(dir, 'log.json');

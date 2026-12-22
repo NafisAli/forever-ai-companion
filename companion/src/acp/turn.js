@@ -4,7 +4,7 @@ import { ACP_TOPICS_BUDGET, createForeverAlmanac } from '../context/almanac.js';
 import { buildContextTurn, evaluateCompaction, isContextOverflowError, resolveCharKey } from '../context/compactor.js';
 import { proactiveQuestion, proactiveTopicQuery } from '../context/proactive.js';
 import { PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from '../context/prompt.js';
-import { createTurnToolPolicy } from './tool-policy.js';
+import { NO_TOOLS_POLICY, createTurnToolPolicy } from './tool-policy.js';
 
 let fallbackAlmanac = null;
 function defaultAlmanac() {
@@ -389,6 +389,8 @@ export async function runHybridAcpTurn({
     } catch (e) {
       if (shouldRetryOverflow && sessionKey && compactor && isContextOverflowError(e)) {
         recordOverflowRetry(e);
+        // The Handoff Summary call may use no tools; the retried turn binds its own policy again.
+        httpBinding?.setTurn(makeMcpTurnCtx(null, { toolPolicy: NO_TOOLS_POLICY }));
         await compactor.runInlineCompaction({
           provider,
           chatId: sessionKey,

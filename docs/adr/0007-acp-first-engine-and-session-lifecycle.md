@@ -6,6 +6,8 @@ _Note, 2026-12-20: the model lists the adapters offer are no longer hardcoded; t
 
 _Note, 2026-12-23: a turn without a **Chat** (**Test AI**, `npm run ask`) runs the same code on a private subprocess that closes when the turn ends. It tests a fresh start, never waits for the shared one, and leaves stored **ACP Sessions** alone._
 
+_Note, 2026-12-23 ([#87](https://github.com/NafisAli/forever-ai-companion/issues/87)): the permission and MCP allowlist hooks below are now three fixed **Turn Tool Policies** (normal, proactive and no tools) in `acp/tool-policy.js`. Callers can no longer pass their own allowlist or predicate; only tests did._
+
 ## Considered Options
 
 - **One ACP subprocess per active Chat (matching `pingdotgg/t3code`):** Necessary for coding IDEs whose sessions hold live terminals and dev servers, but wasteful in RAM and startup latency for a game companion with no workspace terminals; a single warm shared subprocess per active provider multiplexes up to 60 **ACP Sessions** (including proactive tips that promote seamlessly if the player replies) with minimal footprint.

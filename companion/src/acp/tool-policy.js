@@ -23,14 +23,17 @@ const MCP_WRAPPER_NAME = 'call_mcp_tool';
 // Antigravity adds `_<8 hex>` to a server's name for each session.
 const WOW_SERVER = `${WOW_MCP_SERVER_NAME}(?:_[0-9a-f]{8})?`;
 const WOW_SERVER_RE = new RegExp(`^${WOW_SERVER}$`);
-const WOW_TOOL_NAME_RE = new RegExp(`^(?:mcp__${WOW_SERVER}__|mcp_${WOW_SERVER}_|${WOW_MCP_SERVER_NAME}[:/])(.+)$`);
+const WOW_TOOL_NAME_RE = new RegExp(`^(?:mcp__${WOW_SERVER}__|mcp_${WOW_SERVER}_|${WOW_MCP_SERVER_NAME}[:/])(.*)$`);
 const NAMESPACED_RE = /^([a-z0-9][a-z0-9_.-]*)([/:])([a-z0-9][a-z0-9_.-]*)$/;
 const MCP_NAME_RE = /^mcp__([a-z0-9][a-z0-9_.-]*?)__([a-z0-9][a-z0-9_.-]*)$/;
 const TITLE_TOOL_RE = /\b([a-z0-9][a-z0-9_.-]{2,})[/:]([a-z0-9][a-z0-9_.-]*)\b/;
 const TITLE_MCP_NAME_RE = /\bmcp__([a-z0-9][a-z0-9_.-]*?)__([a-z0-9][a-z0-9_.-]*)/;
 const MEMORY_WRITE_RE = /(?:^|[_:/])(?:save_memory|forget_memory)$/;
 
-const LOCAL_TOOL_NAME_RE = /browser|execute_url|command|bash|shell|terminal|read_file|write_file|edit_file|delete|patch|grep|glob|find|list_dir|mcp|subagent|skill|notebook|computer_use/;
+// Names that act on the computer or start another agent, so never a web lookup or a tool of ours.
+const UNSAFE_TOOL_WORDS = 'browser|execute_url|command|bash|shell|terminal|read_file|write_file|edit_file|delete|patch|grep|glob|find|list_dir|subagent|skill|notebook|computer_use';
+const UNSAFE_TOOL_RE = new RegExp(UNSAFE_TOOL_WORDS);
+const NOT_WEB_TOOL_RE = new RegExp(`${UNSAFE_TOOL_WORDS}|mcp`);
 const LOCAL_SEARCH_TITLE_RE = /\b(?:grep|files?|codebase|workspace|directory|folder|symbol|definition)\b/;
 const LOCAL_SEARCH_KEY_RE = /^(?:pattern|glob|includes)$/i;
 const UNSAFE_INPUT_KEY_RE = /^(?:path|filepath|file_path|targetfile|target_file|directory|directorypath|directory_path|searchpath|search_path|searchdirectory|search_directory|cwd|workdir|command|commandline|command_line|cmd|script|code|content|patch|diff)$/i;
@@ -50,25 +53,27 @@ const text = (v) => {
 const lower = (v) => text(v).toLowerCase();
 const firstText = (...values) => values.map(lower).find(Boolean) || '';
 
-function parseInput(raw) {
+// The call's input as an object, or null when it has one that cannot be read.
+function readInput(raw) {
   if (isObject(raw)) return raw;
-  if (typeof raw !== 'string') return {};
+  if (raw === undefined || raw === null || raw === '') return {};
   try {
-    const parsed = JSON.parse(raw);
-    return isObject(parsed) ? parsed : {};
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : null;
+    return isObject(parsed) ? parsed : null;
   } catch {
-    return {};
+    return null;
   }
 }
+const parseInput = (raw) => readInput(raw) || {};
 
 // `{ server, tool }` from the call's name, its `call_mcp_tool` input or its title; `server` is ''
 // when nothing names one. `weak` marks a guess good enough to describe a call, not to permit it.
+// `unlessWeb` marks a server that only counts when the call is not plainly a web lookup.
 function readMcpTarget(call, input) {
   const name = firstText(call.name, call.toolName);
-  const explicitServer = firstText(
-    call.serverName, call.server, isObject(call._meta) ? call._meta.mcpServer : null,
-    input.ServerName, input.serverName, input.server,
-  );
+  const namedServer = firstText(call.serverName, call.server, isObject(call._meta) ? call._meta.mcpServer : null);
+  const inputServer = firstText(input.ServerName, input.serverName, input.server);
+  const explicitServer = namedServer || inputServer;
 
   if (name && name !== MCP_WRAPPER_NAME) {
     const ours = WOW_TOOL_NAME_RE.exec(name);
@@ -76,9 +81,10 @@ function readMcpTarget(call, input) {
     const mcp = MCP_NAME_RE.exec(name);
     if (mcp) return { server: mcp[1], tool: mcp[2] };
     const spaced = NAMESPACED_RE.exec(name);
-    // `namespace:tool` is also how an agent may write one of its own tools.
-    if (spaced) return { server: spaced[2] === '/' || WOW_SERVER_RE.test(spaced[1]) ? spaced[1] : '', tool: spaced[3] };
-    return { server: explicitServer, tool: name.includes('://') ? '' : name };
+    // An agent may write one of its own tools as `namespace:tool`.
+    if (spaced) return { server: spaced[1], tool: spaced[3], unlessWeb: spaced[2] === ':' };
+    // A web tool can have an input that happens to be called `server`.
+    return { server: explicitServer, tool: name, unlessWeb: !namedServer };
   }
 
   const wrapped = firstText(input.ToolName, input.toolName, input.tool);
@@ -87,6 +93,7 @@ function readMcpTarget(call, input) {
     return {
       server: ours ? WOW_MCP_SERVER_NAME : explicitServer,
       tool: ours ? ours[1] : wrapped,
+      unlessWeb: !namedServer && !wrapped,
       ...(wrapped ? { args: parseInput(input.Arguments ?? input.arguments) } : {}),
     };
   }
@@ -99,31 +106,35 @@ function readMcpTarget(call, input) {
     const inUrl = /\/\/\S*$/.test(title.slice(0, inTitle.index));
     const plain = !kind || kind === 'other';
     if (!inUrl && (plain || name || inTitle.index === 0)) {
-      return { server: WOW_MCP_SERVER_NAME, tool: inTitle[2], weak: !plain };
+      return { server: WOW_MCP_SERVER_NAME, tool: inTitle[2], weak: !plain, unlessWeb: !plain };
     }
   }
   const nameInTitle = TITLE_MCP_NAME_RE.exec(title);
-  if (nameInTitle) return { server: nameInTitle[1], tool: nameInTitle[2], weak: true };
+  if (nameInTitle) return { server: nameInTitle[1], tool: nameInTitle[2], weak: true, unlessWeb: true };
   return { server: '', tool: '' };
 }
 
 // Whether the call looks up the web, judged by its name, then its kind, then its title.
 function readWebLookup(call, input) {
   const name = firstText(call.name, call.toolName).replace(/^[a-z0-9_.-]+:/, '').trim();
+  if (NOT_WEB_TOOL_RE.test(name)) return null;
+  const isSearch = WEB_SEARCH_TOOL_NAMES.includes(name);
+  if (!isSearch && !WEB_FETCH_TOOL_NAMES.includes(name)) return readUnnamedWebLookup(call, input, name);
+  // `toolName` is not an ACP field: it needs something else to back it up.
+  const backed = text(call.name) || readUnnamedWebLookup(call, input, name)?.weak === false;
+  return { category: isSearch ? 'web_search' : 'web_fetch', weak: !backed };
+}
+
+function readUnnamedWebLookup(call, input, name) {
   const title = lower(call.title);
   const kind = lower(call.kind);
-  if (LOCAL_TOOL_NAME_RE.test(name)) return null;
-
-  const weak = !text(call.name);
-  if (WEB_SEARCH_TOOL_NAMES.includes(name)) return { category: 'web_search', weak };
-  if (WEB_FETCH_TOOL_NAMES.includes(name)) return { category: 'web_fetch', weak };
-  if (kind === 'fetch') return { category: 'web_fetch' };
+  if (kind === 'fetch') return { category: 'web_fetch', weak: false };
   if (kind === 'search') {
-    if (WEB_SEARCH_TITLE_RE.test(title)) return { category: 'web_search' };
+    if (WEB_SEARCH_TITLE_RE.test(title)) return { category: 'web_search', weak: false };
     const hasQuery = [input.query, input.Query].some((q) => typeof q === 'string' && q.trim());
     const isLocal = LOCAL_SEARCH_TITLE_RE.test(title)
       || Object.keys(input).some((k) => LOCAL_SEARCH_KEY_RE.test(k) || UNSAFE_INPUT_KEY_RE.test(k));
-    return hasQuery && !isLocal ? { category: 'web_search' } : null;
+    return hasQuery && !isLocal ? { category: 'web_search', weak: false } : null;
   }
   if (kind && kind !== 'other') return null;
   const clear = CLEAR_WEB_TITLE_RE.test(title);
@@ -158,13 +169,13 @@ export function identifyToolCall(toolCall) {
     writesMemory: MEMORY_WRITE_RE.test(target.tool),
     weak: Boolean(target.weak),
   };
-  if (target.server) {
-    const ours = WOW_SERVER_RE.test(target.server);
-    return { ...identity, category: ours ? 'wow_mcp' : 'other_mcp', server: ours ? WOW_MCP_SERVER_NAME : target.server };
+  const ours = WOW_SERVER_RE.test(target.server);
+  const isMcp = Boolean(target.server) || lower(call.name) === MCP_WRAPPER_NAME;
+  const web = !isMcp || (target.unlessWeb && !ours) || (ours && target.weak) ? readWebLookup(call, input) : null;
+  if (web && (!isMcp || !web.weak)) {
+    return { ...identity, category: web.category, server: '', tool: target.weak ? '' : target.tool, args: input, weak: web.weak };
   }
-  if (lower(call.name) === MCP_WRAPPER_NAME) return { ...identity, category: 'other_mcp' };
-  const web = readWebLookup(call, input);
-  if (web) return { ...identity, category: web.category, args: input, weak: Boolean(web.weak) };
+  if (isMcp) return { ...identity, category: ours ? 'wow_mcp' : 'other_mcp', server: ours ? WOW_MCP_SERVER_NAME : target.server };
   return identity;
 }
 
@@ -172,7 +183,6 @@ export function identifyToolCall(toolCall) {
 
 const UNSAFE_KINDS = new Set(['read', 'edit', 'delete', 'move', 'execute', 'switch_mode']);
 const UNSAFE_TITLE_RE = /\b(?:open\s+browser|browser\s+subagent|execute_url|run\s+command|bash|shell|terminal|read\s+file|write\s+file|edit\s+file|delete\s+file|grep|files?\s+named|list\s+dir|subagent|notebook)\b/i;
-const UNSAFE_MCP_TOOL_RE = /browser|execute_url|command|bash|shell|terminal|read_file|write_file|edit_file|delete|patch|grep|glob|find|list_dir|subagent|skill|notebook|computer_use/i;
 const URL_KEY_RE = /^(?:(?:target_?)?url|uri|href|urls)$/i;
 const URL_IN_TITLE_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi;
 
@@ -243,7 +253,7 @@ function looksUnsafe(call, input) {
   return urlsIn(call, input).some((u) => !isPublicHttpUrl(u));
 }
 
-/** No tools at all, for Auto-Compaction and Handoff Summary calls. */
+/** No tools at all, for the Handoff Summary calls of Auto-Compaction. */
 export const NO_TOOLS_POLICY = Object.freeze({ web: false, wowMcp: false, memoryWrites: false });
 
 /**
@@ -266,15 +276,17 @@ export function createTurnToolPolicy({ webSearch = false, wowMcp = false, proact
 export function isToolCallPermitted(toolCall, policy) {
   if (!isObject(policy) || !isObject(toolCall)) return false;
   if ([toolCall.name, toolCall.toolName, toolCall.title, toolCall.kind].some((v) => text(v) === MALFORMED)) return false;
-  // Input that is not an object can describe a call, but never help to permit it.
-  const call = isObject(toolCall.rawInput) ? toolCall : { ...toolCall, rawInput: null };
-  const { category, tool, writesMemory, weak } = identifyToolCall(call);
-  if (weak || looksUnsafe(call, call.rawInput || {})) return false;
+  // Input that is not an object is still checked for unsafe values, but never helps to permit a call.
+  const { rawInput } = toolCall;
+  const { category, tool, writesMemory, weak } = identifyToolCall(isObject(rawInput) ? toolCall : { ...toolCall, rawInput: null });
+  const input = readInput(rawInput);
+  if (weak || looksUnsafe(toolCall, input || {})) return false;
   if (category === 'wow_mcp') {
-    return Boolean(policy.wowMcp && tool && !UNSAFE_MCP_TOOL_RE.test(tool) && (policy.memoryWrites || !writesMemory));
+    return Boolean(policy.wowMcp && tool && !UNSAFE_TOOL_RE.test(tool) && (policy.memoryWrites || !writesMemory));
   }
   if (category === 'web_search' || category === 'web_fetch') {
-    return Boolean(policy.web) && !/\bmcp\s+tool\b/i.test(text(call.title));
+    // Without its input there is no telling which address it would open.
+    return Boolean(policy.web && input) && !/\bmcp\s+tool\b/i.test(text(toolCall.title));
   }
   return false;
 }

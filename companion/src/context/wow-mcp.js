@@ -753,7 +753,7 @@ export function createWowMcpServer({
     if (method === 'tools/list') {
       // Always the full list, tips included: clients list once per session and
       // keep it, and a Field Notes session starts on a tip. A tip's memory writes
-      // are refused at the call (below) and by the permission layer instead.
+      // are refused at the call (below) by its Turn Tool Policy instead.
       return { tools: listTools() };
     }
     if (method === 'tools/call') {
