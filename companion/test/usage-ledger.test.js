@@ -1284,16 +1284,37 @@ test('recordInvocation uses what the caller measured when the provider reported 
     ...CLAUDE_CTX,
     kind: 'proactive',
     proactiveKind: 'level',
+    attempt: 2,
     promptContext: { mode: 'baseline', historyTurns: 1 },
     tools: { totalCalls: 3, byName: { get_bags: 3 }, webSearchCalls: 0, denialCount: 0 },
   }, { outcome: 'overflow_retry', error: coded('too long') });
   const [r] = lines();
-  assert.equal(r.attempt, 1);
+  assert.equal(r.attempt, 2);
   assert.equal(r.proactiveKind, 'level');
   assert.equal(r.context.mode, 'baseline');
   assert.equal(r.tools.totalCalls, 3);
   assert.equal(r.provider.webSearchEnabled, false, 'a Field Notes tip never searches the web');
   assert.equal(r.timing.durationMs, null);
+});
+
+test('recordInvocation keeps error text, prompts and secrets off disk', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const secret = 'sk-ant-abcdef1234567890';
+  const error = coded(`PRIVATE_PROSE rejected ${secret}`, {
+    usageTelemetry: { usage: { input: 5, cached: 0, output: 1 }, rawUsage: { input_tokens: 5, prompt: 'PRIVATE_PROSE', echo: secret }, sessionId: secret },
+  });
+  const context = {
+    ...CLAUDE_CTX,
+    cfg: { ...CLAUDE_CTX.cfg, anthropic: { apiKey: secret } },
+    question: 'PRIVATE_PROSE',
+    promptContext: { mode: 'baseline', text: 'PRIVATE_PROSE' },
+    extras: { note: 'PRIVATE_PROSE', apiKey: secret },
+  };
+  ledger.recordInvocation(context, { error });
+  ledger.recordInvocation(context, { result: { text: `PRIVATE_PROSE ${secret}`, model: 'PRIVATE_PROSE', telemetry: { sessionId: secret } } });
+  assert.equal(lines().length, 2);
+  assert.equal(lines()[0].usage.total, 6);
+  assert.doesNotMatch(JSON.stringify(lines()), /PRIVATE_PROSE|sk-ant/);
 });
 
 test('recordInvocation skips the echo provider', (t) => {

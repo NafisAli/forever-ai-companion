@@ -79,8 +79,8 @@ function reportFrom(result, error) {
 }
 
 // context: { kind, cfg, provider?: { id, preset, requestedModel, effort }, turnId,
-//   chatId, charKey, addonVersion, proactiveKind, startedAt, webSearchEnabled,
-//   promptContext, tools, extras }
+//   chatId, charKey, addonVersion, proactiveKind, startedAt, attempt,
+//   webSearchEnabled, promptContext, tools, extras }
 // ended: { result | error, outcome?, replyChars? }
 // Returns null for the zero-AI `echo` provider, which is never recorded.
 export function buildInvocationRecord(context, ended, { nowMs }) {
@@ -104,7 +104,7 @@ export function buildInvocationRecord(context, ended, { nowMs }) {
   return {
     kind,
     ...classify(outcome, result, error),
-    attempt: report.attempt ?? 1,
+    attempt: report.attempt ?? context.attempt ?? 1,
     turnId: context.turnId ?? null,
     chatId: context.chatId ?? null,
     sessionId: report.sessionId ?? null,

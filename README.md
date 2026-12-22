@@ -365,7 +365,7 @@ companion/
     platform/macos/             Inherited upstream macOS modules (untested on next)
     providers/                  index dispatcher + legacy/{anthropic,codex,openai}
     uplink/                     watcher, voice-inbox, tts-voice, screen-reader, rune-halo, retransmit, grid, image, probe
-    usage/                      Local Token Usage Ledger (schema, store, index)
+    usage/                      Local Token Usage Ledger (invocation, schema, store, index)
   capture/                      Native Windows WGC/PrintWindow helper (ForeverAICompanionCapture.cpp, rune_locator.h)
   tts/                          Silent SAPI 5 voice engine (ForeverAICompanionTts.cs)
   tray/                         System tray icon helper (Tray.cs)
