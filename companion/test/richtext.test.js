@@ -6,7 +6,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ADDON_NAME } from '../src/config.js';
 import { buildAcpSystem, buildSystem, cleanAnswer, plainAnswer } from '../src/context/prompt.js';
-import * as promptShim from '../src/prompt.js';
 import { runLua } from './helpers.js';
 import { RICH_UI_FILES, createWowUiPrelude } from './wow-ui-harness.js';
 
@@ -79,11 +78,7 @@ test('prompt.js cleanAnswer() normalizes markdown-lite, shields {{macro}}, preve
   assert.equal(cutMacro.includes('{{macro'), false);
 });
 
-test('prompt.js plainAnswer() handles all 7 token kinds, malformed/nested tokens, and prompt.js shim exports match', () => {
-  assert.equal(promptShim.cleanAnswer, cleanAnswer);
-  assert.equal(promptShim.plainAnswer, plainAnswer);
-  assert.equal(promptShim.buildSystem, buildSystem);
-  assert.equal(promptShim.buildAcpSystem, buildAcpSystem);
+test('prompt.js plainAnswer() handles all 7 token kinds and malformed/nested tokens', () => {
 
   const sample = [
     '{{h:Dungeon Prep}}',

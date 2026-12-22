@@ -81,7 +81,7 @@ export const DEFAULTS = {
   // Let the AI search the web when it needs to (Claude, Codex, Antigravity).
   webSearch: true,
 
-  // Where the up-to-date WoW Forever guide is published (see src/guide.js).
+  // Where the up-to-date WoW Forever guide is published (see src/context/almanac.js).
   // The app downloads it every few hours; null = only the guide inside the app.
   guideUrl: GUIDE_URL,
 

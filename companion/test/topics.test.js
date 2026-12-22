@@ -4,10 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  TOPICS_FILE, currentGuide, normalizeText, selectTopics, startGuideUpdates, topicSections, topicsUrl,
-} from '../src/guide.js';
-import { buildSystem } from '../src/prompt.js';
-import { parseGuide } from '../src/context/almanac.js';
+  TOPICS_FILE, currentGuide, normalizeText, parseGuide, selectTopics, startGuideUpdates, topicSections, topicsUrl,
+} from '../src/context/almanac.js';
+import { buildSystem } from '../src/context/prompt.js';
 import { proactiveQuestion, proactiveTopicQuery } from '../src/context/proactive.js';
 
 const topics = {

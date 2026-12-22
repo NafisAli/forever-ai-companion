@@ -1,7 +1,7 @@
 // Items in the AI's answers: {{item:ID|Name}} marks, made into links in the game.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSystem, cleanAnswer, plainAnswer } from '../src/prompt.js';
+import { buildSystem, cleanAnswer, plainAnswer } from '../src/context/prompt.js';
 
 test('the AI is told to mark items it saw in the data, never invented ones', () => {
   const system = buildSystem('', 'fizzi', { lang: 'es' });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveContext } from '../src/context-cache.js';
+import { resolveContext } from '../src/context/cache.js';
 
 test('unchanged sections are filled in from the cache', () => {
   const cache = {};

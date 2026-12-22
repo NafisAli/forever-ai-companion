@@ -7,8 +7,8 @@ import path from 'node:path';
 import { foreverGuide } from '../src/assets.js';
 import {
   GUIDE_FILE, currentGuide, freshnessSection, guideFreshness, parseGuide, startGuideUpdates, validGuide,
-} from '../src/guide.js';
-import { buildSystem, guideSection } from '../src/prompt.js';
+} from '../src/context/almanac.js';
+import { buildSystem, guideSection } from '../src/context/prompt.js';
 
 const builtin = parseGuide(foreverGuide());
 // Dates and builds relative to the built-in guide, so updating the guide doesn't break these tests.

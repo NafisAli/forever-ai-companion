@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { flattenPrompt, splitSystemDetails } from '../prompt.js';
+import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
 import { spawnArgs } from '../claude-code.js';
 import { err, t } from '../i18n.js';
 import {
