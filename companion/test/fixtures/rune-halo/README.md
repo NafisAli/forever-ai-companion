@@ -29,7 +29,7 @@ The first command emits `generator/gen.mjs`. Don't commit it.
    ```
    0x1E | tag | burstId hi | burstId lo | index j (u8, 0-based) | count (u8) | chunk_j
    ```
-   - `tag` is `0x62` (`'b'`) for a **background** burst (**Field Notes**, **Ambient Sync**) and `0x42` (`'B'`) for every other one. All Beats of a burst carry the same tag, and a retransmitted Beat keeps its own. Any other value is not a Beat.
+   - `tag` is `0x62` (`'b'`) for any burst the addon casts in the **background** (**Field Notes**, **Ambient Sync**, the quiet `hello`) and `0x42` (`'B'`) for every other one. All Beats of a burst carry the same tag, and a retransmitted Beat keeps its own. Any other tag is a malformed header: the companion ignores it and never reads it as a request.
    - `BEAT_HEADER = 6`. The FAIN v1 overhead is 12 bytes: `FAIN`, the version byte, a 3-byte length and a 4-byte Adler-32.
    - `count <= 255`.
    - To reassemble, concatenate the chunks in index order. The result is byte-identical to the single frame, whose own Adler-32 guards the whole message.

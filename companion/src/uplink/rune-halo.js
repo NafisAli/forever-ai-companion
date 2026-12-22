@@ -25,7 +25,7 @@ export const KEY_CORE_W = 11; // Capstone width, in cells (rows 0..7)
 export const RUNE_DARK = Object.freeze([8, 9, 11]); // `D` cells
 export const BEAT_HEADER = 6; // 0x1E tag idHi idLo index count
 const BEAT_TAG = 0x42; // 'B'
-const BEAT_TAG_BACKGROUND = 0x62; // 'b': a tip or Ambient Sync, which the addon may cut short on purpose
+const BEAT_TAG_BACKGROUND = 0x62; // 'b': cast in the background (a tip, Ambient Sync), which the addon may cut short on purpose
 export const V1_OVERHEAD = 12; // FAIN v1: magic(4) ver(1) len(3) adler32(4)
 
 // The one production layout. Per Beat only `phase` and `seed` change (beatLayout).
