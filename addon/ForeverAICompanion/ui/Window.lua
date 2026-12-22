@@ -1028,6 +1028,21 @@ function Window:Build()
   esc:SetScript("OnHide", function()
     if Window.quietEsc then return end
     if UIParent and UIParent.IsShown and not UIParent:IsShown() then return end
+    if Window.iconPicker and Window.iconPicker:IsShown() then
+      Window:CloseIconPicker()
+      if Window.frame and Window.frame:IsShown() and not Window.collapsed then
+        if C_Timer and C_Timer.After then
+          C_Timer.After(0, function()
+            if Window.frame and Window.frame:IsShown() and not Window.collapsed and Window.esc then
+              Window.esc:Show()
+            end
+          end)
+        else
+          esc:Show()
+        end
+      end
+      return
+    end
     if Window.frame and Window.frame:IsShown() and not Window.collapsed then
       Window:Hide()
     end
@@ -3031,13 +3046,6 @@ function Window:OpenIconPicker(chatId, anchor)
     p:EnableMouse(true)
     p:SetClampedToScreen(true)
     p:Hide()
-    if UISpecialFrames then
-      local found = false
-      for _, n in ipairs(UISpecialFrames) do
-        if n == "ForeverAICompanionIconPicker" then found = true break end
-      end
-      if not found then table.insert(UISpecialFrames, "ForeverAICompanionIconPicker") end
-    end
 
     local title = T:CreateText(p, "small", t.title)
     title:SetPoint("TOPLEFT", 10, -10)
@@ -3141,6 +3149,9 @@ function Window:OpenIconPicker(chatId, anchor)
     p:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   end
   p:Show()
+  if self.esc and self.frame and self.frame:IsShown() and not self.collapsed then
+    self.esc:Show()
+  end
 end
 
 function Window:Hide()

@@ -69,7 +69,11 @@ const STRICT_LUA_PRELUDE = `
   C_Texture = {
     GetAtlasInfo = function(name) return { file = 99999, width = 64, height = 64, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0, bottomTexCoord = 1, name = name } end,
   }
-  C_Timer = { After = noop, NewTicker = function() return { Cancel = noop } end }
+  TIMER_QUEUE = {}
+  C_Timer = {
+    After = function(_, fn) TIMER_QUEUE[#TIMER_QUEUE + 1] = fn end,
+    NewTicker = function() return { Cancel = noop } end,
+  }
   GameTooltip = { SetOwner = noop, SetText = noop, AddLine = noop, Show = noop, Hide = noop }
   UISpecialFrames = {}
   DEFAULT_CHAT_FRAME = { AddMessage = noop }
@@ -420,6 +424,25 @@ test('Core + Window render topic icons with SetTexCoord, fallback on missing 1.6
         end
       end
 
+      -- First Esc closes ONLY the Icon Grid Popover (not the main window); second Esc closes the main window.
+      local function simulateEsc()
+        local found = false
+        for _, name in ipairs(UISpecialFrames) do
+          local fr = _G[name]
+          if fr and fr:IsShown() then fr:Hide(); found = true end
+        end
+        local q = TIMER_QUEUE
+        TIMER_QUEUE = {}
+        for _, fn in ipairs(q) do fn() end
+        return found
+      end
+      local esc1Handled = simulateEsc()
+      local esc1Ok = esc1Handled and (not W.iconPicker:IsShown()) and W.frame:IsShown()
+      local esc2Handled = simulateEsc()
+      local esc2Ok = esc2Handled and (not W.frame:IsShown())
+      W:Show()
+      W:OpenIconPicker(chat.id, chatRow)
+
       -- Window:Collapse() closes iconPicker cleanly (no stranded popup in combat).
       W:Collapse()
       local collapsedClosesPicker = not W.iconPicker:IsShown()
@@ -469,12 +492,13 @@ test('Core + Window render topic icons with SetTexCoord, fallback on missing 1.6
         tostring(modeOk), tostring(guessedValid), tostring(refinedOk), tostring(fnIconOk),
         tostring(chatTexOk), tostring(rightClickRegistered), tostring(fallbackOk),
         tostring(menuOpened), tostring(pickerShown), tostring(skinSizedOk),
+        tostring(esc1Ok and esc2Ok),
         tostring(collapsedClosesPicker), tostring(manualSet), tostring(blockedOverwrite),
         tostring(fnRefused), tostring(resetOk), tostring(hiddenOnClose),
         tostring(titlePortraitOk and hudPortraitOk and reloadOk),
         tostring(#LUA_SECURE_TEMPLATES == 0),
       }, "|")
     `, {}, UI_FILES, STRICT_LUA_PRELUDE);
-    assert.equal(out, 'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true', `${theme}: ${out}`);
+    assert.equal(out, 'true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true', `${theme}: ${out}`);
   }
 });
