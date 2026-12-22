@@ -2556,3 +2556,90 @@ test('Sidebar divider drag: scaled cursor delta, live reflow, clamping, persiste
     'noStartSizing=true',
   ].join('|'));
 });
+
+test('DaylightUI Companion Window shell is fully opaque across resizes and Compact HUD lifecycle without affecting other surfaces or Blizzard mode (#93)', () => {
+  const daylightOut = runLua(DUI_WINDOW_MOCK + `
+    local skinCalls = {}
+    local fadeCalls = {}
+    DaylightUI.API.Skin = function(frame, opts)
+      skinCalls[#skinCalls + 1] = {
+        frame = frame,
+        opts = opts,
+        window = opts and opts.window,
+        bgAlpha = opts and opts.bgAlpha,
+      }
+      -- Mutate opts to verify callers do not reuse a shared table across resizes.
+      if type(opts) == "table" then opts.bgAlpha = 0.25 end
+    end
+    DaylightUI.API.Fade = function(region, toAlpha, dur)
+      fadeCalls[#fadeCalls + 1] = { region = region, toAlpha = toAlpha, dur = dur }
+      if region and region.SetAlpha then region:SetAlpha(toAlpha) end
+    end
+
+    ns.db = { ui = { theme = "daylight" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local f = ns.Window.frame
+
+    -- 1. Initial Companion Window creation.
+    local c1 = skinCalls[#skinCalls]
+    local initOk = tostring(c1 and c1.frame == f and c1.window == true and c1.bgAlpha == 1)
+
+    -- 2. Resize triggers OnSizeChanged -> re-skins with fresh opts { window = true, bgAlpha = 1 }.
+    f:SetSize(820, 560)
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, 820, 560) end
+    local c2 = skinCalls[#skinCalls]
+    local resizeOk = tostring(c2 and c2.frame == f and c2.window == true and c2.bgAlpha == 1 and c2.opts ~= c1.opts)
+
+    -- 3. Collapse into Compact HUD (including OnSizeChanged from HUD sizing), Sleep, Wake, and Expand.
+    ns.Window:Collapse()
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, f:GetWidth(), f:GetHeight()) end
+    local cHud = skinCalls[#skinCalls]
+    local hudSkinOk = tostring(cHud and cHud.frame == f and cHud.window == true and cHud.bgAlpha == 1)
+    ns.Window:Sleep()
+    local asleepAlpha = f:GetAlpha()
+    local asleepFade = fadeCalls[#fadeCalls]
+    local sleepOk = tostring(asleepAlpha == 0.4 and asleepFade and asleepFade.region == f and asleepFade.toAlpha == 0.4)
+    ns.Window:Wake(true)
+    local awakeAlpha = f:GetAlpha()
+    ns.Window:Expand()
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, f:GetWidth(), f:GetHeight()) end
+    local cExp = skinCalls[#skinCalls]
+    local expandOk = tostring(awakeAlpha == 1 and f:GetAlpha() == 1 and cExp and cExp.frame == f and cExp.window == true and cExp.bgAlpha == 1)
+
+    -- 4. Secondary daylight surfaces remain on DaylightUI default windowAlpha (no bgAlpha override).
+    local dlg = ns.Theme:CreateDialogShell("TestDaylightDialog", 400, 300, function() end)
+    local cDlg = skinCalls[#skinCalls]
+    local bubble = CreateFrame("Frame", nil, UIParent)
+    ns.Theme:StyleCard(bubble, "bubble")
+    local cBub = skinCalls[#skinCalls]
+    local prompt = ns.Theme:PromptReload("blizzard")
+    local cPrompt = skinCalls[#skinCalls]
+    local secondaryUnchanged = tostring(
+      (cDlg and cDlg.frame == dlg and cDlg.window == true and cDlg.bgAlpha == nil)
+      and (cBub and cBub.frame == bubble and cBub.window == true and cBub.bgAlpha == nil)
+      and (cPrompt and cPrompt.frame == prompt and cPrompt.window == true and cPrompt.bgAlpha == nil)
+    )
+
+    RESULT = table.concat({ initOk, resizeOk, hudSkinOk, sleepOk, expandOk, secondaryUnchanged }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(daylightOut, 'true|true|true|true|true|true');
+
+  // 5. Blizzard Theme Mode (even with DaylightUI present) never calls DaylightUI.API.Skin.
+  const blizzardOut = runLua(DUI_WINDOW_MOCK + `
+    MOCK_BUTTON_FRAME_TPL = true
+    local skinCount = 0
+    DaylightUI.API.Skin = function() skinCount = skinCount + 1 end
+
+    ns.db = { ui = { theme = "blizzard" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local f = ns.Window.frame
+    f:SetSize(820, 560)
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, 820, 560) end
+    RESULT = tostring(ns.Theme:IsDaylight()) .. "|" .. tostring(f.shellType) .. "|" .. tostring(skinCount)
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(blizzardOut, 'false|ButtonFrameTemplate|0');
+});

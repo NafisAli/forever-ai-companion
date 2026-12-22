@@ -1571,8 +1571,11 @@ function Theme:CreateWindowShell(name, w, h, onClose)
   if self.mode == "daylight" then
     local f = CreateFrame("Frame", name, UIParent)
     f:SetSize(w, h)
-    self:CallAPI("Skin", f, { window = true })
-    f:HookScript("OnSizeChanged", function(s) Theme:CallAPI("Skin", s, { window = true }) end)
+    local function skinWindow(frame)
+      Theme:CallAPI("Skin", frame, { window = true, bgAlpha = 1 })
+    end
+    skinWindow(f)
+    f:HookScript("OnSizeChanged", skinWindow)
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetHeight((self.api and self.api.LINE) or 2)
     line:SetPoint("TOPLEFT", 6, -2)
