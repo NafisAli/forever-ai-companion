@@ -6,10 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { env } from '../src/config.js';
+import { canSearch, env } from '../src/config.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
-import { canSearch } from '../src/providers/index.js';
 
 function withTempDataDir(t, config = {}) {
   const prevDir = env.dataDir;

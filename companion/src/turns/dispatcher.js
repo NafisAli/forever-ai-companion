@@ -4,16 +4,16 @@
 // preemption, legacy Character Key migration, Chat Restore (ADR-0020),
 // Context Sync Token resolution (ADR-0016), Turn Progress streaming (ADR-0009),
 // Token Usage Ledger & transcript recording, and Downlink delivery.
-import { PROACTIVE_KINDS } from '../config.js';
+import { PROACTIVE_KINDS, canSearch } from '../config.js';
 import { createTurnProgressEmitter, deriveAckContext, normalizeErrorCode } from '../downlink/progress.js';
 import { splitSummary } from '../context/summary.js';
 import { classifyChatTopic, iconForKind } from '../context/topic.js';
 import { getTranscriptStore, packRestoreFrames } from '../context/transcripts.js';
 import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer, playerLang } from '../context/prompt.js';
 import { guideFreshness } from '../context/almanac.js';
-import { ask, canSearch, cancelActiveTurn, closeProviderSessions, getAcpEngine, getCompanionMemory } from '../providers/index.js';
+import { ask, cancelActiveTurn, closeProviderSessions, getAcpEngine, getCompanionMemory } from '../providers/index.js';
 import { resolveCharKey } from '../context/compactor.js';
-import { extractProviderMeta, getUsageLedger } from '../usage/index.js';
+import { getUsageLedger } from '../usage/index.js';
 import { migrateCharKey } from '../context/charkey.js';
 import { loadContextCache, resolveContext, resolveSync, saveContextCache } from '../context/cache.js';
 import { withProactiveQuestion } from '../context/proactive.js';
@@ -337,7 +337,6 @@ export function createTurnDispatcher({
     const started = Date.now();
     const isProbe = Boolean((req.probeStart || req.probe) && probeMonitor);
     const isProactive = req.proactive !== undefined;
-    const shouldRecordUsage = Boolean(usageLedger && !isProbe && cfg?.provider !== 'echo' && cfg?.preset !== 'echo');
     const shouldRecordTranscript = Boolean(transcripts && !isProbe && cfg?.provider !== 'echo' && cfg?.preset !== 'echo');
 
     const recordTurnTranscript = ({ status, answerText, summaryText = '', topic = null }) => {
@@ -371,48 +370,18 @@ export function createTurnDispatcher({
     };
 
     const cleanSentSections = sentNow.filter((k) => k !== 'diagnostics');
-    const recordTurnUsage = ({ outcome, res = null, error = null, errCode = null, replyChars = null }) => {
-      if (!shouldRecordUsage) return;
-      const ut = error?.usageTelemetry || null;
-      const tel = res?.telemetry || null;
-      const baseMeta = extractProviderMeta(cfg, { proactive: isProactive, canSearchFn: canSearch });
-      const sessionMeta = tel?.session || (ut ? {
-        isNew: typeof ut.isNewSession === 'boolean' ? ut.isNewSession : null,
-        reused: typeof ut.reusedSession === 'boolean' ? ut.reusedSession : null,
-        resumed: typeof ut.resumedSession === 'boolean' ? ut.resumedSession : null,
-        turnIndex: ut.turnIndex ?? null,
-        compactionSource: ut.compactionSource || null,
-      } : null);
-      usageLedger.record({
+    const recordTurnUsage = (ended) => {
+      if (isProbe) return; // answered by the app itself, not by the AI
+      usageLedger?.recordInvocation({
         kind: isProactive ? 'proactive' : 'manual',
-        outcome,
-        attempt: tel?.attempt ?? ut?.attempt ?? 1,
+        cfg,
         turnId: req.id,
         chatId: req.chat?.id ? String(req.chat.id) : null,
-        sessionId: tel?.sessionId ?? ut?.sessionId ?? null,
         charKey: resolveCharKey(req.context, req.charKey),
-        versions: req.addonVersion ? { addonVersion: String(req.addonVersion) } : undefined,
-        provider: {
-          id: baseMeta.id,
-          preset: baseMeta.preset,
-          requestedModel: baseMeta.requestedModel,
-          resolvedModel: res?.resolvedModel ?? ut?.resolvedModel ?? null,
-          effort: tel?.effort ?? ut?.effort ?? baseMeta.effort,
-          protocolGen: tel?.protocolGen ?? ut?.protocolGen ?? null,
-          webSearchEnabled: tel?.webSearchEnabled ?? ut?.webSearchEnabled ?? baseMeta.webSearchEnabled,
-        },
-        usage: res ? (res.usage ?? null) : (ut?.usage ?? null),
-        contextUsage: res ? (res.contextUsage ?? null) : (ut?.contextUsage ?? null),
-        rawUsage: res ? (res.rawUsage ?? null) : (ut?.rawUsage ?? null),
-        timing: { durationMs: tel?.durationMs ?? ut?.durationMs ?? Math.max(0, Date.now() - started) },
-        replyChars: replyChars ?? ut?.replyChars ?? null,
-        errCode,
-        proactiveKind: req.proactive?.kind || null,
-        session: sessionMeta,
-        context: tel?.context ?? ut?.context ?? null,
-        tools: tel?.tools ?? ut?.tools ?? null,
-        extras: tel?.extras ?? ut?.extras ?? {},
-      });
+        addonVersion: req.addonVersion,
+        proactiveKind: req.proactive?.kind,
+        startedAt: started,
+      }, ended);
     };
 
     const emitter = createTurnProgressEmitter({
@@ -426,7 +395,7 @@ export function createTurnDispatcher({
 
     const finishCancelled = ({ res = null, error = null, logCancelled = false }) => {
       const summary = emitter.cancel();
-      recordTurnUsage({ outcome: 'cancelled', res, error, errCode: 'cancelled' });
+      recordTurnUsage({ outcome: 'cancelled', result: res, error });
       if (!isProactive && summary.hadPartial && typeof summary.partial === 'string' && summary.partial.trim()) {
         recordTurnTranscript({ status: 'cancelled', answerText: summary.partial });
       }
@@ -515,7 +484,7 @@ export function createTurnDispatcher({
         ...(summary.sources.length > 0 ? { sources: summary.sources } : {}),
       };
       if (usage) answer.tokens = { i: usage.input, c: usage.cached, o: usage.output };
-      recordTurnUsage({ outcome: 'ok', res, replyChars: answer.answer.length });
+      recordTurnUsage({ result: res, replyChars: answer.answer.length });
       recordTurnTranscript({
         status: 'done',
         answerText: answer.answer,
@@ -530,8 +499,7 @@ export function createTurnDispatcher({
       }
       emitter.finish();
       const { errCode, detail } = normalizeErrorCode(e);
-      const outcome = e?.code === 'ACP_TIMEOUT' || errCode === 'timeout' ? 'timeout' : 'error';
-      recordTurnUsage({ outcome, error: e, errCode });
+      recordTurnUsage({ error: e });
       const errText = `Error: ${e.message}`;
       answer = {
         id: req.id,

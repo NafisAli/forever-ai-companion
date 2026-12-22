@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EFFORTS, PRESETS, ROOT, env, presetEffort, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
+import { EFFORTS, PRESETS, ROOT, env, canSearch, presetEffort, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
 import {
   DISPLAY_NAME, EDITION, EDITION_BADGE, LEGACY_MIGRATION_ENABLED, UPSTREAM_UPDATER_ENABLED,
   displayVersion, readDevBuildInfo,
@@ -22,7 +22,7 @@ import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } f
 import modelCatalog from '../models/catalog.js';
 import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
-import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
+import { ask, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../uplink/watcher.js';
 import { DEFAULT_CLI_ADAPTERS } from './cli-adapters.js';
@@ -39,8 +39,7 @@ import * as sys from './system.js';
 import { err, getAppLang, setAppLang, t } from '../i18n.js';
 import { createForeverAlmanac } from '../context/almanac.js';
 import { resolveCharKey } from '../context/compactor.js';
-import { normalizeErrorCode } from '../downlink/progress.js';
-import { extractProviderMeta, getUsageLedger, setUsageAppVersion } from '../usage/index.js';
+import { getUsageLedger, setUsageAppVersion } from '../usage/index.js';
 import { createUpdater } from '../updater.js';
 
 export const VERSION = '2.2.0';
@@ -561,59 +560,20 @@ export function createController({
       const started = Date.now();
       const baseGuide = almanac.getBaseGuide();
       const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });
-      const shouldRecord = Boolean(usageLedger && cfg.provider !== 'echo' && cfg.preset !== 'echo');
-      const baseMeta = extractProviderMeta(cfg, { proactive: false, canSearchFn: canSearch });
-      const recordTest = ({ outcome, res = null, error = null, errCode = null, replyChars = null }) => {
-        if (!shouldRecord) return;
-        const ut = error?.usageTelemetry || null;
-        const tel = res?.telemetry || null;
-        usageLedger.record({
-          kind: 'test',
-          outcome,
-          attempt: tel?.attempt ?? ut?.attempt ?? 1,
-          turnId: req.id,
-          chatId: null,
-          sessionId: tel?.sessionId ?? ut?.sessionId ?? null,
-          charKey: resolveCharKey(req.context, null),
-          provider: {
-            id: baseMeta.id,
-            preset: baseMeta.preset,
-            requestedModel: baseMeta.requestedModel,
-            resolvedModel: res?.resolvedModel ?? ut?.resolvedModel ?? null,
-            effort: tel?.effort ?? ut?.effort ?? baseMeta.effort,
-            protocolGen: tel?.protocolGen ?? ut?.protocolGen ?? null,
-            webSearchEnabled: tel?.webSearchEnabled ?? ut?.webSearchEnabled ?? baseMeta.webSearchEnabled,
-          },
-          usage: res ? (res.usage ?? null) : (ut?.usage ?? null),
-          contextUsage: res ? (res.contextUsage ?? null) : (ut?.contextUsage ?? null),
-          rawUsage: res ? (res.rawUsage ?? null) : (ut?.rawUsage ?? null),
-          timing: { durationMs: tel?.durationMs ?? ut?.durationMs ?? Math.max(0, Date.now() - started) },
-          replyChars: replyChars ?? ut?.replyChars ?? null,
-          errCode,
-          proactiveKind: null,
-          session: tel?.session ?? (ut ? {
-            isNew: typeof ut.isNewSession === 'boolean' ? ut.isNewSession : null,
-            reused: typeof ut.reusedSession === 'boolean' ? ut.reusedSession : null,
-            resumed: typeof ut.resumedSession === 'boolean' ? ut.resumedSession : null,
-            turnIndex: ut.turnIndex ?? null,
-            compactionSource: ut.compactionSource || null,
-          } : null),
-          context: tel?.context ?? ut?.context ?? null,
-          tools: tel?.tools ?? ut?.tools ?? null,
-          extras: tel?.extras ?? ut?.extras ?? {},
-        });
-      };
+      const recordTest = (ended) => usageLedger?.recordInvocation({
+        kind: 'test',
+        cfg,
+        turnId: req.id,
+        charKey: resolveCharKey(req.context, null),
+        startedAt: started,
+      }, ended);
       try {
         const res = await ask(cfg, system, buildMessages(req), req, { almanac, usageLedger });
         const cleanText = plainAnswer(cleanAnswer(splitSummary(res.text).text));
-        recordTest({ outcome: 'ok', res, replyChars: cleanText.length });
+        recordTest({ result: res, replyChars: cleanText.length });
         return { text: cleanText, model: res.model, seconds: ((Date.now() - started) / 1000).toFixed(1) };
       } catch (e) {
-        const { errCode } = normalizeErrorCode(e);
-        const outcome = e?.code === 'ACP_CANCELLED'
-          ? 'cancelled'
-          : (e?.code === 'ACP_TIMEOUT' || errCode === 'timeout' ? 'timeout' : 'error');
-        recordTest({ outcome, error: e, errCode: outcome === 'cancelled' ? 'cancelled' : errCode });
+        recordTest({ error: e });
         throw e;
       }
     },

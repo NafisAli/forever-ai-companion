@@ -5,7 +5,6 @@ import { ACP_TOPICS_BUDGET, createForeverAlmanac } from './almanac.js';
 import { PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from './prompt.js';
 import { proactiveQuestion, proactiveTopicQuery } from './proactive.js';
 import { extractMcpToolCall, isAllowedMcpTool, isWebLookupTool } from '../acp/rpc.js';
-import { normalizeErrorCode } from '../downlink/progress.js';
 import { WOW_MCP_ALLOWED_TOOLS } from './wow-mcp.js';
 
 export const SOFT_CONTEXT_RATIO = 0.6;
@@ -670,21 +669,12 @@ export function createCompactionCoordinator({
   memory = null,
   onCompactionSummary = null,
   usageLedger = null,
-  onUsageRecord = null,
   log = () => {},
   defaultBackgroundDelayMs = 250,
 } = {}) {
   const scheduled = new Map(); // chatKey -> { timer, preempted, provider, chatId }
   const inFlight = new Map();  // chatKey -> { preempted, promise, provider, chatId }
   const chatKeyFor = (provider, chatId) => `${String(provider || 'generic')}::${String(chatId)}`;
-
-  function emitUsage(rec, perCallLedger = null, perCallHook = null) {
-    try {
-      const fn = perCallHook || onUsageRecord;
-      if (typeof fn === 'function') fn(rec);
-      else (perCallLedger || usageLedger)?.record?.(rec);
-    } catch { /* fail-open telemetry */ }
-  }
 
   async function invokeHook(hook, payload) {
     const fn = hook || onCompactionSummary;
@@ -729,7 +719,6 @@ export function createCompactionCoordinator({
     isBackground = false,
     meta = {},
     perCallLedger = null,
-    perCallUsageHook = null,
   }) {
     const safeOpts = {
       ...enginePromptOpts,
@@ -744,96 +733,35 @@ export function createCompactionCoordinator({
 
     const runCompactionPrompt = async (promptText, compactionStage) => {
       const startedAt = Date.now();
-      const baseProvider = {
-        id: provider,
-        preset: meta.preset || provider,
-        requestedModel: meta.requestedModel || enginePromptOpts?.model || null,
-        effort: meta.effort || enginePromptOpts?.effort || null,
+      const record = (ended) => (perCallLedger || usageLedger)?.recordInvocation({
+        kind: 'compaction',
+        provider: {
+          id: provider,
+          preset: meta.preset || provider,
+          requestedModel: meta.requestedModel || enginePromptOpts?.model || null,
+          effort: meta.effort || enginePromptOpts?.effort || null,
+        },
         webSearchEnabled: false,
-      };
-      const extras = {
-        compactionStage,
-        ...(meta.triggerBand ? { compactionBand: meta.triggerBand } : {}),
-        ...(meta.triggerReason ? { triggerReason: meta.triggerReason } : {}),
-        background: Boolean(isBackground),
-      };
+        turnId: meta.turnId,
+        chatId,
+        charKey,
+        startedAt,
+        extras: {
+          compactionStage,
+          ...(meta.triggerBand ? { compactionBand: meta.triggerBand } : {}),
+          ...(meta.triggerReason ? { triggerReason: meta.triggerReason } : {}),
+          background: Boolean(isBackground),
+        },
+      }, ended);
+      let res;
       try {
-        const res = await engine.prompt({ ...safeOpts, prompt: promptText });
-        emitUsage({
-          kind: 'compaction',
-          outcome: 'ok',
-          attempt: 1,
-          turnId: meta.turnId || null,
-          chatId,
-          sessionId: res?.sessionId || null,
-          charKey,
-          provider: {
-            ...baseProvider,
-            resolvedModel: res?.model || null,
-            effort: res?.effort ?? baseProvider.effort,
-            protocolGen: res?.protocolGen || null,
-          },
-          usage: res?.usage || null,
-          contextUsage: res?.contextUsage || null,
-          rawUsage: res?.rawUsage ?? null,
-          timing: { durationMs: Math.max(0, Date.now() - startedAt) },
-          replyChars: String(res?.text || '').length,
-          errCode: null,
-          proactiveKind: null,
-          session: {
-            isNew: Boolean(res?.isNewSession),
-            reused: Boolean(res?.reusedSession),
-            resumed: Boolean(res?.resumedSession),
-            turnIndex: res?.turnCount ?? null,
-            compactionSource: null,
-          },
-          context: null,
-          tools: res?.toolTelemetry || null,
-          extras,
-        }, perCallLedger, perCallUsageHook);
-        return res;
+        res = await engine.prompt({ ...safeOpts, prompt: promptText });
       } catch (e) {
-        const ut = e?.usageTelemetry || null;
-        const outcome = e?.code === 'ACP_CANCELLED'
-          ? 'cancelled'
-          : (e?.code === 'ACP_TIMEOUT' ? 'timeout' : 'error');
-        const errCode = outcome === 'cancelled'
-          ? 'cancelled'
-          : (normalizeErrorCode(e).errCode || null);
-        emitUsage({
-          kind: 'compaction',
-          outcome,
-          attempt: 1,
-          turnId: meta.turnId || null,
-          chatId,
-          sessionId: ut?.sessionId || null,
-          charKey,
-          provider: {
-            ...baseProvider,
-            resolvedModel: ut?.resolvedModel || null,
-            effort: ut?.effort ?? baseProvider.effort,
-            protocolGen: ut?.protocolGen || null,
-          },
-          usage: ut?.usage || null,
-          contextUsage: ut?.contextUsage || null,
-          rawUsage: ut?.rawUsage ?? null,
-          timing: { durationMs: Math.max(0, Date.now() - startedAt) },
-          replyChars: ut?.replyChars ?? 0,
-          errCode,
-          proactiveKind: null,
-          session: ut ? {
-            isNew: Boolean(ut.isNewSession),
-            reused: Boolean(ut.reusedSession),
-            resumed: Boolean(ut.resumedSession),
-            turnIndex: ut.turnIndex ?? null,
-            compactionSource: null,
-          } : null,
-          context: null,
-          tools: ut?.tools || null,
-          extras,
-        }, perCallLedger, perCallUsageHook);
+        record({ error: e });
         throw e;
       }
+      record({ result: res, replyChars: String(res?.text || '').length });
+      return res;
     };
 
     try {
@@ -899,7 +827,6 @@ export function createCompactionCoordinator({
     triggerBand = 'hard',
     triggerReason = null,
     usageLedger: perCallLedger = null,
-    onUsageRecord: perCallUsageHook = null,
   }) {
     if (!chatId) return null;
     await preemptBackground({ provider, chatId });
@@ -923,7 +850,6 @@ export function createCompactionCoordinator({
         isBackground: false,
         meta: { turnId, preset, requestedModel, effort, triggerBand, triggerReason },
         perCallLedger,
-        perCallUsageHook,
       });
       engine.setPendingHandoff?.(provider, chatId, {
         summary,
@@ -967,7 +893,6 @@ export function createCompactionCoordinator({
     triggerBand = 'soft',
     triggerReason = null,
     usageLedger: perCallLedger = null,
-    onUsageRecord: perCallUsageHook = null,
   }) {
     if (!chatId) return false;
     const key = chatKeyFor(provider, chatId);
@@ -991,7 +916,6 @@ export function createCompactionCoordinator({
             isBackground: true,
             meta: { turnId, preset, requestedModel, effort, triggerBand, triggerReason },
             perCallLedger,
-            perCallUsageHook,
           });
           if (flight.preempted || entry.preempted) return;
           engine.setPendingHandoff?.(provider, chatId, {
@@ -1090,7 +1014,7 @@ export function createCompactionCoordinator({
     runInlineCompaction,
     preemptBackground,
     cancelAll,
-    recordUsage: (rec) => emitUsage(rec),
+    usageLedger,
   };
 }
 
@@ -1177,7 +1101,6 @@ export async function runHybridAcpTurn({
     requestedModel: baseEngineOpts.model || null,
     effort: baseEngineOpts.effort || null,
     usageLedger: opts?.usageLedger || null,
-    onUsageRecord: opts?.onUsageRecord || null,
   };
 
   // Pre-turn Hard Band Auto-Compaction check (strictly Chat-scoped).
@@ -1454,49 +1377,23 @@ export async function runHybridAcpTurn({
     onUpdate: opts?.onUpdate || null,
   });
 
-  const emitOverflowRetry = (e) => {
-    const ut = e?.usageTelemetry || null;
-    const rec = {
-      kind: isProactive ? 'proactive' : 'manual',
-      outcome: 'overflow_retry',
-      attempt: 1,
-      turnId: req?.id || null,
-      chatId: sessionKey,
-      sessionId: ut?.sessionId || null,
-      charKey,
-      provider: {
-        id: provider,
-        preset: cfg?.preset || provider,
-        requestedModel: baseEngineOpts.model || null,
-        resolvedModel: ut?.resolvedModel || null,
-        effort: ut?.effort ?? baseEngineOpts.effort ?? null,
-        protocolGen: ut?.protocolGen || null,
-        webSearchEnabled: turnWebSearch,
-      },
-      usage: ut?.usage || null,
-      contextUsage: ut?.contextUsage || null,
-      rawUsage: ut?.rawUsage ?? null,
-      timing: { durationMs: Math.max(0, Date.now() - attemptStarted) },
-      replyChars: ut?.replyChars ?? 0,
-      errCode: 'context_overflow',
-      proactiveKind: req?.proactive?.kind || null,
-      session: ut ? {
-        isNew: Boolean(ut.isNewSession),
-        reused: Boolean(ut.reusedSession),
-        resumed: Boolean(ut.resumedSession),
-        turnIndex: ut.turnIndex ?? null,
-        compactionSource: ut.compactionSource || null,
-      } : null,
-      context: lastContextTelemetry,
-      tools: ut?.tools || { totalCalls: currentMcpStats.totalCalls, byName: { ...currentMcpStats.byName }, webSearchCalls: 0, denialCount: currentMcpStats.denialCount },
-      extras: {},
-    };
-    try {
-      if (typeof opts?.onUsageRecord === 'function') opts.onUsageRecord(rec);
-      else if (opts?.usageLedger?.record) opts.usageLedger.record(rec);
-      else compactor?.recordUsage?.(rec);
-    } catch { /* fail-open telemetry */ }
-  };
+  const recordOverflowRetry = (e) => (opts?.usageLedger || compactor?.usageLedger)?.recordInvocation({
+    kind: isProactive ? 'proactive' : 'manual',
+    provider: {
+      id: provider,
+      preset: cfg?.preset || provider,
+      requestedModel: baseEngineOpts.model,
+      effort: baseEngineOpts.effort,
+    },
+    webSearchEnabled: turnWebSearch,
+    turnId: req?.id,
+    chatId: sessionKey,
+    charKey,
+    proactiveKind: req?.proactive?.kind,
+    startedAt: attemptStarted,
+    promptContext: lastContextTelemetry,
+    tools: { ...currentMcpStats, webSearchCalls: 0 },
+  }, { outcome: 'overflow_retry', error: e });
 
   const attachAttemptTelemetry = (e) => {
     if (e && typeof e === 'object') {
@@ -1521,7 +1418,7 @@ export async function runHybridAcpTurn({
       result = await engine.prompt({ ...makeTurnPromptOpts(), onAttemptReset: resetAttemptTelemetry });
     } catch (e) {
       if (shouldRetryOverflow && sessionKey && compactor && isContextOverflowError(e)) {
-        emitOverflowRetry(e);
+        recordOverflowRetry(e);
         await compactor.runInlineCompaction({
           provider,
           chatId: sessionKey,

@@ -1015,9 +1015,7 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
       if (isAntigravityAuthError(e) || e?.isAuthError) {
         antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
       }
-      const wrapped = withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
-      if (e?.usageTelemetry) wrapped.usageTelemetry = e.usageTelemetry;
-      throw wrapped;
+      throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e)), { cause: e }), isAntigravityModelError(e));
     }
   }
 
@@ -1090,9 +1088,7 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
     if (isAntigravityAuthError(e) || e?.isAuthError) {
       antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
     }
-    const wrapped = withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e))), isAntigravityModelError(e));
-    if (e?.usageTelemetry) wrapped.usageTelemetry = e.usageTelemetry;
-    throw wrapped;
+    throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e)), { cause: e }), isAntigravityModelError(e));
   }
 
   const text = classifyAntigravityResult(result);

@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { canSearch } from '../config.js';
 import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
 import { spawnArgs } from '../claude-code.js';
 import { err, t } from '../i18n.js';
@@ -39,11 +40,6 @@ export {
 export function tokenUsage(input = 0, cached = 0, output = 0) {
   const n = (v) => Math.max(0, Math.round(Number(v) || 0));
   return { input: n(input), cached: n(cached), output: n(output) };
-}
-
-// Providers that can search the web (WoW Forever is newer than the models).
-export function canSearch(cfg) {
-  return cfg.webSearch !== false && ['claude-code', 'anthropic', 'codex', 'antigravity'].includes(cfg.provider);
 }
 
 function run(bin, args, input, timeoutMs, cwd, shell = process.platform === 'win32', env = undefined) {

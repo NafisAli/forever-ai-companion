@@ -156,6 +156,11 @@ export function presetEffort(cfg, preset = cfg.preset) {
   return EFFORTS.includes(chosen) ? chosen : p.effort;
 }
 
+// Providers that can search the web (WoW Forever is newer than the models).
+export function canSearch(cfg) {
+  return cfg.webSearch !== false && ['claude-code', 'anthropic', 'codex', 'antigravity'].includes(cfg.provider);
+}
+
 export function applyPreset(cfg) {
   const p = PRESETS[cfg.preset];
   if (!p) return cfg;

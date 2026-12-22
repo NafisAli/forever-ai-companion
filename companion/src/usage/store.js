@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from '../config.js';
+import { buildInvocationRecord } from './invocation.js';
 import { VALID_KINDS, normalizeUsageRecord, sanitizeRecord } from './schema.js';
 
 const MONTH_FILE_RE = /^\d{4}-\d{2}\.jsonl$/;
@@ -360,6 +361,17 @@ export function createUsageLedger({
     }
   }
 
+  // The recording seam: every AI invocation goes through here. Never throws.
+  function recordInvocation(context, ended) {
+    try {
+      const rec = buildInvocationRecord(context, ended, { nowMs: resolveNow(null).getTime() });
+      return rec && record(rec);
+    } catch (e) {
+      try { onError?.(e); } catch { /* fail-open */ }
+      return null;
+    }
+  }
+
   function query({ range = '7d', kind = 'all', now: nowOverride = null } = {}) {
     const normRange = VALID_RANGES.has(range) ? range : '7d';
     const normKind = VALID_KIND_FILTERS.has(kind) ? kind : 'all';
@@ -463,6 +475,7 @@ export function createUsageLedger({
 
   return {
     record,
+    recordInvocation,
     query,
     summary,
     clear,

@@ -1,4 +1,5 @@
 // Legacy Anthropic direct API provider (untouched quarantine).
+import { canSearch } from '../../config.js';
 import { err } from '../../i18n.js';
 
 function tokenUsage(input = 0, cached = 0, output = 0) {
@@ -8,10 +9,6 @@ function tokenUsage(input = 0, cached = 0, output = 0) {
 
 function addUsage(total, u) {
   return total ? tokenUsage(total.input + u.input, total.cached + u.cached, total.output + u.output) : u;
-}
-
-function canSearch(cfg) {
-  return cfg.webSearch !== false && ['claude-code', 'anthropic', 'codex', 'antigravity'].includes(cfg.provider);
 }
 
 // Models that accept server-side refusal fallbacks (`fallbacks: "default"`).

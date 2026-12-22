@@ -13,11 +13,11 @@ import {
   resetAntigravityAuthCache, resolveAntigravityModel, startAntigravityLogin,
   stopAntigravityLogin, submitAntigravityLoginCode,
 } from '../src/acp/antigravity.js';
-import { ROOT, applyPreset, env, loadConfig } from '../src/config.js';
+import { ROOT, applyPreset, canSearch, env, loadConfig } from '../src/config.js';
 import modelCatalog from '../src/models/catalog.js';
 import { runInLang, t } from '../src/i18n.js';
 import {
-  ask, canSearch, cancelActiveTurn, closeProviderSessions, sandboxDir, splitSystemDetails,
+  ask, cancelActiveTurn, closeProviderSessions, sandboxDir, splitSystemDetails,
 } from '../src/providers/index.js';
 import { loadAcpSessions } from '../src/acp/engine.js';
 import { createController } from '../src/app/controller.js';

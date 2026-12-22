@@ -453,9 +453,8 @@ export function isClaudeModelError(error) {
 }
 
 function claudeError(e) {
-  const out = new Error(friendlyClaudeError(e?.message || String(e)));
+  const out = new Error(friendlyClaudeError(e?.message || String(e)), { cause: e });
   if (isClaudeModelError(e)) out.isModelRejected = true;
-  if (e?.usageTelemetry) out.usageTelemetry = e.usageTelemetry;
   return out;
 }
 

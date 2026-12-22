@@ -16,7 +16,8 @@ import {
   utcMonthFile,
 } from '../src/usage/index.js';
 import { createAcpEngine } from '../src/acp/engine.js';
-import { claudeCodeLegacy } from '../src/acp/claude.js';
+import { askAntigravity } from '../src/acp/antigravity.js';
+import { askClaudeCode, claudeCodeLegacy } from '../src/acp/claude.js';
 import {
   HANDOFF_SUMMARY_PROMPT,
   createCompactionCoordinator,
@@ -685,6 +686,20 @@ test('ACP hybrid turn deduplicates MCP vs ACP tools, logs proactive denials, ove
   const lines = fs.readdirSync(path.join(dir, 'usage'))
     .flatMap((f) => fs.readFileSync(path.join(dir, 'usage', f), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l)));
   assert.ok(lines.some((l) => l.outcome === 'overflow_retry' && l.attempt === 1 && l.turnId === 'req-ovf'));
+  const overflow = lines.find((l) => l.outcome === 'overflow_retry');
+  assert.equal(overflow.kind, 'manual');
+  assert.equal(overflow.errCode, 'context_overflow');
+  assert.equal(overflow.chatId, 'c-ovf');
+  assert.equal(overflow.charKey, 'Thrall-Forever');
+  assert.equal(overflow.provider.id, 'claude-code');
+  assert.equal(overflow.provider.requestedModel, 'claude-sonnet-5-5');
+  assert.equal(overflow.provider.webSearchEnabled, true);
+  assert.equal(overflow.context.mode, 'baseline');
+  assert.equal(overflow.tools.totalCalls, 0);
+  const compactions = lines.filter((l) => l.kind === 'compaction');
+  assert.ok(compactions.every((l) => l.provider.webSearchEnabled === false && l.provider.requestedModel === 'claude-sonnet-5-5' && l.provider.effort === 'low'));
+  const rescue = compactions.find((l) => l.extras.compactionStage === 'compact_rescue');
+  assert.deepEqual([rescue.extras.compactionBand, rescue.extras.triggerReason, rescue.extras.background, rescue.turnId], ['overflow', 'overflow', false, 'req-ovf']);
   assert.ok(lines.some((l) => l.kind === 'compaction' && l.extras?.compactionStage === 'handoff' && l.outcome === 'error'));
   assert.ok(lines.some((l) => l.kind === 'compaction' && l.extras?.compactionStage === 'compact_rescue' && l.outcome === 'ok'));
   assert.ok(lines.some((l) => l.kind === 'compaction' && l.extras?.compactionStage === 'compact_retry' && l.outcome === 'ok'));
@@ -1067,4 +1082,267 @@ test('usage ledger review regressions: charKey spaces, secrets, prototype keys, 
   assert.equal(panel.includes('<img src=x'), false);
   assert.equal(panel.includes('&lt;script&gt;bad&lt;/script&gt;'), true);
   assert.equal(panel.includes('m&quot;evil'), true);
+});
+
+// --- recordInvocation: the one recording seam (#89) --------------------------
+
+function invocationLedger(t) {
+  const dir = tmp('faic-usage-inv-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const nowMs = Date.parse('2026-12-22T10:00:05.000Z');
+  const ledger = createUsageLedger({ dir, now: () => new Date(nowMs) });
+  const lines = () => fs.readdirSync(dir)
+    .flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+  return { ledger, lines, startedAt: nowMs - 5000 };
+}
+
+test('recordInvocation maps a provider answer, preferring what the provider reported over the config', (t) => {
+  const { ledger, lines, startedAt } = invocationLedger(t);
+  ledger.recordInvocation({
+    kind: 'manual',
+    cfg: { provider: 'claude-code', preset: 'claude-code', claudeCode: { model: 'sonnet', effort: 'low' } },
+    turnId: 'q1',
+    chatId: 'c1',
+    charKey: 'Thrall-Forever',
+    addonVersion: '2.1.0',
+    startedAt,
+  }, {
+    replyChars: 42,
+    result: {
+      text: 'SECRET ANSWER',
+      model: 'Sonnet · your subscription',
+      resolvedModel: 'claude-sonnet-5-5',
+      usage: { input: 100, cached: 40, output: 20 },
+      rawUsage: { inputTokens: 60 },
+      contextUsage: { used: 100, size: 1000 },
+      telemetry: {
+        attempt: 2,
+        durationMs: 1234,
+        effort: 'high',
+        protocolGen: 'v1',
+        sessionId: 's1',
+        session: { isNew: false, reused: true, resumed: false, turnIndex: 3, compactionSource: 'handoff' },
+        context: { mode: 'delta', historyTurns: 2 },
+        tools: { totalCalls: 1, byName: { get_storage: 1 }, webSearchCalls: 0, denialCount: 0 },
+      },
+    },
+  });
+  const [r] = lines();
+  assert.equal(r.kind, 'manual');
+  assert.equal(r.outcome, 'ok');
+  assert.equal(r.errCode, null);
+  assert.equal(r.attempt, 2);
+  assert.equal(r.turnId, 'q1');
+  assert.equal(r.chatId, 'c1');
+  assert.equal(r.sessionId, 's1');
+  assert.equal(r.charKey, 'Thrall-Forever');
+  assert.equal(r.versions.addonVersion, '2.1.0');
+  assert.deepEqual(r.provider, {
+    id: 'claude-code', preset: 'claude-code', requestedModel: 'sonnet', resolvedModel: 'claude-sonnet-5-5', effort: 'high', protocolGen: 'v1', webSearchEnabled: true,
+  });
+  assert.equal(r.usage.total, 120);
+  assert.deepEqual(r.contextUsage, { used: 100, size: 1000, cost: null });
+  assert.equal(r.timing.durationMs, 1234);
+  assert.equal(r.replyChars, 42);
+  assert.deepEqual(r.session, { isNew: false, reused: true, resumed: false, turnIndex: 3, compactionSource: 'handoff' });
+  assert.equal(r.context.mode, 'delta');
+  assert.equal(r.tools.totalCalls, 1);
+  assert.equal(JSON.stringify(r).includes('SECRET ANSWER'), false);
+});
+
+const CLAUDE_CTX = { kind: 'manual', cfg: { provider: 'claude-code', preset: 'claude-code' }, turnId: 'q1' };
+const coded = (message, props = {}) => Object.assign(new Error(message), props);
+
+test('recordInvocation classifies cancelled, timeout and error the same way for every kind', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const cases = [
+    [coded('stop', { code: 'ACP_CANCELLED' }), 'cancelled', 'cancelled'],
+    [coded('slow', { code: 'ACP_TIMEOUT' }), 'timeout', 'timeout'],
+    [coded('slow', { code: 'ETIMEDOUT' }), 'timeout', 'timeout'],
+    [coded('nope', { status: 429 }), 'error', 'rate_limit'],
+    [coded('boom'), 'error', 'unknown'],
+  ];
+  for (const kind of ['manual', 'proactive', 'compaction', 'test']) {
+    for (const [error] of cases) ledger.recordInvocation({ ...CLAUDE_CTX, kind }, { error });
+  }
+  const got = lines().map((r) => [r.kind, r.outcome, r.errCode]);
+  assert.deepEqual(got, ['manual', 'proactive', 'compaction', 'test']
+    .flatMap((kind) => cases.map(([, outcome, errCode]) => [kind, outcome, errCode])));
+});
+
+test('recordInvocation lets the caller name the outcome of a cancelled or overflowed attempt', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  // The answer arrived after the player had already cancelled.
+  ledger.recordInvocation(CLAUDE_CTX, { outcome: 'cancelled', result: { text: 'late', usage: { input: 10, cached: 0, output: 5 } } });
+  ledger.recordInvocation(CLAUDE_CTX, { outcome: 'overflow_retry', error: coded('prompt is too long') });
+  const got = lines();
+  assert.deepEqual(got.map((r) => [r.outcome, r.errCode]), [['cancelled', 'cancelled'], ['overflow_retry', 'context_overflow']]);
+  assert.equal(got[0].usage.total, 15);
+});
+
+test('recordInvocation finds partial telemetry on the error or anywhere down its cause chain', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const usageTelemetry = {
+    usage: { input: 30, cached: 10, output: 2 },
+    contextUsage: { used: 30, size: 1000 },
+    resolvedModel: 'claude-sonnet-5-5',
+    effort: 'low',
+    protocolGen: 'v1',
+    sessionId: 's9',
+    isNewSession: false,
+    reusedSession: true,
+    resumedSession: false,
+    turnIndex: 4,
+    compactionSource: 'handoff',
+    tools: { totalCalls: 2, byName: { get_bags: 2 }, webSearchCalls: 0, denialCount: 0 },
+    replyChars: 7,
+  };
+  const engineError = coded('raw', { usageTelemetry });
+  ledger.recordInvocation(CLAUDE_CTX, { error: engineError });
+  ledger.recordInvocation(CLAUDE_CTX, { error: new Error('friendly', { cause: new Error('mid', { cause: engineError }) }) });
+  const got = lines();
+  assert.equal(got.length, 2);
+  for (const r of got) {
+    assert.equal(r.outcome, 'error');
+    assert.equal(r.usage.total, 32);
+    assert.equal(r.contextUsage.used, 30);
+    assert.equal(r.provider.resolvedModel, 'claude-sonnet-5-5');
+    assert.equal(r.sessionId, 's9');
+    assert.deepEqual(r.session, { isNew: false, reused: true, resumed: false, turnIndex: 4, compactionSource: 'handoff' });
+    assert.equal(r.tools.totalCalls, 2);
+    assert.equal(r.replyChars, 7);
+  }
+});
+
+test('recordInvocation never throws: cyclic causes, thrown non-errors, hostile or missing input', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const a = new Error('a');
+  a.cause = new Error('b', { cause: a });
+  ledger.recordInvocation(CLAUDE_CTX, { error: a });
+  ledger.recordInvocation(CLAUDE_CTX, { error: 'just a string' });
+  assert.deepEqual(lines().map((r) => [r.outcome, r.usage]), [['error', null], ['error', null]]);
+
+  const hostile = { get telemetry() { throw new Error('gotcha'); } };
+  assert.equal(ledger.recordInvocation(CLAUDE_CTX, { result: hostile }), null);
+  assert.equal(ledger.recordInvocation(null, { result: {} }), null);
+  assert.equal(ledger.recordInvocation(undefined, undefined), null);
+  assert.equal(lines().length, 2, 'unusable input writes nothing');
+});
+
+test('recordInvocation maps a raw engine result for Auto-Compaction from explicit provider details', (t) => {
+  const { ledger, lines, startedAt } = invocationLedger(t);
+  const context = {
+    kind: 'compaction',
+    provider: { id: 'antigravity', preset: 'antigravity', requestedModel: 'gemini-4-hydrogen', effort: 'low' },
+    webSearchEnabled: false,
+    turnId: 'q1',
+    chatId: 'c1',
+    startedAt,
+    extras: { compactionStage: 'handoff', background: false },
+  };
+  ledger.recordInvocation(context, {
+    replyChars: 0,
+    result: {
+      text: '',
+      stopReason: 'end_turn',
+      model: 'gemini-4-hydrogen-001',
+      usage: { input: 50, cached: 0, output: 9 },
+      rawUsage: null,
+      effort: 'medium',
+      contextUsage: null,
+      protocolGen: 'v1',
+      sessionId: 's2',
+      turnCount: 6,
+      isNewSession: false,
+      reusedSession: true,
+      resumedSession: false,
+      compactionSource: 'handoff',
+      toolTelemetry: { totalCalls: 0, byName: {}, webSearchCalls: 0, denialCount: 1 },
+    },
+  });
+  ledger.recordInvocation(context, { error: coded('boom') });
+  const [ok, failed] = lines();
+  assert.deepEqual(ok.provider, {
+    id: 'antigravity', preset: 'antigravity', requestedModel: 'gemini-4-hydrogen', resolvedModel: 'gemini-4-hydrogen-001', effort: 'medium', protocolGen: 'v1', webSearchEnabled: false,
+  });
+  assert.equal(ok.sessionId, 's2');
+  assert.deepEqual(ok.session, { isNew: false, reused: true, resumed: false, turnIndex: 6, compactionSource: null }, 'a compaction is not itself fed by a compaction');
+  assert.equal(ok.tools.denialCount, 1);
+  assert.equal(ok.timing.durationMs, 5000);
+  assert.equal(ok.replyChars, 0, 'a real empty reply is 0');
+  assert.deepEqual(ok.extras, { compactionStage: 'handoff', background: false });
+  assert.equal(failed.provider.webSearchEnabled, false);
+  assert.equal(failed.provider.effort, 'low');
+  assert.equal(failed.replyChars, null, 'an unknown reply length is null, not 0');
+  assert.equal(failed.session, null);
+  assert.deepEqual(failed.extras, { compactionStage: 'handoff', background: false });
+});
+
+test('recordInvocation uses what the caller measured when the provider reported nothing', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  ledger.recordInvocation({
+    ...CLAUDE_CTX,
+    kind: 'proactive',
+    proactiveKind: 'level',
+    promptContext: { mode: 'baseline', historyTurns: 1 },
+    tools: { totalCalls: 3, byName: { get_bags: 3 }, webSearchCalls: 0, denialCount: 0 },
+  }, { outcome: 'overflow_retry', error: coded('too long') });
+  const [r] = lines();
+  assert.equal(r.attempt, 1);
+  assert.equal(r.proactiveKind, 'level');
+  assert.equal(r.context.mode, 'baseline');
+  assert.equal(r.tools.totalCalls, 3);
+  assert.equal(r.provider.webSearchEnabled, false, 'a Field Notes tip never searches the web');
+  assert.equal(r.timing.durationMs, null);
+});
+
+test('recordInvocation skips the echo provider', (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const result = { text: 'echo', model: 'echo' };
+  ledger.recordInvocation({ kind: 'manual', cfg: { provider: 'echo' } }, { result });
+  ledger.recordInvocation({ kind: 'test', cfg: { provider: 'openai', preset: 'echo' } }, { result });
+  assert.equal(ledger.summary().totalRecords, 0);
+  ledger.recordInvocation(CLAUDE_CTX, { result });
+  assert.equal(lines().length, 1);
+});
+
+test('a compaction that times out without an ACP code is recorded as a timeout, like a turn', async (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const compactor = createCompactionCoordinator({
+    engine: { prompt: async () => { throw coded('slow', { code: 'ETIMEDOUT' }); } },
+    usageLedger: ledger,
+  });
+  await compactor.runInlineCompaction({ provider: 'claude-code', chatId: 'c1', enginePromptOpts: {}, history: [] });
+  assert.ok(lines().length > 0);
+  assert.ok(lines().every((r) => r.kind === 'compaction' && r.outcome === 'timeout' && r.errCode === 'timeout'));
+});
+
+test('a failed subscription turn keeps its partial usage behind the friendly error', async (t) => {
+  const { ledger, lines } = invocationLedger(t);
+  const cwd = tmp('faic-usage-wrap-');
+  const prevDir = env.dataDir;
+  env.dataDir = cwd;
+  t.after(() => { env.dataDir = prevDir; fs.rmSync(cwd, { recursive: true, force: true }); });
+  const engine = {
+    prompt: async () => { throw coded('model exploded', { usageTelemetry: { usage: { input: 70, cached: 0, output: 3 }, sessionId: 's5' } }); },
+  };
+  const almanac = createForeverAlmanac({ dir: path.join(cwd, 'guide'), autoStart: false });
+  const opts = { cwd, almanac, findClaudeAcp: () => ({ kind: 'bin', binPath: 'x' }) };
+  const base = { ...loadConfig('no-cfg.json'), timeoutMs: 5000 };
+  const adapters = [
+    [askClaudeCode, { ...base, provider: 'claude-code', preset: 'claude-code' }],
+    [askAntigravity, { ...base, provider: 'antigravity', preset: 'antigravity', antigravity: { ...base.antigravity, bin: process.execPath } }],
+  ];
+  for (const [askFn, cfg] of adapters) {
+    // With game context the shared hybrid turn runs; without it, the plain one.
+    for (const req of [{ id: 'h', context: { character: { name: 'Thrall' } } }, { id: 'p' }]) {
+      const error = await runInLang('en', () => askFn(engine, cfg, 'sys', [{ role: 'user', content: 'hi' }], req, opts)).then(() => null, (e) => e);
+      assert.notEqual(error?.message, 'model exploded', 'the player sees a friendly message');
+      ledger.recordInvocation({ kind: 'manual', cfg, turnId: req.id }, { error });
+    }
+  }
+  assert.deepEqual(lines().map((r) => [r.provider.id, r.turnId, r.usage?.total, r.sessionId]), [
+    ['claude-code', 'h', 73, 's5'], ['claude-code', 'p', 73, 's5'],
+    ['antigravity', 'h', 73, 's5'], ['antigravity', 'p', 73, 's5'],
+  ]);
 });
