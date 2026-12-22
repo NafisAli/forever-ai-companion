@@ -11,10 +11,12 @@ import path from 'node:path';
 import { createForeverAlmanac, parseGuide } from '../src/context/almanac.js';
 import { resolveContext } from '../src/context/cache.js';
 import {
-  WOW_MCP_ALLOWED_TOOLS, WOW_MCP_SERVER_NAME, WOW_MCP_TOOL_NAMES, createWowMcpServer,
+  WOW_MCP_TOOL_NAMES, createWowMcpServer,
 } from '../src/context/wow-mcp.js';
-import { acpPermissionResponse } from '../src/acp/rpc.js';
+import { WOW_MCP_SERVER_NAME, answerPermissionRequest, createTurnToolPolicy } from '../src/acp/tool-policy.js';
 import { createAcpEngine } from '../src/acp/engine.js';
+
+const WOW_POLICY = createTurnToolPolicy({ wowMcp: true });
 
 function makeAlmanac(kDir = null) {
   return createForeverAlmanac({
@@ -127,7 +129,7 @@ test('WowMcpServer serves all 6 read-only tools with honest live/cached/not-yet-
       context: ctx,
       client: { version: '1.60.1', build: 71346 },
       sessionId: 's-1',
-      toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS },
+      toolPolicy: WOW_POLICY,
     });
     assert.equal(res.isError, false);
     return res.structuredContent;
@@ -209,7 +211,7 @@ test('WowMcpServer HTTP /mcp enforces Host + per-session bearer auth, executes t
     context: { character: { name: 'Kael' }, bags: { freeSlots: 5, totalSlots: 20 } },
     onUpdate: (ev) => turnEvents.push(ev),
     sessionId: 'http-sess-1',
-    toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS },
+    toolPolicy: WOW_POLICY,
   });
 
   // Unauthenticated request rejected with 401.
@@ -273,7 +275,7 @@ test('WowMcpServer HTTP /mcp enforces Host + per-session bearer auth, executes t
   assert.ok(betweenTurnsList.result.tools.some((x) => x.name === 'get_storage'));
   const betweenTurnsCall = await rpc(32, 'tools/call', { name: 'get_memories', arguments: {} });
   assert.equal(betweenTurnsCall.error.code, -32000);
-  binding.setTurn({ charKey: 'Kael-Forever', context: { character: { name: 'Kael' } }, sessionId: 'http-sess-2', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } });
+  binding.setTurn({ charKey: 'Kael-Forever', context: { character: { name: 'Kael' } }, sessionId: 'http-sess-2', toolPolicy: WOW_POLICY });
   const restoredCall = await rpc(33, 'tools/call', { name: 'get_memories', arguments: {} });
   assert.equal(restoredCall.result.isError, false);
 
@@ -414,7 +416,7 @@ test('AcpEngine dispatches type: "acp" mcp/message end-to-end, enforces allowlis
     args: [script],
     cwd: dir,
     mcpServers: [mcp.acpServerConfig()],
-    allowedMcpTools: WOW_MCP_ALLOWED_TOOLS,
+    toolPolicy: WOW_POLICY,
     onMcpMessage: (params, turnCtx) => mcp.handleMcpMessage(params, {
       ...turnCtx,
       charKey: 'Thoradin-Forever',
@@ -433,20 +435,20 @@ test('AcpEngine dispatches type: "acp" mcp/message end-to-end, enforces allowlis
   assert.ok(updates.some((u) => u.type === 'tool_activity' && u.toolName === 'get_storage' && u.status === 'in_progress'));
   assert.ok(updates.some((u) => u.type === 'tool_activity' && u.toolName === 'get_storage' && u.status === 'completed'));
 
-  // Extra fail-closed unit assertions on acpPermissionResponse.
+  // Extra fail-closed unit assertions on answerPermissionRequest.
   const opts = [{ optionId: 'allow-once', kind: 'allow_once' }, { optionId: 'reject-once', kind: 'reject_once' }];
   assert.equal(
-    acpPermissionResponse({
+    answerPermissionRequest({
       toolCall: { kind: 'other', name: 'mcp__forever_ai_companion_wow__get_storage', rawInput: { path: '/etc/passwd' } },
       options: opts,
-    }, { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS }).outcome.optionId,
+    }, { policy: WOW_POLICY }).outcome.optionId,
     'reject-once',
   );
   assert.equal(
-    acpPermissionResponse({
+    answerPermissionRequest({
       toolCall: { kind: 'other', serverName: WOW_MCP_SERVER_NAME, name: 'get_recipes' },
       options: opts,
-    }, { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS }).outcome.optionId,
+    }, { policy: WOW_POLICY }).outcome.optionId,
     'allow-once',
   );
 });
@@ -464,7 +466,7 @@ test('WowMcpServer answers MCP 2026-07-28 envelopes from claude-agent-acp 0.117.
   // The exact envelope the adapter's McpOverAcpHttpBridge sends as mcp/message.
   const send = (method, params = {}, version = meta) => mcp.handleMcpMessage(
     { serverId: WOW_MCP_SERVER_NAME, requestId: `mcp-http:${++n}`, method, params: { ...params, _meta: version }, sessionId: 's-claude', toolCallId: 'toolu_1' },
-    { charKey: 'Packetloss-Protocol', context: { character: { name: 'Packetloss' } }, sessionId: 's-claude', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } },
+    { charKey: 'Packetloss-Protocol', context: { character: { name: 'Packetloss' } }, sessionId: 's-claude', toolPolicy: WOW_POLICY },
   );
 
   const discover = await send('server/discover');

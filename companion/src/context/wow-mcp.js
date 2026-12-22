@@ -7,13 +7,8 @@ import http from 'node:http';
 import { readContextSection } from './cache.js';
 import { ACCOUNT_CATEGORIES, ALL_CATEGORIES, CHARACTER_CATEGORIES, MAX_NOTE_CHARS } from './memory.js';
 import { err } from '../i18n.js';
-import { recordToolDenial } from '../acp/denials.js';
-// Cyclic with rpc.js, which re-exports this module's constants: safe because
-// isToolCallPermitted is only called at request time, never at module load.
-import { isToolCallPermitted } from '../acp/rpc.js';
+import { WOW_MCP_SERVER_NAME, isToolCallPermitted, recordToolDenial, wowMcpToolName } from '../acp/tool-policy.js';
 
-export const WOW_MCP_SERVER_NAME = 'forever_ai_companion_wow';
-export const WOW_MCP_WRITE_TOOL_NAMES = Object.freeze(['save_memory', 'forget_memory']);
 export const WOW_MCP_TOOL_NAMES = [
   'get_storage',
   'get_recipes',
@@ -24,12 +19,6 @@ export const WOW_MCP_TOOL_NAMES = [
   'get_memories',
   'save_memory',
   'forget_memory',
-];
-export const WOW_MCP_ALLOWED_TOOLS = [
-  `mcp__${WOW_MCP_SERVER_NAME}__*`,
-  `mcp_${WOW_MCP_SERVER_NAME}_*`,
-  `${WOW_MCP_SERVER_NAME}:*`,
-  `${WOW_MCP_SERVER_NAME}/*`,
 ];
 
 const PROTOCOL_VERSION = '2025-03-26';
@@ -651,7 +640,6 @@ export function createWowMcpServer({
         },
       },
       validate: (args = {}, turnCtx = {}) => {
-        if (turnCtx?.proactive) throw err('memoryProactiveLocked');
         if (!activeMemory(turnCtx)) throw new Error('Companion memory store is unavailable.');
         const scope = typeof args.scope === 'string' ? args.scope.trim().toLowerCase() : '';
         if (scope !== 'account' && scope !== 'character') throw err('memoryInvalidScope');
@@ -719,7 +707,6 @@ export function createWowMcpServer({
         },
       },
       validate: (args = {}, turnCtx = {}) => {
-        if (turnCtx?.proactive) throw err('memoryProactiveLocked');
         const mem = activeMemory(turnCtx);
         if (!mem) throw new Error('Companion memory store is unavailable.');
         if (typeof args.id !== 'string' || !args.id.trim()) throw err('memoryIdRequired');
@@ -790,28 +777,26 @@ export function createWowMcpServer({
       // ACP never sends `session/request_permission` for MCP tools. The check
       // sees the canonical name only; each tool validates its own arguments.
       // A turn context without a policy fails closed.
-      const toolCall = { name: `mcp__${WOW_MCP_SERVER_NAME}__${tool.name}`, kind: 'other' };
-      if (!turnCtx.toolPolicy || !isToolCallPermitted(toolCall, turnCtx.toolPolicy)) {
-        reportTelemetry({ type: 'denial', name: tool.name, via, reason: turnCtx.toolPolicy ? 'policy' : 'no-policy' });
+      const toolCall = { name: wowMcpToolName(tool.name), kind: 'other' };
+      const refuse = (reason, message) => {
+        reportTelemetry({ type: 'denial', name: tool.name, via, reason });
         try {
           onToolRefused?.({
             via,
             sessionId: turnCtx.sessionId || null,
             toolCall: { ...toolCall, rawInput: params?.arguments ?? null },
-            outcome: { outcome: 'refused', reason: turnCtx.toolPolicy ? 'policy' : 'no-policy' },
+            outcome: { outcome: 'refused', reason },
           });
         } catch { /* diagnostics only */ }
-        return {
-          content: [{ type: 'text', text: err('mcpToolRefused', { tool: tool.name }).message }],
-          isError: true,
-        };
+        return { content: [{ type: 'text', text: message }], isError: true };
+      };
+      if (!turnCtx.toolPolicy || !isToolCallPermitted(toolCall, turnCtx.toolPolicy)) {
+        return refuse(turnCtx.toolPolicy ? 'policy' : 'no-policy', err('mcpToolRefused', { tool: tool.name }).message);
       }
-      if (tool.writeMemory && turnCtx?.proactive) {
-        reportTelemetry({ type: 'denial', name: tool.name, via, reason: 'proactive' });
-        return {
-          content: [{ type: 'text', text: err('memoryProactiveLocked').message }],
-          isError: true,
-        };
+      // The policy knows the built-in memory tools by name. This also covers a
+      // registered tool that writes memory under another name.
+      if (tool.writeMemory && turnCtx.proactive) {
+        return refuse('proactive', err('memoryProactiveLocked').message);
       }
       if (params?.arguments !== undefined && (typeof params.arguments !== 'object' || params.arguments === null || Array.isArray(params.arguments))) {
         return {
@@ -837,7 +822,7 @@ export function createWowMcpServer({
         toolCallId,
         kind: 'other',
         server: WOW_MCP_SERVER_NAME,
-        name: `mcp__${WOW_MCP_SERVER_NAME}__${tool.name}`,
+        name: wowMcpToolName(tool.name),
         toolName: tool.name,
         title: `${WOW_MCP_SERVER_NAME}:${tool.name}`,
         rawInput: args,

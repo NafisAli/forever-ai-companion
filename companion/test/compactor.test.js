@@ -12,6 +12,7 @@ import path from 'node:path';
 import { env, loadConfig, applyPreset, wowPaths } from '../src/config.js';
 import { createDownlink, ensurePool } from '../src/downlink/pool.js';
 import { createAcpEngine } from '../src/acp/engine.js';
+import { createTurnToolPolicy } from '../src/acp/tool-policy.js';
 import { DEFAULT_CLAUDE_ACP_VERSION, claudeAcpEntrypoint, claudeAcpInstallDir } from '../src/acp/claude.js';
 import { resetAntigravityAuthCache } from '../src/acp/antigravity.js';
 import { createForeverAlmanac, parseGuide } from '../src/context/almanac.js';
@@ -251,6 +252,7 @@ const record = (x) => {
 let buf = '';
 let nextSid = 0;
 let activeCancel = null;
+let askedTools = null;
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 
 process.stdin.on('data', (chunk) => {
@@ -260,6 +262,11 @@ process.stdin.on('data', (chunk) => {
   for (const line of lines) {
     if (!line.trim()) continue;
     const msg = JSON.parse(line);
+    if (String(msg.id).startsWith('perm-')) {
+      record({ cmd: 'perm', id: msg.id, optionId: msg.result?.outcome?.optionId });
+      if (askedTools && --askedTools.left === 0) askedTools.done();
+      continue;
+    }
     if (msg.method === 'initialize') {
       send({
         jsonrpc: '2.0',
@@ -297,8 +304,14 @@ process.stdin.on('data', (chunk) => {
           send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'state_update', state: 'running' } } });
           continue;
         }
-        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Handoff: Player seeks Barrow Deeps gear.' } } } });
-        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20 } } });
+        // Ask for two tools first, and answer once both are settled.
+        const options = [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'reject', kind: 'reject_once' }];
+        askedTools = { left: 2, done() {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Handoff: Player seeks Barrow Deeps gear.' } } } });
+          send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20 } } });
+        } };
+        send({ jsonrpc: '2.0', id: 'perm-web', method: 'session/request_permission', params: { sessionId: msg.params.sessionId, options, toolCall: { toolCallId: 'p1', name: 'WebSearch', kind: 'search', rawInput: { query: 'x' } } } });
+        send({ jsonrpc: '2.0', id: 'perm-wow', method: 'session/request_permission', params: { sessionId: msg.params.sessionId, options, toolCall: { toolCallId: 'p2', name: 'mcp__forever_ai_companion_wow__get_storage', kind: 'other' } } });
         continue;
       }
 
@@ -376,12 +389,17 @@ test('compactor coordinates soft background rollover, preemption, hard inline co
     provider: 'test-acp',
     chatId: 'chat-1',
     charKey: 'Sharp-Forever',
-    enginePromptOpts: { ...baseOpts, sessionKey: 'chat-1' },
+    enginePromptOpts: { ...baseOpts, sessionKey: 'chat-1', toolPolicy: createTurnToolPolicy({ webSearch: true, wowMcp: true }) },
     history: [{ q: 'Turn 1', a: 'Reply OK' }],
     delayMs: 20,
   });
 
   await firstHook;
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(logFile, 'utf8')).filter((c) => c.cmd === 'perm').map((c) => [c.id, c.optionId]),
+    [['perm-web', 'reject'], ['perm-wow', 'reject']],
+    'a Handoff Summary call may use no tools, whatever its Chat may use',
+  );
   assert.equal(engine.getSessionInfo('test-acp', 'chat-1'), null, 'chat-1 retired after background rollover');
   assert.equal(engine.getSessionInfo('test-acp', 'chat-other')?.sessionId, 'cs-2', 'other chat unaffected');
   assert.equal(hooks.length, 1);

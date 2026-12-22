@@ -9,45 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createAcpEngine } from '../src/acp/engine.js';
 import { env } from '../src/config.js';
-import { WOW_MCP_ALLOWED_TOOLS, WOW_MCP_SERVER_NAME, createWowMcpServer } from '../src/context/wow-mcp.js';
-import { acpPermissionResponse, extractMcpToolCall, isToolCallPermitted } from '../src/acp/rpc.js';
+import { createWowMcpServer } from '../src/context/wow-mcp.js';
+import { NO_TOOLS_POLICY, WOW_MCP_SERVER_NAME, createTurnToolPolicy } from '../src/acp/tool-policy.js';
 
-const PERM_OPTIONS = [{ optionId: 'allow-once', kind: 'allow_once' }, { optionId: 'reject-once', kind: 'reject_once' }];
-
-// The canonical shape a WoW MCP `tools/call` is checked as at the server.
-const canonical = (tool) => ({ name: `mcp__forever_ai_companion_wow__${tool}`, kind: 'other' });
-
-// Live agy 1.6.0 permission request captured in #45 (`call_mcp_tool` wrapper).
-const agyGetRecipes = {
-  toolCallId: 'call_8804505042098912345',
-  name: 'call_mcp_tool',
-  title: 'MCP Tool get_recipes',
-  kind: 'execute',
-  rawInput: { Arguments: '{"profession":"Tailoring"}', ServerName: 'forever_ai_companion_wow', ToolName: 'get_recipes' },
-};
-
-test('one allowTool predicate decides an Antigravity-shaped and a canonical call alike', () => {
-  const onlyRecipes = (toolCall) => extractMcpToolCall(toolCall).toolName === 'get_recipes';
-
-  assert.equal(isToolCallPermitted(agyGetRecipes, { allowTool: onlyRecipes }), true);
-  assert.equal(isToolCallPermitted(canonical('get_recipes'), { allowTool: onlyRecipes }), true);
-  assert.equal(isToolCallPermitted(canonical('save_memory'), { allowTool: onlyRecipes }), false);
-
-  // The permission handler makes the same decision.
-  assert.equal(
-    acpPermissionResponse({ toolCall: agyGetRecipes, options: PERM_OPTIONS }, { allowTool: onlyRecipes }).outcome.optionId,
-    'allow-once',
-  );
-});
-
-test('the WoW MCP allowlist permits canonical calls and nothing else', () => {
-  assert.equal(isToolCallPermitted(agyGetRecipes, { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS }), true);
-  assert.equal(isToolCallPermitted(canonical('get_recipes'), { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS }), true);
-  assert.equal(isToolCallPermitted(canonical('forget_memory'), { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS }), true);
-  assert.equal(isToolCallPermitted(canonical('get_recipes'), { allowedMcpTools: ['mcp__other_server__*'] }), false);
-  assert.equal(isToolCallPermitted(canonical('get_recipes'), { allowedMcpTools: null }), false);
-  assert.equal(isToolCallPermitted(canonical('get_recipes'), {}), false);
-});
+const WOW_POLICY = createTurnToolPolicy({ wowMcp: true });
 
 // A WoW MCP server with one spy tool, so a test can see whether a handler ran.
 function spyServer() {
@@ -80,7 +45,7 @@ test('a Claude mcp/message tools/call runs when the Turn Tool Policy permits it'
   const res = await mcp.handleMcpMessage(claudeEnvelope('tools/call', { name: 'probe_tool', arguments: { n: 1 } }), {
     sessionId: 's-claude',
     turnActive: true,
-    toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS },
+    toolPolicy: WOW_POLICY,
     onUpdate: (ev) => activity.push(ev),
   });
   assert.equal(res.result.isError, false);
@@ -92,8 +57,8 @@ test('a Claude mcp/message tools/call runs when the Turn Tool Policy permits it'
 
 test('a Claude mcp/message tools/call the Turn Tool Policy refuses never runs and answers a tool error', async (t) => {
   const policies = {
-    'allowTool rejects': { allowTool: () => false, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS },
-    'allowlist names another server': { allowedMcpTools: ['mcp__other_server__*'] },
+    'no tools': NO_TOOLS_POLICY,
+    'web lookup only': createTurnToolPolicy({ webSearch: true }),
     'no policy': undefined,
   };
   for (const [label, toolPolicy] of Object.entries(policies)) {
@@ -120,7 +85,7 @@ test('a Claude mcp/message tools/call the Turn Tool Policy refuses never runs an
 test('a Claude mcp/message tools/call outside a turn gets "No active turn", while discovery still answers', async (t) => {
   const { mcp, ran } = spyServer();
   t.after(() => mcp.close());
-  const outside = { sessionId: 's-claude', turnActive: false, toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } };
+  const outside = { sessionId: 's-claude', turnActive: false, toolPolicy: WOW_POLICY };
 
   const call = await mcp.handleMcpMessage(claudeEnvelope('tools/call', { name: 'probe_tool', arguments: {} }), outside);
   assert.deepEqual(call, { error: { code: -32000, message: 'No active turn' } });
@@ -148,12 +113,12 @@ test('an Antigravity HTTP /mcp tools/call is checked against the bound turn\'s T
     body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
   })).json();
 
-  binding.setTurn({ sessionId: 'agy-1', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } });
+  binding.setTurn({ sessionId: 'agy-1', toolPolicy: WOW_POLICY });
   const allowed = await rpc(1, 'tools/call', { name: 'probe_tool', arguments: { n: 3 } });
   assert.equal(allowed.result.isError, false);
   assert.deepEqual(ran, [{ n: 3 }]);
 
-  binding.setTurn({ sessionId: 'agy-2', toolPolicy: { allowTool: () => false } });
+  binding.setTurn({ sessionId: 'agy-2', toolPolicy: NO_TOOLS_POLICY });
   const refusedCall = await rpc(2, 'tools/call', { name: 'probe_tool', arguments: { n: 4 } });
   assert.equal(refusedCall.result.isError, true);
   assert.deepEqual(ran, [{ n: 3 }]);
@@ -265,36 +230,36 @@ test('AcpEngine hands the WoW MCP server each turn\'s own Turn Tool Policy and r
   const NO_TURN = { code: -32000, message: 'No active turn' };
 
   // Shared engine, permissive turn.
-  await engine.prompt({ ...base, sessionKey: 'chat-allow', allowedMcpTools: WOW_MCP_ALLOWED_TOOLS });
+  await engine.prompt({ ...base, sessionKey: 'chat-allow', toolPolicy: WOW_POLICY });
   let [created, inTurn] = replies().slice(-2);
   assert.deepEqual(created.reply, NO_TURN);
   assert.equal(inTurn.reply.isError, false);
   assert.deepEqual(ran, [{ at: 'session/prompt' }]);
 
   // Shared engine, a turn with no MCP tools allowed (like a handoff summary).
-  await engine.prompt({ ...base, sessionKey: 'chat-deny', allowedMcpTools: null });
+  await engine.prompt({ ...base, sessionKey: 'chat-deny', toolPolicy: NO_TOOLS_POLICY });
   [created, inTurn] = replies().slice(-2);
   assert.deepEqual(created.reply, NO_TURN);
   assert.equal(inTurn.reply.isError, true);
   assert.equal(ran.length, 1);
 
-  // A turn on its own process (no sessionKey), permissive then refusing allowTool.
-  await engine.prompt({ ...base, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS });
+  // A turn on its own process (no sessionKey), permissive then with no policy at all.
+  await engine.prompt({ ...base, toolPolicy: WOW_POLICY });
   [created, inTurn] = replies().slice(-2);
   assert.deepEqual(created.reply, NO_TURN);
   assert.equal(inTurn.reply.isError, false);
   assert.equal(ran.length, 2);
 
-  await engine.prompt({ ...base, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS, allowTool: () => false });
+  await engine.prompt({ ...base, toolPolicy: undefined });
   [, inTurn] = replies().slice(-2);
   assert.equal(inTurn.reply.isError, true);
   assert.equal(ran.length, 2);
 });
 
-test('Field Notes tips still refuse memory writes on both transports, and the nested envelope carries refusals', async (t) => {
+test('Field Notes tips refuse memory writes on both transports, and the nested envelope carries refusals', async (t) => {
   const mcp = createWowMcpServer({ onToolRefused: () => {} });
   t.after(() => mcp.close());
-  const tipCtx = { sessionId: 's-tip', proactive: true, toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } };
+  const tipCtx = { sessionId: 's-tip', proactive: true, toolPolicy: createTurnToolPolicy({ wowMcp: true, proactive: true }) };
   const writes = [
     ['save_memory', { scope: 'account', category: 'goal', text: 'Farm Timbermaw rep' }],
     ['forget_memory', { id: 'm-1' }],
@@ -321,8 +286,30 @@ test('Field Notes tips still refuse memory writes on both transports, and the ne
     serverId: WOW_MCP_SERVER_NAME,
     message: { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'get_memories', arguments: {} } },
   }, turnCtx);
-  assert.equal((await nested({ sessionId: 's-n', toolPolicy: { allowTool: () => false } })).message.result.isError, true);
+  assert.equal((await nested({ sessionId: 's-n', toolPolicy: NO_TOOLS_POLICY })).message.result.isError, true);
   assert.deepEqual((await nested({ sessionId: 's-n', turnActive: false })).message.error, { code: -32000, message: 'No active turn' });
+});
+
+test('a tip cannot run a registered tool that writes memory under a name the policy does not know, and the refusal is logged once', async (t) => {
+  const refused = [];
+  const telemetry = [];
+  let ran = 0;
+  const mcp = createWowMcpServer({ onToolRefused: (entry) => refused.push(entry) });
+  t.after(() => mcp.close());
+  mcp.registerTools({ name: 'jot_note', writeMemory: true, handler: async () => { ran += 1; return {}; } });
+  const call = (ctx) => mcp.handleMcpMessage(claudeEnvelope('tools/call', { name: 'jot_note', arguments: {} }), {
+    sessionId: 's-tip', onToolTelemetry: (ev) => telemetry.push(ev), ...ctx,
+  });
+
+  const onTip = await call({ proactive: true, toolPolicy: createTurnToolPolicy({ wowMcp: true, proactive: true }) });
+  assert.equal(onTip.result.isError, true);
+  assert.equal(ran, 0);
+  assert.deepEqual(refused.map((r) => [r.toolCall.name, r.via, r.outcome.reason]), [['mcp__forever_ai_companion_wow__jot_note', 'mcp/message', 'proactive']]);
+  assert.deepEqual(telemetry.map((ev) => ev.type), ['denial']);
+
+  const manual = await call({ proactive: false, toolPolicy: WOW_POLICY });
+  assert.equal(manual.result.isError, false);
+  assert.equal(ran, 1);
 });
 
 test('a server refusal is written to the denials log with its transport', async (t) => {
@@ -341,7 +328,7 @@ test('a server refusal is written to the denials log with its transport', async 
   try {
     await mcp.handleMcpMessage(claudeEnvelope('tools/call', { name: 'get_memories', arguments: { scope: 'account' } }), {
       sessionId: 's-log',
-      toolPolicy: { allowedMcpTools: ['mcp__other_server__*'] },
+      toolPolicy: NO_TOOLS_POLICY,
     });
   } finally {
     if (prevTestContext !== undefined) process.env.NODE_TEST_CONTEXT = prevTestContext;

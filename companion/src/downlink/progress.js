@@ -2,6 +2,7 @@
 // priority picker, strict ADR-0012 Thought Whisper scrubber, 11-code closed
 // error normalizer, and ack context summary helper.
 
+import { WEB_TOOL_NAMES, WOW_MCP_SERVER_NAME, identifyToolCall } from '../acp/tool-policy.js';
 import { stripSummary } from '../context/summary.js';
 
 export const CUE_CODES = Object.freeze([
@@ -87,7 +88,7 @@ function stripPathsAndUrls(text) {
 }
 
 function cleanArg(val) {
-  if (val === undefined || val === null) return undefined;
+  if (val === undefined || val === null || typeof val === 'object') return undefined;
   let s = stripPathsAndUrls(String(val));
   s = s.replace(/[`"'|]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return undefined;
@@ -226,30 +227,10 @@ export function normalizeErrorCode(err) {
 
 // --- Tool Activity -> Semantic Cue & Consulted Source ------------------------
 
-function normalizeToolName(raw) {
-  const s = String(raw || '').trim().toLowerCase();
-  if (!s) return '';
-  const mcpMatch = /^mcp__[^_]+(?:_[^_]+)*__(.+)$/.exec(s);
-  if (mcpMatch) return mcpMatch[1];
-  const colonIdx = s.lastIndexOf(':');
-  if (colonIdx !== -1) return s.slice(colonIdx + 1).trim();
-  const slashIdx = s.lastIndexOf('/');
-  if (slashIdx !== -1) return s.slice(slashIdx + 1).trim();
-  return s;
-}
-
-function parseRawInput(rawInput) {
-  if (!rawInput) return {};
-  if (typeof rawInput === 'object' && !Array.isArray(rawInput)) return rawInput;
-  if (typeof rawInput === 'string') {
-    try {
-      const parsed = JSON.parse(rawInput);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-    } catch {
-      return {};
-    }
-  }
-  return {};
+// Which part of the character's data a lookup asked for (`section`, or `scope`).
+function sectionOf(input) {
+  const key = input.section || input.scope;
+  return typeof key === 'string' ? key.trim().toLowerCase() : '';
 }
 
 const STORAGE_SOURCES = {
@@ -277,24 +258,15 @@ const WORLD_SOURCES = {
   completedquests: 'Completed quests',
 };
 
-const WEB_SEARCH_NAMES = new Set(['search_web', 'web_search', 'websearch']);
-const WEB_READ_NAMES = new Set([
-  'read_url', 'read_url_content', 'read_url_web_content',
-  'fetch_url', 'fetch_web_page', 'web_fetch', 'webfetch',
-]);
-
 const KNOWN_TOOL_TITLE_RE = /(?:^|[^a-z0-9]|__)(get_storage|get_recipes|get_abilities|get_world_state|get_open_window|search_forever_guide|get_memories|read_memory|list_memories|save_memory|upsert_memory|add_memory|update_memory|forget_memory|delete_memory|remove_memory)\b/i;
 
 export function mapToolActivityToCue(event) {
   if (!event || typeof event !== 'object') return null;
-  let name = normalizeToolName(event.name || event.toolName);
-  const title = String(event.title || '').trim();
-  const kind = String(event.kind || '').trim().toLowerCase();
-  let input = parseRawInput(event.rawInput);
-  if ((!name || name === 'call_mcp_tool') && (input.ToolName || input.toolName)) {
-    name = normalizeToolName(input.ToolName || input.toolName);
-    input = parseRawInput(input.Arguments ?? input.arguments);
-  }
+  // The engine identifies the calls it passes on; the WoW MCP server's own arrive as they are.
+  const { category, tool, args: input } = event.identity || identifyToolCall(event);
+  if (category === 'other_mcp') return null; // not one of our tools, whatever it is called
+  const title = typeof event.title === 'string' ? event.title.trim() : '';
+  let name = tool;
   if (!name && title) {
     const m = KNOWN_TOOL_TITLE_RE.exec(title);
     if (m) name = m[1].toLowerCase();
@@ -302,7 +274,7 @@ export function mapToolActivityToCue(event) {
 
   if (name === 'get_storage') {
     const arg = cleanArg(input.query || input.item || input.name);
-    const secKey = String(input.section || input.scope || '').trim().toLowerCase();
+    const secKey = sectionOf(input);
     const source = STORAGE_SOURCES[secKey] || (arg ? `Bank & bags: ${arg}` : 'Bank & bags');
     return { cue: 'storage', ...(arg ? { arg } : {}), source };
   }
@@ -318,14 +290,14 @@ export function mapToolActivityToCue(event) {
 
   if (name === 'get_abilities') {
     const arg = cleanArg(input.query || input.spell || input.tab || input.section || (input.scope && input.scope !== 'all' ? input.scope : undefined));
-    const secKey = String(input.section || input.scope || '').trim().toLowerCase();
+    const secKey = sectionOf(input);
     const source = ABILITY_SOURCES[secKey] || 'Spellbook & action bars';
     return { cue: 'abilities', ...(arg ? { arg } : {}), source };
   }
 
   if (name === 'get_world_state') {
     const arg = cleanArg(input.query || input.faction || input.section || (input.scope && input.scope !== 'all' ? input.scope : undefined));
-    const secKey = String(input.section || input.scope || '').trim().toLowerCase();
+    const secKey = sectionOf(input);
     const source = WORLD_SOURCES[secKey] || 'World & reputations';
     return { cue: 'world', ...(arg ? { arg } : {}), source };
   }
@@ -376,11 +348,7 @@ export function mapToolActivityToCue(event) {
     };
   }
 
-  const isLocalSearchTitle = /\b(?:grep|files?|codebase|workspace|directory|folder|symbol|definition)\b/i.test(title);
-  const isWebSearch = WEB_SEARCH_NAMES.has(name)
-    || (kind === 'search' && !isLocalSearchTitle)
-    || (!name && /\b(?:web\s*search|search(?:ing)?\s+(?:the\s+)?web)\b/i.test(title));
-  if (isWebSearch) {
+  if (category === 'web_search') {
     const titleQuery = title.replace(/^(?:web\s*search|search(?:ing)?\s+(?:the\s+)?web(?:\s+for)?)\s*[:\-]?\s*/i, '');
     const arg = cleanArg(input.query || input.Query || input.q || titleQuery);
     return {
@@ -390,10 +358,7 @@ export function mapToolActivityToCue(event) {
     };
   }
 
-  const isWebRead = WEB_READ_NAMES.has(name)
-    || kind === 'fetch'
-    || (!name && /\b(?:read\s+url|fetch\s+url|fetch\s+web|reading\s+page|web\s*fetch)\b/i.test(title));
-  if (isWebRead) {
+  if (category === 'web_fetch') {
     const rawUrl = input.url || input.Url || input.uri || input.target_url
       || (Array.isArray(input.urls) ? input.urls[0] : undefined)
       || title;
@@ -422,7 +387,11 @@ const META_SENTENCE_RES = [
   /^(?:looking at|checking|reading|inspecting|parsing)\s+(?:the\s+)?(?:json|payload|context|tool\s+output|tool\s+result|schema|prompt)\b/i,
 ];
 
-const TOOL_OR_JARGON_RE = /\b(?:forever_ai_companion_wow|mcp__[a-z0-9_]+|get_storage|get_recipes|get_abilities|get_world_state|get_open_window|search_forever_guide|get_memories|save_memory|forget_memory|WebSearch|WebFetch|search_web|read_url|read_url_content|read_url_web_content|fetch_url|fetch_web_page|web_search|web_fetch)\b|\b(?:get|set|search|read|fetch|save|forget|list|call|run|exec)_[a-z0-9_]+\b|\b(?:MCP|JSON|ACP|LLM|API)\b/gi;
+const TOOL_OR_JARGON_RE = new RegExp(
+  `\\b(?:${WOW_MCP_SERVER_NAME}|mcp__[a-z0-9_]+|${WEB_TOOL_NAMES.join('|')})\\b`
+  + '|\\b(?:get|set|search|read|fetch|save|forget|list|call|run|exec)_[a-z0-9_]+\\b|\\b(?:MCP|JSON|ACP|LLM|API)\\b',
+  'gi',
+);
 
 function stripJsonBlobs(text) {
   let out = String(text ?? '');

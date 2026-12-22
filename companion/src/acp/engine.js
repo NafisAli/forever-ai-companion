@@ -12,18 +12,11 @@ import { env } from '../config.js';
 import defaultCatalog, { EFFORT_SUFFIX_RE } from '../models/catalog.js';
 import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
-import { recordToolDenial } from './denials.js';
 import {
-  WOW_MCP_SERVER_NAME, acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, createAcpClient,
-  extractChunkText, extractMcpToolCall, findConfigOption, flattenConfigOptions, isWebLookupTool,
-  pickFallbackEffort, setConfigOptionParams,
+  acpContextUsage, acpUsage, configOptionId, createAcpClient, extractChunkText,
+  findConfigOption, flattenConfigOptions, pickFallbackEffort, setConfigOptionParams,
 } from './rpc.js';
-
-const WEB_TOOL_NAMES = new Set([
-  'search_web', 'web_search', 'websearch',
-  'read_url', 'read_url_content', 'read_url_web_content',
-  'fetch_url', 'fetch_web_page', 'web_fetch', 'webfetch',
-]);
+import { answerPermissionRequest, identifyToolCall } from './tool-policy.js';
 
 function safeToolName(raw, fallback) {
   const s = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_.:/-]/g, '');
@@ -35,34 +28,13 @@ export function createTurnToolTracker({ mcpAuthoritative = false } = {}) {
   const deniedIds = new Set();
   let anonSeq = 0;
   let permissionDenials = 0;
-  const srvLower = WOW_MCP_SERVER_NAME.toLowerCase();
-  const srvPrefix = `${srvLower}_`;
 
   function classify(tc) {
-    const extracted = extractMcpToolCall(tc);
-    const rawName = String(tc?.name || tc?.toolName || '').trim().toLowerCase();
-    const rawTitle = String(tc?.title || '').trim().toLowerCase();
-    const strippedName = rawName.replace(/^[a-z0-9_.-]+:/i, '').trim().toLowerCase();
-    const isCallWrapper = rawName === 'call_mcp_tool' || rawName === '';
-    const titleMatchesWowMcp = isCallWrapper && (
-      rawTitle.startsWith(`${srvLower}/`)
-      || rawTitle.startsWith(`${srvLower}:`)
-      || new RegExp(`^${srvPrefix}[0-9a-f]{8}[:/]`).test(rawTitle)
-    );
-    const isWowMcp = Boolean(
-      extracted.serverName === srvLower
-      || (extracted.serverName.startsWith(srvPrefix) && /^[0-9a-f]{8}$/.test(extracted.serverName.slice(srvPrefix.length)))
-      || rawName.startsWith(`mcp__${srvLower}__`)
-      || rawName.startsWith(`mcp_${srvPrefix}`)
-      || titleMatchesWowMcp,
-    );
-    const isWeb = Boolean(isWebLookupTool(tc) || WEB_TOOL_NAMES.has(strippedName));
+    const { category, tool } = identifyToolCall(tc);
+    const isWeb = category === 'web_search' || category === 'web_fetch';
     const kindFallback = typeof tc?.kind === 'string' && tc.kind.trim() ? tc.kind.trim().toLowerCase() : 'tool';
-    const name = safeToolName(
-      extracted.toolName || strippedName || (isWeb ? 'web_lookup' : kindFallback),
-      isWeb ? 'web_lookup' : 'tool',
-    );
-    return { name, isWowMcp, isWeb };
+    const name = safeToolName(tool || (isWeb ? 'web_lookup' : kindFallback), isWeb ? 'web_lookup' : 'tool');
+    return { name, isWowMcp: category === 'wow_mcp', isWeb };
   }
 
   return {
@@ -135,24 +107,6 @@ const STORE_VERSION = 1;
 const MAX_QUARANTINED = 100;
 
 export const acpSessionsFile = () => path.join(env.dataDir, 'acp-sessions.json');
-
-// Checks a `session/request_permission` against the Turn Tool Policy and logs
-// a refusal to the shared denials log.
-function decidePermission(params, toolCall, policy, onDenied = null) {
-  const response = acpPermissionResponse({ ...params, toolCall }, policy);
-  const optionId = response?.outcome?.optionId;
-  const option = (params?.options || []).find((o) => o?.optionId === optionId);
-  if (option && !/^reject/i.test(String(option.kind || ''))) return response;
-  try { onDenied?.(toolCall); } catch { /* telemetry only */ }
-  recordToolDenial({
-    via: 'session/request_permission',
-    sessionId: params?.sessionId || null,
-    toolCall,
-    options: (params?.options || []).map((o) => o?.kind || o?.optionId),
-    outcome: response?.outcome || null,
-  });
-  return response;
-}
 
 // Detects ACP generation via `"info" in response` (never `protocolVersion`:
 // some v1 servers such as `agy` may report `protocolVersion: 2` while using
@@ -580,6 +534,7 @@ function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
       title: merged.title || null,
       rawInput: merged.rawInput ?? null,
       locations: merged.locations ?? null,
+      identity: identifyToolCall(merged),
     });
     return;
   }
@@ -872,16 +827,11 @@ export function createAcpEngine({
             const tcId = params?.toolCall?.toolCallId;
             const prev = tcId && turn ? turn.toolCalls.get(tcId) : null;
             const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
-            return decidePermission(
-              params,
-              mergedToolCall,
-              {
-                allowWeb: Boolean(turn?.webSearch),
-                allowTool: turn?.allowTool || null,
-                allowedMcpTools: turn?.allowedMcpTools || null,
-              },
-              (tc) => turn?.toolTracker?.recordPermissionDenial(tc),
-            );
+            return answerPermissionRequest(params, {
+              toolCall: mergedToolCall,
+              policy: turn?.toolPolicy || null,
+              onDenied: (tc) => turn?.toolTracker?.recordPermissionDenial(tc),
+            });
           } finally {
             turn?.resumeInactivity?.();
           }
@@ -899,9 +849,7 @@ export function createAcpEngine({
                 // fallback handler answers, but `tools/call` is refused; inside
                 // one, the turn's own Turn Tool Policy is checked (#51).
                 turnActive: Boolean(turn),
-                toolPolicy: turn
-                  ? { allowWeb: Boolean(turn.webSearch), allowTool: turn.allowTool || null, allowedMcpTools: turn.allowedMcpTools || null }
-                  : null,
+                toolPolicy: turn?.toolPolicy || null,
               });
             } finally {
               turn?.resumeInactivity?.();
@@ -977,9 +925,7 @@ export function createAcpEngine({
         buildPrompt = null,
         model,
         effort,
-        webSearch = false,
-        allowTool = null,
-        allowedMcpTools = null,
+        toolPolicy = null, // createTurnToolPolicy(); without one, every tool call is refused
         onMcpMessage = null,
         mcpServers = [],
         sessionMeta = null,
@@ -1229,9 +1175,7 @@ export function createAcpEngine({
             lastUsage: null,
             contextUsage: null,
             stderrBuf: '',
-            webSearch,
-            allowTool,
-            allowedMcpTools,
+            toolPolicy,
             onMcpMessage,
             inputMode,
             onUpdate,

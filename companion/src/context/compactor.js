@@ -1,5 +1,6 @@
 // 3-tier compact structured text renderer, transactional Context Delta
 // diff/rollback, and companion-driven dual-band Handoff Summary Auto-Compaction.
+import { NO_TOOLS_POLICY } from '../acp/tool-policy.js';
 
 export const SOFT_CONTEXT_RATIO = 0.6;
 export const SOFT_CONTEXT_CAP = 320_000;
@@ -712,9 +713,7 @@ export function createCompactionCoordinator({
       ...enginePromptOpts,
       sessionKey: chatId,
       internal: true,
-      webSearch: false,
-      allowTool: null,
-      allowedMcpTools: null,
+      toolPolicy: NO_TOOLS_POLICY,
       buildPrompt: null,
       validateResult: null,
     };

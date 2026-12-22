@@ -1,5 +1,5 @@
 // ACP RPC transport and AcpEngine tests: usage normalization, v1/v2 negotiation,
-// config selectors, SSRF-safe + MCP allowlist permissions, atomic persistence,
+// config selectors, atomic persistence,
 // session/resume recovery, rollover, quarantine + 1x retry, delta rollback,
 // send-barrier cancellation, and activity-based inactivity watchdogs.
 import test from 'node:test';
@@ -9,20 +9,13 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  acpContextUsage, acpPermissionResponse, acpUsage, configOptionId, findConfigOption,
-  flattenConfigOptions, isAllowedMcpTool, isPublicHttpUrl, isWebLookupTool,
+  acpContextUsage, acpUsage, configOptionId, findConfigOption, flattenConfigOptions,
   pickFallbackEffort, setConfigOptionParams,
 } from '../src/acp/rpc.js';
 import {
   createAcpEngine, createAcpSessionPool, detectAcpVersion, loadAcpSessions,
 } from '../src/acp/engine.js';
-
-const PERM_OPTIONS = [
-  { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
-  { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' },
-  { optionId: 'reject-once', name: 'Reject once', kind: 'reject_once' },
-  { optionId: 'reject-always', name: 'Always reject', kind: 'reject_always' },
-];
+import { createTurnToolPolicy } from '../src/acp/tool-policy.js';
 
 test('acpUsage normalizes camelCase, Gemini exclusive input, Claude uncached/write input, and ignores usage_update occupancy', () => {
   assert.deepEqual(
@@ -97,171 +90,6 @@ test('config option helpers flatten groups, locate v1/v2 selectors, build params
   assert.equal(pickFallbackEffort(['low', 'medium', 'high'], 'max'), 'low');
   assert.equal(pickFallbackEffort(['high'], 'low'), 'high');
   assert.equal(pickFallbackEffort([], 'low'), null);
-});
-
-test('isPublicHttpUrl blocks private, loopback, link-local and non-HTTP URLs', () => {
-  assert.equal(isPublicHttpUrl('https://www.wowhead.com/forever/guide/deadmines'), true);
-  assert.equal(isPublicHttpUrl('http://example.com/path?q=1'), true);
-  assert.equal(isPublicHttpUrl('http://127.0.0.1:47365/api/status'), false);
-  assert.equal(isPublicHttpUrl('http://localhost:8080/'), false);
-  assert.equal(isPublicHttpUrl('http://sub.localhost/'), false);
-  assert.equal(isPublicHttpUrl('http://myhost.local/'), false);
-  assert.equal(isPublicHttpUrl('http://[::1]:3000/'), false);
-  assert.equal(isPublicHttpUrl('http://[::ffff:127.0.0.1]/'), false);
-  assert.equal(isPublicHttpUrl('http://169.254.169.254/latest/meta-data/'), false);
-  assert.equal(isPublicHttpUrl('http://10.0.0.1/'), false);
-  assert.equal(isPublicHttpUrl('http://172.16.0.1/'), false);
-  assert.equal(isPublicHttpUrl('http://192.168.1.1/'), false);
-  assert.equal(isPublicHttpUrl('file:///etc/passwd'), false);
-  assert.equal(isPublicHttpUrl('not a url'), false);
-});
-
-test('acpPermissionResponse enforces allowWeb, extensible MCP allowlist, and fail-closed safety rules', () => {
-  const webFetch = {
-    toolCallId: 'tc1',
-    kind: 'fetch',
-    name: 'read_url_content',
-    title: 'Read URL content from https://www.wowhead.com/forever/guide/deadmines',
-    rawInput: { Url: 'https://www.wowhead.com/forever/guide/deadmines' },
-  };
-  const webSearch = {
-    toolCallId: 'tc2',
-    kind: 'search',
-    name: 'search_web',
-    title: 'Search the web: Deadmines WoW Forever',
-    rawInput: { query: 'Deadmines WoW Forever' },
-  };
-  const localCmd = { toolCallId: 'tc3', kind: 'execute', title: 'Run ls', rawInput: { CommandLine: 'ls' } };
-  const localRead = { toolCallId: 'tc4', kind: 'read', title: 'Read config.json', locations: [{ path: 'C:\\config.json' }] };
-  const localEdit = { toolCallId: 'tc5', kind: 'edit', title: 'Edit file' };
-  const localDelete = { toolCallId: 'tc6', kind: 'delete', title: 'Delete file' };
-  const localGrep = { toolCallId: 'tc7', kind: 'search', title: 'Grep "secret" in /', rawInput: { DirectoryPath: '/' } };
-  const localFind = { toolCallId: 'tc8', kind: 'search', title: 'Files named *.js', rawInput: { Pattern: '*.js' } };
-  const browserTool = { toolCallId: 'tc9', kind: 'fetch', name: 'browser_subagent', title: 'Open browser' };
-  const execUrlTool = { toolCallId: 'tc10', kind: 'fetch', name: 'execute_url', title: 'Execute URL' };
-  const mcpTool = { toolCallId: 'tc11', kind: 'other', name: 'mcp_server_fetch', title: 'Calling MCP tool' };
-  const wowMcpTool = { toolCallId: 'tc11b', kind: 'other', name: 'mcp__forever_ai_companion_wow__get_bank', title: 'Read WoW bank' };
-  const ssrfFetch = {
-    toolCallId: 'tc12',
-    kind: 'fetch',
-    name: 'read_url_content',
-    title: 'Fetch http://127.0.0.1:47365/api/status',
-    rawInput: { Url: 'http://127.0.0.1:47365/api/status' },
-  };
-  const fileUriFetch = {
-    toolCallId: 'tc13',
-    kind: 'fetch',
-    name: 'web_fetch',
-    rawInput: { url: 'file:///etc/passwd' },
-  };
-
-  for (const tc of [webFetch, webSearch, localCmd, localRead, localEdit, wowMcpTool]) {
-    assert.deepEqual(
-      acpPermissionResponse({ toolCall: tc, options: PERM_OPTIONS }, { allowWeb: false }),
-      { outcome: { outcome: 'selected', optionId: 'reject-once' } },
-    );
-  }
-
-  assert.equal(isWebLookupTool(webFetch), true);
-  assert.equal(isWebLookupTool(webSearch), true);
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: webFetch, options: PERM_OPTIONS }, { allowWeb: true }),
-    { outcome: { outcome: 'selected', optionId: 'allow-once' } },
-  );
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: webSearch, options: PERM_OPTIONS }, { allowWeb: true }),
-    { outcome: { outcome: 'selected', optionId: 'allow-once' } },
-  );
-
-  for (const denied of [localCmd, localRead, localEdit, localDelete, localGrep, localFind, browserTool, execUrlTool, mcpTool, wowMcpTool, ssrfFetch, fileUriFetch]) {
-    assert.equal(isWebLookupTool(denied), false, denied.title || denied.name);
-    assert.deepEqual(
-      acpPermissionResponse({ toolCall: denied, options: PERM_OPTIONS }, { allowWeb: true }),
-      { outcome: { outcome: 'selected', optionId: 'reject-once' } },
-    );
-  }
-
-  // Extensible allowlist permits explicit companion MCP tools while keeping unknown MCP/local tools blocked.
-  const allowedMcp = ['mcp__forever_ai_companion_wow__*'];
-  assert.equal(isAllowedMcpTool(wowMcpTool, allowedMcp), true);
-  assert.equal(isAllowedMcpTool(mcpTool, allowedMcp), false);
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: wowMcpTool, options: PERM_OPTIONS }, { allowWeb: false, allowedMcpTools: allowedMcp }),
-    { outcome: { outcome: 'selected', optionId: 'allow-once' } },
-  );
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: mcpTool, options: PERM_OPTIONS }, { allowWeb: false, allowedMcpTools: allowedMcp }),
-    { outcome: { outcome: 'selected', optionId: 'reject-once' } },
-  );
-
-  // Antigravity 1.6+ lazy MCP wrapper (`call_mcp_tool`) + per-session `_<8hex>` server suffix + "MCP tool" title.
-  const agyLazyMcp = {
-    name: 'call_mcp_tool',
-    title: 'Call MCP tool forever_ai_companion_wow_87269b63/get_abilities',
-    kind: 'other',
-    rawInput: {
-      ServerName: 'forever_ai_companion_wow_87269b63',
-      ToolName: 'get_abilities',
-      Arguments: '{}',
-    },
-  };
-  const agyDirectSlash = {
-    name: 'forever_ai_companion_wow_87269b63/get_storage',
-    title: 'MCP tool: get_storage',
-    kind: 'other',
-  };
-  const agyTitleOnly = {
-    title: 'MCP tool forever_ai_companion_wow_87269b63/get_abilities',
-    kind: 'other',
-  };
-  assert.equal(isAllowedMcpTool(agyLazyMcp, allowedMcp), true);
-  assert.equal(isAllowedMcpTool(agyDirectSlash, allowedMcp), true);
-  assert.equal(isAllowedMcpTool(agyTitleOnly, allowedMcp), true);
-  assert.equal(isWebLookupTool(agyLazyMcp), false);
-
-  // Live agy 1.6.0 permission request captured in #45: the call_mcp_tool wrapper is `kind: "execute"`.
-  const agyLiveLazyMcp = {
-    toolCallId: 'call_8804505042098912345',
-    name: 'call_mcp_tool',
-    title: 'MCP Tool get_recipes',
-    kind: 'execute',
-    rawInput: { Arguments: '{"profession":"Tailoring"}', ServerName: 'forever_ai_companion_wow', ToolName: 'get_recipes' },
-  };
-  assert.equal(isAllowedMcpTool(agyLiveLazyMcp, allowedMcp), true);
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: agyLiveLazyMcp, options: PERM_OPTIONS }, { allowedMcpTools: allowedMcp }),
-    { outcome: { outcome: 'selected', optionId: 'allow-once' } },
-  );
-  // `execute` stays fail-closed for anything that is not an allowlisted wrapped MCP tool.
-  for (const deniedExecute of [
-    { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, ServerName: 'other_mcp_server' } },
-    { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, ToolName: 'run_command' } },
-    { ...agyLiveLazyMcp, rawInput: { ...agyLiveLazyMcp.rawInput, Command: 'del /s *' } },
-    { ...agyLiveLazyMcp, name: 'run_command', rawInput: { ServerName: 'forever_ai_companion_wow', ToolName: 'get_recipes' } },
-    { name: 'forever_ai_companion_wow/get_recipes', kind: 'execute' },
-  ]) {
-    assert.equal(isAllowedMcpTool(deniedExecute, allowedMcp), false, JSON.stringify(deniedExecute));
-  }
-
-  // Fail-closed checks for spoofed/foreign/dangerous MCP calls through call_mcp_tool or bad suffixes.
-  for (const deniedMcp of [
-    { name: 'call_mcp_tool', title: 'forever_ai_companion_wow/get_abilities', rawInput: { ServerName: 'other_mcp_server', ToolName: 'get_abilities' } },
-    { name: 'call_mcp_tool', rawInput: { ServerName: 'forever_ai_companion_wow_nothex!!', ToolName: 'get_abilities' } },
-    { name: 'call_mcp_tool', rawInput: { ServerName: 'forever_ai_companion_wow_87269b63', ToolName: 'read_file' } },
-    { name: 'forever_ai_companion_wow_evil/get_abilities', kind: 'other' },
-    { name: 'forever_ai_companion_wow_87269b63/run_command', kind: 'other' },
-  ]) {
-    assert.equal(isAllowedMcpTool(deniedMcp, allowedMcp), false, JSON.stringify(deniedMcp));
-  }
-
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: localCmd, options: [{ optionId: 'no-always', name: 'No', kind: 'reject_always' }] }, { allowWeb: true }),
-    { outcome: { outcome: 'selected', optionId: 'no-always' } },
-  );
-  assert.deepEqual(
-    acpPermissionResponse({ toolCall: localCmd, options: [] }, { allowWeb: true }),
-    { outcome: { outcome: 'cancelled' } },
-  );
 });
 
 const FAKE_GENERIC_ACP = `
@@ -405,7 +233,7 @@ test('a turn without a session key executes the full ACP lifecycle, merges tool_
     prompt: 'Hi',
     model: 'm-fast',
     effort: 'low',
-    webSearch: true,
+    toolPolicy: createTurnToolPolicy({ webSearch: true }),
     timeoutMs: 10000,
   });
   assert.equal(r1.text, 'Hello world.');
@@ -433,7 +261,7 @@ test('a turn without a session key executes the full ACP lifecycle, merges tool_
     prompt: 'Hi',
     model: 'legacy-m',
     effort: 'low',
-    webSearch: false,
+    toolPolicy: createTurnToolPolicy({ webSearch: false }),
     timeoutMs: 10000,
   });
   assert.equal(r2.model, 'legacy-m');
@@ -489,7 +317,7 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
     contextKey: 'ctx-v1',
     model: 'm-fast',
     effort: 'low',
-    webSearch: true,
+    toolPolicy: createTurnToolPolicy({ webSearch: true }),
     buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat A turn 1' : 'INC: chat A turn 1'),
   });
   assert.equal(a1.sessionId, 's-1');
@@ -503,7 +331,7 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
     contextKey: 'ctx-v1',
     model: 'm-fast',
     effort: 'low',
-    webSearch: false,
+    toolPolicy: createTurnToolPolicy({ webSearch: false }),
     buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat A turn 2' : 'INC: chat A turn 2'),
   });
   assert.equal(a2.sessionId, 's-1');
@@ -513,7 +341,7 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
     ...baseOpts,
     sessionKey: 'chat-B',
     contextKey: 'ctx-v1',
-    webSearch: true,
+    toolPolicy: createTurnToolPolicy({ webSearch: true }),
     buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat B turn 1' : 'INC: chat B turn 1'),
   });
   assert.equal(b1.sessionId, 's-2');
@@ -524,7 +352,7 @@ test('createAcpSessionPool reuses server and per-chat sessions, handles context 
     ...baseOpts,
     sessionKey: 'chat-A',
     contextKey: 'ctx-v2',
-    webSearch: true,
+    toolPolicy: createTurnToolPolicy({ webSearch: true }),
     buildPrompt: ({ isNewSession }) => (isNewSession ? 'SEED: chat A ctx-v2' : 'INC: chat A ctx-v2'),
   });
   assert.equal(a3.sessionId, 's-3');
@@ -1114,7 +942,7 @@ test('AcpEngine supports send-barrier cancel (recycleOnCancel vs fast cancel) an
     ...base,
     provider: 'stream',
     sessionKey: 'c-stream',
-    webSearch: true,
+    toolPolicy: createTurnToolPolicy({ webSearch: true }),
     timeoutMs: 5000,
     inactivityTimeoutMs: 100,
     onUpdate: (ev) => { if (ev?.type === 'text_delta' && ev.text === 'PermOK') mcpChunk.resolve(); },

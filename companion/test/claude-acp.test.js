@@ -17,6 +17,7 @@ import { ask, cancelActiveTurn, closeProviderSessions } from '../src/providers/i
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
 import { list as catalogList } from '../src/models/catalog.js';
+import { createWowMcpServer } from '../src/context/wow-mcp.js';
 
 const FAKE_CLAUDE_ACP_V2 = `
 import fs from 'node:fs';
@@ -324,14 +325,15 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   assert.equal(foundAcp.scriptPath, entry);
 
   process.env.FAKE_CLAUDE_ACP_PERMS = '1';
+  const wowMcp = createWowMcpServer();
+  t.after(() => wowMcp.close());
   const acpRes1 = await runInLang('en', () => ask(
     cfg,
     system,
     messages,
     { chat: { id: 'cc-1' }, id: 't1', context },
     {
-      mcpServers: [{ type: 'acp', name: 'forever_ai_companion_wow', serverId: 'forever_ai_companion_wow' }],
-      allowedMcpTools: ['mcp__forever_ai_companion_wow__*'],
+      wowMcp,
       now: new Date(2026, 11, 16, 12),
     },
   ));

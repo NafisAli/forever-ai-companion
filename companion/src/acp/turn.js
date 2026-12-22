@@ -4,8 +4,7 @@ import { ACP_TOPICS_BUDGET, createForeverAlmanac } from '../context/almanac.js';
 import { buildContextTurn, evaluateCompaction, isContextOverflowError, resolveCharKey } from '../context/compactor.js';
 import { proactiveQuestion, proactiveTopicQuery } from '../context/proactive.js';
 import { PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from '../context/prompt.js';
-import { WOW_MCP_ALLOWED_TOOLS } from '../context/wow-mcp.js';
-import { extractMcpToolCall, isAllowedMcpTool, isWebLookupTool } from './rpc.js';
+import { createTurnToolPolicy } from './tool-policy.js';
 
 let fallbackAlmanac = null;
 function defaultAlmanac() {
@@ -59,10 +58,15 @@ export async function runHybridAcpTurn({
   // One persistent session per chat (contract §6): the anchored prefix and the
   // session parameters follow `cfg.webSearch` only, so a Field Notes tip and a
   // manual follow-up in the same chat never recreate the session. An automated
-  // turn refuses the provider's web tools per turn instead (`turnWebSearch`
-  // feeds the permission layer; `allowedMcpTools` / `allowTool` below).
+  // turn's Turn Tool Policy refuses the provider's web tools instead.
   const sessionWebSearch = cfg.webSearch !== false;
-  const turnWebSearch = sessionWebSearch && !isProactive;
+  // This turn's Turn Tool Policy (#51). The engine checks it at
+  // `session/request_permission` and hands it to the WoW MCP server over
+  // `mcp/message` (Claude); on HTTP `/mcp` (Antigravity) the binding carries it.
+  const toolPolicy = createTurnToolPolicy({
+    webSearch: sessionWebSearch, wowMcp: Boolean(wowMcp), proactive: isProactive,
+  });
+  const turnWebSearch = toolPolicy.web;
   const nowVal = opts.now instanceof Date ? opts.now : new Date();
   // A structured tip may arrive with a blank question (the watcher normally
   // fills it, `withProactiveQuestion`): synthesize it rather than ask nothing.
@@ -128,36 +132,6 @@ export async function runHybridAcpTurn({
     }
   }
 
-  const extraAllowedMcp = Array.isArray(opts.allowedMcpTools) ? opts.allowedMcpTools : [];
-  const baseAllowedMcp = wowMcp
-    ? [...new Set([...WOW_MCP_ALLOWED_TOOLS, ...extraAllowedMcp])]
-    : (opts.allowedMcpTools || null);
-  // Automated turns (Field Notes tips) are read-only and offline, per turn:
-  // Companion Memory writes and the provider's web search / fetch tools are
-  // refused by the permission layer, whichever way the provider names them
-  // (WebSearch/WebFetch for Claude, search_web/read_url_content for Antigravity).
-  const isMemoryWriteCall = (toolCall) => {
-    const extracted = extractMcpToolCall(toolCall);
-    const rawName = String(toolCall?.name || toolCall?.toolName || '').trim().toLowerCase();
-    const re = /(?:^|__|[:_/])(?:save_memory|forget_memory)$/;
-    return re.test(rawName) || re.test(extracted.toolName || '') || re.test(extracted.fullName || '');
-  };
-  const refusedOnTip = (toolCall) => isMemoryWriteCall(toolCall) || isWebLookupTool(toolCall);
-  const allowedMcpTools = isProactive && baseAllowedMcp
-    ? (toolCall) => !isMemoryWriteCall(toolCall) && isAllowedMcpTool(toolCall, baseAllowedMcp)
-    : baseAllowedMcp;
-  // A caller-supplied `allowTool` overrides the web / MCP rules entirely, so
-  // an automated turn narrows it too.
-  const allowTool = isProactive && typeof opts?.allowTool === 'function'
-    ? (toolCall) => !refusedOnTip(toolCall) && Boolean(opts.allowTool(toolCall))
-    : (opts?.allowTool || null);
-
-  // This turn's Turn Tool Policy (#51), the same values the permission layer
-  // gets. The WoW MCP server checks it at `tools/call`: on `mcp/message`
-  // (Claude) the engine supplies the active turn's own policy in `extra`, on
-  // HTTP `/mcp` (Antigravity) the binding carries this one.
-  const turnToolPolicy = { allowWeb: turnWebSearch, allowTool, allowedMcpTools };
-
   const createMcpStats = () => ({ totalCalls: 0, byName: Object.create(null), denialCount: 0 });
   let currentMcpStats = createMcpStats();
   let lastContextTelemetry = null;
@@ -179,7 +153,7 @@ export async function runHybridAcpTurn({
   let activeWorkingState = null;
   const makeMcpTurnCtx = (sessionId = null, extra = {}) => ({
     ...extra,
-    toolPolicy: extra && 'toolPolicy' in extra ? extra.toolPolicy : turnToolPolicy,
+    toolPolicy: extra && 'toolPolicy' in extra ? extra.toolPolicy : toolPolicy,
     charKey,
     context,
     same: req.same || null,
@@ -232,9 +206,7 @@ export async function runHybridAcpTurn({
     anchoredPrefix,
     lastTurnId: req?.lastTurnId,
     turnId: req?.id,
-    webSearch: turnWebSearch,
-    allowTool,
-    allowedMcpTools,
+    toolPolicy,
     mcpAuthoritative: Boolean(wowMcp),
     externalToolTelemetry: currentMcpStats,
     onMcpMessage: wowMcp && transport === 'acp'

@@ -21,13 +21,14 @@ import {
   CompanionMemory, MAX_ACCOUNT_NOTES, MAX_CHARACTER_NOTES, MAX_NOTE_CHARS, createCompanionMemory,
 } from '../src/context/memory.js';
 import {
-  WOW_MCP_ALLOWED_TOOLS, WOW_MCP_TOOL_NAMES, createWowMcpServer,
+  WOW_MCP_TOOL_NAMES, createWowMcpServer,
 } from '../src/context/wow-mcp.js';
 import { createForeverAlmanac } from '../src/context/almanac.js';
 import {
   HANDOFF_SUMMARY_PROMPT, createCompactionCoordinator, parseHandoffOutput,
 } from '../src/context/compactor.js';
 import { createAcpEngine, loadAcpSessions } from '../src/acp/engine.js';
+import { createTurnToolPolicy } from '../src/acp/tool-policy.js';
 import { runHybridAcpTurn } from '../src/acp/turn.js';
 import { resetAntigravityAuthCache } from '../src/acp/antigravity.js';
 import { ask, closeProviderSessions, getCompanionMemory, setCompactionSummaryHook } from '../src/providers/index.js';
@@ -284,10 +285,10 @@ test('WowMcpServer exposes 9 tools, enforces schema & charKey binding, locks wri
   const tipSave = await mcp.dispatchMcpMethod('tools/call', {
     name: 'save_memory',
     arguments: { scope: 'character', category: 'goal', text: 'Saving for a mount' },
-  }, { proactive: true, charKey: 'Sharp-Forever', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } });
+  }, { proactive: true, charKey: 'Sharp-Forever', toolPolicy: createTurnToolPolicy({ wowMcp: true }) });
   assert.equal(tipSave.isError, true, 'a tip still cannot write memory');
 
-  const sharpCtx = { charKey: 'Sharp-Forever', context: { character: { name: 'Sharp' } }, sessionId: 's-mem', toolPolicy: { allowedMcpTools: WOW_MCP_ALLOWED_TOOLS } };
+  const sharpCtx = { charKey: 'Sharp-Forever', context: { character: { name: 'Sharp' } }, sessionId: 's-mem', toolPolicy: createTurnToolPolicy({ wowMcp: true }) };
 
   // Save character & account notes.
   const saveRes = await mcp.dispatchMcpMethod('tools/call', {

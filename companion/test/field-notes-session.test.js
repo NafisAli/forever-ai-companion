@@ -336,11 +336,10 @@ test('Antigravity-shaped provider: one session across tip → manual → tip, it
   assert.equal(manual.saveMemoryPerm, 'allow-once');
 });
 
-test('a caller-supplied allowTool cannot re-open web or Memory writes on a tip, and is untouched on manual turns', async (t) => {
+test('Claude-shaped provider: a tip may read Companion Memory, and only a manual follow-up may write it or use the web', async (t) => {
   const rig = makeRig(t);
-  const allowAll = () => true;
-  const tip = await runInLang('en', () => askClaudeCode(rig.engine, rig.cfg, 'sys', [{ role: 'user', content: '' }], tipReq('tip-1'), { ...rig.opts, allowTool: allowAll }));
-  const manual = await runInLang('en', () => askClaudeCode(rig.engine, rig.cfg, 'sys', [{ role: 'user', content: 'hi' }], manualReq('ask-1', 'hi'), { ...rig.opts, allowTool: allowAll }));
+  const tip = await runInLang('en', () => askClaudeCode(rig.engine, rig.cfg, 'sys', [{ role: 'user', content: '' }], tipReq('tip-1'), rig.opts));
+  const manual = await runInLang('en', () => askClaudeCode(rig.engine, rig.cfg, 'sys', [{ role: 'user', content: 'hi' }], manualReq('ask-1', 'hi'), rig.opts));
   const t1 = JSON.parse(tip.text);
   const m1 = JSON.parse(manual.text);
   assert.equal(t1.webSearch, 'reject-once');
