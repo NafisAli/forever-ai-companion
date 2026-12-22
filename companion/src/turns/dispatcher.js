@@ -199,19 +199,19 @@ export function createTurnDispatcher({
   const pendingTurns = new Map();
   const cancelledIds = new Set();
   const retryIds = new Set(); // ids already sent one resync_retry
-  const unreported = new Set(); // aborted turns awaiting their provider: each entry gives up the wait
+  const pendingGiveUps = new Set(); // one per aborted turn still awaiting its provider: ends that wait
 
   // Reports how an aborted turn's provider call ended, exactly once: when it
   // settles, or empty-handed after a turn timeout or on stop(). Providers without
   // cancel support run to completion, so a shorter wait would miss tokens already spent.
   const reportWhenSettled = (work, report) => {
     const finish = (ended) => {
-      if (!unreported.delete(giveUp)) return;
+      if (!pendingGiveUps.delete(giveUp)) return;
       clearTimeout(deadline);
       report(ended);
     };
     const giveUp = () => finish({});
-    unreported.add(giveUp);
+    pendingGiveUps.add(giveUp);
     const deadline = setTimeout(giveUp, cfg?.timeoutMs ?? DEFAULTS.timeoutMs);
     deadline.unref?.();
     work.then((result) => finish({ result }), (error) => finish({ error }));
@@ -658,7 +658,7 @@ export function createTurnDispatcher({
   };
 
   const stop = () => {
-    for (const giveUp of [...unreported]) giveUp(); // the app may exit right after this
+    for (const giveUp of [...pendingGiveUps]) giveUp(); // the app may exit right after this
     try {
       Promise.resolve(closeSessionsFn()).catch(() => {});
     } catch {}
