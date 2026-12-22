@@ -12,9 +12,14 @@ ns.Window = Window
 ns.UI = Window
 
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
-local DEFAULTS = { width = 720, height = 500, fontSize = 13, sidebar = true }
+local DEFAULTS = { width = 760, height = 500, fontSize = 13, sidebar = true }
 local MIN_W, MIN_H = 580, 420
-local SIDEBAR_W = 186
+local SIDEBAR_DEFAULT_W = 228
+local SIDEBAR_MIN_W = 180
+local SIDEBAR_MAX_W = 360
+local MAIN_MIN_W = 320
+local LIST_SCROLL_LEFT = 6
+local NEW_CHAT_INSET = 9
 local W_HUD, H_HUD = 400, 118
 local H_HUD_COMBAT_DAYLIGHT = 78
 local H_HUD_COMBAT_BLIZZARD = 92
@@ -638,17 +643,25 @@ function Window:Build()
     if Window.collapsed then return end
     f:SetSize(clampSize(f, w, h))
     saveFullPosition()
+    Window:ApplySidebarWidth(nil, true)
     Window:Refresh()
   end
   -- Right-click on the DaylightUI grip: default size, centered.
   function f.OnGripReset()
     if Window.collapsed then return end
+    s.sidebarWidth = nil
     f:ClearAllPoints()
     f:SetPoint("CENTER", 0, 20)
     f:SetSize(clampSize(f, DEFAULTS.width, DEFAULTS.height))
     saveFullPosition()
+    Window:ApplySidebarWidth(nil, true)
     Window:Refresh()
   end
+
+  f:HookScript("OnSizeChanged", function()
+    if Window.collapsed then return end
+    Window:ApplySidebarWidth()
+  end)
 
   if type(f.grip) == "table" and not f.grip.managed then
     f.grip:SetScript("OnMouseDown", function()
@@ -722,29 +735,65 @@ function Window:Build()
   local side = CreateFrame("Frame", nil, body, BACKDROP)
   side:SetPoint("TOPLEFT")
   side:SetPoint("BOTTOMLEFT")
-  side:SetWidth(SIDEBAR_W)
+  side:SetWidth(SIDEBAR_DEFAULT_W)
   T:CreateWell(side, "side")
   self.side = side
 
-  local newChatBtn = T:CreateButton(side, L.NEW_CHAT_BUTTON, SIDEBAR_W - 18, 24, false)
-  newChatBtn:SetPoint("TOP", 0, -8)
+  local newChatBtn = T:CreateButton(side, L.NEW_CHAT_BUTTON, SIDEBAR_DEFAULT_W - NEW_CHAT_INSET * 2, 24, false)
+  newChatBtn:SetPoint("TOPLEFT", side, "TOPLEFT", NEW_CHAT_INSET, -8)
+  newChatBtn:SetPoint("TOPRIGHT", side, "TOPRIGHT", -NEW_CHAT_INSET, -8)
   newChatBtn:SetScript("OnClick", function()
     ns.Chats:New()
     Window.choosing = false
     Window:Refresh()
     if Window.input and Window.input.SetFocus then Window.input:SetFocus() end
   end)
+  self.newChatBtn = newChatBtn
 
   local listScroll = T:CreateScroll(side, "ForeverAICompanionChatList")
-  local sideRight = T:IsDaylight() and -8 or ((T.used.scroll == "bare") and -6 or -26)
-  listScroll:SetPoint("TOPLEFT", 6, -38)
-  listScroll:SetPoint("BOTTOMRIGHT", sideRight, 8)
+  local sideRight = -T:ScrollRightInset(listScroll, "list")
+  listScroll:SetPoint("TOPLEFT", side, "TOPLEFT", LIST_SCROLL_LEFT, -38)
+  listScroll:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", sideRight, 8)
+  listScroll:HookScript("OnSizeChanged", function() Window:RefreshList() end)
   self.listScroll = listScroll
   self.list = listScroll.child
 
+  local gap = T:SidebarGap()
+  local divider = T:CreateDivider(body, { tip = L.SIDEBAR_RESIZE_TIP })
+  divider:SetPoint("TOP", side, "TOPRIGHT", gap / 2, 0)
+  divider:SetPoint("BOTTOM", side, "BOTTOMRIGHT", gap / 2, 0)
+  divider:SetScript("OnMouseDown", function(div, button)
+    if Window.collapsed or not (Window.side and Window.side:IsShown()) then return end
+    if button == "RightButton" then
+      Window:ResetSidebarWidth()
+      return
+    end
+    if button ~= "LeftButton" then return end
+    local scale = (f.GetEffectiveScale and f:GetEffectiveScale()) or 1
+    if scale <= 0 then scale = 1 end
+    local cx = GetCursorPosition and GetCursorPosition() or 0
+    local startW = Window.renderedSidebarW or Window:ClampSidebarWidth(Window:SavedSidebarWidth())
+    Window.sidebarDrag = { startX = cx / scale, startW = startW, currentW = startW }
+    if div.SetDragging then div:SetDragging(true) end
+    div:SetScript("OnUpdate", function() Window:UpdateSidebarDrag() end)
+  end)
+  divider:SetScript("OnMouseUp", function(div, button)
+    if button ~= "LeftButton" or not Window.sidebarDrag then return end
+    Window:UpdateSidebarDrag()
+    if not Window.sidebarDrag then return end
+    local finalW = Window:ClampSidebarWidth(Window.sidebarDrag.currentW)
+    Window.sidebarDrag = nil
+    div:SetScript("OnUpdate", nil)
+    if div.SetDragging then div:SetDragging(false) end
+    settings().sidebarWidth = finalW
+    Window:ApplySidebarWidth(finalW)
+  end)
+  divider:HookScript("OnHide", function() Window:CancelSidebarDrag() end)
+  self.sidebarDivider = divider
+
   -- Main chat stage
   local main = CreateFrame("Frame", nil, body, BACKDROP)
-  main:SetPoint("TOPLEFT", side, "TOPRIGHT", T:IsDaylight() and 6 or 8, 0)
+  main:SetPoint("TOPLEFT", side, "TOPRIGHT", gap, 0)
   main:SetPoint("BOTTOMRIGHT")
   self.main = main
 
@@ -1070,6 +1119,7 @@ function Window:Build()
     if SOUNDKIT and PlaySound and not T:IsDaylight() and not Window.collapsed then
       PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE or 840)
     end
+    Window:CancelSidebarDrag()
     Window:ClosePeek()
     if ns.Live and ns.Live.OnWindowHide then pcall(ns.Live.OnWindowHide, ns.Live) end
   end)
@@ -1126,10 +1176,99 @@ function Window:Build()
   self.rows, self.headings, self.bubbles = {}, {}, {}
   self.pills, self.chips = {}, {}
   self.hudMouseSaved = {}
+  self:ApplySidebarWidth(nil, true)
   self:SetSidebar(s.sidebar, true)
   self:LayoutFull()
   self:ApplyPersona(true)
   return f
+end
+
+function Window:BodyWidth()
+  local f = self.frame
+  local fw = (f and f.GetWidth and f:GetWidth()) or (ns.db and ns.db.ui and ns.db.ui.width) or DEFAULTS.width
+  local padL = (f and type(f.padL) == "number") and f.padL or 10
+  local padR = (f and type(f.padR) == "number") and f.padR or -10
+  return max(0, fw - padL + padR)
+end
+
+function Window:SidebarMaxWidth()
+  local gap = ns.Theme:SidebarGap()
+  local avail = floor(self:BodyWidth() - gap - MAIN_MIN_W)
+  return max(SIDEBAR_MIN_W, min(SIDEBAR_MAX_W, avail))
+end
+
+function Window:ClampSidebarWidth(w)
+  local n = tonumber(w)
+  if not n then n = SIDEBAR_DEFAULT_W end
+  n = floor(n + 0.5)
+  return max(SIDEBAR_MIN_W, min(self:SidebarMaxWidth(), n))
+end
+
+function Window:SavedSidebarWidth()
+  local s = ns.db and ns.db.ui
+  local w = type(s) == "table" and tonumber(s.sidebarWidth) or nil
+  return w or SIDEBAR_DEFAULT_W
+end
+
+function Window:ApplySidebarWidth(overrideW, skipRefresh)
+  if not self.side then return SIDEBAR_DEFAULT_W end
+  local target = overrideW or (self.sidebarDrag and self.sidebarDrag.currentW) or self:SavedSidebarWidth()
+  local w = self:ClampSidebarWidth(target)
+  local prev = self.renderedSidebarW
+  self.renderedSidebarW = w
+  self.side:SetWidth(w)
+  if self.newChatBtn and self.newChatBtn.SetWidth then
+    self.newChatBtn:SetWidth(max(40, w - NEW_CHAT_INSET * 2))
+  end
+  if not skipRefresh and prev ~= w and self.frame and self.frame:IsShown() and not self.collapsed then
+    if self.side:IsShown() then
+      self:RefreshList()
+      self:RefreshConversation(true)
+    end
+  end
+  return w
+end
+
+function Window:SyncDividerVisibility()
+  if not self.sidebarDivider then return end
+  local shown = (not self.collapsed) and (settings().sidebar == true)
+  self.sidebarDivider:SetShown(shown)
+end
+
+function Window:UpdateSidebarDrag()
+  local drag = self.sidebarDrag
+  if not drag then
+    if self.sidebarDivider then self.sidebarDivider:SetScript("OnUpdate", nil) end
+    return
+  end
+  if self.collapsed or not (self.frame and self.frame:IsShown()) or not (self.side and self.side:IsShown()) then
+    self:CancelSidebarDrag()
+    return
+  end
+  local scale = (self.frame.GetEffectiveScale and self.frame:GetEffectiveScale()) or 1
+  if scale <= 0 then scale = 1 end
+  local cx = GetCursorPosition and GetCursorPosition() or 0
+  local wantW = self:ClampSidebarWidth(drag.startW + (cx / scale - drag.startX))
+  if wantW ~= drag.currentW then
+    drag.currentW = wantW
+    self:ApplySidebarWidth(wantW)
+  end
+end
+
+function Window:CancelSidebarDrag()
+  if not self.sidebarDrag then return end
+  self.sidebarDrag = nil
+  if self.sidebarDivider then
+    self.sidebarDivider:SetScript("OnUpdate", nil)
+    if self.sidebarDivider.SetDragging then self.sidebarDivider:SetDragging(false) end
+  end
+  self:ApplySidebarWidth(nil, true)
+end
+
+function Window:ResetSidebarWidth()
+  self:CancelSidebarDrag()
+  settings().sidebarWidth = nil
+  self:ApplySidebarWidth()
 end
 
 function Window:HasPendingInCurrent()
@@ -1528,11 +1667,13 @@ end
 function Window:Collapse()
   local f = self.frame or self:Build()
   if self.collapsed then return end
+  self:CancelSidebarDrag()
   self:CloseIconPicker()
   if not f:IsShown() then f:Show() end
   local p1, _, p2, x, y = f:GetPoint(1)
   if p1 then self.fullPoint = { p1, p2, x, y } end
   self.collapsed = true
+  self:SyncDividerVisibility()
   for _, r in ipairs(f.fullOnly or {}) do
     if type(r) == "table" and r.Hide then r:Hide() end
   end
@@ -1578,6 +1719,8 @@ function Window:Expand(silent)
     f:ClearAllPoints()
     f:SetPoint(self.fullPoint[1], UIParent, self.fullPoint[2] or self.fullPoint[1], self.fullPoint[3] or 0, self.fullPoint[4] or 0)
   end
+  self:ApplySidebarWidth(nil, true)
+  self:SyncDividerVisibility()
   self:LayoutFull()
   if not silent then
     if not f:IsShown() then f:Show() end
@@ -1665,6 +1808,9 @@ function Window:RepaintTheme()
       if btn.sel then T.PaintColor(btn.sel, t.accent) end
     end
   end
+  if self.sidebarDivider and self.sidebarDivider.Repaint then
+    self.sidebarDivider:Repaint()
+  end
   self:Refresh()
 end
 
@@ -1703,13 +1849,15 @@ end
 function Window:SetSidebar(shown, silent)
   local s = settings()
   s.sidebar = shown and true or false
+  if not s.sidebar then self:CancelSidebarDrag() end
   if self.side then self.side:SetShown(s.sidebar) end
+  self:SyncDividerVisibility()
   if self.main and self.body then
     self.main:ClearAllPoints()
     self.main:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", 0, 0)
     self.main:SetPoint("BOTTOMRIGHT", self.body, "BOTTOMRIGHT", 0, 0)
     if s.sidebar then
-      self.main:SetPoint("TOPLEFT", self.side, "TOPRIGHT", ns.Theme:IsDaylight() and 6 or 8, 0)
+      self.main:SetPoint("TOPLEFT", self.side, "TOPRIGHT", ns.Theme:SidebarGap(), 0)
     else
       self.main:SetPoint("TOPLEFT", self.body, "TOPLEFT", 0, 0)
     end
@@ -2040,10 +2188,16 @@ function Window:Row(i)
   return row
 end
 
+function Window:ListViewportWidth()
+  local sideW = (self.side and self.side.GetWidth and self.side:GetWidth()) or SIDEBAR_DEFAULT_W
+  local inset = ns.Theme:ScrollRightInset(self.listScroll, "list")
+  return max(40, floor(sideW - LIST_SCROLL_LEFT - inset))
+end
+
 function Window:RefreshList()
   if not self.list then return end
-  local width = self.list:GetWidth()
-  if not width or width < 40 then width = SIDEBAR_W - 20 end
+  local width = self:ListViewportWidth()
+  self.list:SetWidth(width)
   local T = ns.Theme
   local t = T.tokens
   local p = persona()
@@ -2138,6 +2292,9 @@ function Window:RefreshList()
   for i = headIndex + 1, #self.headings do self.headings[i]:Hide() end
   self.agesAt = time()
   self.list:SetHeight(max(10, y))
+  if self.listScroll and self.listScroll.UpdateScrollChildRect then
+    self.listScroll:UpdateScrollChildRect()
+  end
   if self.listScroll and type(self.listScroll.bar) == "table" and type(self.listScroll.bar.Update) == "function" then
     pcall(self.listScroll.bar.Update)
   end
@@ -2958,6 +3115,7 @@ function Window:Refresh()
     self:RefreshStatusBar()
     return
   end
+  self:ApplySidebarWidth(nil, true)
   if self.side and self.side:IsShown() then self:RefreshList() end
   self:RefreshConversation()
   self:RefreshStatusBar()
@@ -3156,6 +3314,7 @@ end
 
 function Window:Hide()
   if not self.frame then return end
+  self:CancelSidebarDrag()
   self:ClosePeek()
   self:CloseIconPicker()
   self:SetClickThrough(false)

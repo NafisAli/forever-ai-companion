@@ -1086,6 +1086,7 @@ function Theme:CreateScroll(parent, name)
   if self.mode == "daylight" then
     sf = CreateFrame("ScrollFrame", name, parent)
     sf.bar = self:CallAPI("Scroll", sf, { x = 4 })
+    sf.scrollKind = sf.bar and "daylight" or "bare"
     self.used.scroll = sf.bar and "DaylightUI.API.Scroll" or "bare"
   else
     for _, tpl in ipairs({ "ScrollFrameTemplate", "UIPanelScrollFrameTemplate" }) do
@@ -1093,6 +1094,7 @@ function Theme:CreateScroll(parent, name)
         local ok, made = pcall(CreateFrame, "ScrollFrame", name, parent, tpl)
         if ok and made then
           sf = made
+          sf.scrollKind = "blizzard"
           self.used.scroll = tpl
           break
         end
@@ -1100,6 +1102,7 @@ function Theme:CreateScroll(parent, name)
     end
     if not sf then
       sf = CreateFrame("ScrollFrame", name, parent)
+      sf.scrollKind = "bare"
       self.used.scroll = "bare"
     end
   end
@@ -1116,6 +1119,81 @@ function Theme:CreateScroll(parent, name)
     end)
   end
   return sf
+end
+
+function Theme:ScrollRightInset(sf, kind)
+  if not self.initialized then self:Init() end
+  if self.mode == "daylight" then return 8 end
+  local sk = (type(sf) == "table" and sf.scrollKind) or nil
+  local isBare = (sk == "bare") or (sk == nil and self.used.scroll == "bare")
+  if isBare then
+    return kind == "list" and 6 or 8
+  end
+  return kind == "list" and 26 or 28
+end
+
+function Theme:SidebarGap()
+  if not self.initialized then self:Init() end
+  return self.mode == "daylight" and 6 or 8
+end
+
+function Theme:PaintDivider(div)
+  if type(div) ~= "table" or type(div.line) ~= "table" then return end
+  local t = self.tokens
+  if div.hovered or div.dragging then
+    div.line:SetWidth(2)
+    self.PaintColor(div.line, t.accent, 0.9)
+    if self.mode == "daylight" then
+      self:CallAPI("PaintAccent", div.line, 0.9, "VERTICAL")
+    end
+  else
+    div.line:SetWidth(1)
+    self.PaintColor(div.line, t.line)
+  end
+end
+
+function Theme:CreateDivider(parent, opts)
+  if not self.initialized then self:Init() end
+  local div = CreateFrame("Frame", nil, parent)
+  div:SetWidth(8)
+  div:SetFrameLevel((parent and parent.GetFrameLevel and parent:GetFrameLevel() or 1) + 4)
+  div:EnableMouse(true)
+  div.hovered = false
+  div.dragging = false
+
+  local line = div:CreateTexture(nil, "ARTWORK")
+  line:SetPoint("TOP", div, "TOP", 0, -4)
+  line:SetPoint("BOTTOM", div, "BOTTOM", 0, 4)
+  div.line = line
+
+  local tip = opts and opts.tip or nil
+  div:SetScript("OnEnter", function(s)
+    s.hovered = true
+    Theme:PaintDivider(s)
+    if tip and not s.dragging and GameTooltip then
+      GameTooltip:SetOwner(s, "ANCHOR_TOP")
+      GameTooltip:AddLine(tip)
+      GameTooltip:Show()
+    end
+  end)
+  div:SetScript("OnLeave", function(s)
+    s.hovered = false
+    Theme:PaintDivider(s)
+    if GameTooltip then GameTooltip:Hide() end
+  end)
+
+  function div:SetDragging(on)
+    self.dragging = on and true or false
+    if self.dragging and GameTooltip then GameTooltip:Hide() end
+    Theme:PaintDivider(self)
+  end
+  function div:Repaint()
+    Theme:PaintDivider(self)
+  end
+
+  self:PaintDivider(div)
+  self:OnRefresh(function() Theme:PaintDivider(div) end)
+  return div
 end
 
 function Theme:CreateWell(frame, kind)

@@ -641,7 +641,7 @@ test('Window.lua resize: DaylightUI grip keeps its own drag, saves via set/reset
     local reset = s.width .. "x" .. s.height .. ":" .. f:GetWidth() .. "x" .. f:GetHeight()
     RESULT = table.concat({ clamped, minOk, keptDrag, bounds, saved, reset }, "|")
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'true|true|true|true|800x600|720x500:720x500');
+  assert.equal(out, 'true|true|true|true|800x600|760x500:760x500');
 });
 
 test('Window.lua Compact HUD reply line is a fixed 2-line, top-aligned box inside the HUD (#45)', () => {
@@ -2208,4 +2208,342 @@ test('Compact HUD peek: summary line, full-reply panel, links, combat, close pat
 test('Compact HUD peek: the same under DaylightUI (#49)', () => {
   const out = runLua(DUI_WINDOW_MOCK + hudPeekLua(), {}, UI_FILES, LUA_PRELUDE);
   assert.equal(out, Array(26).fill('true').join(','), out);
+});
+
+// --- #85: wider sidebar defaults, viewport-synced chat list rows, draggable divider ---
+
+test('Sidebar defaults: fresh profile uses 760px window and 228px sidebar; saved window width is preserved (#85)', () => {
+  const fresh = runLua(`
+    ns.db = { prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local s = ns.db.ui
+    local btn = ns.Window.newChatBtn
+    local tl, tr
+    for _, pt in ipairs(btn and btn.points or {}) do
+      if pt.p == "TOPLEFT" then tl = pt.x end
+      if pt.p == "TOPRIGHT" then tr = pt.x end
+    end
+    RESULT = table.concat({
+      tostring(s.width),
+      tostring(ns.Window.frame:GetWidth()),
+      tostring(s.sidebarWidth),
+      tostring(ns.Window.side:GetWidth()),
+      tostring(btn and btn:GetWidth()),
+      tostring(tl) .. ":" .. tostring(tr),
+    }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(fresh, '760|760|nil|228|210|9:-9');
+
+  const existing = runLua(`
+    ns.db = { ui = { width = 720, height = 500 }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    RESULT = table.concat({
+      tostring(ns.db.ui.width),
+      tostring(ns.Window.frame:GetWidth()),
+      tostring(ns.db.ui.sidebarWidth),
+      tostring(ns.Window.side:GetWidth()),
+    }, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(existing, '720|720|nil|228');
+});
+
+test('Sidebar chat list: scroll child and rows fit viewport across blizzard scrollbar, daylight, and bare modes (#85)', () => {
+  const scenario = (setup) => runLua(setup + `
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    local c = { id = "c1", title = "Dungeon Plan", created = 1, updated = 1700000000 - 86400 * 2,
+      messages = { { id = "m1", question = "q", status = "done", answer = "Bring potions", t = 1 } } }
+    table.insert(ns.db.chats, c)
+    ns.Chats:Select("c1")
+    ns.Window:Show()
+    local ls = ns.Window.listScroll
+    local rightOffset
+    for _, pt in ipairs(ls.points) do
+      if pt.p == "BOTTOMRIGHT" then rightOffset = pt.x end
+    end
+    local row = ns.Window.rows[1]
+    local initial = table.concat({
+      tostring(rightOffset),
+      tostring(ns.Window.list:GetWidth()),
+      tostring(row:GetWidth()),
+      tostring(ns.Theme:ScrollRightInset(ls, "list")),
+    }, ":")
+    -- Reflows when sidebar widens and listScroll fires OnSizeChanged.
+    ns.Window.side:SetWidth(280)
+    if ls.scripts.OnSizeChanged then ls.scripts.OnSizeChanged(ls, 280 - 6 + rightOffset, 400) end
+    local resized = ns.Window.list:GetWidth() .. ":" .. row:GetWidth()
+    RESULT = initial .. "|" .. resized
+  `, {}, LIST_FILES, LUA_PRELUDE);
+
+  // 1. Blizzard with templated ScrollBar: 26px right inset -> 228 - 6 - 26 = 196px; at 280 -> 248px.
+  const blizzScroll = scenario(`
+    local origCreate = CreateFrame
+    CreateFrame = function(kind, name, parent, tpl)
+      local f = origCreate(kind, name, parent, tpl)
+      if tpl == "ScrollFrameTemplate" then f.ScrollBar = origCreate("Slider", nil, f) end
+      return f
+    end
+    ns.db = { ui = { theme = "blizzard" }, prefs = {} }
+  `);
+  assert.equal(blizzScroll, '-26:196:196:26|248:248');
+
+  // 2. DaylightUI scroll bar: 8px right inset -> 228 - 6 - 8 = 214px; at 280 -> 266px.
+  const daylightScroll = scenario(DUI_WINDOW_MOCK + `
+    DaylightUI.API.Scroll = function(sf) return { Update = function() end } end
+    ns.db = { ui = { theme = "daylight" }, prefs = {} }
+  `);
+  assert.equal(daylightScroll, '-8:214:214:8|266:266');
+
+  // 3. Bare scroll (no ScrollBar template): 6px right inset -> 228 - 6 - 6 = 216px; at 280 -> 268px.
+  const bareScroll = scenario(`
+    ns.db = { ui = { theme = "blizzard" }, prefs = {} }
+  `);
+  assert.equal(bareScroll, '-6:216:216:6|268:268');
+});
+
+test('Sidebar clamping: narrow window clamps rendered width non-destructively and OnGripReset clears sidebarWidth (#85)', () => {
+  const duiOut = runLua(DUI_WINDOW_MOCK + `
+    DaylightUI.API.Scroll = function() return { Update = function() end } end
+    ns.db = { ui = { theme = "daylight", width = 760, height = 500, sidebarWidth = 340 }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local s = ns.db.ui
+    local r = {}
+    r[#r + 1] = "init=" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.newChatBtn:GetWidth() .. ":" .. ns.Window.list:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    -- Shrink to 580: bodyW = 564, gap = 6, mainFloor = 320 -> maxW = 238; saved 340 untouched.
+    GRIP_OPTS.set(580, 420)
+    r[#r + 1] = "narrow=" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.newChatBtn:GetWidth() .. ":" .. ns.Window.list:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    -- Widen back to 760: saved 340 restores.
+    GRIP_OPTS.set(760, 500)
+    r[#r + 1] = "wide=" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.newChatBtn:GetWidth() .. ":" .. ns.Window.list:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    -- Corner-grip reset clears sidebarWidth alongside window size/position.
+    GRIP_OPTS.reset()
+    r[#r + 1] = "reset=" .. ns.Window.frame:GetWidth() .. "x" .. ns.Window.frame:GetHeight() .. ":" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.newChatBtn:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(
+    duiOut,
+    'init=340:322:326:340|narrow=238:220:224:340|wide=340:322:326:340|reset=760x500:228:210:nil',
+  );
+
+  // Blizzard fallback shell (padL=12, padR=-12, gap=8): OnSizeChanged clamps non-destructively; min/max bounds [180, 360].
+  const blizzOut = runLua(`
+    ns.db = { ui = { theme = "blizzard", width = 800, height = 500, sidebarWidth = 500 }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+    local f = ns.Window.frame
+    local s = ns.db.ui
+    local r = { "overMax=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth) }
+    s.sidebarWidth = 90
+    ns.Window:Refresh()
+    r[#r + 1] = "underMin=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    s.sidebarWidth = 340
+    ns.Window:Refresh()
+    r[#r + 1] = "saved=" .. ns.Window.side:GetWidth()
+    -- Shrink via OnSizeChanged to 580: bodyW = 556, gap = 8, mainFloor = 320 -> maxW = 228.
+    f:SetSize(580, 420)
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, 580, 420) end
+    r[#r + 1] = "shrunk=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    f:SetSize(800, 500)
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, 800, 500) end
+    r[#r + 1] = "restored=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(blizzOut, 'overMax=360:500|underMin=180:90|saved=340|shrunk=228:340|restored=340:340');
+});
+
+test('Sidebar divider: themed 1px->2px hairline/accent, tooltip, StyleChanged repaint, and visibility (#85)', () => {
+  const out = runLua(DUI_WINDOW_MOCK + `
+    local onStyle
+    local origFor = DaylightUI.API.For
+    DaylightUI.API.For = function(...)
+      local m = origFor(...)
+      m.On = function(ev, fn) if ev == "StyleChanged" then onStyle = fn end end
+      return m
+    end
+    local pal = {
+      line = { 0.40, 0.42, 0.44, 0.20 },
+      accent = { 0.90, 0.70, 0.20 },
+    }
+    DaylightUI.API.CardColors = function() return { card = { 0.1, 0.1, 0.1, 1 }, cardEdge = { 0.2, 0.2, 0.2, 1 }, line = pal.line } end
+    DaylightUI.API.Accent = function() return pal.accent[1], pal.accent[2], pal.accent[3] end
+    local tipLines, tipShown = {}, false
+    GameTooltip = {
+      SetOwner = function() tipLines = {} end,
+      AddLine = function(_, txt) tipLines[#tipLines + 1] = txt end,
+      SetText = function(_, txt) tipLines[#tipLines + 1] = txt end,
+      Show = function() tipShown = true end,
+      Hide = function() tipShown = false end,
+    }
+
+    ns.db = { ui = { theme = "daylight" }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    ns.Window:Show()
+
+    local div = ns.Window.sidebarDivider
+    local function rgb(c) return string.format("%.2f,%.2f,%.2f", c[1], c[2], c[3]) end
+    local r = {}
+    r[#r + 1] = "w=" .. tostring(div:GetWidth()) .. ":line=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color)
+    -- Hover switches 1px hairline -> 2px accent and shows localized tooltip.
+    div.scripts.OnEnter(div)
+    r[#r + 1] = "hover=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color) .. ":" .. tostring(tipShown) .. ":" .. tostring(tipLines[1])
+    -- StyleChanged repaints active accent live.
+    pal.accent = { 0.15, 0.75, 0.95 }
+    onStyle()
+    r[#r + 1] = "styleHover=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color)
+    -- Leave returns to 1px resting hairline and hides tooltip.
+    div.scripts.OnLeave(div)
+    r[#r + 1] = "leave=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color) .. ":" .. tostring(tipShown)
+    -- StyleChanged repaints resting line live.
+    pal.line = { 0.60, 0.61, 0.62, 0.30 }
+    onStyle()
+    r[#r + 1] = "styleRest=" .. tostring(div.line:GetWidth()) .. ":" .. rgb(div.line.color)
+
+    -- Visibility: hidden in Compact HUD, restored on Expand, hidden when sidebar off (and stays hidden across Collapse/Expand).
+    r[#r + 1] = "visOpen=" .. tostring(div:IsShown())
+    ns.Window:Collapse()
+    r[#r + 1] = "visHud=" .. tostring(div:IsShown())
+    ns.Window:Expand()
+    r[#r + 1] = "visExp=" .. tostring(div:IsShown())
+    ns.Window:SetSidebar(false)
+    r[#r + 1] = "visSideOff=" .. tostring(div:IsShown())
+    ns.Window:Collapse()
+    ns.Window:Expand()
+    r[#r + 1] = "visSideOffExp=" .. tostring(div:IsShown())
+    ns.Window:SetSidebar(true)
+    r[#r + 1] = "visSideOn=" .. tostring(div:IsShown())
+    RESULT = table.concat(r, "|")
+  `, {}, UI_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'w=8:line=1:0.40,0.42,0.44',
+    'hover=2:0.90,0.70,0.20:true:Drag to resize · Right-click to reset',
+    'styleHover=2:0.15,0.75,0.95',
+    'leave=1:0.40,0.42,0.44:false',
+    'styleRest=1:0.60,0.61,0.62',
+    'visOpen=true',
+    'visHud=false',
+    'visExp=true',
+    'visSideOff=false',
+    'visSideOffExp=false',
+    'visSideOn=true',
+  ].join('|'));
+});
+
+test('Sidebar divider drag: scaled cursor delta, live reflow, clamping, persistence, right-click reset, and hide/collapse cancellation (#85)', () => {
+  const out = runLua(`
+    local cursorX = 300
+    GetCursorPosition = function() return cursorX, 200 end
+    ns.db = { ui = { theme = "blizzard", width = 760, height = 500 }, prefs = {} }
+    ns.Personas:Set("fizzi")
+    ns.Chats:Init()
+    local c = { id = "c1", title = "Plan", created = 1, updated = 1700000000,
+      messages = { { id = "m1", question = "q", status = "done", answer = "ans", t = 1 } } }
+    table.insert(ns.db.chats, c)
+    ns.Chats:Select("c1")
+    ns.Window:Show()
+
+    local f = ns.Window.frame
+    local div = ns.Window.sidebarDivider
+    local s = ns.db.ui
+    -- Ensure StartSizing is never used by divider drag.
+    local startSizingCalls = 0
+    rawset(f, "StartSizing", function() startSizingCalls = startSizingCalls + 1 end)
+    rawset(ns.Window.side, "StartSizing", function() startSizingCalls = startSizingCalls + 1 end)
+
+    -- Track live conversation reflows while dragging.
+    local convReflows = 0
+    local origConv = ns.Window.RefreshConversation
+    ns.Window.RefreshConversation = function(self, ...)
+      convReflows = convReflows + 1
+      return origConv(self, ...)
+    end
+
+    -- Effective scale 0.75: moving +45 raw px = +60 UI px (228 -> 288).
+    f.effScale = 0.75
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    local r = { "dragStart=" .. tostring(div.line:GetWidth()) .. ":" .. tostring(div.scripts.OnUpdate ~= nil) }
+    -- Stationary cursor -> no extra reflow.
+    div.scripts.OnUpdate(div, 0.016)
+    local reflowAtRest = convReflows
+    -- Move +45 raw px -> +60 UI px -> 288px, live reflows list + conversation, not yet persisted.
+    cursorX = 345
+    div.scripts.OnUpdate(div, 0.016)
+    r[#r + 1] = "live=" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.list:GetWidth() .. ":" .. tostring(s.sidebarWidth) .. ":" .. tostring(convReflows > reflowAtRest)
+    -- Release saves 288.
+    div.scripts.OnMouseUp(div, "LeftButton")
+    r[#r + 1] = "saved=" .. tostring(s.sidebarWidth) .. ":" .. tostring(div.scripts.OnUpdate == nil) .. ":" .. tostring(div.line:GetWidth())
+
+    -- Drag past upper (360) and lower (180) bounds.
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    cursorX = 600
+    div.scripts.OnMouseUp(div, "LeftButton")
+    r[#r + 1] = "clampedMax=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    cursorX = 0
+    div.scripts.OnMouseUp(div, "LeftButton")
+    r[#r + 1] = "clampedMin=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+
+    -- Drag on narrow window (580px, blizzard fallback pad 12/-12, gap 8 -> max 228): clamps to 228.
+    f:SetSize(580, 420)
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, 580, 420) end
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    cursorX = 600
+    div.scripts.OnMouseUp(div, "LeftButton")
+    r[#r + 1] = "narrowMax=" .. ns.Window.side:GetWidth() .. ":" .. tostring(s.sidebarWidth)
+    f:SetSize(760, 500)
+    if f.scripts.OnSizeChanged then f.scripts.OnSizeChanged(f, 760, 500) end
+
+    -- Persist a custom width (270), then test mid-drag cancellation on Collapse and Hide.
+    s.sidebarWidth = 270
+    ns.Window:Refresh()
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    cursorX = 360 -- live would be 350
+    div.scripts.OnUpdate(div, 0.016)
+    ns.Window:Collapse()
+    r[#r + 1] = "cancelCollapse=" .. tostring(s.sidebarWidth) .. ":" .. tostring(div.scripts.OnUpdate == nil) .. ":" .. tostring(div.dragging)
+    ns.Window:Expand()
+    r[#r + 1] = "afterCollapseExp=" .. ns.Window.side:GetWidth()
+
+    cursorX = 300
+    div.scripts.OnMouseDown(div, "LeftButton")
+    cursorX = 360
+    div.scripts.OnUpdate(div, 0.016)
+    ns.Window:Hide()
+    r[#r + 1] = "cancelHide=" .. tostring(s.sidebarWidth) .. ":" .. tostring(div.scripts.OnUpdate == nil) .. ":" .. tostring(div.dragging)
+    ns.Window:Show()
+    r[#r + 1] = "afterHideShow=" .. ns.Window.side:GetWidth()
+
+    -- Right-click resets sidebarWidth to nil (228px).
+    div.scripts.OnMouseDown(div, "RightButton")
+    r[#r + 1] = "rightReset=" .. tostring(s.sidebarWidth) .. ":" .. ns.Window.side:GetWidth() .. ":" .. ns.Window.newChatBtn:GetWidth()
+    r[#r + 1] = "noStartSizing=" .. tostring(startSizingCalls == 0)
+    RESULT = table.concat(r, "|")
+  `, {}, LIST_FILES, LUA_PRELUDE);
+  assert.equal(out, [
+    'dragStart=2:true',
+    'live=288:276:nil:true',
+    'saved=288:true:1',
+    'clampedMax=360:360',
+    'clampedMin=180:180',
+    'narrowMax=228:228',
+    'cancelCollapse=270:true:false',
+    'afterCollapseExp=270',
+    'cancelHide=270:true:false',
+    'afterHideShow=270',
+    'rightReset=nil:228:210',
+    'noStartSizing=true',
+  ].join('|'));
 });

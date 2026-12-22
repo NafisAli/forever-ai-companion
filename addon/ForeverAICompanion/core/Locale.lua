@@ -15,6 +15,7 @@ local EN = {
   FONT_SMALLER = "Smaller text",
   CHATS = "Chats",
   CHATS_TIP = "Show or hide the chat list",
+  SIDEBAR_RESIZE_TIP = "Drag to resize · Right-click to reset",
   NEW_CHAT_BUTTON = "+ New chat",
   MY_DATA = "See the data I send",
   MY_DATA_TIP_TITLE = "Your character's data",
