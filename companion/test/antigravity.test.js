@@ -7,8 +7,7 @@ import path from 'node:path';
 import {
   ANTIGRAVITY_NOTE, antigravityAcpArgs, antigravityAuthStatus, antigravityProfileDir, antigravityUsage,
   classifyAntigravityResult, cleanAntigravityEnv, fallbackAntigravityEffort, findAntigravity,
-  friendlyAntigravityError, isAntigravityAuthError, parseAntigravityAuthStatus, parseAntigravityModels,
-  resetAntigravityAuthCache, resolveAntigravityModel,
+  friendlyAntigravityError, isAntigravityAuthError, resetAntigravityAuthCache, resolveAntigravityModel,
 } from '../src/acp/antigravity.js';
 import {
   ANTIGRAVITY_CODE_REDIRECT_URI, antigravityLoginArgs, antigravityLoginState, cancelAntigravityLogin,
@@ -123,19 +122,6 @@ test('isolated Antigravity args, env stripping, usage, quota-refusal classificat
     { input: 30492, cached: 30214, output: 12 },
   );
   assert.equal(antigravityUsage(null), null);
-
-  // Legacy model-line helpers.
-  const modelsJson = JSON.stringify({
-    conversation_id: '',
-    status: 'SUCCESS',
-    response: 'gemini-4-neon-high\tGemini 4 Neon (High)\n',
-    command: { name: 'models', data: { models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }] } },
-  });
-  assert.deepEqual(parseAntigravityModels(modelsJson), [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }]);
-  assert.deepEqual(parseAntigravityAuthStatus(0, modelsJson, ''), {
-    loggedIn: true,
-    models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }],
-  });
 
   assert.match(runInLang('en', () => friendlyAntigravityError('Please sign in')), /Sign in/);
   assert.match(runInLang('es', () => friendlyAntigravityError('Authentication required')), /Iniciar sesión/);

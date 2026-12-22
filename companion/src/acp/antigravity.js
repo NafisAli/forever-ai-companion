@@ -72,69 +72,6 @@ export function findAntigravity(configured) {
   return hit ? { path: hit[0], source: hit[1] } : null;
 }
 
-// --- Legacy model-line helpers (retained for unit test coverage) ------------
-
-const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
-const SKIP_MODEL_LINE = /^(?:fetching|error:|please sign in|usage:|available models)/i;
-
-function parseModelsLines(text) {
-  const out = [];
-  for (const line of String(text || '').replace(ANSI_RE, '').split(/[\r\n]+/)) {
-    const trimmed = line.trim();
-    if (!trimmed || SKIP_MODEL_LINE.test(trimmed)) continue;
-    const m = /^([a-z0-9][a-z0-9._:/-]+)(?:\t+|\s{2,})(\S.*)$/i.exec(trimmed)
-      || /^([a-z0-9][a-z0-9._:/-]*[-/:.][a-z0-9._:/-]+)\s+(\S.*)$/i.exec(trimmed);
-    if (m) out.push({ id: m[1], label: m[2].trim() });
-  }
-  return out;
-}
-
-function extractModelsFromJson(ev) {
-  const list = ev?.command?.data?.models || ev?.models;
-  if (Array.isArray(list)) {
-    const items = list
-      .filter((m) => m && typeof m.id === 'string' && m.id.trim())
-      .map((m) => ({ id: m.id.trim(), label: String(m.label || m.name || m.id).trim() }));
-    if (items.length) return items;
-  }
-  if (typeof ev?.response === 'string' && ev.response.trim()) {
-    return parseModelsLines(ev.response);
-  }
-  return [];
-}
-
-export function parseAntigravityModels(text) {
-  const cleaned = String(text || '').replace(ANSI_RE, '').trim();
-  if (!cleaned) return [];
-  if (cleaned.startsWith('{') || cleaned.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(cleaned);
-      return extractModelsFromJson(Array.isArray(parsed) ? { models: parsed } : parsed);
-    } catch { /* fall through to line-by-line JSON / text */ }
-  }
-  const fromJsonLines = [];
-  for (const line of cleaned.split(/[\r\n]+/)) {
-    const tline = line.trim();
-    if (!tline.startsWith('{')) continue;
-    try {
-      fromJsonLines.push(...extractModelsFromJson(JSON.parse(tline)));
-    } catch { /* ignore */ }
-  }
-  if (fromJsonLines.length) return fromJsonLines;
-  return parseModelsLines(cleaned);
-}
-
-export function parseAntigravityAuthStatus(code, stdout, stderr) {
-  const parsed = parseAntigravityModels(stdout);
-  const models = parsed.length ? parsed : parseAntigravityModels(stderr);
-  if (code === 0 && models.length > 0) return { loggedIn: true, models };
-  const text = `${stdout || ''}\n${stderr || ''}`;
-  if (/please sign in|authentication required|not (?:signed|logged) in|unauthori[sz]ed/i.test(text)) {
-    return { loggedIn: false, models: [] };
-  }
-  return { loggedIn: false, models: [], error: t('antigravityStatusFailed') };
-}
-
 // --- Isolated profile launch arguments & ACP-based auth check ---------------
 
 export function antigravityAcpArgs(c = {}, { profileDir = antigravityProfileDir() } = {}) {
