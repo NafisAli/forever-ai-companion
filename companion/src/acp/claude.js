@@ -11,13 +11,13 @@ import { execFile, spawn } from 'node:child_process';
 import { env } from '../config.js';
 import { findClaudeCode, spawnArgs } from '../claude-code.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
-import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
-import { runHybridAcpTurn } from '../context/compactor.js';
+import { flattenPrompt } from '../context/prompt.js';
 import catalog from '../models/catalog.js';
 import { withModelRepair } from '../models/repair.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
 import { createAcpClient } from './rpc.js';
+import { runHybridAcpTurn } from './turn.js';
 
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -480,12 +480,8 @@ export function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}
 
 async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts = {}) {
   const c = cfg.claudeCode;
-  // `webSearch`: may THIS turn search (never an automated tip: ADR-0013, enforced
-  // per turn by the permission layer and kept off the legacy CLI fallback).
-  // `sessionWebSearch`: the session's tool list, which must not change between
-  // a tip and a manual follow-up of the same Field Notes chat (contract §6).
-  const sessionWebSearch = cfg.webSearch !== false;
-  const webSearch = !req?.proactive && sessionWebSearch;
+  // For the `claude -p` fallback: an automated tip never searches (ADR-0013).
+  const webSearch = !req?.proactive && cfg.webSearch !== false;
   const workDir = opts.cwd || ensureSandboxDir();
   const findAcpFn = opts.findClaudeAcp || findClaudeAcp;
   const foundAcp = findAcpFn(c, opts);
@@ -494,7 +490,6 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
     return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir });
   }
 
-  const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
   const bin = foundAcp.kind === 'script' ? foundAcp.nodePath : foundAcp.binPath;
   const args = foundAcp.kind === 'script' ? [foundAcp.scriptPath] : [];
   const childEnv = {
@@ -505,133 +500,62 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
     CLAUDE_CODE_THINKING_DISPLAY: 'summarized',
   };
 
-  if (req?.context && typeof req.context === 'object' && opts.compactContext !== false) {
-    try {
-      return await runHybridAcpTurn({
-        engine,
-        compactor: opts.compactor || null,
-        wowMcp: opts.wowMcp || null,
-        almanac: opts.almanac || null,
-        memory: opts.memory || null,
-        provider: 'claude-code',
-        cfg,
-        messages,
-        req,
-        opts,
-        transport: 'acp',
-        buildBaseEngineOpts: ({ anchoredPrefix, webSearch: ws, sessionKey: sk }) => ({
-          provider: 'claude-code',
-          sessionKey: sk,
-          anchoredPrefix,
-          bin,
-          args,
-          cwd: workDir,
-          env: childEnv,
-          shell: false,
-          clientInfo: CLIENT_INFO,
-          initializeParams: claudeAcpInitializeParams,
-          validateInit: verifyClaudeAcpLockdown,
-          buildSessionParams: ({ mcpServers = [] } = {}) => claudeAcpSessionParams({
-            anchoredPrefix,
-            webSearch: ws,
-            cwd: workDir,
-            mcpServers,
-          }),
-          model: c.model,
-          effort: c.effort,
-          inputMode: 'exclusive',
-          recycleOnCancel: false,
-          timeoutMs: cfg.timeoutMs,
-          inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
-          shouldResetOnError: isClaudeAuthError,
-        }),
-        formatAnswer: (result) => {
-          let text = String(result.text || '');
-          if (result.stopReason === 'refusal' && !text.trim()) {
-            throw err('refused');
-          }
-          if (result.stopReason === 'max_tokens' && text.trim()) {
-            text += ' [...]';
-          }
-          if (!text.trim()) {
-            throw err('claudeNoAnswer');
-          }
-          const label = catalog.label('claude-code', result.model || c.model);
-          return {
-            text,
-            model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
-          };
-        },
-      });
-    } catch (e) {
-      if (e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'CLAUDE_ACP_LOCKDOWN_FAILED') {
-        opts?.log?.(`Claude ACP unavailable (${e.message}); falling back to claude CLI.`);
-        return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir });
-      }
-      if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_CANCELLED') throw e;
-      if (e?.message === t('refused')) throw e;
-      throw claudeError(e);
-    }
-  }
-
-  const { baseSystem, questionDetails, freshness } = splitSystemDetails(system);
-  const anchoredPrefix = baseSystem;
-  const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
-
-  let result;
   try {
-    result = await engine.prompt({
+    return await runHybridAcpTurn({
+      engine,
+      compactor: opts.compactor || null,
+      wowMcp: opts.wowMcp || null,
+      almanac: opts.almanac || null,
+      memory: opts.memory || null,
       provider: 'claude-code',
-      sessionKey,
-      anchoredPrefix,
-      lastTurnId: req?.lastTurnId,
-      turnId: req?.id,
-      bin,
-      args,
-      cwd: workDir,
-      env: childEnv,
-      shell: false,
-      clientInfo: CLIENT_INFO,
-      initializeParams: claudeAcpInitializeParams,
-      validateInit: verifyClaudeAcpLockdown,
-      buildSessionParams: () => claudeAcpSessionParams({
+      cfg,
+      messages,
+      req,
+      opts,
+      transport: 'acp',
+      buildBaseEngineOpts: ({ anchoredPrefix, webSearch: ws, sessionKey: sk }) => ({
+        provider: 'claude-code',
+        sessionKey: sk,
         anchoredPrefix,
-        webSearch: sessionWebSearch,
+        bin,
+        args,
         cwd: workDir,
-        mcpServers: opts?.mcpServers || [],
+        env: childEnv,
+        shell: false,
+        clientInfo: CLIENT_INFO,
+        initializeParams: claudeAcpInitializeParams,
+        validateInit: verifyClaudeAcpLockdown,
+        buildSessionParams: ({ mcpServers = [] } = {}) => claudeAcpSessionParams({
+          anchoredPrefix,
+          webSearch: ws,
+          cwd: workDir,
+          mcpServers,
+        }),
+        model: c.model,
+        effort: c.effort,
+        inputMode: 'exclusive',
+        recycleOnCancel: false,
+        timeoutMs: cfg.timeoutMs,
+        inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
+        shouldResetOnError: isClaudeAuthError,
       }),
-      buildPrompt({ isNewSession, state }) {
-        if (isNewSession) {
-          state.sentDetails = questionDetails ? [questionDetails] : [];
-          state.lastFreshness = freshness || null;
-          return [freshness, questionDetails, flattenPrompt(null, messages)].filter(Boolean).join('\n\n');
+      formatAnswer: (result) => {
+        let text = String(result.text || '');
+        if (result.stopReason === 'refusal' && !text.trim()) {
+          throw err('refused');
         }
-        const parts = [];
-        if (freshness && freshness !== state.lastFreshness) {
-          state.lastFreshness = freshness;
-          parts.push(freshness);
+        if (result.stopReason === 'max_tokens' && text.trim()) {
+          text += ' [...]';
         }
-        if (questionDetails && !state.sentDetails?.includes(questionDetails)) {
-          if (!state.sentDetails) state.sentDetails = [];
-          state.sentDetails.push(questionDetails);
-          parts.push(questionDetails);
+        if (!text.trim()) {
+          throw err('claudeNoAnswer');
         }
-        parts.push(String(lastUserMessage));
-        return parts.join('\n\n');
+        const label = catalog.label('claude-code', result.model || c.model);
+        return {
+          text,
+          model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
+        };
       },
-      model: c.model,
-      effort: c.effort,
-      webSearch,
-      allowTool: opts?.allowTool || null,
-      allowedMcpTools: opts?.allowedMcpTools || null,
-      onMcpMessage: opts?.onMcpMessage || null,
-      mcpServers: opts?.mcpServers || [],
-      inputMode: 'exclusive',
-      recycleOnCancel: false,
-      timeoutMs: cfg.timeoutMs,
-      inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
-      shouldResetOnError: isClaudeAuthError,
-      onUpdate: opts?.onUpdate || null,
     });
   } catch (e) {
     if (e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'CLAUDE_ACP_LOCKDOWN_FAILED') {
@@ -642,71 +566,4 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
     if (e?.message === t('refused')) throw e;
     throw claudeError(e);
   }
-
-  let text = String(result.text || '');
-  const telemetry = {
-    attempt: 1,
-    effort: result.effort ?? c.effort ?? null,
-    protocolGen: result.protocolGen || null,
-    sessionId: result.sessionId || null,
-    webSearchEnabled: webSearch,
-    session: {
-      isNew: Boolean(result.isNewSession),
-      reused: Boolean(result.reusedSession),
-      resumed: Boolean(result.resumedSession),
-      turnIndex: result.turnCount ?? null,
-      compactionSource: result.compactionSource || null,
-    },
-    context: {
-      mode: 'legacy',
-      sentSections: Array.isArray(opts.sentSections) ? [...opts.sentSections] : [],
-      changedSections: [],
-      anchoredPrefixChars: anchoredPrefix.length,
-      userPayloadChars: null,
-      almanacTopics: null,
-      memoryIncluded: false,
-      historyTurns: Array.isArray(req?.history) ? req.history.length : 0,
-    },
-    tools: result.toolTelemetry || null,
-  };
-  const withResultTelemetry = (e) => {
-    e.usageTelemetry = {
-      usage: result.usage || null,
-      rawUsage: result.rawUsage ?? null,
-      contextUsage: result.contextUsage || null,
-      resolvedModel: result.model || null,
-      effort: telemetry.effort,
-      protocolGen: telemetry.protocolGen,
-      sessionId: telemetry.sessionId,
-      webSearchEnabled: webSearch,
-      isNewSession: telemetry.session.isNew,
-      reusedSession: telemetry.session.reused,
-      resumedSession: telemetry.session.resumed,
-      turnIndex: telemetry.session.turnIndex,
-      compactionSource: telemetry.session.compactionSource,
-      context: telemetry.context,
-      tools: telemetry.tools,
-      replyChars: text.length,
-    };
-    return e;
-  };
-  if (result.stopReason === 'refusal' && !text.trim()) {
-    throw withResultTelemetry(err('refused'));
-  }
-  if (result.stopReason === 'max_tokens' && text.trim()) {
-    text += ' [...]';
-  }
-  if (!text.trim()) {
-    throw withResultTelemetry(err('claudeNoAnswer'));
-  }
-  const label = catalog.label('claude-code', result.model || c.model);
-  return {
-    text,
-    model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
-    resolvedModel: result.model || null,
-    usage: result.usage,
-    rawUsage: result.rawUsage ?? null,
-    contextUsage: result.contextUsage || null,
-    telemetry,
-  };
 }

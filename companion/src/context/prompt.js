@@ -270,30 +270,6 @@ export function buildAcpSystem(knowledge, persona, {
   return parts.join('\n\n');
 }
 
-const QUESTION_DETAILS_RE = /\n*## WoW Forever details for this question[^\n]*\n[\s\S]*?<\/forever-guide>\n*/;
-const FRESHNESS_SECTION_RE = /\n*## Date and version\n[\s\S]*?(?=\n\n## |\s*$)/;
-
-// Splits per-question WoW Forever topic details and dynamic Date/Game Build
-// freshness out of a rendered system prompt so ACP sessions keep a cache-stable
-// anchored prefix (ADR-0013).
-export function splitSystemDetails(system) {
-  let text = String(system || '');
-  let questionDetails = '';
-  const dm = QUESTION_DETAILS_RE.exec(text);
-  if (dm) {
-    questionDetails = dm[0].trim();
-    text = `${text.slice(0, dm.index)}\n\n${text.slice(dm.index + dm[0].length)}`;
-  }
-  let freshness = '';
-  const fm = FRESHNESS_SECTION_RE.exec(text);
-  if (fm) {
-    freshness = fm[0].trim();
-    text = `${text.slice(0, fm.index)}\n\n${text.slice(fm.index + fm[0].length)}`;
-  }
-  const baseSystem = text.replace(/\n{3,}/g, '\n\n').trim();
-  return { baseSystem, questionDetails, freshness };
-}
-
 // Chat turns: earlier Q&A (sent by the addon) + the current question with context.
 export function buildMessages(req) {
   const messages = [];

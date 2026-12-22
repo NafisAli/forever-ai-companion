@@ -25,9 +25,10 @@ import {
 } from '../src/context/wow-mcp.js';
 import { createForeverAlmanac } from '../src/context/almanac.js';
 import {
-  HANDOFF_SUMMARY_PROMPT, createCompactionCoordinator, parseHandoffOutput, runHybridAcpTurn,
+  HANDOFF_SUMMARY_PROMPT, createCompactionCoordinator, parseHandoffOutput,
 } from '../src/context/compactor.js';
 import { createAcpEngine, loadAcpSessions } from '../src/acp/engine.js';
+import { runHybridAcpTurn } from '../src/acp/turn.js';
 import { resetAntigravityAuthCache } from '../src/acp/antigravity.js';
 import { ask, closeProviderSessions, getCompanionMemory, setCompactionSummaryHook } from '../src/providers/index.js';
 import { createTurnProgressEmitter, mapToolActivityToCue } from '../src/downlink/progress.js';

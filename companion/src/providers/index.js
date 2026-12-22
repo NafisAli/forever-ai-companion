@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { canSearch } from '../config.js';
-import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
+import { flattenPrompt } from '../context/prompt.js';
 import { spawnArgs } from '../claude-code.js';
 import { err, t } from '../i18n.js';
 import {
@@ -31,7 +31,6 @@ export {
   claudeCodeArgs,
   claudeCodeUsage,
   openaiUsage,
-  splitSystemDetails,
 };
 
 // Tokens an answer used, the same shape for every provider (shown in the game):

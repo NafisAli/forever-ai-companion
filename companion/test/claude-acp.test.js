@@ -419,6 +419,22 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   await slowCheck;
   delete process.env.FAKE_CLAUDE_ACP_WAIT_CANCEL;
 
+  // A request without character data gets the same instructions and prompt, and is answered.
+  const plain = await runInLang('en', () => ask(cfg, 'ignored', messages, {}));
+  assert.equal(plain.text, 'Go to Deadmines.');
+  assert.equal(plain.telemetry.context.mode, 'baseline');
+  calls = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+  assert.match(calls.findLast((c) => c.cmd === 'new').params.systemPrompt.content[0].text, /You are Fizzi/);
+  assert.match(calls.at(-1).params.prompt[0].text, /Question: Where should I go\?$/);
+
+  // An adapter that cannot be started falls back to claude -p.
+  fs.rmSync(legacyLog, { force: true });
+  const fb = await runInLang('en', () => ask(cfg, system, messages, { context }, {
+    findClaudeAcp: () => ({ kind: 'bin', binPath: path.join(dir, 'missing-claude-acp.exe') }),
+  }));
+  assert.equal(fb.text, 'Legacy claude -p fallback answer.');
+  assert.ok(fs.existsSync(legacyLog));
+
   // 5. Lockdown verification failure falls back automatically to claude -p.
   await closeProviderSessions();
   fs.rmSync(legacyLog, { force: true });

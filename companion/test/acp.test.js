@@ -14,7 +14,7 @@ import {
   pickFallbackEffort, setConfigOptionParams,
 } from '../src/acp/rpc.js';
 import {
-  createAcpEngine, createAcpSessionPool, detectAcpVersion, loadAcpSessions, runAcpPrompt,
+  createAcpEngine, createAcpSessionPool, detectAcpVersion, loadAcpSessions,
 } from '../src/acp/engine.js';
 
 const PERM_OPTIONS = [
@@ -385,7 +385,7 @@ process.stdin.on('data', async (chunk) => {
 process.stdin.on('end', () => process.exit(0));
 `;
 
-test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cleans up on timeout', async (t) => {
+test('a turn without a session key executes the full ACP lifecycle, merges tool_call context, and cleans up on timeout', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-acp-test-'));
   const script = path.join(dir, 'fake-acp.mjs');
   const logFile = path.join(dir, 'calls.json');
@@ -397,7 +397,8 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  const r1 = await runAcpPrompt({
+  const run = ({ timers, ...opts }) => createAcpEngine({ storeFile: null, timers }).prompt(opts);
+  const r1 = await run({
     bin: process.execPath,
     args: [script],
     cwd: dir,
@@ -425,7 +426,7 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
 
   fs.writeFileSync(logFile, '[]');
   process.env.FAKE_ACP_TEST_MODE = 'legacy';
-  const r2 = await runAcpPrompt({
+  const r2 = await run({
     bin: process.execPath,
     args: [script],
     cwd: dir,
@@ -446,7 +447,7 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
   let markHangRunning;
   const hangRunning = new Promise((resolve) => { markHangRunning = resolve; });
   let hangRejected = false;
-  const hangPromise = runAcpPrompt({
+  const hangPromise = run({
     bin: process.execPath,
     args: [script],
     cwd: dir,
@@ -459,7 +460,7 @@ test('runAcpPrompt executes full ACP lifecycle, merges tool_call context, and cl
   hangPromise.catch(() => { hangRejected = true; });
   await hangRunning;
   await hangClock.tick(249);
-  assert.equal(hangRejected, false, 'runAcpPrompt inactivity timeout must not fire before 250ms');
+  assert.equal(hangRejected, false, 'the inactivity timeout must not fire before 250ms');
   await hangClock.tick(1);
   await assert.rejects(hangPromise, (e) => e?.code === 'ACP_TIMEOUT');
   const calls3 = JSON.parse(fs.readFileSync(logFile, 'utf8'));

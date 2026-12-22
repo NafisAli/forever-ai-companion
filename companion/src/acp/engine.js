@@ -629,298 +629,6 @@ function emitNormalizedUpdate(onUpdate, sid, u, turn, sess) {
   }
 }
 
-// Runs a prompt on a one-shot ACP stdio subprocess (ephemeral, no sessionKey).
-async function runEphemeralPrompt(opts) {
-  const {
-    bin,
-    args = ['acp', '--stdio'],
-    cwd = os.tmpdir(),
-    env: childEnv = process.env,
-    shell,
-    clientInfo = { name: 'forever-ai-companion', version: 'unknown' },
-    initializeParams = null,
-    validateInit = null,
-    buildSessionParams = null,
-    validateResult = null,
-    prompt,
-    buildPrompt = null,
-    model,
-    effort,
-    webSearch = false,
-    allowTool = null,
-    allowedMcpTools = null,
-    onMcpMessage = null,
-    mcpServers = [],
-    sessionMeta = null,
-    resolveModel = null,
-    fallbackEffort = null,
-    matchModelAlias = false,
-    inputMode = 'auto',
-    mcpAuthoritative = false,
-    externalToolTelemetry = null,
-    timeoutMs = 180000,
-    inactivityTimeoutMs = timeoutMs,
-    onUpdate = null,
-    timers = null,
-  } = opts;
-  const setTimer = timers?.setTimeout || setTimeout;
-  const clearTimer = timers?.clearTimeout || clearTimeout;
-
-  let sessionId = null;
-  let configOptions = null;
-  let activeModel = null;
-  let appliedEffort = effort || null;
-  let protocolGen = 'v1';
-  let collecting = false;
-  let turnStderr = '';
-  let inactivityTimer = null;
-  let inPermission = 0;
-  let rejectInactivity = null;
-
-  const turnState = {
-    sessionId: null,
-    chunks: [],
-    toolCalls: new Map(),
-    toolTracker: createTurnToolTracker({ mcpAuthoritative }),
-    lastUsage: null,
-    contextUsage: null,
-    inputMode,
-  };
-
-  const clearInactivity = () => {
-    if (inactivityTimer) {
-      clearTimer(inactivityTimer);
-      inactivityTimer = null;
-    }
-  };
-  const armInactivity = () => {
-    clearInactivity();
-    if (!collecting || inactivityTimeoutMs <= 0 || inPermission > 0) return;
-    inactivityTimer = setTimer(() => {
-      if (!collecting) return;
-      if (sessionId) client?.notify('session/cancel', { sessionId });
-      const e = err('tooSlow', { bin });
-      e.code = 'ACP_TIMEOUT';
-      rejectInactivity?.(e);
-    }, inactivityTimeoutMs);
-    inactivityTimer?.unref?.();
-  };
-
-  let client;
-  client = createAcpClient({
-    bin,
-    args,
-    cwd,
-    env: childEnv,
-    shell,
-    timeoutMs: 0,
-    onActivity() {
-      armInactivity();
-    },
-    onStderr(chunk) {
-      turnStderr = (turnStderr + chunk).slice(-8192);
-    },
-    onNotification(method, params) {
-      if (method !== 'session/update') return;
-      if (sessionId && params?.sessionId && params.sessionId !== sessionId) return;
-      if (!collecting && params?.update?.sessionUpdate === 'agent_message_chunk') return;
-      emitNormalizedUpdate(onUpdate, params?.sessionId || sessionId, params?.update, turnState, {
-        get configOptions() { return configOptions; },
-        set configOptions(v) { configOptions = v; },
-        get activeModel() { return activeModel; },
-        set activeModel(v) { activeModel = v; },
-      });
-    },
-    async onRequest(method, params) {
-      if (method === 'session/request_permission') {
-        inPermission++;
-        clearInactivity();
-        try {
-          const tcId = params?.toolCall?.toolCallId;
-          const prev = tcId ? turnState.toolCalls.get(tcId) : null;
-          const mergedToolCall = { ...(prev || {}), ...(params?.toolCall || {}) };
-          return decidePermission(
-            params,
-            mergedToolCall,
-            { allowWeb: webSearch, allowTool, allowedMcpTools },
-            (tc) => turnState.toolTracker.recordPermissionDenial(tc),
-          );
-        } finally {
-          inPermission = Math.max(0, inPermission - 1);
-          armInactivity();
-        }
-      }
-      if (method === 'mcp/message' && typeof onMcpMessage === 'function') {
-        inPermission++;
-        clearInactivity();
-        try {
-          return await onMcpMessage(params, {
-            sessionId: params?.sessionId || sessionId,
-            onUpdate,
-            // The turn runs only while the prompt is in flight; its Turn Tool
-            // Policy is checked where the MCP call lands (#51).
-            turnActive: collecting,
-            toolPolicy: { allowWeb: webSearch, allowTool, allowedMcpTools },
-          });
-        } finally {
-          inPermission = Math.max(0, inPermission - 1);
-          armInactivity();
-        }
-      }
-      if ((method === 'mcp/connect' || method === 'mcp/disconnect') && typeof onMcpMessage === 'function') {
-        return {};
-      }
-      const missing = new Error('Method not found');
-      missing.rpcCode = -32601;
-      throw missing;
-    },
-  });
-
-  try {
-    const reqOpts = timeoutMs > 0 ? { timeoutMs } : undefined;
-    const initPayload = typeof initializeParams === 'function'
-      ? initializeParams(clientInfo)
-      : (initializeParams || { protocolVersion: 1, clientCapabilities: {}, clientInfo });
-    const initResult = await client.request('initialize', initPayload, reqOpts);
-    protocolGen = detectAcpVersion(initResult);
-    const capabilities = extractCapabilities(initResult, protocolGen);
-    await validateInit?.(initResult, protocolGen, capabilities);
-
-    const extraSession = typeof buildSessionParams === 'function'
-      ? buildSessionParams({ isNewSession: true, isResume: false, capabilities, initResult })
-      : {};
-    const sessionParams = {
-      cwd,
-      mcpServers,
-      ...(sessionMeta ? { _meta: sessionMeta } : {}),
-      ...extraSession,
-    };
-    const session = await client.request('session/new', sessionParams, reqOpts);
-    sessionId = session?.sessionId || null;
-    if (!sessionId) throw new Error('ACP session/new returned no sessionId');
-    turnState.sessionId = sessionId;
-
-    configOptions = Array.isArray(session.configOptions) ? session.configOptions : null;
-    activeModel = findConfigOption(configOptions, 'model')?.currentValue || session.models?.currentModelId || null;
-
-    const cfgRes = await configureSession({
-      client,
-      protocolGen,
-      sessionId,
-      getConfigOptions: () => configOptions,
-      setConfigOptions: (next) => { configOptions = next; },
-      initialModel: activeModel,
-      activeModel,
-      model,
-      effort,
-      resolveModel,
-      fallbackEffort,
-      matchModelAlias,
-      timeoutMs,
-    });
-    activeModel = cfgRes.activeModel;
-    appliedEffort = cfgRes.appliedEffort ?? (effort || null);
-
-    const promptText = typeof buildPrompt === 'function'
-      ? buildPrompt({
-        isNewSession: true,
-        isResumedSession: false,
-        turnCount: 0,
-        sessionId,
-        state: { lastMemoryRev: null },
-        capabilities,
-        initResult,
-      })
-      : String(prompt ?? '');
-
-    collecting = true;
-    armInactivity();
-    const inactivityPromise = new Promise((_, reject) => { rejectInactivity = reject; });
-    const finishTurn = trackTurnEnd(turnState, protocolGen);
-    const promptReq = client.request('session/prompt', {
-      sessionId,
-      prompt: [{ type: 'text', text: String(promptText ?? '') }],
-    });
-    let promptRes;
-    try {
-      promptRes = await Promise.race([promptReq, inactivityPromise]);
-      promptRes = await finishTurn(promptRes, inactivityPromise);
-    } finally {
-      clearInactivity();
-      collecting = false;
-    }
-
-    const latestOpt = findConfigOption(configOptions, 'model');
-    if (latestOpt?.currentValue) activeModel = latestOpt.currentValue;
-    const rawUsage = promptRes?.usage || promptRes?._meta?.usage || turnState.lastUsage || null;
-
-    const out = {
-      text: turnState.chunks.join(''),
-      stopReason: promptRes?.stopReason || null,
-      model: activeModel,
-      usage: acpUsage(rawUsage, { inputMode }),
-      rawUsage,
-      effort: appliedEffort,
-      contextUsage: turnState.contextUsage,
-      diagnostics: [turnStderr.trim(), client.getDiagnostics()].filter(Boolean).join('\n'),
-      meta: promptRes?._meta || null,
-      configOptions,
-      initResult,
-      protocolGen,
-      sessionId,
-      isNewSession: true,
-      reusedSession: false,
-      resumedSession: false,
-      compactionSource: null,
-      toolTelemetry: turnState.toolTracker.summarize(externalToolTelemetry),
-    };
-    try {
-      validateResult?.(out);
-    } catch (e) {
-      attachUsageTelemetry(e, {
-        usage: out.usage,
-        rawUsage,
-        contextUsage: out.contextUsage,
-        resolvedModel: activeModel,
-        effort: appliedEffort,
-        protocolGen,
-        sessionId,
-        isNewSession: true,
-        reusedSession: false,
-        resumedSession: false,
-        turnIndex: 1,
-        compactionSource: null,
-        tools: out.toolTelemetry,
-        replyChars: out.text.length,
-      });
-      throw e;
-    }
-    return out;
-  } catch (e) {
-    const partialRaw = turnState.lastUsage || null;
-    attachUsageTelemetry(e, {
-      usage: acpUsage(partialRaw, { inputMode }),
-      rawUsage: partialRaw,
-      contextUsage: turnState.contextUsage,
-      resolvedModel: activeModel,
-      effort: appliedEffort,
-      protocolGen,
-      sessionId,
-      isNewSession: true,
-      reusedSession: false,
-      resumedSession: false,
-      turnIndex: 1,
-      compactionSource: null,
-      tools: turnState.toolTracker.summarize(externalToolTelemetry),
-      replyChars: turnState.chunks.join('').length,
-    });
-    throw e;
-  } finally {
-    clearInactivity();
-    await client.close();
-  }
-}
-
 // Persistent ACP engine managing warm shared provider subprocesses, atomic
 // session persistence, session/resume recovery, and out-of-band cancellation.
 export function createAcpEngine({
@@ -937,6 +645,7 @@ export function createAcpEngine({
   const locks = new Map();   // serverKey -> Promise chain
   const closing = new Set(); // in-flight evictServer promises
   const inflightTurns = new Set(); // active/queued turns before and during getOrCreateServer
+  let oneShotCount = 0;
   const handoffs = new Map(); // sessionStoreKey -> { summary, charKey, source, createdAt }
 
   const resolveStoreFile = () => (storeFile === undefined ? acpSessionsFile() : storeFile);
@@ -1002,7 +711,7 @@ export function createAcpEngine({
     server.sessions.clear();
     server.activeTurns.clear();
     server.pendingTurns.clear();
-    const p = Promise.resolve()
+    const p = server.closing = Promise.resolve()
       .then(() => (kill ? server.client.kill() : server.client.close()))
       .catch(() => {});
     closing.add(p);
@@ -1095,7 +804,7 @@ export function createAcpEngine({
     saveAcpSessions(store, file);
   };
 
-  const getOrCreateServer = async ({
+  const getOrCreateServer = async (key, {
     provider,
     bin,
     args,
@@ -1107,7 +816,6 @@ export function createAcpEngine({
     validateInit,
     timeoutMs,
   }) => {
-    const key = makeServerKey({ provider, bin, args, cwd });
     const existing = servers.get(key);
     if (existing && !existing.closed && !existing.client.isClosed()) {
       clearIdle(existing);
@@ -1129,6 +837,7 @@ export function createAcpEngine({
       mcpMessageHandler: null,
       idleTimer: null,
       closed: false,
+      closing: null,           // set by evictServer: settles once the process is gone
     };
 
     const client = createAcpClient({
@@ -1216,6 +925,7 @@ export function createAcpEngine({
       },
     });
     server.client = client;
+    servers.set(key, server); // before `initialize`, so close() also stops an agent that is still starting
 
     try {
       const initPayload = typeof initializeParams === 'function'
@@ -1230,7 +940,6 @@ export function createAcpEngine({
       throw e;
     }
 
-    servers.set(key, server);
     return server;
   };
 
@@ -1291,11 +1000,11 @@ export function createAcpEngine({
         internal = false,
       } = opts;
 
-      if (!sessionKey) {
-        return runEphemeralPrompt(timers && !opts.timers ? { ...opts, timers } : opts);
-      }
-
-      const key = makeServerKey({ provider, bin, args, cwd });
+      // Without a session key (Test AI, `npm run ask`) the turn gets a process of its own, closed
+      // when it ends. A server key nobody else has keeps it out of the warm pool and its queue.
+      const oneShot = !sessionKey;
+      const sharedKey = makeServerKey({ provider, bin, args, cwd });
+      const key = oneShot ? `${sharedKey}#${++oneShotCount}` : sharedKey;
       const prefixHash = anchoredPrefix !== undefined
         ? hashAnchoredPrefix(anchoredPrefix)
         : (contextKey !== undefined ? hashAnchoredPrefix(contextKey) : null);
@@ -1321,7 +1030,7 @@ export function createAcpEngine({
       return withServerLock(key, async () => {
         try {
           if (pendingControl.cancelled) throw createTurnCancelledError();
-          const server = await getOrCreateServer({
+          const server = await getOrCreateServer(key, {
             provider,
             bin,
             args,
@@ -1334,7 +1043,6 @@ export function createAcpEngine({
             timeoutMs,
           });
           pendingControl.server = server;
-          if (pendingControl.cancelled) throw createTurnCancelledError();
           server.pendingTurns.set(sessionKey, pendingControl);
           server.mcpMessageHandler = onMcpMessage || null;
 
@@ -1690,7 +1398,7 @@ export function createAcpEngine({
           }
 
           try {
-            return await runTurn('resume');
+            return await runTurn(oneShot ? 'new' : 'resume');
           } catch (e) {
             const current = server.sessions.get(sessionKey);
             if (isSessionCorruptionError(e) && current && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
@@ -1724,7 +1432,8 @@ export function createAcpEngine({
           pendingControl.resolveDone();
           server.pendingTurns.delete(sessionKey);
           server.mcpMessageHandler = null;
-          if (!server.closed) scheduleIdle(server);
+          if (oneShot) await (server.closing || evictServer(server));
+          else if (!server.closed) scheduleIdle(server);
         }
         } finally {
           inflightTurns.delete(pendingControl);
@@ -1879,8 +1588,4 @@ export function createAcpEngine({
 // Backwards-compatible wrapper used by existing generic pool callers/tests.
 export function createAcpSessionPool(opts = {}) {
   return createAcpEngine({ storeFile: null, ...opts });
-}
-
-export async function runAcpPrompt(opts = {}) {
-  return runEphemeralPrompt(opts);
 }

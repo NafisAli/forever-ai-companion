@@ -16,12 +16,12 @@ import {
   utcMonthFile,
 } from '../src/usage/index.js';
 import { createAcpEngine } from '../src/acp/engine.js';
+import { runHybridAcpTurn } from '../src/acp/turn.js';
 import { askAntigravity } from '../src/acp/antigravity.js';
 import { askClaudeCode, claudeCodeLegacy } from '../src/acp/claude.js';
 import {
   HANDOFF_SUMMARY_PROMPT,
   createCompactionCoordinator,
-  runHybridAcpTurn,
 } from '../src/context/compactor.js';
 import { createForeverAlmanac } from '../src/context/almanac.js';
 import { createCompanionMemory } from '../src/context/memory.js';
@@ -1355,7 +1355,7 @@ test('a failed subscription turn keeps its partial usage behind the friendly err
     [askAntigravity, { ...base, provider: 'antigravity', preset: 'antigravity', antigravity: { ...base.antigravity, bin: process.execPath } }],
   ];
   for (const [askFn, cfg] of adapters) {
-    // With game context the shared hybrid turn runs; without it, the plain one.
+    // With and without character data.
     for (const req of [{ id: 'h', context: { character: { name: 'Thrall' } } }, { id: 'p' }]) {
       const error = await runInLang('en', () => askFn(engine, cfg, 'sys', [{ role: 'user', content: 'hi' }], req, opts)).then(() => null, (e) => e);
       assert.notEqual(error?.message, 'model exploded', 'the player sees a friendly message');

@@ -14,8 +14,7 @@ import { acpUsage, createAcpClient, killChild, pickFallbackEffort } from './rpc.
 import { macTerminal, spawnArgs, visibleConsole } from '../claude-code.js';
 import { openUrl as defaultOpenUrl } from '../app/system.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
-import { flattenPrompt, splitSystemDetails } from '../context/prompt.js';
-import { runHybridAcpTurn } from '../context/compactor.js';
+import { runHybridAcpTurn } from './turn.js';
 import { err, t } from '../i18n.js';
 
 const isWin = process.platform === 'win32';
@@ -916,17 +915,17 @@ export function resetAntigravityAuthCache() {
 }
 
 // A retired stored model is repaired around the turn (see models/repair.js).
-export function askAntigravity(engine, cfg, system, messages, req = {}, opts = {}) {
+export function askAntigravity(engine, cfg, _system, messages, req = {}, opts = {}) {
   return withModelRepair({
     preset: 'antigravity',
     chosen: cfg.antigravity?.model,
     catalog: opts.modelCatalog || catalog,
     isRejected: (e) => e?.isModelRejected === true,
-    run: (model) => askAntigravityTurn(engine, { ...cfg, antigravity: { ...cfg.antigravity, model } }, system, messages, req, opts),
+    run: (model) => askAntigravityTurn(engine, { ...cfg, antigravity: { ...cfg.antigravity, model } }, messages, req, opts),
   });
 }
 
-async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts = {}) {
+async function askAntigravityTurn(engine, cfg, messages, req = {}, opts = {}) {
   const c = cfg.antigravity;
   const found = findAntigravity(c.bin);
   if (!found) {
@@ -951,136 +950,56 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
     if (s.loggedIn) antigravityLogin = { ok: true, at: Date.now(), bin: found.path, useDefaultProfile };
   }
 
-  const sessionKey = req?.chat?.id ? String(req.chat.id) : null;
-  // Antigravity has no session-level web switch: search is allowed or refused
-  // per turn by the permission layer, so a tip (never searches, ADR-0013) and a
-  // manual follow-up share one session.
-  const webSearch = !req?.proactive && cfg.webSearch !== false;
-
-  if (req?.context && typeof req.context === 'object' && opts.compactContext !== false) {
-    try {
-      return await runHybridAcpTurn({
-        engine,
-        compactor: opts.compactor || null,
-        wowMcp: opts.wowMcp || null,
-        almanac: opts.almanac || null,
-        memory: opts.memory || null,
-        provider: 'antigravity',
-        cfg,
-        messages,
-        req,
-        opts,
-        transport: 'http',
-        providerNote: ANTIGRAVITY_NOTE,
-        buildBaseEngineOpts: ({ anchoredPrefix, sessionKey: sk }) => ({
-          provider: 'antigravity',
-          sessionKey: sk,
-          anchoredPrefix,
-          bin: found.path,
-          args: antigravityAcpArgs(c, { profileDir }),
-          cwd: workDir,
-          env: cleanAntigravityEnv(process.env),
-          clientInfo: CLIENT_INFO,
-          buildSessionParams: ({ mcpServers = [] } = {}) => ({
-            ...(mcpServers.length ? { mcpServers } : {}),
-            _meta: {
-              antigravity: {
-                systemPrompt: { append: anchoredPrefix },
-              },
-            },
-          }),
-          validateResult: (res) => classifyAntigravityResult(res),
-          model: c.model,
-          effort: c.effort,
-          resolveModel: resolveAntigravityModel,
-          fallbackEffort: fallbackAntigravityEffort,
-          inputMode: 'exclusive',
-          recycleOnCancel: true,
-          timeoutMs: cfg.timeoutMs,
-          inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
-          shouldResetOnError: isAntigravityAuthError,
-        }),
-        formatAnswer: (result) => {
-          const text = classifyAntigravityResult(result);
-          const name = catalog.label('antigravity', result.model || c.model);
-          return {
-            text,
-            model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
-          };
-        },
-      });
-    } catch (e) {
-      if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'ACP_CANCELLED') throw e;
-      if (e?.isQuotaError || e?.message === t('refused') || e?.message === t('antigravityNoAnswer')) throw e;
-      if (isAntigravityAuthError(e) || e?.isAuthError) {
-        antigravityLogin = { ok: false, at: 0, bin: null, useDefaultProfile: false };
-      }
-      throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e)), { cause: e }), isAntigravityModelError(e));
-    }
-  }
-
-  const { baseSystem, questionDetails, freshness } = splitSystemDetails(system);
-  const anchoredPrefix = baseSystem ? `${baseSystem}\n\n${ANTIGRAVITY_NOTE}` : ANTIGRAVITY_NOTE;
-  const lastUserMessage = [...(messages || [])].reverse().find((m) => m?.role === 'user')?.content ?? '';
-
-  let result;
   try {
-    result = await engine.prompt({
+    return await runHybridAcpTurn({
+      engine,
+      compactor: opts.compactor || null,
+      wowMcp: opts.wowMcp || null,
+      almanac: opts.almanac || null,
+      memory: opts.memory || null,
       provider: 'antigravity',
-      sessionKey,
-      anchoredPrefix,
-      lastTurnId: req?.lastTurnId,
-      turnId: req?.id,
-      bin: found.path,
-      args: antigravityAcpArgs(c, { profileDir }),
-      cwd: workDir,
-      env: cleanAntigravityEnv(process.env),
-      clientInfo: CLIENT_INFO,
-      buildSessionParams: () => ({
-        _meta: {
-          antigravity: {
-            systemPrompt: { append: anchoredPrefix },
+      cfg,
+      messages,
+      req,
+      opts,
+      transport: 'http',
+      providerNote: ANTIGRAVITY_NOTE,
+      buildBaseEngineOpts: ({ anchoredPrefix, sessionKey: sk }) => ({
+        provider: 'antigravity',
+        sessionKey: sk,
+        anchoredPrefix,
+        bin: found.path,
+        args: antigravityAcpArgs(c, { profileDir }),
+        cwd: workDir,
+        env: cleanAntigravityEnv(process.env),
+        clientInfo: CLIENT_INFO,
+        buildSessionParams: ({ mcpServers = [] } = {}) => ({
+          ...(mcpServers.length ? { mcpServers } : {}),
+          _meta: {
+            antigravity: {
+              systemPrompt: { append: anchoredPrefix },
+            },
           },
-        },
+        }),
+        validateResult: (res) => classifyAntigravityResult(res),
+        model: c.model,
+        effort: c.effort,
+        resolveModel: resolveAntigravityModel,
+        fallbackEffort: fallbackAntigravityEffort,
+        inputMode: 'exclusive',
+        recycleOnCancel: true,
+        timeoutMs: cfg.timeoutMs,
+        inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
+        shouldResetOnError: isAntigravityAuthError,
       }),
-      buildPrompt({ isNewSession, state, capabilities }) {
-        const anchoredByMeta = Boolean(capabilities?.supportsAntigravitySystemPromptAppend);
-        if (isNewSession) {
-          state.sentDetails = questionDetails ? [questionDetails] : [];
-          state.lastFreshness = freshness || null;
-          if (anchoredByMeta) {
-            return [freshness, questionDetails, flattenPrompt(null, messages)].filter(Boolean).join('\n\n');
-          }
-          return flattenPrompt([anchoredPrefix, freshness, questionDetails].filter(Boolean).join('\n\n'), messages);
-        }
-        const parts = [];
-        if (freshness && freshness !== state.lastFreshness) {
-          state.lastFreshness = freshness;
-          parts.push(freshness);
-        }
-        if (questionDetails && !state.sentDetails?.includes(questionDetails)) {
-          if (!state.sentDetails) state.sentDetails = [];
-          state.sentDetails.push(questionDetails);
-          parts.push(questionDetails);
-        }
-        parts.push(String(lastUserMessage));
-        return parts.join('\n\n');
+      formatAnswer: (result) => {
+        const text = classifyAntigravityResult(result);
+        const name = catalog.label('antigravity', result.model || c.model);
+        return {
+          text,
+          model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
+        };
       },
-      validateResult: (res) => classifyAntigravityResult(res),
-      model: c.model,
-      effort: c.effort,
-      webSearch,
-      allowTool: opts?.allowTool || null,
-      allowedMcpTools: opts?.allowedMcpTools || null,
-      mcpServers: opts?.mcpServers || [],
-      resolveModel: resolveAntigravityModel,
-      fallbackEffort: fallbackAntigravityEffort,
-      inputMode: 'exclusive',
-      recycleOnCancel: true,
-      timeoutMs: cfg.timeoutMs,
-      inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,
-      shouldResetOnError: isAntigravityAuthError,
-      onUpdate: opts?.onUpdate || null,
     });
   } catch (e) {
     if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'ACP_CANCELLED') throw e;
@@ -1090,42 +1009,6 @@ async function askAntigravityTurn(engine, cfg, system, messages, req = {}, opts 
     }
     throw withModelFlag(new Error(friendlyAntigravityError(e?.message || String(e)), { cause: e }), isAntigravityModelError(e));
   }
-
-  const text = classifyAntigravityResult(result);
-  const name = catalog.label('antigravity', result.model || c.model);
-  return {
-    text,
-    model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
-    resolvedModel: result.model || null,
-    usage: result.usage,
-    rawUsage: result.rawUsage ?? null,
-    contextUsage: result.contextUsage || null,
-    telemetry: {
-      attempt: 1,
-      effort: result.effort ?? c.effort ?? null,
-      protocolGen: result.protocolGen || null,
-      sessionId: result.sessionId || null,
-      webSearchEnabled: webSearch,
-      session: {
-        isNew: Boolean(result.isNewSession),
-        reused: Boolean(result.reusedSession),
-        resumed: Boolean(result.resumedSession),
-        turnIndex: result.turnCount ?? null,
-        compactionSource: result.compactionSource || null,
-      },
-      context: {
-        mode: 'legacy',
-        sentSections: Array.isArray(opts.sentSections) ? [...opts.sentSections] : [],
-        changedSections: [],
-        anchoredPrefixChars: anchoredPrefix.length,
-        userPayloadChars: null,
-        almanacTopics: null,
-        memoryIncluded: false,
-        historyTurns: Array.isArray(req?.history) ? req.history.length : 0,
-      },
-      tools: result.toolTelemetry || null,
-    },
-  };
 }
 
 export { shellQuote };

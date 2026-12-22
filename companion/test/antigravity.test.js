@@ -17,7 +17,7 @@ import { ROOT, applyPreset, canSearch, env, loadConfig } from '../src/config.js'
 import modelCatalog from '../src/models/catalog.js';
 import { runInLang, t } from '../src/i18n.js';
 import {
-  ask, cancelActiveTurn, closeProviderSessions, sandboxDir, splitSystemDetails,
+  ask, cancelActiveTurn, closeProviderSessions, sandboxDir,
 } from '../src/providers/index.js';
 import { loadAcpSessions } from '../src/acp/engine.js';
 import { createController } from '../src/app/controller.js';
@@ -501,6 +501,14 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   delete process.env.FAKE_AGY_NO_APPEND;
   calls = readFakeLog(logFile);
 
+  // A request without character data gets the same instructions and prompt, and is answered.
+  const rPlain = await runInLang('en', () => ask(cfg, 'ignored', messages, {}));
+  assert.equal(rPlain.text, 'Ve a Minas de la Muerte.');
+  assert.equal(rPlain.telemetry.context.mode, 'baseline');
+  calls = readFakeLog(logFile);
+  assert.match(calls.findLast((c) => c.cmd === 'acp-new').params._meta.antigravity.systemPrompt.append, /You are Fizzi/);
+  assert.match(calls.at(-1).params.prompt[0].text, /Question: ¿Qué hago ahora\?$/);
+
   // 3. Second request with webSearch: false reuses cached login and rejects web lookup permission.
   const countBefore = calls.length;
   await runInLang('en', () => ask({ ...cfg, webSearch: false }, 'You are Fizzi.', messages, req));
@@ -578,32 +586,6 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   await runInLang('en', () => ask(cfg, 's', messages, req));
   calls = readFakeLog(logFile);
   assert.ok(calls.slice(-5).some((c) => c.cmd === 'acp-list'), 'login cache was invalidated by auth failure');
-});
-
-test('splitSystemDetails separates per-question topic details and dynamic freshness from stable base system instructions', () => {
-  const freshness = '## Date and version\nToday is December 16, 2026.\nThe player has version 1.61.0 (build 71500).';
-  const details = [
-    '## WoW Forever details for this question (reviewed 2026-11-13; reference data like the base guide)',
-    'Reference preamble.',
-    '<forever-guide>',
-    '### Deadmines',
-    'Level 18-23 dungeon.',
-    '</forever-guide>',
-  ].join('\n');
-  const full = `You are Fizzi.\n\n${freshness}\n\n## Base guide\n<forever-guide>\nCore info\n</forever-guide>\n\n${details}\n\n## Server knowledge\nCustom rules.`;
-  const split = splitSystemDetails(full);
-  assert.equal(split.freshness, freshness);
-  assert.equal(split.questionDetails, details);
-  assert.ok(split.baseSystem.includes('You are Fizzi.'));
-  assert.ok(split.baseSystem.includes('Core info'));
-  assert.ok(split.baseSystem.includes('Custom rules.'));
-  assert.ok(!split.baseSystem.includes('### Deadmines'));
-  assert.ok(!split.baseSystem.includes('Today is December 16, 2026'));
-
-  const noDetails = splitSystemDetails('You are Fizzi.');
-  assert.equal(noDetails.baseSystem, 'You are Fizzi.');
-  assert.equal(noDetails.questionDetails, '');
-  assert.equal(noDetails.freshness, '');
 });
 
 test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta anchor, re-applies model/effort on resume, and recycles on cancel', { skip: !isWin }, async (t) => {

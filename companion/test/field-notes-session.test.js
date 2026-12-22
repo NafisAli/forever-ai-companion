@@ -13,7 +13,8 @@ import { createAcpEngine } from '../src/acp/engine.js';
 import { createForeverAlmanac } from '../src/context/almanac.js';
 import { createCompanionMemory } from '../src/context/memory.js';
 import { createWowMcpServer } from '../src/context/wow-mcp.js';
-import { createCompactionCoordinator, runHybridAcpTurn } from '../src/context/compactor.js';
+import { createCompactionCoordinator } from '../src/context/compactor.js';
+import { runHybridAcpTurn } from '../src/acp/turn.js';
 import { createTurnProgressEmitter } from '../src/downlink/progress.js';
 import { buildAcpSystem } from '../src/context/prompt.js';
 import { applyPreset, loadConfig } from '../src/config.js';
@@ -360,7 +361,7 @@ test('a tip with a blank question still gets its Almanac topics, chosen from the
   assert.doesNotMatch(text, /### Gold making by level/, 'no generic topics from the prose');
 });
 
-test('the plain (no character context) Claude ACP path keeps the session tools fixed and refuses web on a tip per turn', async (t) => {
+test('Claude ACP turns without character context keep the session tools fixed and refuse web on a tip per turn', async (t) => {
   const rig = makeRig(t);
   process.env.FAKE_FN_NO_MCP = '1';
   t.after(() => { delete process.env.FAKE_FN_NO_MCP; });

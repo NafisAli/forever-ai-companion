@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createAcpEngine, runAcpPrompt } from '../src/acp/engine.js';
+import { createAcpEngine } from '../src/acp/engine.js';
 import { env } from '../src/config.js';
 import { WOW_MCP_ALLOWED_TOOLS, WOW_MCP_SERVER_NAME, createWowMcpServer } from '../src/context/wow-mcp.js';
 import { acpPermissionResponse, extractMcpToolCall, isToolCallPermitted } from '../src/acp/rpc.js';
@@ -278,14 +278,14 @@ test('AcpEngine hands the WoW MCP server each turn\'s own Turn Tool Policy and r
   assert.equal(inTurn.reply.isError, true);
   assert.equal(ran.length, 1);
 
-  // One-shot client (no sessionKey), permissive then refusing allowTool.
-  await runAcpPrompt({ ...base, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS });
+  // A turn on its own process (no sessionKey), permissive then refusing allowTool.
+  await engine.prompt({ ...base, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS });
   [created, inTurn] = replies().slice(-2);
   assert.deepEqual(created.reply, NO_TURN);
   assert.equal(inTurn.reply.isError, false);
   assert.equal(ran.length, 2);
 
-  await runAcpPrompt({ ...base, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS, allowTool: () => false });
+  await engine.prompt({ ...base, allowedMcpTools: WOW_MCP_ALLOWED_TOOLS, allowTool: () => false });
   [, inTurn] = replies().slice(-2);
   assert.equal(inTurn.reply.isError, true);
   assert.equal(ran.length, 2);
