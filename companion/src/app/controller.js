@@ -22,7 +22,7 @@ import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } f
 import modelCatalog from '../models/catalog.js';
 import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
-import { ask, canSearch, closeProviderSessions, getCompanionMemory } from '../providers/index.js';
+import { ask, canSearch, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
 import { loadContextCache } from '../context/cache.js';
 import { startWatcher } from '../uplink/watcher.js';
 import { DEFAULT_CLI_ADAPTERS } from './cli-adapters.js';
@@ -299,6 +299,29 @@ export function createController({
     enableMacVoice({ log }).catch((e) => log(`Could not enable the invisible voice: ${e.message}`));
   }
 
+  const cliActions = {};
+  const cliActionCtx = {
+    getConfig: () => cfg,
+    save,
+    noteSignIn,
+    checkLogin,
+    log,
+    openUrl,
+    sys,
+    closeProviderSessions,
+    sandboxDir,
+    version: VERSION,
+  };
+  for (const adapter of adapters) {
+    const routes = adapter.actions?.(cliActionCtx);
+    if (!routes || typeof routes !== 'object') continue;
+    for (const [route, handler] of Object.entries(routes)) {
+      if (typeof handler !== 'function') continue;
+      if (Object.hasOwn(cliActions, route)) throw new Error(`Duplicate CLI action route: ${route}`);
+      cliActions[route] = handler;
+    }
+  }
+
   // First run: find the game on our own.
   if (!wowDirValid()) {
     const [found] = findWowDirs();
@@ -332,24 +355,6 @@ export function createController({
       ...listed,
       knownCharacters,
     };
-  }
-
-  const cliActions = {};
-  const cliActionCtx = {
-    getConfig: () => cfg,
-    save,
-    noteSignIn,
-    checkLogin,
-    log,
-    openUrl,
-    version: VERSION,
-  };
-  for (const adapter of adapters) {
-    const routes = adapter.actions?.(cliActionCtx);
-    if (!routes || typeof routes !== 'object') continue;
-    for (const [route, handler] of Object.entries(routes)) {
-      if (typeof handler === 'function') cliActions[route] = handler;
-    }
   }
 
   return {
@@ -669,7 +674,7 @@ export function createController({
 
     // How the Model Catalog may launch an agent or query an API to ask for its models (null: unavailable).
     modelDiscoveryContext(preset, opts = {}) {
-      return resolveDiscoveryContext(preset, cfg, { log, ...opts });
+      return resolveDiscoveryContext(preset, cfg, { ...opts, log: opts?.log ?? log });
     },
 
     async setAutostart({ enabled }) {

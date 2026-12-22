@@ -11,17 +11,21 @@ import {
   antigravityAuthStatus, antigravityLoginState, cancelAntigravityLogin, findAntigravity, notifyAntigravityLoggedIn,
   openAntigravityInstall, resetAntigravityAuthCache, startAntigravityLogin, stopAntigravityLogin, submitAntigravityLoginCode,
 } from '../acp/antigravity.js';
-import { closeProviderSessions, sandboxDir } from '../providers/index.js';
-import * as sys from './system.js';
 import { err, t } from '../i18n.js';
+
+async function checkCliLogin(find, status) {
+  const found = find();
+  if (!found) return false;
+  const s = await status(found.path);
+  return s.error ? null : s.loggedIn;
+}
+
+const agyDefaultProfile = (cfg) => Boolean(cfg.antigravity?.useDefaultProfile);
 
 export const claudeCodeCliAdapter = {
   provider: 'claude-code',
-  async checkLogin(cfg) {
-    const found = findClaudeCode(cfg.claudeCode.bin);
-    if (!found) return false;
-    const s = await authStatus(found.path);
-    return s.error ? null : s.loggedIn;
+  checkLogin(cfg) {
+    return checkCliLogin(() => findClaudeCode(cfg.claudeCode.bin), (bin) => authStatus(bin));
   },
   actions({ getConfig, noteSignIn, log }) {
     return {
@@ -58,13 +62,10 @@ export const claudeCodeCliAdapter = {
 
 export const codexCliAdapter = {
   provider: 'codex',
-  async checkLogin(cfg) {
-    const found = findCodex(cfg.codex.bin);
-    if (!found) return false;
-    const s = await codexAuthStatus(found.path);
-    return s.error ? null : s.loggedIn;
+  checkLogin(cfg) {
+    return checkCliLogin(() => findCodex(cfg.codex.bin), (bin) => codexAuthStatus(bin));
   },
-  actions({ getConfig, save, noteSignIn, log }) {
+  actions({ getConfig, save, noteSignIn, log, sys }) {
     return {
       async 'codex-status'() {
         const install = codexInstallState();
@@ -115,19 +116,19 @@ export const codexCliAdapter = {
 
 export const antigravityCliAdapter = {
   provider: 'antigravity',
-  async checkLogin(cfg) {
-    const found = findAntigravity(cfg.antigravity.bin);
-    if (!found) return false;
-    const s = await antigravityAuthStatus(found.path, { useDefaultProfile: Boolean(cfg.antigravity?.useDefaultProfile) });
-    return s.error ? null : s.loggedIn;
+  checkLogin(cfg) {
+    return checkCliLogin(
+      () => findAntigravity(cfg.antigravity.bin),
+      (bin) => antigravityAuthStatus(bin, { useDefaultProfile: agyDefaultProfile(cfg) }),
+    );
   },
-  actions({ getConfig, save, noteSignIn, checkLogin, openUrl, version }) {
+  actions({ getConfig, save, noteSignIn, checkLogin, openUrl, closeProviderSessions, sandboxDir, version }) {
     return {
       async 'antigravity-status'() {
         const cfg = getConfig();
         const found = findAntigravity(cfg.antigravity.bin);
         const login = antigravityLoginState();
-        const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
+        const useDefaultProfile = agyDefaultProfile(cfg);
         if (!found) return { installed: false, loggedIn: false, useDefaultProfile, login };
         if (login.phase === 'starting' || login.phase === 'submitting') {
           return { installed: true, source: found.source, loggedIn: false, useDefaultProfile, login };
@@ -158,7 +159,7 @@ export const antigravityCliAdapter = {
         const cfg = getConfig();
         const found = findAntigravity(cfg.antigravity.bin);
         if (!found) throw err('installAntigravityFirst');
-        const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
+        const useDefaultProfile = agyDefaultProfile(cfg);
         const login = await startAntigravityLogin(found.path, sandboxDir(), {
           mode: mode === 'code' ? 'code' : 'auto',
           clientVersion: version,
@@ -180,7 +181,7 @@ export const antigravityCliAdapter = {
         const cfg = getConfig();
         const found = findAntigravity(cfg.antigravity.bin);
         if (!found) throw err('installAntigravityFirst');
-        const useDefaultProfile = Boolean(cfg.antigravity?.useDefaultProfile);
+        const useDefaultProfile = agyDefaultProfile(cfg);
         await submitAntigravityLoginCode(code);
         const s = await antigravityAuthStatus(found.path, { useDefaultProfile });
         if (s.loggedIn) notifyAntigravityLoggedIn();

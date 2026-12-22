@@ -185,6 +185,16 @@ test('a fake 4th CLI adapter plugs into createController + createServer for chec
       return result;
     },
     actions(ctx) {
+      assert.equal(typeof ctx.getConfig, 'function');
+      assert.equal(typeof ctx.save, 'function');
+      assert.equal(typeof ctx.noteSignIn, 'function');
+      assert.equal(typeof ctx.checkLogin, 'function');
+      assert.equal(typeof ctx.log, 'function');
+      assert.equal(typeof ctx.openUrl, 'function');
+      assert.equal(typeof ctx.sys, 'object');
+      assert.equal(typeof ctx.closeProviderSessions, 'function');
+      assert.equal(typeof ctx.sandboxDir, 'function');
+      assert.equal(typeof ctx.version, 'string');
       return {
         'fake-cli-status': (body) => {
           const out = { installed: true, loggedIn, echo: body?.ping ?? null };
@@ -263,4 +273,50 @@ test('createServer tolerates minimal mock controllers without cliActions', async
     headers: { 'x-forever-ai-companion': '1' },
   });
   assert.equal(missing.status, 404);
+});
+
+test('built-in CLI routes dispatch end-to-end through createServer and reject duplicate adapter routes', async (t) => {
+  const { DEFAULT_CLI_ADAPTERS } = await import('../src/app/cli-adapters.js');
+  const missingBin = path.join(os.tmpdir(), 'faic-definitely-missing-bin-999999');
+  withTempDataDir(t, {
+    claudeCode: { bin: missingBin },
+    codex: { bin: missingBin },
+    antigravity: { bin: missingBin, useDefaultProfile: false },
+  });
+  const controller = createController();
+  const server = createServer(controller);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    controller.stop();
+    server.close();
+  });
+
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (route, body = {}) => fetch(`${base}/api/${route}`, {
+    method: 'POST',
+    headers: { 'x-forever-ai-companion': '1', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  // Profile toggle persists through save() and reflects in status.
+  const profRes = await post('antigravity-profile', { useDefaultProfile: true });
+  assert.equal(profRes.status, 200);
+  assert.deepEqual(await profRes.json(), { useDefaultProfile: true });
+  assert.equal((await controller.status()).ai.antigravityUseDefaultProfile, true);
+
+  // Cancel route returns clean login state over HTTP.
+  const cancelRes = await post('antigravity-login-cancel');
+  assert.equal(cancelRes.status, 200);
+  assert.equal((await cancelRes.json()).login.phase, 'idle');
+
+  // Duplicate CLI routes across adapters fail fast instead of silently overwriting.
+  assert.throws(
+    () => createController({
+      cliAdapters: [
+        ...DEFAULT_CLI_ADAPTERS,
+        { provider: 'dup', checkLogin: async () => null, actions: () => ({ 'claude-status': () => ({}) }) },
+      ],
+    }),
+    /Duplicate CLI action route: claude-status/,
+  );
 });
