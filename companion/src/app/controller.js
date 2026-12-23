@@ -41,6 +41,7 @@ import { createForeverAlmanac } from '../context/almanac.js';
 import { resolveCharKey } from '../context/compactor.js';
 import { getUsageLedger, setUsageAppVersion } from '../usage/index.js';
 import { createUpdater } from '../updater.js';
+import { addRecentQuestion } from './recent-questions.js';
 
 export const VERSION = '2.2.0';
 setUsageAppVersion(VERSION);
@@ -133,21 +134,6 @@ export function createController({
     return downlink;
   }
 
-  function addEvent(e) {
-    if (e.type === 'problem') {
-      events.push({ id: `p${Date.now()}`, who: DISPLAY_NAME, question: t('unreadableQuestion'), ok: false, answer: e.message, pending: false, time: new Date().toISOString() });
-      while (events.length > 20) events.shift();
-      return;
-    }
-    if (e.type === 'answer') {
-      const q = events.find((x) => x.id === e.id);
-      if (q) Object.assign(q, { ok: e.ok, answer: e.answer, pending: false, tokens: e.tokens || null });
-      return;
-    }
-    events.push({ ...e, pending: true, time: new Date().toISOString() });
-    while (events.length > 20) events.shift();
-  }
-
   // The addon under the project's previous name stays while the game runs (it
   // may have it loaded); once the game is closed it is removed and the saved
   // chats are copied again if the game saved them since.
@@ -187,7 +173,7 @@ export function createController({
     watchLegacyAddon();
     if (!addonOk()) { watcherError = t('needAddon'); downlink = null; return; }
     try {
-      watcher = startWatcher({ cfg, wowDir: cfg.wowDir, downlink: getDownlink(), log, onEvent: addEvent, guides, usageLedger });
+      watcher = startWatcher({ cfg, wowDir: cfg.wowDir, downlink: getDownlink(), log, onEvent: (e) => addRecentQuestion(events, e), guides, usageLedger });
       log(`Waiting for questions (${cfg.provider}) in ${cfg.wowDir}`);
     } catch (e) {
       watcherError = e.message;
