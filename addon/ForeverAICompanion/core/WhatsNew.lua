@@ -7,6 +7,17 @@ local _, ns = ...
 
 ns.WhatsNew = {
   {
+    version = "2.2.1",
+    lines = {
+      "The chat list is wider, its scrollbar no longer covers the chats, and you can drag its edge to resize it.",
+      "The Companion Window is fully opaque with DaylightUI, so the game no longer shows through your chats.",
+      "Esc closes an open popup first (icon picker, What's new, copy box) and the Companion Window only after that.",
+      "A background update interrupted by combat or Alt+Z no longer shows up as a lost question.",
+      "In the companion app, a stopped question now shows once as cancelled instead of staying on Thinking.",
+      "Claude subscription: the newest models, such as Opus 5.6 and Sonnet 5.6, appear when your own Claude Code is up to date.",
+    },
+  },
+  {
     version = "2.2.0",
     lines = {
       "Thought whispers now appear in a collapsible Thoughts entry above the reply and stay in place once it lands; Consulted stays at the bottom.",

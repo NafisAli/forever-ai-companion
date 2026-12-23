@@ -43,7 +43,7 @@ import { getUsageLedger, setUsageAppVersion } from '../usage/index.js';
 import { createUpdater } from '../updater.js';
 import { addRecentQuestion } from './recent-questions.js';
 
-export const VERSION = '2.2.0';
+export const VERSION = '2.2.1';
 setUsageAppVersion(VERSION);
 
 // Where the silent voice's DLL lives (it is loaded by the game while in use).

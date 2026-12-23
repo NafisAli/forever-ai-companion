@@ -5,7 +5,7 @@
 ## Notes-esMX: Tu asistente personal en Azeroth: Fizzi (gnoma, Alianza) o Rizzik (goblin, Horda). Requiere la app compañera.
 ## Notes-deDE: Dein persönlicher Assistent in Azeroth: Fizzi (Gnomin, Allianz) oder Rizzik (Goblin, Horde). Benötigt die Begleit-App.
 ## Author: Forever AI Companion
-## Version: 2.2.0
+## Version: 2.2.1
 ## OptionalDeps: DaylightUI
 ## SavedVariables: ForeverAICompanion_DB
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
