@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { env } from '../config.js';
-import { findClaudeCode, spawnArgs } from '../claude-code.js';
+import { claudeCodeVersion, compareVersions, findClaudeCode, spawnArgs } from '../claude-code.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
 import { flattenPrompt } from '../context/prompt.js';
 import catalog from '../models/catalog.js';
@@ -153,6 +153,35 @@ export function findClaudeAcp(cfgClaudeCode = {}, { findNodeImpl = findNode } = 
   return null;
 }
 
+// The version of the Claude Code that came with the adapter at `scriptPath`, or null.
+function bundledClaudeCodeVersion(scriptPath) {
+  for (let dir = path.dirname(scriptPath); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const file = path.join(dir, 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'package.json');
+    if (!fs.existsSync(file)) continue;
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8')).claudeCodeVersion || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// The environment every claude-agent-acp launch gets. The adapter is pinned and so is the Claude Code
+// inside it, which only knows the models of its day. The player's own Claude Code updates itself, so
+// it is used instead whenever it is newer.
+export function claudeAcpEnv(found, cfgClaudeCode = {}, { findClaudeCodeImpl = findClaudeCode, versionImpl = claudeCodeVersion } = {}) {
+  const childEnv = { ...process.env, CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1' };
+  if (childEnv.CLAUDE_CODE_EXECUTABLE || found?.kind !== 'script') return childEnv;
+  const bundled = bundledClaudeCodeVersion(found.scriptPath);
+  const own = bundled && findClaudeCodeImpl(cfgClaudeCode?.bin)?.path;
+  // The adapter starts it without a shell, which an npm .cmd needs.
+  if (!own || spawnArgs(own).shell) return childEnv;
+  const version = versionImpl(own);
+  if (version && compareVersions(version, bundled) > 0) childEnv.CLAUDE_CODE_EXECUTABLE = own;
+  return childEnv;
+}
+
 const installState = { status: 'idle', version: DEFAULT_CLAUDE_ACP_VERSION, error: null, path: null };
 let installing = null;
 
@@ -259,7 +288,7 @@ export function claudeAcpInitializeParams(clientInfo = CLIENT_INFO) {
 
 // What the Model Catalog needs to discover the live models: the same claude-agent-acp launch
 // as a turn, locked down, and only `initialize` + `session/new` (no prompt). null: no ACP agent.
-export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl = findClaudeAcp, cwd, createClient = createAcpClient } = {}) {
+export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl = findClaudeAcp, cwd, createClient = createAcpClient, ...envOpts } = {}) {
   const found = findClaudeAcpImpl(cfgClaudeCode);
   if (!found) return null;
   const workDir = cwd || ensureSandboxDir();
@@ -268,7 +297,7 @@ export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl =
     bin: found.kind === 'script' ? found.nodePath : found.binPath,
     args: found.kind === 'script' ? [found.scriptPath] : [],
     cwd: workDir,
-    env: { ...process.env, CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1' },
+    env: claudeAcpEnv(found, cfgClaudeCode, envOpts),
     initParams: claudeAcpInitializeParams(),
     sessionParams: claudeAcpSessionParams({ anchoredPrefix: 'Model discovery.', webSearch: false, cwd: workDir }),
     timeoutMs: 30000,
@@ -493,8 +522,7 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
   const bin = foundAcp.kind === 'script' ? foundAcp.nodePath : foundAcp.binPath;
   const args = foundAcp.kind === 'script' ? [foundAcp.scriptPath] : [];
   const childEnv = {
-    ...process.env,
-    CLAUDE_AGENT_ACP_EXPERIMENTAL_V2: '1',
+    ...claudeAcpEnv(foundAcp, c, opts),
     // Recent Claude models default thinking.display to "omitted" (signature-only
     // empty blocks); request summarized thinking so Thought Whispers & #47 work.
     CLAUDE_CODE_THINKING_DISPLAY: 'summarized',

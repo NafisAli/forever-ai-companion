@@ -10,7 +10,7 @@ import { t } from './i18n.js';
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
-function compareVersions(a, b) {
+export function compareVersions(a, b) {
   const pa = a.split('.').map(Number);
   const pb = b.split('.').map(Number);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -84,6 +84,22 @@ export function findClaudeCode(configured) {
   for (const p of desktopAppCopies()) candidates.push([p, 'desktop']);
   const hit = candidates.find(([p]) => p && fs.existsSync(p));
   return hit ? { path: hit[0], source: hit[1] } : null;
+}
+
+// The version of a native Claude Code, or null. Asked once per file: Claude Code updates itself in place.
+const versions = new Map();
+export function claudeCodeVersion(bin) {
+  try {
+    const { size, mtimeMs } = fs.statSync(bin);
+    const known = versions.get(bin);
+    if (known?.size === size && known.mtimeMs === mtimeMs) return known.version;
+    const out = execFileSync(bin, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const version = /^\s*(\d+\.\d+\.\d+)/.exec(out)?.[1] || null;
+    versions.set(bin, { size, mtimeMs, version });
+    return version;
+  } catch {
+    return null;
+  }
 }
 
 // .cmd/.bat need a shell on Windows; real executables must not use one
