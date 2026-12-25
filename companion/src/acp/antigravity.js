@@ -154,9 +154,15 @@ export function resolveAntigravityModel(model, effort, models = catalog) {
   const m = String(model || '').trim();
   const e = String(effort || '').trim().toLowerCase();
   if (!m || m === 'default') return { model: null, effort: e || null };
+  const entry = models.list('antigravity').models.find((x) => x.id === m);
+  if (Array.isArray(entry?.effortLevels)) {
+    if (!entry.effortLevels.length) return { model: m, effort: null };
+    const ids = entry.effortLevels.map((l) => l.id);
+    const use = !e || ids.includes(e) ? e : pickFallbackEffort(ids, e);
+    return { model: use ? `${m}-${use}` : m, effort: null };
+  }
   // A live entry that reports no suffixed slugs for a seed model keeps the seed's efforts (as before).
-  const efforts = models.list('antigravity').models.find((x) => x.id === m)?.efforts
-    || antigravitySource.seed.find((x) => x.id === m)?.efforts;
+  const efforts = entry?.efforts || antigravitySource.seed.find((x) => x.id === m)?.efforts;
   // A stored effort this model doesn't offer would name a slug that doesn't exist: use an offered one.
   if (efforts?.length) {
     const use = !e || efforts.includes(e) ? e : pickFallbackEffort(efforts, e);

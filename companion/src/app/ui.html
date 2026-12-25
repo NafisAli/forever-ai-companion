@@ -1728,11 +1728,17 @@ function effortChoices(preset, model) {
   const levels = effortLevels();
   const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
   const entry = list?.find((e) => e.id === model);
+  if (Array.isArray(entry?.effortLevels)) {
+    if (!entry.effortLevels.length) return [];
+    const ids = entry.effortLevels.map((l) => l.id);
+    const own = levels.filter((v) => ids.includes(v));
+    if (own.length) return own;
+  }
   if (entry?.efforts?.length) {
     const own = levels.filter((v) => entry.efforts.includes(v));
     if (own.length) return own;
   }
-  if (entry && !entry.alias && list.some((e) => e.efforts?.length)) return [];
+  if (entry && !entry.alias && list.some((e) => e.effortLevels?.length || e.efforts?.length)) return [];
   return levels;
 }
 function effortRowsHtml(choices, effort, effortRec) {
@@ -1858,14 +1864,17 @@ async function syncModels(preset, { force = false } = {}) {
     if (!res.ok) return;
     let cat = await res.json();
     // Nothing saved yet (or key just changed): ask the agent or API once, only for the preset being looked at.
-    // Claude Code needs the Claude ACP engine; Gemini needs a saved API key.
+    // Claude Code needs the Claude ACP engine; Gemini needs a saved API key; own Antigravity profile is button-only.
+    const agyManualOnly = Boolean(cli.antigravity?.useDefaultProfile ?? status?.ai?.antigravityUseDefaultProfile);
     const canAutoDiscover = preset === 'claude-code' ? Boolean(cli['claude-code']?.acp?.installed)
       : preset === 'gemini' ? Boolean(status?.ai?.keys?.gemini)
+      : preset === 'antigravity' ? !agyManualOnly
       : true;
     const shouldRefresh = force ? canAutoDiscover : (canAutoDiscover && cat.source === 'seed' && !DISCOVERY_TRIED[preset]);
     if (shouldRefresh && preset === (aiChoice || status?.ai.preset || 'claude-code')) {
       DISCOVERY_TRIED[preset] = true;
-      try { cat = await api('models/refresh', { preset }); } catch { /* offline or signed out: the seed list stays */ }
+      const body = preset === 'gemini' ? { preset } : { preset, background: true };
+      try { cat = await api('models/refresh', body); } catch { /* offline or signed out: the seed list stays */ }
     }
     // The catalog's seed (its last-known list) serves a first or offline start; a later 'seed' answer never replaces a live one.
     if (!Array.isArray(cat.models) || !cat.models.length) return;

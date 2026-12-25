@@ -183,12 +183,16 @@ _Avoid_: Memory entry, fact card, journal item, preference row
 The companion's local World of Warcraft: Forever reference bundle—combining the compact base guide, indexed topic entries, and player-supplied server notes—consulted locally and ranked beneath live game state and verified web search.
 _Avoid_: Local wiki, builtin guide, topics file, static knowledge base
 
+**Effort**:
+How much an AI model thinks before it answers, chosen per **Chat** from the levels that model offers.
+_Avoid_: thinking level, reasoning level
+
 **Model Catalog**:
-The companion's single source of truth for which models each subscription preset (Claude Code, Antigravity) offers. It learns the list from the agent at runtime, serves it to the picker, names models after "answered by", and finds the fallback for a retired choice. It is a **live list** once an agent has reported one and a **seed list** (the adapter's bundled last-known list) before that. Only a live list can prove a model retired. A turn never triggers a discovery.
+The companion's single source of truth for which models each catalog-backed preset (Claude subscription, Antigravity, Gemini API) offers, along with each subscription model's **Effort** levels (provider-ordered ids, names, and optional descriptions, distinguishing unknown from none) and optional default. Subscription presets learn the list at app startup, right after sign-in if never fetched, and via **Refresh the list** (with the player's own Antigravity profile button-only); once a list exists, turns and timers never change stored levels or defaults, though a turn can still prove a model retired. The Gemini API preset refreshes on its 24-hour TTL. It is a **live list** once discovered or observed and a **seed list** (the adapter's bundled last-known list) before that. Only a live list can prove a model retired. A turn never triggers a discovery.
 _Avoid_: Model table, model list, hardcoded models
 
 **Model Source**:
-The per-provider adapter that tells the **Model Catalog** how that provider reports its models: how to normalize the agent's `configOptions`, an optional active discovery, the seed list, the default choice and a naming rule for unlisted ids. One file in `companion/src/models/sources/` plus one registry line adds a provider.
+The per-provider adapter that tells the **Model Catalog** how that provider reports its models, **Effort** levels, and defaults: how to normalize the agent's `configOptions` or API response, an optional active discovery, its refresh policy (startup vs. 24-hour TTL), the seed list, the default choice, and a naming rule for unlisted ids. One file in `companion/src/models/sources/` plus one registry line adds a provider.
 _Avoid_: Model adapter, model provider, model plugin
 
 **Model Notice**:

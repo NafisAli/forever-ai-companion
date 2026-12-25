@@ -110,10 +110,12 @@ export function createServer(controller, {
         const apiKey = preset === 'gemini' && typeof body?.apiKey === 'string' && body.apiKey.trim()
           ? body.apiKey.trim()
           : null;
-        const opts = apiKey && typeof controller?.modelDiscoveryContext === 'function'
-          ? { contextOverride: controller.modelDiscoveryContext('gemini', { apiKey }) }
-          : undefined;
-        return send(200, await catalog.refresh(preset, opts));
+        const opts = {};
+        if (body?.background === true) opts.background = true;
+        if (apiKey && typeof controller?.modelDiscoveryContext === 'function') {
+          opts.contextOverride = controller.modelDiscoveryContext('gemini', { apiKey });
+        }
+        return send(200, await catalog.refresh(preset, Object.keys(opts).length ? opts : undefined));
       }
       if (req.method === 'GET' && url.pathname === '/api/memory') {
         return send(200, await controller.listMemory({

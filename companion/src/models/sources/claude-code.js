@@ -45,6 +45,7 @@ export function fallbackLabel(id) {
 
 export default {
   preset: 'claude-code',
+  discoverOnStartup: true,
   // What a fresh install stores: the recommended family alias.
   defaultChoice: DEFAULT_CHOICE['claude-code'],
   // The agent's session options may list only versioned ids (`claude-sonnet-5-5`) for a stored family

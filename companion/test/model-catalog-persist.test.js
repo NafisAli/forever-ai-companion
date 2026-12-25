@@ -370,7 +370,9 @@ test('antigravity discover(): cleans the stub after the close and after the proc
 
     const models = await antigravity.discover(ctx('s-iso', true));
     assert.ok(models.some((m) => m.id === 'default') && models.length > 2);
-    assert.deepEqual(seen, ['initialize', 'session/new', 'session/close', 'exit:stub-present']);
+    assert.deepEqual(seen.slice(0, 2), ['initialize', 'session/new']);
+    assert.deepEqual(seen.slice(-2), ['session/close', 'exit:stub-present']);
+    assert.ok(seen.slice(2, -2).every((m) => m === 'session/set_config_option'));
     assert.equal(fs.existsSync(path.join(root, 'brain', 's-iso')), false);
     assert.equal(fs.existsSync(path.join(root, 'conversations', 's-iso.db')), false);
     assert.equal(fs.existsSync(path.join(root, 'conversations', 's-iso.db-wal')), false);

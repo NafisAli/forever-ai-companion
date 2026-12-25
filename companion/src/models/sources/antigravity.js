@@ -21,7 +21,7 @@
 // Q2: the tier heuristic lives here (below).
 import fs from 'node:fs';
 import path from 'node:path';
-import { findConfigOption, flattenConfigOptions } from '../../acp/rpc.js';
+import { configOptionId, findConfigOption, flattenConfigOptions, setConfigOptionParams } from '../../acp/rpc.js';
 import { DEFAULT_CHOICE } from './defaults.js';
 import { discoverViaSession } from './session-discovery.js';
 
@@ -156,8 +156,162 @@ const STATIC_DESCRIPTIONS = {
   'gemini-pro-orchestrator': 'Hybrid planner and fast executor led by Carbon.',
 };
 
+// Reads the `thought_level` select from ACP configOptions, preserving the provider's exact order
+// and names. Returns null when configOptions is missing/unusable (effort stays unknown),
+// `{ effortLevels: [] }` when the model has no thought_level option, or `{ effortLevels, defaultEffort? }`.
+function extractEffortFromConfigOptions(configOptions) {
+  if (!Array.isArray(configOptions) || !findConfigOption(configOptions, 'model')) return null;
+  const opt = findConfigOption(configOptions, 'thought_level');
+  if (!opt) return { effortLevels: [] };
+  const seen = new Set();
+  const effortLevels = [];
+  for (const o of flattenConfigOptions(opt.options)) {
+    const id = String(o.value || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = String(o.name || id).trim();
+    const description = typeof o.description === 'string' && o.description.trim() ? o.description.trim() : undefined;
+    effortLevels.push(description ? { id, name, description } : { id, name });
+  }
+  if (!effortLevels.length) return { effortLevels: [] };
+  const cur = String(opt.currentValue || '').trim();
+  const defaultEffort = cur && effortLevels.some((l) => l.id === cur) ? cur : undefined;
+  return defaultEffort ? { effortLevels, defaultEffort } : { effortLevels };
+}
+
+function applyEffort(entry, info, { trustDefault = true } = {}) {
+  if (!entry || !info) return;
+  entry.effortLevels = info.effortLevels.map((l) => ({ ...l }));
+  if (info.effortLevels.length > 0) {
+    entry.efforts = info.effortLevels.map((l) => l.id);
+    if (trustDefault && info.defaultEffort) entry.defaultEffort = info.defaultEffort;
+    else delete entry.defaultEffort;
+  } else {
+    delete entry.efforts;
+    delete entry.defaultEffort;
+  }
+}
+
+// Walks every model in the existing discovery session to learn its effort levels and true default.
+// `agy acp` carries over the previous model's thought_level across switches, so selecting an
+// Orchestrator (a model with no thought_level) before each model clears carry-over. Without an
+// Orchestrator on the plan, every default except the starting model's stays unknown.
+async function inspectAntigravityEfforts({ client, sessionId, initRes, sessionRes, models, timeoutMs }) {
+  const modelOpt = findConfigOption(sessionRes?.configOptions, 'model');
+  if (!modelOpt) return models;
+  const modelConfigId = configOptionId(modelOpt) || 'model';
+  const protocolGen = initRes && typeof initRes === 'object' && Object.hasOwn(initRes, 'info') ? 'v2' : 'v1';
+  const byId = new Map(models.map((m) => [m.id, m]));
+  const startingId = String(modelOpt.currentValue || '').trim()
+    || models.find((m) => m.isDefault && m.id !== 'default')?.id
+    || null;
+
+  const visited = new Set();
+  const pendingDefaults = []; // models walked before a reset model was found
+  let resetModelId = null;
+  let cleared = false;
+
+  // 1. Read the starting model's levels and default directly from session/new.
+  if (startingId && byId.has(startingId)) {
+    const startInfo = extractEffortFromConfigOptions(sessionRes.configOptions);
+    if (startInfo) {
+      applyEffort(byId.get(startingId), startInfo, { trustDefault: true });
+      visited.add(startingId);
+      if (startInfo.effortLevels.length === 0) {
+        resetModelId = startingId;
+        cleared = true;
+      }
+    }
+  }
+
+  const selectModel = async (targetId) => {
+    const res = await client.request(
+      'session/set_config_option',
+      setConfigOptionParams(protocolGen, sessionId, modelConfigId, targetId),
+      { timeoutMs },
+    );
+    return extractEffortFromConfigOptions(res?.configOptions);
+  };
+
+  // 2. Find an Orchestrator (or any model without effort levels) first so carry-over can be cleared.
+  const otherModels = models.filter((m) => m.id !== 'default' && !visited.has(m.id));
+  const hasAnySlugEfforts = models.some((m) => m.id !== 'default' && Array.isArray(m.efforts) && m.efforts.length > 0);
+  const resetCandidates = otherModels.filter((m) => /orchestrator/i.test(m.id) || /orchestrator/i.test(m.label)
+    || (hasAnySlugEfforts && !m.efforts?.length));
+
+  if (!resetModelId) {
+    for (const candidate of resetCandidates) {
+      let info;
+      try { info = await selectModel(candidate.id); } catch { continue; }
+      if (!info) continue;
+      visited.add(candidate.id);
+      if (info.effortLevels.length === 0) {
+        applyEffort(candidate, info, { trustDefault: true });
+        resetModelId = candidate.id;
+        cleared = true;
+        break;
+      }
+      applyEffort(candidate, info, { trustDefault: false });
+      pendingDefaults.push(candidate);
+      cleared = false;
+    }
+  }
+
+  // 3. Walk every remaining model, resetting through the Orchestrator first whenever available.
+  const walkModel = async (entry) => {
+    if (resetModelId && !cleared) {
+      try {
+        const resetInfo = await selectModel(resetModelId);
+        cleared = Boolean(resetInfo && resetInfo.effortLevels.length === 0);
+      } catch {
+        cleared = false;
+      }
+    }
+    let info;
+    try { info = await selectModel(entry.id); } catch { cleared = false; return; }
+    if (!info) { cleared = false; return; }
+    if (info.effortLevels.length === 0) {
+      applyEffort(entry, info, { trustDefault: true });
+      if (!resetModelId) resetModelId = entry.id;
+      cleared = true;
+    } else {
+      applyEffort(entry, info, { trustDefault: cleared });
+      if (!cleared) pendingDefaults.push(entry);
+      cleared = false;
+    }
+  };
+
+  for (const entry of otherModels) {
+    if (visited.has(entry.id)) continue;
+    visited.add(entry.id);
+    await walkModel(entry);
+  }
+
+  // If a level-less reset model was discovered partway through the walk, re-probe earlier models
+  // that lacked a trusted default so their true defaults are learned too.
+  if (resetModelId && pendingDefaults.length) {
+    for (const entry of pendingDefaults) {
+      if (entry.defaultEffort !== undefined) continue;
+      await walkModel(entry);
+    }
+  }
+
+  // 4. "Your plan's default" mirrors the levels and default of the model the plan picks.
+  const defaultEntry = byId.get('default');
+  const planModel = (startingId && byId.get(startingId)) || models.find((m) => m.isDefault && m.id !== 'default');
+  if (defaultEntry && planModel && Array.isArray(planModel.effortLevels)) {
+    applyEffort(defaultEntry, {
+      effortLevels: planModel.effortLevels,
+      defaultEffort: planModel.defaultEffort,
+    }, { trustDefault: true });
+  }
+
+  return models;
+}
+
 export default {
   preset: 'antigravity',
+  discoverOnStartup: true,
   // What a fresh install stores: the plan's own pick.
   defaultChoice: DEFAULT_CHOICE.antigravity,
   fallbackLabel,
@@ -172,6 +326,7 @@ export default {
   // cleaned: with the player's own profile we cannot tell a stub from their data.
   discover: (ctx) => discoverViaSession(ctx, {
     normalize,
+    inspect: inspectAntigravityEfforts,
     afterExit: (id) => (ctx.isolated ? removeSessionStub(ctx.profileDir, id, { fsImpl: ctx.fs || fs, log: ctx.log }) : undefined),
   }),
   // The last-known list: used until a session reports the live one (`hintKey` = the app window's i18n hint).

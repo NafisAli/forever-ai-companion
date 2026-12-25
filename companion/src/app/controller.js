@@ -67,6 +67,7 @@ export function createController({
   usageLedger = getUsageLedger(),
   cliAdapters = DEFAULT_CLI_ADAPTERS,
   findWowDirs = defaultFindWowDirs,
+  catalog = modelCatalog,
 } = {}) {
   if (process.env.NODE_TEST_CONTEXT && (!env.dataDir || sys.samePath(env.dataDir, ROOT))) {
     throw new Error(
@@ -226,8 +227,19 @@ export function createController({
   // and then (it runs the AI's own program), and whenever settings change.
   let aiSignedIn = null;
   let loginCheck = null;
+  const signedInByProvider = new Map();
+
+  function noteProviderReady(provider, ready) {
+    const prev = signedInByProvider.get(provider);
+    signedInByProvider.set(provider, ready);
+    if (ready && !prev) {
+      catalog.discoverIfMissing?.(provider)?.catch?.(() => {});
+    }
+  }
+
   function checkLogin() {
-    const adapter = cliAdapterByProvider.get(cfg.provider);
+    const provider = cfg.provider;
+    const adapter = cliAdapterByProvider.get(provider);
     if (!adapter) {
       aiSignedIn = null;
       beacon?.refresh();
@@ -237,17 +249,24 @@ export function createController({
     const run = Promise.resolve().then(() => adapter.checkLogin(cfg));
     loginCheck = run;
     return run
-      .then((ok) => { if (loginCheck === run) aiSignedIn = typeof ok === 'boolean' ? ok : null; })
+      .then((ok) => {
+        if (typeof ok === 'boolean') noteProviderReady(provider, ok);
+        if (loginCheck === run) aiSignedIn = typeof ok === 'boolean' ? ok : null;
+      })
       .catch(() => { if (loginCheck === run) aiSignedIn = null; })
       .finally(() => beacon?.refresh());
   }
 
   // The window checked the sign-in itself (setup and dashboard): use that too,
-  // so signing in shows up in the game right away.
+  // so signing in shows up in the game right away — and if this provider has
+  // never had a model list yet, look it up right after sign-in.
   function noteSignIn(provider, s) {
-    if (cfg.provider !== provider || s.error) return;
+    if (s?.error) return;
+    const ok = Boolean(s?.installed && s?.loggedIn);
+    const readyForCatalog = ok && (provider !== 'claude-code' || s?.acp === undefined || Boolean(s.acp?.installed));
+    noteProviderReady(provider, readyForCatalog);
+    if (cfg.provider !== provider) return;
     loginCheck = null;
-    const ok = Boolean(s.installed && s.loggedIn);
     if (ok !== aiSignedIn) { aiSignedIn = ok; beacon?.refresh(); }
   }
 
@@ -386,13 +405,13 @@ export function createController({
           models: cfg.models || {},
           modelNotice: cfg.modelNotice?.text ? { preset: cfg.modelNotice.preset, text: cfg.modelNotice.text } : null,
           // Each catalog preset's list (live, else seed), so the picker has rows before /api/models answers.
-          modelLists: Object.fromEntries(modelCatalog.presets().map((p) => [p, modelCatalog.list(p).models])),
-          catalogPresets: modelCatalog.presets(),
+          modelLists: Object.fromEntries(catalog.presets().map((p) => [p, catalog.list(p).models])),
+          catalogPresets: catalog.presets(),
           searchPresets: Object.entries(PRESETS)
             .filter(([, v]) => canSearch({ provider: v.provider, webSearch: true }))
             .map(([k]) => k),
           effortLevels: [...EFFORTS],
-          defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, modelCatalog.defaultChoice(k) ?? v.model ?? null])),
+          defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, catalog.defaultChoice(k) ?? v.model ?? null])),
           // Reasoning chosen for each AI that has it, and the recommended one.
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
           effortDefaults: Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.effort).map(([k, v]) => [k, v.effort])),

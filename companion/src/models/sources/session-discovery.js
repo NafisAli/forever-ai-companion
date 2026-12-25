@@ -5,17 +5,21 @@
 // the agent left behind.
 //
 // ctx: { createClient, bin, args, cwd, env, initParams, sessionParams, timeoutMs }
-export async function discoverViaSession(ctx, { normalize, afterExit } = {}) {
+export async function discoverViaSession(ctx, { normalize, inspect, afterExit } = {}) {
   const timeoutMs = ctx.timeoutMs ?? 30000;
   const client = ctx.createClient({
     bin: ctx.bin, args: ctx.args, cwd: ctx.cwd, env: ctx.env, timeoutMs,
   });
   let sessionId = null;
   try {
-    await client.request('initialize', ctx.initParams, { timeoutMs });
+    const initRes = await client.request('initialize', ctx.initParams, { timeoutMs });
     const res = await client.request('session/new', ctx.sessionParams, { timeoutMs });
     sessionId = typeof res?.sessionId === 'string' ? res.sessionId : null;
-    const models = normalize(res?.configOptions, res?.models);
+    let models = normalize(res?.configOptions, res?.models);
+    if (inspect && sessionId && models.length) {
+      const inspected = await inspect({ client, sessionId, initRes, sessionRes: res, models, timeoutMs });
+      if (Array.isArray(inspected) && inspected.length) models = inspected;
+    }
     if (sessionId) {
       try { await client.request('session/close', { sessionId }, { timeoutMs }); } catch { /* not supported */ }
     }

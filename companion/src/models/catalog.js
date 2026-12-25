@@ -19,8 +19,30 @@ export const EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
 // The agent's own "no explicit model" choice: always valid, never substituted.
 const PLAN_DEFAULT = { id: 'default', label: "your plan's default" };
 
+const validEffortLevel = (l) => Boolean(l && typeof l === 'object'
+  && typeof l.id === 'string' && l.id.trim().length > 0
+  && typeof l.name === 'string' && l.name.trim().length > 0
+  && (l.description === undefined || typeof l.description === 'string'));
+
+const validEntryEffort = (m) => {
+  if (m.effortLevels !== undefined) {
+    if (!Array.isArray(m.effortLevels) || !m.effortLevels.every(validEffortLevel)) return false;
+  }
+  if (m.defaultEffort !== undefined) {
+    if (typeof m.defaultEffort !== 'string' || !m.defaultEffort.trim()) return false;
+    if (!Array.isArray(m.effortLevels) || !m.effortLevels.some((l) => l.id === m.defaultEffort)) return false;
+  }
+  return true;
+};
+
 const validEntries = (models) => Array.isArray(models) && models.length > 0
-  && models.every((m) => m && typeof m === 'object' && typeof m.id === 'string' && m.id && typeof m.label === 'string');
+  && models.every((m) => m && typeof m === 'object' && typeof m.id === 'string' && m.id && typeof m.label === 'string' && validEntryEffort(m));
+
+const cloneEntry = (m) => ({
+  ...m,
+  ...(Array.isArray(m.efforts) ? { efforts: [...m.efforts] } : {}),
+  ...(Array.isArray(m.effortLevels) ? { effortLevels: m.effortLevels.map((l) => ({ ...l })) } : {}),
+});
 
 // opts: { file (path or () => path; none = memory only), context (preset => discovery context),
 //         now, fs, ttlMs }
@@ -78,7 +100,7 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       for (const m of old.models) set.add(m.id);
       prior.set(preset, set);
     }
-    live.set(preset, { models, fetchedAt: now() });
+    live.set(preset, { models: models.map(cloneEntry), fetchedAt: now() });
     save();
   };
 
@@ -91,11 +113,12 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       const hints = new Map(src.seed.filter((m) => m.hintKey).map((m) => [m.id, m.hintKey]));
       return {
         models: hit.models.map((m) => {
+          const cloned = cloneEntry(m);
           const hintKey = hints.get(m.id);
           const desc = !m.description && !hintKey ? src.fallbackDescription?.(m.id) : null;
           return {
             ...(hintKey ? { hintKey } : {}),
-            ...m,
+            ...cloned,
             ...(desc ? { description: desc } : {}),
             ...(src.isSecondary?.(m, hit.models) ? { secondary: true } : {}),
           };
@@ -106,8 +129,9 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     }
     return {
       models: src.seed.map((m) => {
+        const cloned = cloneEntry(m);
         const desc = !m.description && !m.hintKey ? src.fallbackDescription?.(m.id) : null;
-        return desc ? { ...m, description: desc } : { ...m };
+        return desc ? { ...cloned, description: desc } : cloned;
       }),
       source: 'seed',
       fetchedAt: null,
@@ -184,13 +208,15 @@ export function createCatalog(sources = SOURCES, opts = {}) {
 
   return {
     // -> { models: ModelEntry[], source: 'live'|'seed', fetchedAt: number|null }
-    // `background: true` (only GET /api/models) may start one refresh of a stale cache. The turn
-    // path reads with the default, which never launches an agent next to a real session.
+    // `background: true` (only GET /api/models) may start one refresh of a stale cache for sources
+    // that use TTL refresh (e.g. Gemini API). Startup-discovered subscription sources never refresh
+    // on a timer. The turn path reads with the default, which never launches an agent.
     list(preset, { background = false } = {}) {
       load();
       const out = snapshot(preset);
       const src = byPreset.get(preset);
-      if (background && out.source === 'live' && src?.discover && context && !inflight.has(preset)) {
+      const staleRefresh = src?.refreshOnStale ?? !src?.discoverOnStartup;
+      if (background && staleRefresh && out.source === 'live' && src?.discover && context && !inflight.has(preset)) {
         const t = now();
         if (t - out.fetchedAt > ttlMs && t - (attemptedAt.get(preset) ?? -Infinity) > RETRY_MS) {
           attemptedAt.set(preset, t);
@@ -199,7 +225,8 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       }
       return out;
     },
-    // Feed a catalog seen during a normal session (free refresh).
+    // Feed a catalog seen during a normal session (proves retired models without changing stored
+    // effort levels or defaults: only Refresh the list or a restart updates levels and defaults).
     observe(preset, raw, extra) {
       const src = byPreset.get(preset);
       if (!src) return;
@@ -207,7 +234,26 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       try { models = src.normalize(raw, extra); } catch { return; }
       if (!Array.isArray(models) || !models.length) return;
       load();
-      store(preset, models);
+      const prevById = new Map((live.get(preset)?.models || []).map((m) => [m.id, m]));
+      const merged = models.map((m) => {
+        const next = { ...m };
+        delete next.effortLevels;
+        delete next.defaultEffort;
+        const prev = prevById.get(m.id);
+        if (prev) {
+          if (Array.isArray(prev.effortLevels)) {
+            next.effortLevels = prev.effortLevels.map((l) => ({ ...l }));
+            if (prev.defaultEffort !== undefined) next.defaultEffort = prev.defaultEffort;
+            if (prev.effortLevels.length > 0) next.efforts = prev.effortLevels.map((l) => l.id);
+            else delete next.efforts;
+          } else if (!next.efforts && Array.isArray(prev.efforts) && prev.efforts.length) {
+            next.efforts = [...prev.efforts];
+          }
+        }
+        return next;
+      });
+      if (!validEntries(merged)) return;
+      store(preset, merged);
     },
     // Which model to use for a stored choice. A live id (or the base of an effort-suffixed one) is
     // kept; a retired one falls back to the same family alias (a retired versioned Claude id -> its family alias),
@@ -280,6 +326,22 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       return snap.source === 'live' && !snap.models.some((m) => m.id === want || (base && m.id === base));
     },
     refresh,
+    // Startup lookup for every source that discovers on startup (whichever provider is selected).
+    // Unavailable, signed-out, manual-only, or failing providers are skipped quietly.
+    async refreshStartup() {
+      load();
+      const targets = [...byPreset.values()].filter((s) => s.discoverOnStartup && s.discover);
+      const entries = await Promise.all(targets.map(async (s) => [s.preset, await refresh(s.preset, { background: true })]));
+      return Object.fromEntries(entries);
+    },
+    // Look up a provider right after sign-in, only if it has never had a live list.
+    discoverIfMissing(preset) {
+      load();
+      const src = byPreset.get(preset);
+      if (!src?.discover) return Promise.resolve({ ...snapshot(preset), refreshed: false, error: 'unsupported' });
+      if (live.has(preset)) return Promise.resolve({ ...snapshot(preset), refreshed: false });
+      return refresh(preset, { background: true });
+    },
     // The app wires persistence and discovery once it knows its data folder and settings.
     configure(next = {}) {
       if ('file' in next) { file = next.file; loaded = false; }
@@ -290,4 +352,4 @@ export function createCatalog(sources = SOURCES, opts = {}) {
 
 const catalog = createCatalog();
 export default catalog;
-export const { list, observe, refresh, resolve, label } = catalog;
+export const { list, observe, refresh, refreshStartup, discoverIfMissing, resolve, label } = catalog;

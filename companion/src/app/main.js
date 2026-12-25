@@ -213,6 +213,8 @@ async function main() {
     file: () => path.join(env.dataDir, 'model-catalog.json'),
     context: (preset) => controller.modelDiscoveryContext(preset),
   });
+  // Learn levels and defaults for every startup-discovered provider, whichever one is selected.
+  catalog.refreshStartup().catch(() => {});
   let quitting = false;
   const quit = () => {
     if (quitting) return;
