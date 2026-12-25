@@ -237,14 +237,16 @@ function selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias =
   };
 }
 
+function hasDefaultModelOption(modelOpt) {
+  return Boolean(modelOpt && flattenConfigOptions(modelOpt.options).some((o) => o.value === 'default'));
+}
+
 function needsModelChange(entry, { model, resolveModel, matchModelAlias = false }) {
   const requestedModel = String(model || '').trim();
   if (!requestedModel) return false;
   const modelOpt = findConfigOption(entry?.configOptions, 'model');
   if (modelOpt) {
-    const opts = flattenConfigOptions(modelOpt.options);
-    const hasDefaultOption = opts.some((o) => o.value === 'default');
-    if (requestedModel === 'default' && !hasDefaultOption) {
+    if (requestedModel === 'default' && !hasDefaultModelOption(modelOpt)) {
       if (!entry.hadExplicitModel || !entry.initialModel) return false;
       const { targetModel } = selectModelTarget(modelOpt, entry.initialModel, { model: entry.initialModel, effort: null }, matchModelAlias);
       return targetModel !== modelOpt.currentValue;
@@ -429,9 +431,9 @@ async function configureSession({
   timeoutMs = 0,
 }) {
   const requestedModel = String(model || '').trim();
-  const initialModelOpt = findConfigOption(getConfigOptions(), 'model');
-  const hasDefaultOption = Boolean(initialModelOpt && flattenConfigOptions(initialModelOpt.options).some((o) => o.value === 'default'));
-  const hasExplicitModel = Boolean(requestedModel && (requestedModel !== 'default' || hasDefaultOption));
+  const hasExplicitModel = Boolean(
+    requestedModel && (requestedModel !== 'default' || hasDefaultModelOption(findConfigOption(getConfigOptions(), 'model'))),
+  );
   let desiredEffort = String(effort || '').trim().toLowerCase() || null;
   const resolvedDefaultEffort = String(defaultEffort || '').trim().toLowerCase() || null;
   const resolvedKnownDefault = String(knownDefaultEffort || '').trim().toLowerCase() || null;
@@ -1065,6 +1067,15 @@ export function createAcpEngine({
           ...(sessionMeta ? { _meta: sessionMeta } : {}),
         };
 
+        const isFatalTransportError = (e) => Boolean(
+          e?.code === 'ACP_TIMEOUT'
+          || e?.code === 'ACP_CLOSED'
+          || e?.code === 'ACP_SPAWN_ERROR'
+          || server.closed
+          || server.client.isClosed()
+          || (typeof shouldResetOnError === 'function' && shouldResetOnError(e)),
+        );
+
         const shouldRollover = (rec) => {
           if (!rec || rec.quarantined || rec.turnCount <= 0) return true;
           if (!internal && prefixHash !== null && rec.anchoredPrefixHash !== prefixHash) return true;
@@ -1102,7 +1113,8 @@ export function createAcpEngine({
                 const resumedId = resumed?.sessionId || resumeTarget.sessionId;
                 const configOptions = Array.isArray(resumed?.configOptions) ? resumed.configOptions : null;
                 observedCatalog = { configOptions, models: resumed?.models };
-                const initialModel = findConfigOption(configOptions, 'model')?.currentValue
+                const resumedModelOpt = findConfigOption(configOptions, 'model');
+                const initialModel = resumedModelOpt?.currentValue
                   || resumed?.models?.currentModelId
                   || null;
                 const prevModel = resumeTarget.model ?? resumeTarget.activeModel ?? null;
@@ -1112,8 +1124,8 @@ export function createAcpEngine({
                   initialModel,
                   activeModel: initialModel,
                   activeEffort: null,
-                  hadExplicitModel: Boolean(prevModel && prevModel !== 'default'),
-                  modelConfigId: configOptionId(findConfigOption(configOptions, 'model')) || resumeTarget.modelConfigId || null,
+                  hadExplicitModel: Boolean(prevModel && (prevModel !== 'default' || hasDefaultModelOption(resumedModelOpt))),
+                  modelConfigId: configOptionId(resumedModelOpt) || resumeTarget.modelConfigId || null,
                   effortConfigId: configOptionId(findConfigOption(configOptions, 'thought_level')) || resumeTarget.effortConfigId || null,
                   anchoredPrefixHash: resumeTarget.anchoredPrefixHash,
                   lastTurnId: resumeTarget.lastTurnId ?? null,
@@ -1129,12 +1141,7 @@ export function createAcpEngine({
                 isResumedSession = true;
               } catch (resumeErr) {
                 if (
-                  resumeErr?.code === 'ACP_TIMEOUT'
-                  || resumeErr?.code === 'ACP_CLOSED'
-                  || resumeErr?.code === 'ACP_SPAWN_ERROR'
-                  || server.closed
-                  || server.client.isClosed()
-                  || (typeof shouldResetOnError === 'function' && shouldResetOnError(resumeErr))
+                  isFatalTransportError(resumeErr)
                   || (typeof shouldAbortResume === 'function' && shouldAbortResume(resumeErr))
                 ) {
                   throw resumeErr;
@@ -1402,6 +1409,21 @@ export function createAcpEngine({
           return out;
         };
 
+        const runWithCorruptionRetry = async (mode, runOpts, fallbackSessionId = null) => {
+          try {
+            return await runTurn(mode, runOpts);
+          } catch (e) {
+            const targetId = server.sessions.get(sessionKey)?.sessionId || fallbackSessionId;
+            if (isSessionCorruptionError(e) && targetId && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
+              quarantineSession(provider, sessionKey, targetId, e.message);
+              server.sessions.delete(sessionKey);
+              onAttemptReset?.();
+              return await runTurn('new');
+            }
+            throw e;
+          }
+        };
+
         const warmEntry = server.sessions.get(sessionKey);
         const canReuseWarm = Boolean(warmEntry && !shouldRollover(warmEntry));
 
@@ -1427,61 +1449,22 @@ export function createAcpEngine({
               } catch (closeErr) {
                 if (closeErr?.code === -32601) {
                   reopen = false;
-                } else if (
-                  closeErr?.code === 'ACP_TIMEOUT'
-                  || closeErr?.code === 'ACP_CLOSED'
-                  || closeErr?.code === 'ACP_SPAWN_ERROR'
-                  || server.closed
-                  || server.client.isClosed()
-                  || (typeof shouldResetOnError === 'function' && shouldResetOnError(closeErr))
-                ) {
+                } else if (isFatalTransportError(closeErr)) {
                   throw closeErr;
                 }
               }
             }
             if (reopen) {
               server.sessions.delete(sessionKey);
-              try {
-                return await runTurn('resume', { resumeFrom: warmEntry });
-              } catch (e) {
-                const current = server.sessions.get(sessionKey);
-                if (isSessionCorruptionError(e) && current && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
-                  quarantineSession(provider, sessionKey, current.sessionId, e.message);
-                  server.sessions.delete(sessionKey);
-                  onAttemptReset?.();
-                  return await runTurn('new');
-                }
-                throw e;
-              }
+              return await runWithCorruptionRetry('resume', { resumeFrom: warmEntry });
             }
-            try {
-              return await runTurn('reuse');
-            } catch (e) {
-              if (isSessionCorruptionError(e) && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
-                quarantineSession(provider, sessionKey, warmEntry.sessionId, e.message);
-                server.sessions.delete(sessionKey);
-                onAttemptReset?.();
-                return await runTurn('new');
-              }
-              throw e;
-            }
+            return await runWithCorruptionRetry('reuse', undefined, warmEntry.sessionId);
           }
           if (warmEntry && shouldRollover(warmEntry)) {
             server.sessions.delete(sessionKey);
           }
 
-          try {
-            return await runTurn(oneShot ? 'new' : 'resume');
-          } catch (e) {
-            const current = server.sessions.get(sessionKey);
-            if (isSessionCorruptionError(e) && current && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
-              quarantineSession(provider, sessionKey, current.sessionId, e.message);
-              server.sessions.delete(sessionKey);
-              onAttemptReset?.();
-              return await runTurn('new');
-            }
-            throw e;
-          }
+          return await runWithCorruptionRetry(oneShot ? 'new' : 'resume');
         } catch (e) {
           const current = server.sessions.get(sessionKey);
           if (current && (current.turnCount === 0 || isSessionCorruptionError(e))) {
@@ -1490,13 +1473,7 @@ export function createAcpEngine({
             }
             server.sessions.delete(sessionKey);
           }
-          const resetServer = e?.code === 'ACP_TIMEOUT'
-            || e?.code === 'ACP_CLOSED'
-            || e?.code === 'ACP_SPAWN_ERROR'
-            || server.closed
-            || server.client.isClosed()
-            || (typeof shouldResetOnError === 'function' && Boolean(shouldResetOnError(e)));
-          if (resetServer) {
+          if (isFatalTransportError(e)) {
             await evictServer(server, { kill: e?.code === 'ACP_TIMEOUT' });
           }
           throw e;

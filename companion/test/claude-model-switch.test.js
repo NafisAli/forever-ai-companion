@@ -257,6 +257,18 @@ function makeClaudeCatalog() {
   }]);
 }
 
+function makeClaudeConfig(dir, model, extra = {}) {
+  const cfg = applyPreset({
+    ...loadConfig(path.join(dir, 'none.json')),
+    preset: 'claude-code',
+    models: { 'claude-code': model },
+    timeoutMs: 20000,
+    ...extra,
+  });
+  cfg.claudeCode = { ...cfg.claudeCode, bin: path.join(dir, 'no-cli.exe'), model };
+  return cfg;
+}
+
 async function setupSwitchHarness(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-cl-sw-'));
   const prevDataDir = env.dataDir;
@@ -286,19 +298,10 @@ async function setupSwitchHarness(t) {
     delete process.env.FAKE_CLAUDE_SWITCH_LOG;
     delete process.env.FAKE_CLAUDE_SWITCH_STATE;
     delete process.env.FAKE_CLAUDE_SWITCH_CTRL;
-    fs.rmSync(dir, { recursive: true, force: true });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* a handle still closing */ }
   });
 
-  const makeCfg = (model) => {
-    const cfg = applyPreset({
-      ...loadConfig(path.join(dir, 'none.json')),
-      preset: 'claude-code',
-      models: { 'claude-code': model },
-      timeoutMs: 20000,
-    });
-    cfg.claudeCode = { ...cfg.claudeCode, bin: path.join(dir, 'no-cli.exe'), model };
-    return cfg;
-  };
+  const makeCfg = (model) => makeClaudeConfig(dir, model);
   const acpOpts = {
     findClaudeAcp: () => ({ kind: 'script', nodePath: process.execPath, scriptPath: script }),
     almanac,
@@ -736,20 +739,10 @@ test('local server: real claude-agent-acp has zero extra one-token requests acro
       if (savedEnv[k] === undefined) delete process.env[k];
       else process.env[k] = savedEnv[k];
     }
-    fs.rmSync(dir, { recursive: true, force: true });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* a handle still closing */ }
   });
 
-  const makeCfg = (model) => {
-    const cfg = applyPreset({
-      ...loadConfig(path.join(dir, 'none.json')),
-      preset: 'claude-code',
-      models: { 'claude-code': model },
-      webSearch: false,
-      timeoutMs: 30000,
-    });
-    cfg.claudeCode = { ...cfg.claudeCode, bin: path.join(dir, 'no-cli.exe'), model };
-    return cfg;
-  };
+  const makeCfg = (model) => makeClaudeConfig(dir, model, { webSearch: false, timeoutMs: 30000 });
   const acpOpts = {
     findClaudeAcp: () => installed,
     almanac,
@@ -814,6 +807,18 @@ test('local server: real claude-agent-acp has zero extra one-token requests acro
   assert.equal(mainTurnRequests(reqs4).at(-1)?.effort, 'high');
   assert.ok(mainTurnRequests(reqs4).at(-1)?.msgCount >= 7, 'conversation continued after warm model change');
 
+  // 4b. Model change in a RUNNING process back to 'default' -> zero extra one-token requests, conversation continues!
+  const r4b = await runInLang('en', () => askClaudeCode(
+    engine, makeCfg('default'), 'You are Fizzi.', [{ role: 'user', content: 'Switch back to default' }],
+    { id: 'lt4b', lastTurnId: 'lt4', chat: { id: 'lc1', effort: 'low' }, question: 'Switch back to default', context: ctx },
+    acpOpts,
+  ));
+  const reqs4b = takeRequests();
+  assert.deepEqual(oneTokenRequests(reqs4b), [], 'no extra one-token request when switching back to default');
+  assert.equal(r4b.telemetry.sessionId, r1.telemetry.sessionId);
+  assert.equal(mainTurnRequests(reqs4b).at(-1)?.effort, 'low');
+  assert.ok(mainTurnRequests(reqs4b).at(-1)?.msgCount >= 9, 'conversation continued after switch back to default');
+
   // 5. Rejected/retired model is still repaired cleanly against the real adapter.
   const rRep = await runInLang('en', () => askClaudeCode(
     engine, makeCfg('claude-retired-4-1'), 'You are Fizzi.', [{ role: 'user', content: 'Retired model' }],
@@ -831,7 +836,7 @@ test('local server: real claude-agent-acp has zero extra one-token requests acro
     engine, makeCfg('claude-sonnet-4-6'), 'You are Fizzi.', [{ role: 'user', content: 'Recover after lost transcript' }],
     {
       id: 'lt6',
-      lastTurnId: 'lt4',
+      lastTurnId: 'lt4b',
       chat: { id: 'lc1', effort: 'low' },
       history: [{ q: 'Remember AZEROTH', a: r1.text }],
       question: 'Recover after lost transcript',
