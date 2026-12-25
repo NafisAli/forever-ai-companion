@@ -762,7 +762,7 @@ test('controller and server expose antigravity status, preset flow, and useDefau
   let status = await fetch(`${base}/api/status`).then((r) => r.json());
   assert.equal(status.ai.preset, 'antigravity');
   assert.equal(status.ai.models.antigravity, 'gemini-4-hydrogen');
-  assert.equal(status.ai.efforts.antigravity, 'medium');
+  assert.equal(status.ai.efforts.antigravity, 'low');
   assert.equal(status.ai.antigravityUseDefaultProfile, false);
   assert.equal(status.ai.issue, 'need-login');
 

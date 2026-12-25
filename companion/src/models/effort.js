@@ -7,7 +7,9 @@ import defaultCatalog, { EFFORT_SUFFIX_RE } from './catalog.js';
 
 const EFFORT_RANK = ['low', 'medium', 'high', 'xhigh', 'max'];
 const KNOWN_CLAUDE_EFFORTS = new Set(EFFORT_RANK);
-const SUBSCRIPTION_EFFORT_PRESETS = new Set(['claude-code', 'antigravity']);
+export const IN_GAME_EFFORT_PRESETS = Object.freeze(['claude-code', 'antigravity']);
+const SUBSCRIPTION_EFFORT_PRESETS = new Set(IN_GAME_EFFORT_PRESETS);
+export const isInGameEffortPreset = (preset) => SUBSCRIPTION_EFFORT_PRESETS.has(preset);
 export const MAX_STATUS_EFFORT_DESC_CHARS = 400;
 export const MAX_STATUS_EFFORT_DESC_BYTES = 512;
 

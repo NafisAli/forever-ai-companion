@@ -186,6 +186,8 @@
   .models { display: grid; gap: 8px; }
   .models-extra { display: grid; gap: 8px; margin-top: 8px; }
   .models .choice { padding: 11px 14px; }
+  .effort-note { margin-top: 10px; padding: 10px 14px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; color: var(--muted); flex: 1 1 100%; }
+  .effort-note b { display: block; color: var(--text); margin-bottom: 2px; }
   .result { margin-top: 14px; }
   .answer { white-space: pre-wrap; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); color: var(--text); font-size: 14px; }
 
@@ -562,6 +564,11 @@ const I18N = {
     'ai.modelText': 'You can change it whenever you want.',
     'ai.effort': 'Choose how much it thinks',
     'ai.effortText': 'It thinks before answering: more thinking can help with tricky questions, but takes longer and uses more (tokens, or more of your plan\'s limit).',
+    'ai.effortInGame.title': 'Effort is set in the game',
+    'ai.effortInGame.default': 'New chats start at {level}, the default for this model. Change it for any chat with the button next to Send.',
+    'ai.effortInGame.auto': 'New chats start on Automatic. Change it for any chat with the button next to Send.',
+    'ai.effortInGame.noneTitle': 'This model has no effort levels',
+    'ai.effortInGame.noneText': 'So there is no effort button in the game.',
     'effort.low': 'Quick',
     'effort.low.desc': 'Answers fastest, and is enough for most questions in the game.',
     'effort.medium': 'Balanced',
@@ -1696,9 +1703,45 @@ function catalogPresets() {
 function searchPresets() {
   return Array.isArray(status?.ai?.searchPresets) ? status.ai.searchPresets : [];
 }
+// Presets that set effort per chat in the game (no app-level effort chooser), served by status.ai.
+function inGameEffortPresets() {
+  return Array.isArray(status?.ai?.inGameEffortPresets) ? status.ai.inGameEffortPresets : [];
+}
+function isInGameEffort(preset) {
+  return inGameEffortPresets().includes(preset);
+}
 // Reasoning levels the app can store, served by status.ai.
 function effortLevels() {
   return Array.isArray(status?.ai?.effortLevels) ? status.ai.effortLevels : [];
+}
+function modelEntryFor(preset, model) {
+  const list = LIVE_MODEL_ENTRIES[preset] || status?.ai?.modelLists?.[preset];
+  if (!Array.isArray(list) || !list.length) return null;
+  return list.find((e) => e.id === model) || null;
+}
+function effortNoteHtml(preset, model) {
+  if (!isInGameEffort(preset)) return '';
+  const entry = modelEntryFor(preset, model);
+  if (!entry || !Array.isArray(entry.effortLevels)) return '';
+  if (!entry.effortLevels.length) {
+    return `<div class="effort-note"><b>${t('ai.effortInGame.noneTitle')}</b>${t('ai.effortInGame.noneText')}</div>`;
+  }
+  const def = entry.defaultEffort ? entry.effortLevels.find((l) => l.id === entry.defaultEffort) : null;
+  const text = def
+    ? t('ai.effortInGame.default', { level: esc(def.name) })
+    : t('ai.effortInGame.auto');
+  return `<div class="effort-note"><b>${t('ai.effortInGame.title')}</b>${text}</div>`;
+}
+function currentModelFor(preset) {
+  const p = ALL[preset];
+  return aiModel || status?.ai?.models?.[preset] || status?.ai?.defaults?.[preset]
+    || p?.models?.find((m) => m[3])?.[0] || p?.models?.[0]?.[0];
+}
+function updateEffortNoteSlot() {
+  const slot = $('effort-note-slot');
+  if (!slot) return;
+  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  slot.innerHTML = effortNoteHtml(preset, currentModelFor(preset));
 }
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
@@ -1846,11 +1889,39 @@ function buildData() {
   }));
 }
 
+function selectProviderModel(val) {
+  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  aiModel = val;
+  aiDrafts[preset] = { ...(aiDrafts[preset] || {}), model: val };
+  aiTest = null;
+  updateEffortNoteSlot();
+}
+
+function selectProviderEffort(val) {
+  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  aiEffort = val;
+  aiDrafts[preset] = { ...(aiDrafts[preset] || {}), effort: val };
+  aiTest = null;
+}
+
+function switchAiProvider(nextId) {
+  if (aiChoice === 'antigravity' && nextId !== 'antigravity' && ['starting', 'browser', 'code'].includes(cli.antigravity?.login?.phase)) {
+    api('antigravity-login-cancel').catch(() => {});
+  }
+  aiChoice = nextId;
+  const draft = aiDrafts[nextId] || {};
+  aiModel = draft.model ?? null;
+  aiEffort = draft.effort ?? null;
+  aiTest = null;
+  render();
+  if (CLI[nextId]) checkCli(nextId);
+  if (catalogPresets().includes(nextId)) syncModels(nextId);
+}
+
 function bindModelInputs() {
   document.querySelectorAll('input[name=model], input[name=effort]').forEach((r) => {
     r.onchange = () => {
-      if (r.name === 'model') aiModel = r.value; else aiEffort = r.value;
-      aiTest = null;
+      if (r.name === 'model') selectProviderModel(r.value); else selectProviderEffort(r.value);
       r.closest('.models').querySelectorAll('.choice').forEach((c) => c.classList.toggle('sel', c.contains(r)));
       renderWizard(false);
     };
@@ -1890,11 +1961,12 @@ async function syncModels(preset, { force = false } = {}) {
       box.innerHTML = modelRowsHtml(PROVIDERS[preset].models, current);
       const effBox = document.querySelector('.models.efforts');
       const effRec = status?.ai.effortDefaults?.[preset];
-      if (effBox && effRec) {
+      if (effBox && effRec && !isInGameEffort(preset)) {
         const choices = effortChoices(preset, current);
         const eff = aiEffort || status.ai.efforts[preset] || effRec;
         effBox.innerHTML = effortRowsHtml(choices, choices.includes(eff) ? eff : (choices.includes(effRec) ? effRec : choices[0]), effRec);
       }
+      updateEffortNoteSlot();
       bindModelInputs();
     }
   } catch { /* offline: only the plan's own pick */ }
@@ -1946,7 +2018,8 @@ let returnToDash = false;  // a step opened from the dashboard ("Change")
 let addonJustInstalled = null;
 let aiChoice = null;       // provider selected in the AI step
 let aiModel = null;        // model picked by the player (survives redraws)
-let aiEffort = null;       // reasoning picked by the player (Gemini, Grok)
+let aiEffort = null;       // reasoning picked by the player (Codex, API-key providers)
+let aiDrafts = {};         // unsaved choices per provider while the AI step is open
 let aiTest = null;         // { state: 'running'|'ok'|'bad', html }
 let voiceChoice = null;    // 'on' | 'off'
 let voiceMsg = null;
@@ -2176,13 +2249,14 @@ const VIEWS = {
       items.push([true, t('ai.model'), t('ai.modelText'),
         `<div class="models">${modelRowsHtml(p.models, current)}</div>`
         + (catalogPresets().includes(id)
-          ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button class="btn small ghost" data-act="models-refresh" ${busyAction || needsClaudeAcp ? 'disabled' : ''}>${spinner('models-refresh', t('ai.modelsRefresh'), t('ai.modelsRefreshing'))}</button>${needsClaudeAcp ? `<span class="muted" style="font-size:12px">${t('ai.modelsRefreshNeedsAcp')}</span>` : ''}</div>`
-          : '')]);
+          ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 100%"><button class="btn small ghost" data-act="models-refresh" ${busyAction || needsClaudeAcp ? 'disabled' : ''}>${spinner('models-refresh', t('ai.modelsRefresh'), t('ai.modelsRefreshing'))}</button>${needsClaudeAcp ? `<span class="muted" style="font-size:12px">${t('ai.modelsRefreshNeedsAcp')}</span>` : ''}</div>`
+          : '')
+        + (isInGameEffort(id) ? `<div id="effort-note-slot" style="flex:1 1 100%">${effortNoteHtml(id, current)}</div>` : '')]);
     } else if (p.modelText) {
       items.push([true, t('ai.modelName'), t('ai.modelNameText'), `<input type="text" id="model-text" spellcheck="false" value="${esc(aiModel || status.ai.models[id] || status.ai.defaults[id] || 'llama3.2')}">`]);
     }
     const effortRec = status.ai.effortDefaults?.[id];
-    if (effortRec) {
+    if (effortRec && !isInGameEffort(id)) {
       const effort = aiEffort || status.ai.efforts[id] || effortRec;
       const choices = effortChoices(id, current);
       if (choices.length) items.push([true, t('ai.effort'), t('ai.effortText'),
@@ -2229,14 +2303,7 @@ const VIEWS = {
       hint: !ready ? t('ai.hintSteps') : testOk ? '' : t('ai.hintTest'),
       after() {
         document.querySelectorAll('input[name=provider]').forEach((r) => {
-          r.onchange = () => {
-            if (aiChoice === 'antigravity' && r.value !== 'antigravity' && ['starting', 'browser', 'code'].includes(cli.antigravity?.login?.phase)) {
-              api('antigravity-login-cancel').catch(() => {});
-            }
-            aiChoice = r.value; aiModel = null; aiEffort = null; aiTest = null; render();
-            if (CLI[r.value]) checkCli(r.value);
-            if (catalogPresets().includes(r.value)) syncModels(r.value);
-          };
+          r.onchange = () => switchAiProvider(r.value);
         });
         bindModelInputs();
         bindWebSearch();
@@ -2251,7 +2318,7 @@ const VIEWS = {
           };
         }
         const mt = $('model-text');
-        if (mt) mt.oninput = () => { aiModel = mt.value; };
+        if (mt) mt.oninput = () => { selectProviderModel(mt.value); };
         const agyCode = $('agy-login-code');
         if (agyCode) {
           agyCode.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ACTIONS['agy-login-submit'](); } };
@@ -2391,7 +2458,7 @@ function go(id) {
 function openWizard(id, fromDash = false) {
   mode = 'wizard';
   returnToDash = fromDash;
-  aiChoice = null; aiModel = null; aiEffort = null; aiTest = null;
+  aiChoice = null; aiModel = null; aiEffort = null; aiDrafts = {}; aiTest = null;
   voiceChoice = null; voiceMsg = null; addonJustInstalled = null;
   go(id);
 }
@@ -2452,6 +2519,7 @@ function modelLabel(id) {
   const p = ALL[id];
   const m = status.ai.models[id] || status.ai.defaults[id];
   const name = p?.models?.find(([v]) => v === m)?.[1] || m || '';
+  if (isInGameEffort(id)) return name;
   // The reasoning shows in the dashboard only when it isn't the recommended one.
   const effort = status.ai.efforts?.[id];
   return effort && effort !== status.ai.effortDefaults?.[id] ? `${name} · ${t(`effort.${effort}`)}` : name;
@@ -3016,8 +3084,12 @@ async function saveAndTest() {
     const model = p.models ? document.querySelector('input[name=model]:checked')?.value
       : p.modelText ? $('model-text')?.value : undefined;
     try {
-      const effort = document.querySelector('input[name=effort]:checked')?.value;
-      await api('set-ai', { preset: aiChoice, apiKey: pastedKey, model, effort });
+      const payload = { preset: aiChoice, apiKey: pastedKey, model };
+      if (!isInGameEffort(aiChoice)) {
+        const effort = document.querySelector('input[name=effort]:checked')?.value;
+        if (effort !== undefined) payload.effort = effort;
+      }
+      await api('set-ai', payload);
     } catch (e) {
       aiTest = { state: 'bad', html: callout('bad', t('ai.saveFail'), esc(e.message)) };
       return;

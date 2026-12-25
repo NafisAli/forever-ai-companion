@@ -20,7 +20,7 @@ import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { DEFAULT_PERSONA, buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../context/prompt.js';
 import modelCatalog from '../models/catalog.js';
-import { buildStatusEffort } from '../models/effort.js';
+import { IN_GAME_EFFORT_PRESETS, buildStatusEffort, isInGameEffortPreset } from '../models/effort.js';
 import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
 import { ask, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
@@ -450,6 +450,7 @@ export function createController({
           searchPresets: Object.entries(PRESETS)
             .filter(([, v]) => canSearch({ provider: v.provider, webSearch: true }))
             .map(([k]) => k),
+          inGameEffortPresets: [...IN_GAME_EFFORT_PRESETS],
           effortLevels: [...EFFORTS],
           defaults: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, catalog.defaultChoice(k) ?? v.model ?? null])),
           // Reasoning chosen for each AI that has it, and the recommended one.
@@ -600,7 +601,9 @@ export function createController({
       const patch = { preset };
       if (typeof apiKey === 'string' && apiKey.trim()) patch.keys = { [preset]: apiKey.trim() };
       if (typeof model === 'string') patch.models = { [preset]: model.trim() || null };
-      if (PRESETS[preset].effort && EFFORTS.includes(effort)) patch.efforts = { [preset]: effort };
+      if (!isInGameEffortPreset(preset) && PRESETS[preset].effort && EFFORTS.includes(effort)) {
+        patch.efforts = { [preset]: effort };
+      }
       if (PRESETS[preset].needsKey && !patch.keys && !cfg.keys?.[preset]) {
         throw err('pasteKey');
       }
