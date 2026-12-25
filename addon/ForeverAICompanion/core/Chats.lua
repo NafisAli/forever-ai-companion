@@ -500,6 +500,14 @@ function Chats:Delete(id, skipForget)
   end
 end
 
+local function sanitizeEffort(raw)
+  if type(raw) ~= "string" then return nil end
+  local clean = raw:match("^%s*(.-)%s*$")
+  if clean == "" or clean:lower() == "default" then return nil end
+  return clean
+end
+Chats.SanitizeEffort = sanitizeEffort
+
 -- Imports chats carried in a CONTROL(restore) frame (#54) without overwriting
 -- existing conversations or reviving explicitly forgotten chat IDs.
 function Chats:ImportRestored(ctrl)
@@ -559,6 +567,10 @@ function Chats:ImportRestored(ctrl)
               table.sort(existing.messages, function(a, b) return (a.t or 0) < (b.t or 0) end)
               while #existing.messages > self.MAX_MESSAGES do table.remove(existing.messages, 1) end
               existing.updated = math.max(tonumber(existing.updated) or 0, tonumber(c.updated) or time())
+              if not sanitizeEffort(existing.effort) then
+                local restoredEffort = sanitizeEffort(c.effort)
+                if restoredEffort then existing.effort = restoredEffort end
+              end
               imported = imported + 1
             end
           end
@@ -588,6 +600,8 @@ function Chats:ImportRestored(ctrl)
             chat.iconAuto = c.iconAuto
           end
           if c.iconManual then chat.iconManual = true end
+          local restoredEffort = sanitizeEffort(c.effort)
+          if restoredEffort then chat.effort = restoredEffort end
           table.insert(ns.db.chats, chat)
           byId[chat.id] = chat
           while #ns.db.chats > self.MAX_CHATS do
@@ -603,7 +617,7 @@ function Chats:ImportRestored(ctrl)
     for i = #ns.db.chats, 1, -1 do
       local ch = ns.db.chats[i]
       if type(ch.messages) == "table" and #ch.messages == 0
-        and not ch.renamed and not ch.fieldNotes and not ch.draft
+        and not ch.renamed and not ch.fieldNotes and not ch.draft and not ch.effort
         and DEFAULT_TITLES[ch.title or ""] then
         if ns.db.currentChat == ch.id then ns.db.currentChat = nil end
         table.remove(ns.db.chats, i)
@@ -629,6 +643,113 @@ end
 function Chats:SetDraft(id, text)
   local chat = self:Get(id)
   if chat then chat.draft = (text and text ~= "") and text or nil end
+end
+
+local function resolveChat(self, chatOrId)
+  if type(chatOrId) == "table" then return chatOrId end
+  if chatOrId ~= nil then return self:Get(chatOrId) end
+  return nil
+end
+
+local function findEffortLevel(levels, want)
+  if type(levels) ~= "table" or type(want) ~= "string" or want == "" then return nil, nil end
+  for i, lvl in ipairs(levels) do
+    if type(lvl) == "table" and lvl.id == want then
+      return i, lvl
+    end
+  end
+  local lower = want:lower()
+  for i, lvl in ipairs(levels) do
+    if type(lvl) == "table" and type(lvl.id) == "string" and lvl.id:lower() == lower then
+      return i, lvl
+    end
+  end
+  return nil, nil
+end
+
+-- Raw stored non-default Effort pick on a chat (or nil when at default).
+function Chats:EffortPick(chatOrId)
+  local chat = resolveChat(self, chatOrId)
+  return chat and sanitizeEffort(chat.effort) or nil
+end
+
+-- Single source of truth answering which Effort level a chat shows and what the
+-- active model's default is (used by the in-game picker and tests).
+function Chats:ResolveEffort(chatOrId, spec)
+  local chat = resolveChat(self, chatOrId)
+  local picked = chat and sanitizeEffort(chat.effort) or nil
+  local active = spec ~= nil and spec or (ns.Live and ns.Live.Effort and ns.Live:Effort()) or nil
+  local levels = (type(active) == "table" and type(active.levels) == "table") and active.levels or {}
+  if #levels == 0 then
+    return {
+      available = false,
+      model = nil,
+      levels = {},
+      default = nil,
+      defaultIndex = nil,
+      defaultLevel = nil,
+      picked = picked,
+      id = nil,
+      index = nil,
+      level = nil,
+      isDefault = true,
+    }
+  end
+
+  local defaultIndex, defaultLevel = findEffortLevel(levels, type(active.default) == "string" and active.default or nil)
+  local defaultId = defaultLevel and defaultLevel.id or nil
+  local shownIndex, shownLevel = findEffortLevel(levels, picked)
+  if not shownLevel then
+    shownIndex, shownLevel = defaultIndex, defaultLevel
+  end
+  local shownId = shownLevel and shownLevel.id or nil
+  local isDefault = (shownId == defaultId)
+
+  return {
+    available = true,
+    model = active.model,
+    levels = levels,
+    default = defaultId,
+    defaultIndex = defaultIndex,
+    defaultLevel = defaultLevel,
+    picked = picked,
+    id = shownId,
+    index = shownIndex,
+    level = shownLevel,
+    isDefault = isDefault,
+  }
+end
+
+-- Stores a chat's Effort pick only when it differs from the current model's
+-- default; picking the default (or nil / "default") clears the stored pick so
+-- the chat follows future model defaults. Sends nothing on the Uplink.
+function Chats:SetEffort(chatOrId, levelId, spec)
+  local chat = resolveChat(self, chatOrId)
+  if not chat then return false end
+  if levelId == nil then
+    chat.effort = nil
+    return true
+  end
+  if type(levelId) ~= "string" then return false end
+  local clean = levelId:match("^%s*(.-)%s*$")
+  if clean == "" or clean:lower() == "default" then
+    chat.effort = nil
+    return true
+  end
+
+  local active = spec ~= nil and spec or (ns.Live and ns.Live.Effort and ns.Live:Effort()) or nil
+  local levels = (type(active) == "table" and type(active.levels) == "table") and active.levels or nil
+  if not levels or #levels == 0 then return false end
+
+  local _, matched = findEffortLevel(levels, clean)
+  if not matched then return false end
+  local _, defaultLevel = findEffortLevel(levels, type(active.default) == "string" and active.default or nil)
+  if defaultLevel and matched.id == defaultLevel.id then
+    chat.effort = nil
+  else
+    chat.effort = matched.id
+  end
+  return true
 end
 
 function Chats:AddMessage(chat, entry)

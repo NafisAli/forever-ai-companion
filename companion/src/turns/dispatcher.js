@@ -416,6 +416,7 @@ export function createTurnDispatcher({
         iconAuto: (req.chat?.iconManual !== true && req.chat?.icon) ? req.chat.icon : null,
         iconManual: req.chat?.iconManual === true ? true : (req.chat?.iconManual === false ? false : null),
         topicIcon,
+        ...(!isProactive ? { effort: req.chat?.effort ?? null } : {}),
         message: {
           id: req.id,
           question: req.question || '',

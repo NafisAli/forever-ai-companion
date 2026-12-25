@@ -149,6 +149,7 @@ function Core:ApplyRetention(entry)
   entry.burstId = nil -- the burst is over: no need to keep its id in SavedVariables
   entry.resyncRetried = nil
   entry.resyncRetryAt = nil
+  entry.effort = nil -- only kept while in flight for resends
   local mode = self:RetentionMode()
   if mode == "minimal" then
     entry.sources = nil
@@ -851,6 +852,16 @@ function Core:Ask(question, extra, chatId, again, opts)
   }
   for k, v in pairs(extra or {}) do req[k] = v end
 
+  local isTip = (silent == true) or (req.proactive ~= nil)
+  local sentEffort
+  if not isTip then
+    if again then
+      sentEffort = ns.Chats.SanitizeEffort and ns.Chats.SanitizeEffort(again.effort) or nil
+    else
+      sentEffort = ns.Chats.EffortPick and ns.Chats:EffortPick(chatData) or nil
+    end
+  end
+
   local entry = again or {
     id = id,
     question = question,
@@ -859,6 +870,7 @@ function Core:Ask(question, extra, chatId, again, opts)
     phase = "sending",
     pseq = 0,
     t = time(),
+    effort = sentEffort,
     proactive = silent and req.proactive or nil,
     milestone = silent and ((opts and opts.milestone) or (ns.Chats and ns.Chats.MilestoneHeader and ns.Chats.MilestoneHeader({ question = question, proactive = req.proactive }))) or nil,
   }
@@ -881,6 +893,7 @@ function Core:Ask(question, extra, chatId, again, opts)
     title = chatData.title,
     icon = chatData.icon,
     iconManual = chatIconManual,
+    effort = sentEffort,
   }
 
   ns.UI:Refresh()

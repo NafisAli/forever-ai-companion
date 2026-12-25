@@ -33,6 +33,13 @@ const trunc = (s, max) => {
 };
 const safeKey = (k) => (typeof k === 'string' && k.trim() && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' ? k.trim() : null);
 
+function sanitizeEffort(raw) {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim();
+  if (!clean || clean.toLowerCase() === 'default') return null;
+  return trunc(clean, 40);
+}
+
 function sanitizeProactive(raw) {
   if (!isPlainObject(raw)) return null;
   const out = {};
@@ -81,6 +88,7 @@ function normalizeCharBucket(raw) {
       const msgs = Array.isArray(c.messages)
         ? c.messages.map((m) => sanitizeMessage(m, fallbackTs)).filter(Boolean).slice(-MAX_MESSAGES_PER_CHAT)
         : [];
+      const effort = sanitizeEffort(c.effort);
       b.chats[cid] = {
         id: cid,
         title: trunc(String(c.title || ''), 60) || 'Chat',
@@ -89,6 +97,7 @@ function normalizeCharBucket(raw) {
         ...(typeof c.icon === 'string' && c.icon.startsWith('Interface\\Icons\\') ? { icon: c.icon } : {}),
         ...(typeof c.iconAuto === 'string' && c.iconAuto.startsWith('Interface\\Icons\\') ? { iconAuto: c.iconAuto } : {}),
         ...(c.iconManual ? { iconManual: true } : {}),
+        ...(effort ? { effort } : {}),
         created: Number.isFinite(c.created) ? c.created : fallbackTs,
         updated: Number.isFinite(c.updated) ? c.updated : fallbackTs,
         messages: msgs,
@@ -229,6 +238,7 @@ export function createTranscriptStore({
     iconAuto = null,
     iconManual = null,
     topicIcon = null,
+    effort = undefined,
     message = null,
   } = {}) {
     if (blockedByTestGuard()) return false;
@@ -274,6 +284,11 @@ export function createTranscriptStore({
     } else if (!chat.iconManual && !chat.icon && typeof iconAuto === 'string' && iconAuto.startsWith('Interface\\Icons\\')) {
       chat.icon = iconAuto;
       chat.iconAuto = iconAuto;
+    }
+    if (effort !== undefined) {
+      const cleanEffort = sanitizeEffort(effort);
+      if (cleanEffort) chat.effort = cleanEffort;
+      else delete chat.effort;
     }
     chat.updated = Math.max(chat.updated || 0, ts);
 
@@ -393,6 +408,7 @@ export function createTranscriptStore({
           ...(c.icon ? { icon: c.icon } : {}),
           ...(c.iconAuto ? { iconAuto: c.iconAuto } : {}),
           ...(c.iconManual ? { iconManual: true } : {}),
+          ...(c.effort ? { effort: c.effort } : {}),
           created: c.created,
           updated: c.updated,
           messages: msgs.slice(-maxMessages).map((m) => ({

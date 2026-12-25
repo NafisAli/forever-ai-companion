@@ -208,5 +208,5 @@ The random identifier the addon gives its saved data when that data is first cre
 _Avoid_: Wipe ID, database UUID, save token
 
 **Chat Restore**:
-Recovery of one character's recent **Chats**, **Field Notes** and topic icons from the companion's local copy after WoW loses the addon's saved data. It is offered once the player has chosen an assistant on that character, happens only if they accept, and never brings back chats they deleted.
+Recovery of one character's recent **Chats**, **Field Notes**, topic icons, and per-chat **Effort** from the companion's local copy after WoW loses the addon's saved data. It is offered once the player has chosen an assistant on that character, happens only if they accept, and never brings back chats they deleted.
 _Avoid_: Chat sync, history sync, cloud backup, session import
