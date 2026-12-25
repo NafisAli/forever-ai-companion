@@ -264,8 +264,8 @@ export function createController({
       return Promise.resolve();
     }
     if (aiSignedInProvider !== provider) {
-      aiSignedIn = null;
-      aiSignedInProvider = null;
+      aiSignedIn = signedInByProvider.has(provider) ? signedInByProvider.get(provider) : null;
+      aiSignedInProvider = aiSignedIn !== null ? provider : null;
     }
     // Not installed: false. The status check itself failing: unknown.
     const run = Promise.resolve().then(() => adapter.checkLogin(cfg));
@@ -380,12 +380,12 @@ export function createController({
   restartWatcher();
 
   function currentStatusEffort() {
-    const preset = cfg.preset || cfg.provider;
-    if (preset !== 'claude-code' && preset !== 'antigravity') return null;
-    const model = preset === 'claude-code'
+    const model = cfg.provider === 'claude-code'
       ? (cfg.claudeCode?.model || cfg.models?.['claude-code'] || PRESETS['claude-code'].model)
-      : (cfg.antigravity?.model || cfg.models?.antigravity || PRESETS.antigravity.model);
-    return buildStatusEffort(preset, { model, catalog });
+      : cfg.provider === 'antigravity'
+        ? (cfg.antigravity?.model || cfg.models?.antigravity || PRESETS.antigravity.model)
+        : null;
+    return buildStatusEffort(cfg.provider, { model, catalog });
   }
 
   // Tells the game whether this app is open and ready (the addon's chat header).

@@ -8,8 +8,8 @@ import defaultCatalog, { EFFORT_SUFFIX_RE } from './catalog.js';
 const EFFORT_RANK = ['low', 'medium', 'high', 'xhigh', 'max'];
 const KNOWN_CLAUDE_EFFORTS = new Set(EFFORT_RANK);
 const SUBSCRIPTION_EFFORT_PRESETS = new Set(['claude-code', 'antigravity']);
-export const MAX_STATUS_EFFORT_DESC_CHARS = 240;
-export const MAX_STATUS_EFFORT_DESC_BYTES = 320;
+export const MAX_STATUS_EFFORT_DESC_CHARS = 400;
+export const MAX_STATUS_EFFORT_DESC_BYTES = 512;
 
 const makeResult = ({
   wireEffort = null,
@@ -194,10 +194,7 @@ export function buildStatusEffort(preset, { model = 'default', catalog = default
     const id = typeof lvl?.id === 'string' ? lvl.id.trim() : '';
     const name = typeof lvl?.name === 'string' ? lvl.name.trim() : '';
     if (!id || !name) continue;
-    const rawDesc = typeof lvl.description === 'string'
-      ? lvl.description
-      : (typeof lvl.desc === 'string' ? lvl.desc : '');
-    const desc = truncateEffortDesc(rawDesc);
+    const desc = truncateEffortDesc(lvl.description);
     levels.push(desc ? { id, name, desc } : { id, name });
   }
   if (!levels.length) return null;

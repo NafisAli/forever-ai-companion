@@ -539,8 +539,9 @@ export function createDownlink({
         ...ctrl,
         gen: state.poolGen,
       };
+      const msgId = nextMessageId();
       const encodeControl = (payload) => encodeFrames(FRAME_TYPE.CONTROL, payload, {
-        messageId: nextMessageId(),
+        messageId: msgId,
         gen: state.poolGen,
       });
       let frame;

@@ -152,9 +152,9 @@ test('buildStatusEffort truncates very long level descriptions without splitting
   assert.equal(out.model, 'gemini-4-neon');
   assert.equal(out.default, 'high');
   assert.ok(out.levels[0].desc.endsWith('...'));
-  assert.ok(Buffer.byteLength(out.levels[0].desc, 'utf8') <= 320);
+  assert.ok(Buffer.byteLength(out.levels[0].desc, 'utf8') <= 512);
   assert.ok(out.levels[1].desc.endsWith('...'));
-  assert.ok(Buffer.byteLength(out.levels[1].desc, 'utf8') <= 320);
+  assert.ok(Buffer.byteLength(out.levels[1].desc, 'utf8') <= 512);
   // No lone UTF-16 surrogates.
   assert.equal(/[\uD800-\uDFFF]/.test(out.levels[1].desc.replace(/\p{Emoji}/gu, '')), false);
 });

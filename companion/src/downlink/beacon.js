@@ -28,20 +28,17 @@ export function startBeacon({
 } = {}) {
   let wowRunning = null; // null = not polled yet, true/false after first poll
   let lastWowDir = null;
-  let lastState = null;
-  let lastDetail = null;
-  let lastProvider = null;
-  let lastEffortKey = null;
+  let lastStatus = null; // { state, detail, provider, effortKey } | null
   let lastFrameAt = 0;
   let lastError = null;
   let polling = false;
   let stopped = false;
 
-  const resetLast = () => {
-    lastState = null;
-    lastDetail = null;
-    lastProvider = null;
-    lastEffortKey = null;
+  const syncWowDir = (dl) => {
+    if (dl.wowDir === lastWowDir) return;
+    lastWowDir = dl.wowDir;
+    lastStatus = null;
+    lastFrameAt = 0;
   };
 
   const readStatus = () => {
@@ -54,10 +51,11 @@ export function startBeacon({
   };
 
   const hasChanged = (s) => (
-    s.state !== lastState
-    || s.detail !== lastDetail
-    || s.provider !== lastProvider
-    || s.effortKey !== lastEffortKey
+    !lastStatus
+    || s.state !== lastStatus.state
+    || s.detail !== lastStatus.detail
+    || s.provider !== lastStatus.provider
+    || s.effortKey !== lastStatus.effortKey
   );
 
   const emitStatus = (dl, s) => {
@@ -70,10 +68,7 @@ export function startBeacon({
       ...(version ? { version } : {}),
     };
     dl.sendControl(ctrl);
-    lastState = s.state;
-    lastDetail = s.detail;
-    lastProvider = s.provider;
-    lastEffortKey = s.effortKey;
+    lastStatus = { state: s.state, detail: s.detail, provider: s.provider, effortKey: s.effortKey };
     lastFrameAt = now();
     lastError = null;
   };
@@ -87,21 +82,17 @@ export function startBeacon({
       const dl = getDownlink?.() || null;
       if (!dl || !dl.isReady()) {
         wowRunning = running;
-        resetLast();
+        lastStatus = null;
         return;
       }
 
-      if (dl.wowDir !== lastWowDir) {
-        lastWowDir = dl.wowDir;
-        resetLast();
-        lastFrameAt = 0;
-      }
+      syncWowDir(dl);
 
       if (!running) {
         const wasRunning = wowRunning === true;
         const startupClosed = wowRunning === null && resetOnStartup;
         wowRunning = false;
-        resetLast();
+        lastStatus = null;
         if (wasRunning || startupClosed) {
           dl.resetPool();
         }
@@ -128,11 +119,7 @@ export function startBeacon({
     try {
       const dl = getDownlink?.() || null;
       if (!dl || !dl.isReady()) return;
-      if (dl.wowDir !== lastWowDir) {
-        lastWowDir = dl.wowDir;
-        resetLast();
-        lastFrameAt = 0;
-      }
+      syncWowDir(dl);
       const s = readStatus();
       if (hasChanged(s)) {
         emitStatus(dl, s);
