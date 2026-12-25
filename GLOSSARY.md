@@ -111,8 +111,12 @@ _Avoid_: Manual compact, session trim, history pruning
 A concise, in-world continuity digest carried from a retiring **ACP Session** into its replacement during **Auto-Compaction** so the **Chat** keeps its goals, decisions, and open threads.
 _Avoid_: Compaction prompt, rollover blob, memory dump
 
+**Persona**:
+An Azeroth-native character identity selected per character that supplies the companion's voice, portrait, accent colors, in-world device, and **Visual Uplink** palette.
+_Avoid_: Assistant profile, character preset, skin
+
 **Companion Window**:
-The full in-game window where the player converses with Fizzi or Rizzik across **Chats**.
+The full in-game window where the player converses with their chosen **Persona** across **Chats**.
 _Avoid_: Main frame, chat window, panel
 
 **Compact HUD**:
