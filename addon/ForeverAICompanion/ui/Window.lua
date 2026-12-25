@@ -906,6 +906,9 @@ function Window:Build()
   f.composer = composer
   f.composerHolder = composerHolder
   f.sendBtn = sendBtn
+  if ns.Effort and ns.Effort.CreateButton then
+    f.effortBtn = ns.Effort:CreateButton(f)
+  end
   self.input = composer
   self.placeholder = composer.placeholder
 
@@ -1060,7 +1063,8 @@ function Window:Build()
           local overFrame = selfFrame.IsMouseOver and selfFrame:IsMouseOver()
           local hasFocus = f.composer and f.composer.HasFocus and f.composer:HasFocus()
           local peekOpen = Window.peek and Window.peek:IsShown()
-          if overFrame or hasFocus or peekOpen or Window:HasPendingInCurrent() then
+          local effortOpen = ns.Effort and ns.Effort.IsOpen and ns.Effort:IsOpen()
+          if overFrame or hasFocus or peekOpen or effortOpen or Window:HasPendingInCurrent() then
             Window.idleAt = now + IDLE_SECONDS
           elseif Window.idleAt and now > Window.idleAt then
             Window:Sleep()
@@ -1182,26 +1186,54 @@ function Window:HasPendingInCurrent()
   return false
 end
 
+function Window:ShouldShowEffortButton()
+  local f = self.frame
+  if not (f and type(f.effortBtn) == "table" and ns.Effort and ns.Effort.IsAvailable) then return false end
+  if self.inCombat then return false end
+  return ns.Effort:IsAvailable()
+end
+
+function Window:SyncEffortLayout()
+  if not self.frame then return end
+  if self.collapsed then
+    self:LayoutHUD()
+    if self.inCombat then self:ApplyCombatHUD() end
+  else
+    self:LayoutFull()
+  end
+  if ns.Effort and ns.Effort.Refresh then ns.Effort:Refresh() end
+end
+
 function Window:LayoutFull()
   local f = self.frame
   if not f then return end
   local m = ns.Theme:Metrics()
+  local showEffort = self:ShouldShowEffortButton()
   f.sendBtn:ClearAllPoints()
   f.sendBtn:SetPoint("BOTTOMRIGHT", self.main, "BOTTOMRIGHT", -8, 8)
   local holder = f.composerHolder
   holder:ClearAllPoints()
   holder:SetPoint("BOTTOMLEFT", self.main, "BOTTOMLEFT", m.composerLeft, 8)
-  holder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  if showEffort then
+    f.effortBtn:ClearAllPoints()
+    f.effortBtn:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+    f.effortBtn:Show()
+    holder:SetPoint("BOTTOMRIGHT", f.effortBtn, "BOTTOMLEFT", -6, 0)
+  else
+    if type(f.effortBtn) == "table" then f.effortBtn:Hide() end
+    holder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  end
   holder:SetMaxLines(5) -- the full window grows up to 5 lines (the HUD caps at 3)
   -- The footer rows (and, through them, the conversation) sit on the composer's top.
   self.chipsRow:ClearAllPoints()
   self.chipsRow:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", m.chipsLeft, 8)
-  self.chipsRow:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 74, 8) -- out to the Send button's right edge
+  self.chipsRow:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", showEffort and 104 or 74, 8) -- out to the Send button's right edge
   if m.portraitFull and f.portraitBtn then
     f.portraitBtn:ClearAllPoints()
     f.portraitBtn:SetPoint("TOPLEFT", m.portraitFull.x, m.portraitFull.y)
     f.portraitBtn:SetSize(m.portraitFull.size, m.portraitFull.size)
   end
+  if ns.Effort and ns.Effort.Refresh then ns.Effort:Refresh() end
 end
 
 function Window:LayoutHUD()
@@ -1245,11 +1277,20 @@ function Window:LayoutHUD()
   f.hudStop:ClearAllPoints()
   f.hudStop:SetPoint("TOPRIGHT", f.expandBtn, "TOPLEFT", -6, 0)
 
+  local showEffort = self:ShouldShowEffortButton()
   f.sendBtn:ClearAllPoints()
   f.sendBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 10)
   f.composerHolder:ClearAllPoints()
   f.composerHolder:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
-  f.composerHolder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  if showEffort then
+    f.effortBtn:ClearAllPoints()
+    f.effortBtn:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+    f.effortBtn:Show()
+    f.composerHolder:SetPoint("BOTTOMRIGHT", f.effortBtn, "BOTTOMLEFT", -6, 0)
+  else
+    if type(f.effortBtn) == "table" then f.effortBtn:Hide() end
+    f.composerHolder:SetPoint("BOTTOMRIGHT", f.sendBtn, "BOTTOMLEFT", -6, 0)
+  end
   f.composerHolder:SetMaxLines(3) -- compact HUD grows cleanly up to 3 full lines (full width below portrait)
 
   if m.portraitHud and f.portraitBtn then
@@ -1258,6 +1299,7 @@ function Window:LayoutHUD()
     f.portraitBtn:SetSize(m.portraitHud.size, m.portraitHud.size)
   end
   self:SyncHUDHeight()
+  if ns.Effort and ns.Effort.Refresh then ns.Effort:Refresh() end
 end
 
 -- Compact combat height: keeps the 2-line hudLine (with bottom padding) and portrait unclipped in both themes.
@@ -1287,6 +1329,9 @@ function Window:SyncHUDHeight()
   if f:GetHeight() ~= h then
     f:SetHeight(h)
     self:RefreshPeek()
+    if ns.Effort and ns.Effort.IsOpen and ns.Effort:IsOpen() then
+      ns.Effort:PositionPanel()
+    end
   end
 end
 
@@ -1452,6 +1497,7 @@ function Window:TogglePeek()
     return
   end
   if not f.peekText then return end
+  if ns.Effort and ns.Effort.Close then ns.Effort:Close() end
   ns.Theme:ShowDismissible(self:BuildPeek())
   self:RefreshPeek()
 end
@@ -1503,7 +1549,13 @@ function Window:ApplyCombatHUD()
   local fight = self.inCombat and true or false
   f.composerHolder:SetShown(not fight)
   f.sendBtn:SetShown(not fight)
-  if fight and f.composer.ClearFocus then f.composer:ClearFocus() end
+  if fight then
+    if type(f.effortBtn) == "table" then f.effortBtn:Hide() end
+    if ns.Effort and ns.Effort.Close then ns.Effort:Close() end
+    if f.composer.ClearFocus then f.composer:ClearFocus() end
+  else
+    self:LayoutHUD()
+  end
   if f.hudHit then f.hudHit:Show() end
   self:SyncHUDHeight()
   self:RefreshHUD()
@@ -1634,12 +1686,15 @@ function Window:SetCombat(on)
   self.inCombat = on and true or false
   if self.inCombat then
     self:HideRestorePrompt(true)
+    if ns.Effort and ns.Effort.Close then ns.Effort:Close() end
     if self.frame and self.frame:IsShown() and not self.collapsed then
       self.combatCollapsed = true
       self:Collapse()
     elseif self.frame and self.collapsed then
       self:ApplyCombatHUD()
       self:Wake(true)
+    elseif self.frame and type(self.frame.effortBtn) == "table" then
+      self:LayoutFull()
     end
   else
     if self.frame and self.collapsed then
@@ -1648,6 +1703,8 @@ function Window:SetCombat(on)
     if self.combatCollapsed then
       self.combatCollapsed = false
       self:Expand()
+    elseif self.frame and not self.collapsed then
+      self:LayoutFull()
     end
     self:MaybeShowRestorePrompt()
     if ns.Bubble and ns.Bubble.Pump then
@@ -1835,11 +1892,14 @@ function Window:TinkerItems()
     { key = "thoughts", label = L.TINKER_THOUGHTS .. ": " .. (thoughts and L.ON or L.OFF) },
     { key = "retention", label = L.TINKER_RETENTION .. ": " .. retentionLabel(ret) },
     { key = "theme", label = L.TINKER_THEME .. ": " .. T:ModeLabel(wantTheme) },
-    { key = "textSize", label = L.TINKER_TEXT_SIZE .. ": " .. textSizeLabel(T:FontSize()) },
-    { key = "sound", label = L.TINKER_SOUND .. ": " .. (soundOn and L.ON or L.OFF) },
-    { key = "sidebar", label = s.sidebar and L.TINKER_SIDEBAR_HIDE or L.TINKER_SIDEBAR_SHOW },
-    { key = "hud", label = L.TINKER_HUD },
   }
+  if ns.Effort and ns.Effort.CanChooseLook and ns.Effort:CanChooseLook() then
+    items[#items + 1] = { key = "effortLook", label = L.TINKER_EFFORT_LOOK .. ": " .. ns.Effort:LookLabel(ns.Effort:CurrentLookId()) }
+  end
+  items[#items + 1] = { key = "textSize", label = L.TINKER_TEXT_SIZE .. ": " .. textSizeLabel(T:FontSize()) }
+  items[#items + 1] = { key = "sound", label = L.TINKER_SOUND .. ": " .. (soundOn and L.ON or L.OFF) }
+  items[#items + 1] = { key = "sidebar", label = s.sidebar and L.TINKER_SIDEBAR_HIDE or L.TINKER_SIDEBAR_SHOW }
+  items[#items + 1] = { key = "hud", label = L.TINKER_HUD }
   if type(ns.WhatsNew) == "table" and #ns.WhatsNew > 0 then
     items[#items + 1] = { key = "whatsNew", label = L.TINKER_WHATS_NEW }
   end
@@ -1885,6 +1945,8 @@ function Window:HandleTinker(key)
     if needsReload then
       T:PromptReload(nextTheme)
     end
+  elseif key == "effortLook" then
+    if ns.Effort and ns.Effort.CycleLook then ns.Effort:CycleLook() end
   elseif key == "textSize" then
     self:SetFontSize(nextInCycle(SIZE_CYCLE, T:FontSize()))
   elseif key == "sound" then
@@ -3019,12 +3081,14 @@ function Window:Refresh()
   if self.collapsed then
     self:RefreshHUD()
     self:RefreshStatusBar()
+    if ns.Effort and ns.Effort.Refresh then ns.Effort:Refresh() end
     return
   end
   self:ApplySidebarWidth(nil, true)
   if self.side and self.side:IsShown() then self:RefreshList() end
   self:RefreshConversation()
   self:RefreshStatusBar()
+  if ns.Effort and ns.Effort.Refresh then ns.Effort:Refresh() end
 end
 
 -- Enter sends, Shift+Enter keeps a newline. A multi-line box inserts a newline

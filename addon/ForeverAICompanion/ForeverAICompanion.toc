@@ -25,6 +25,8 @@ core\Personas.lua
 core\WhatsNew.lua
 ui\Theme.lua
 ui\RichText.lua
+ui\EffortDraw.lua
+ui\Effort.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua

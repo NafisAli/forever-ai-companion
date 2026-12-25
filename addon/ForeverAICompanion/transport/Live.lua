@@ -345,6 +345,9 @@ function Live:SetEffort(raw)
   if ns.db then
     ns.db.effort = normalized
   end
+  if ns.Effort and ns.Effort.OnCatalogChanged then
+    pcall(ns.Effort.OnCatalogChanged, ns.Effort)
+  end
   return normalized
 end
 

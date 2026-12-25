@@ -1120,12 +1120,16 @@ test('ForeverAICompanion.toc loads ui/*, transport/DownlinkCodec.lua and transpo
   assert.ok(tocFiles.includes('transport/Live.lua'));
   assert.ok(tocFiles.includes('ui/Theme.lua'));
   assert.ok(tocFiles.includes('ui/RichText.lua'));
+  assert.ok(tocFiles.includes('ui/EffortDraw.lua'));
+  assert.ok(tocFiles.includes('ui/Effort.lua'));
   assert.ok(tocFiles.includes('ui/Window.lua'));
   assert.ok(tocFiles.includes('ui/Bubble.lua'));
   assert.ok(tocFiles.includes('ui/Button.lua'));
   assert.ok(tocFiles.includes('ui/Options.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/RichText.lua'));
-  assert.ok(tocFiles.indexOf('ui/RichText.lua') < tocFiles.indexOf('ui/Window.lua'));
+  assert.ok(tocFiles.indexOf('ui/RichText.lua') < tocFiles.indexOf('ui/EffortDraw.lua'));
+  assert.ok(tocFiles.indexOf('ui/EffortDraw.lua') < tocFiles.indexOf('ui/Effort.lua'));
+  assert.ok(tocFiles.indexOf('ui/Effort.lua') < tocFiles.indexOf('ui/Window.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Bubble.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Button.lua'));
   assert.ok(tocFiles.indexOf('ui/Theme.lua') < tocFiles.indexOf('ui/Options.lua'));

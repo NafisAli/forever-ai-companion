@@ -1869,6 +1869,11 @@ function Core:ApplyReply(reply)
     ns.Live:OnAnswer()
     ns.UI:SetStatus("")
     ns.UI:Refresh()
+    if reply.ok and not entry.proactive and owner.id == ns.db.currentChat
+      and ns.UI and ns.UI.IsShown and ns.UI:IsShown()
+      and ns.Effort and ns.Effort.TriggerBurst then
+      pcall(ns.Effort.TriggerBurst, ns.Effort)
+    end
     if ns.Button then ns.Button:Update() end
     if notify and ns.Notify then
       ns.Notify:Show(notify.entry, notify.chat)

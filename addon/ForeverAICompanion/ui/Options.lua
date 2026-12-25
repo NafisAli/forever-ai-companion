@@ -117,12 +117,14 @@ local function addChoice(panel, rows, caption, tip, values, labelFor, indent, op
   local button = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   button:SetHeight(22)
   button:SetScript("OnClick", function()
+    local list = type(values) == "function" and values() or values
+    if type(list) ~= "table" or #list == 0 then return end
     local cur = opts.get and opts.get()
     local index = 1
-    for i, value in ipairs(values) do
+    for i, value in ipairs(list) do
       if value == cur then index = i break end
     end
-    local nextVal = values[index % #values + 1]
+    local nextVal = list[index % #list + 1]
     if opts.set then opts.set(nextVal, button) end
     if panel.Refresh then panel:Refresh() end
   end)
@@ -134,7 +136,7 @@ local function addChoice(panel, rows, caption, tip, values, labelFor, indent, op
   local row = {
     kind = "choice", text = text, button = button, values = values,
     labelFor = labelFor, indent = indent or 0,
-    get = opts.get, enabled = opts.enabled,
+    get = opts.get, enabled = opts.enabled, visible = opts.visible,
   }
 
   if opts.withReloadBtn then
@@ -173,6 +175,28 @@ function Options:BuildPanel()
         uiTableRef().theme = v
       end
       if ns.Window and ns.Window.RefreshStatusBar then ns.Window:RefreshStatusBar() end
+    end,
+  })
+
+  addChoice(panel, rows, L.OPT_EFFORT_LOOK, L.OPT_EFFORT_LOOK_TIP, function()
+    local out = {}
+    if ns.Effort and ns.Effort.AvailableLooks then
+      for _, item in ipairs(ns.Effort:AvailableLooks()) do
+        out[#out + 1] = item.id
+      end
+    end
+    return out
+  end, function(v)
+    return (ns.Effort and ns.Effort.LookLabel and ns.Effort:LookLabel(v)) or tostring(v or "")
+  end, 0, {
+    visible = function()
+      return (ns.Effort and ns.Effort.CanChooseLook and ns.Effort:CanChooseLook()) and true or false
+    end,
+    get = function()
+      return (ns.Effort and ns.Effort.CurrentLookId and ns.Effort:CurrentLookId()) or ""
+    end,
+    set = function(v)
+      if ns.Effort and ns.Effort.SetLook then ns.Effort:SetLook(v) end
     end,
   })
 
@@ -321,13 +345,25 @@ function Options:BuildPanel()
     local y = -PAD
 
     for _, row in ipairs(rows) do
-      if row.kind == "heading" then
+      local shown = (not row.visible) or (row.visible() == true)
+      if not shown then
+        if row.fs then row.fs:Hide() end
+        if row.cb then row.cb:Hide() end
+        if row.text then row.text:Hide() end
+        if row.hit then row.hit:Hide() end
+        if row.button then row.button:Hide() end
+        if row.reloadBtn then row.reloadBtn:Hide() end
+      elseif row.kind == "heading" then
+        row.fs:Show()
         y = y - (row.topGap or 0)
         row.fs:ClearAllPoints()
         row.fs:SetPoint("TOPLEFT", PAD, y)
         row.fs:SetWidth(width - PAD * 2)
         y = y - textHeight(row.fs, width - PAD * 2) - 10
       elseif row.kind == "check" then
+        row.cb:Show()
+        row.text:Show()
+        row.hit:Show()
         local x = PAD + row.indent * 20
         local textW = math.max(80, width - x - CHECK - GAP - PAD)
         row.cb:ClearAllPoints()
@@ -340,6 +376,8 @@ function Options:BuildPanel()
         row.hit:SetSize(textW, math.max(h, CHECK))
         y = y - math.max(CHECK, h + 4) - 8
       else
+        row.text:Show()
+        row.button:Show()
         local x = PAD + row.indent * 20
         local textW = math.max(80, width - x - PAD)
         row.text:ClearAllPoints()
@@ -364,28 +402,37 @@ function Options:BuildPanel()
   end
 
   function panel:Refresh()
+    local visChanged = false
     for _, row in ipairs(rows) do
-      local on = (not row.enabled) or row.enabled()
-      if row.kind == "check" then
-        row.cb:SetChecked(row.get() == true)
-        row.cb:SetEnabled(on)
-        row.hit:SetEnabled(on)
-        paint(row.text, on)
-      elseif row.kind == "choice" then
-        local valueText = row.labelFor(row.get())
-        row.button:SetText(valueText)
-        local fs = row.button.GetFontString and row.button:GetFontString()
-        local w = fs and fs:GetStringWidth() or 0
-        row.button:SetWidth(math.max(120, (w > 0 and w or 80) + 28))
-        row.button:SetEnabled(on)
-        paint(row.text, on)
-        if row.reloadBtn then
-          local needsReload = ns.Theme and ns.Theme.NeedsReload and ns.Theme:NeedsReload()
-          row.reloadBtn:SetWidth(96)
-          row.reloadBtn:SetShown(needsReload and true or false)
+      local shown = (not row.visible) or (row.visible() == true)
+      if row._lastShown ~= shown then
+        row._lastShown = shown
+        visChanged = true
+      end
+      if shown then
+        local on = (not row.enabled) or row.enabled()
+        if row.kind == "check" then
+          row.cb:SetChecked(row.get() == true)
+          row.cb:SetEnabled(on)
+          row.hit:SetEnabled(on)
+          paint(row.text, on)
+        elseif row.kind == "choice" then
+          local valueText = row.labelFor(row.get())
+          row.button:SetText(valueText)
+          local fs = row.button.GetFontString and row.button:GetFontString()
+          local w = fs and fs:GetStringWidth() or 0
+          row.button:SetWidth(math.max(120, (w > 0 and w or 80) + 28))
+          row.button:SetEnabled(on)
+          paint(row.text, on)
+          if row.reloadBtn then
+            local needsReload = ns.Theme and ns.Theme.NeedsReload and ns.Theme:NeedsReload()
+            row.reloadBtn:SetWidth(96)
+            row.reloadBtn:SetShown(needsReload and true or false)
+          end
         end
       end
     end
+    if visChanged then self:Layout() end
   end
 
   panel.rows = rows

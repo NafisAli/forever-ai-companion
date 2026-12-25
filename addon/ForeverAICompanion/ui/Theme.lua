@@ -1550,6 +1550,252 @@ function Theme:CreatePopoverShell(name, opts)
   return p
 end
 
+-- In-game Effort picker tokens, shell, chip, and text helpers (ADR-0010, ADR-0022).
+function Theme:EffortTokens()
+  if not self.initialized then self:Init() end
+  local daylight = (self.mode == "daylight")
+  if daylight then
+    return {
+      mode = "daylight",
+      isDaylight = true,
+      isBlizzard = false,
+      -- Follow DaylightUI MotionOn in daylight; never disable motion in blizzard.
+      motionOn = (self.tokens.animate == true),
+      panelInset = 13,
+      hudRightOffset = 0,
+      hudTopOffset = 5,
+      windowLeftOffset = 88,
+      windowTopOffset = 5,
+      title = { 1, 1, 1, 1 },
+      sentence = { 241 / 255, 237 / 255, 229 / 255, 1 },
+      help = { 241 / 255, 237 / 255, 229 / 255, 1 },
+      label = { 194 / 255, 181 / 255, 158 / 255, 1 },
+      picked = { 1, 1, 1, 1 },
+      hover = { 1, 1, 1, 1 },
+      accent = { 240 / 255, 160 / 255, 69 / 255, 1 },
+      accentHex = "#f0a045",
+      chipDefault = { 1, 215 / 255, 94 / 255, 1 },
+      chipNormal = { 1, 184 / 255, 102 / 255, 1 },
+      artFrameOuter = { 0, 0, 0, 1 },
+      artFrameInner = { 58 / 255, 51 / 255, 43 / 255, 1 },
+      listBg = { 13 / 255, 11 / 255, 9 / 255, 0.92 },
+      rowHover = { 1, 1, 1, 0.08 },
+      rowPicked = { 240 / 255, 160 / 255, 69 / 255, 0.16 },
+      rowPickedStrain = { 240 / 255, 96 / 255, 56 / 255, 0.20 },
+    }
+  end
+  return {
+    mode = "blizzard",
+    isDaylight = false,
+    isBlizzard = true,
+    motionOn = true,
+    panelInset = 13,
+    hudRightOffset = -4,
+    hudTopOffset = 11,
+    windowLeftOffset = 88,
+    windowTopOffset = 5,
+    title = { 1, 209 / 255, 0, 1 },
+    sentence = { 1, 233 / 255, 176 / 255, 1 },
+    help = { 1, 1, 1, 1 },
+    label = { 209 / 255, 204 / 255, 191 / 255, 1 },
+    picked = { 1, 209 / 255, 0, 1 },
+    hover = { 1, 1, 1, 1 },
+    accent = { 1, 209 / 255, 0, 1 },
+    accentHex = "#ffd100",
+    chipDefault = { 1, 215 / 255, 94 / 255, 1 },
+    chipNormal = { 1, 1, 1, 1 },
+    artFrameOuter = { 0, 0, 0, 1 },
+    artFrameInner = { 109 / 255, 88 / 255, 54 / 255, 1 },
+    listBg = { 13 / 255, 11 / 255, 9 / 255, 0.82 },
+    rowHover = { 1, 0.82, 0.3, 0.14 },
+    rowPicked = { 1, 0.82, 0, 0.16 },
+    rowPickedStrain = { 0.95, 0.35, 0.20, 0.22 },
+  }
+end
+
+function Theme:CreateEffortText(parent, baseSize, color, justifyH)
+  if not self.initialized then self:Init() end
+  local fs = self:CreateText(parent, "body", color)
+  fs._effortBaseSize = baseSize or 13
+  self:ApplyEffortFontSize(fs)
+  if fs.SetJustifyH then fs:SetJustifyH(justifyH or "LEFT") end
+  if fs.SetShadowColor then pcall(fs.SetShadowColor, fs, 0, 0, 0, 1) end
+  if fs.SetShadowOffset then pcall(fs.SetShadowOffset, fs, 1, -1) end
+  return fs
+end
+
+function Theme:ApplyEffortFontSize(fs, baseSizeOverride)
+  if type(fs) ~= "table" then return end
+  local base = baseSizeOverride or fs._effortBaseSize or 13
+  fs._effortBaseSize = base
+  local scale = self:FontSize() / FONT_DEFAULT
+  local target = math.max(9, math.floor(base * scale + 0.5))
+  local file, _, flags
+  if self.mode == "daylight" then
+    file = self:CallAPI("Font")
+    flags = ""
+  end
+  if not file and fs.GetFont then
+    file, _, flags = fs:GetFont()
+  end
+  if file and fs.SetFont then
+    pcall(fs.SetFont, fs, file, target, flags or "")
+  end
+end
+
+function Theme:CreateEffortChip(parent)
+  if not self.initialized then self:Init() end
+  local daylight = (self.mode == "daylight")
+  local chip = CreateFrame("Frame", nil, parent)
+  chip:SetHeight(16)
+  if daylight then
+    chip.bg = chip:CreateTexture(nil, "BACKGROUND")
+    chip.bg:SetAllPoints()
+    self.PaintColor(chip.bg, { 184 / 255, 120 / 255, 47 / 255, 0.14 })
+    self.Outline(chip, { 184 / 255, 120 / 255, 47 / 255, 1 })
+  end
+  chip.text = self:CreateEffortText(chip, 12, self:EffortTokens().chipNormal, "CENTER")
+  chip.text:SetPoint("CENTER", 0, 0)
+  if chip.text.SetWordWrap then chip.text:SetWordWrap(false) end
+
+  function chip:SetState(label, color, strain)
+    local txt = label or ""
+    self.text:SetText(txt)
+    Theme.Ink(self.text, color or Theme:EffortTokens().chipNormal)
+    local tw = self.text.GetUnboundedStringWidth and self.text:GetUnboundedStringWidth()
+      or (self.text.GetStringWidth and self.text:GetStringWidth()) or 0
+    if tw <= 0 then tw = #txt * 6 end
+    if daylight then
+      local pad = 9
+      self:SetWidth(math.ceil(tw + pad * 2))
+      self:SetHeight(18)
+      local s = tonumber(strain) or 0
+      if s > 0 then
+        local c = { 1, 0.48 - 0.14 * s, 0.25, 1 }
+        Theme.PaintColor(self.bg, c, 0.16)
+        Theme.Outline(self, c)
+      else
+        Theme.PaintColor(self.bg, { 184 / 255, 120 / 255, 47 / 255, 0.14 })
+        Theme.Outline(self, { 184 / 255, 120 / 255, 47 / 255, 1 })
+      end
+    else
+      self:SetWidth(math.ceil(tw + 2))
+      self:SetHeight(16)
+    end
+  end
+  return chip
+end
+
+function Theme:StyleEffortArtFrame(box)
+  if not self.initialized then self:Init() end
+  local tok = self:EffortTokens()
+  if type(box.effortOuter) ~= "table" then
+    local outer = CreateFrame("Frame", nil, box)
+    outer:SetPoint("TOPLEFT", -2, 2)
+    outer:SetPoint("BOTTOMRIGHT", 2, -2)
+    outer:SetFrameLevel(math.max(0, (box:GetFrameLevel() or 1) - 1))
+    if outer.EnableMouse then outer:EnableMouse(false) end
+    box.effortOuter = outer
+  end
+  if type(box.effortInner) ~= "table" then
+    local inner = CreateFrame("Frame", nil, box)
+    inner:SetPoint("TOPLEFT", -1, 1)
+    inner:SetPoint("BOTTOMRIGHT", 1, -1)
+    inner:SetFrameLevel(math.max(0, (box:GetFrameLevel() or 1) - 1))
+    if inner.EnableMouse then inner:EnableMouse(false) end
+    box.effortInner = inner
+  end
+  self.Outline(box.effortOuter, tok.artFrameInner)
+  self.Outline(box.effortInner, tok.artFrameOuter)
+end
+
+function Theme:CreateEffortPanelShell(name, opts)
+  if not self.initialized then self:Init() end
+  opts = opts or {}
+  local p = CreateFrame("Frame", name, UIParent, BACKDROP)
+  p:SetFrameStrata(opts.strata or "HIGH")
+  if opts.level then p:SetFrameLevel(opts.level) end
+  p:SetClampedToScreen(true)
+  p:EnableMouse(true)
+
+  local function paintShell()
+    local tok = Theme:EffortTokens()
+    if Theme.mode == "daylight" then
+      Theme:CallAPI("Skin", p, { window = true, borderPx = 2 })
+      if not p.skinned then
+        p.bg = type(p.bg) == "table" and p.bg or p:CreateTexture(nil, "BACKGROUND", nil, -8)
+        p.bg:SetAllPoints()
+        p.bg:SetColorTexture(23 / 255, 22 / 255, 24 / 255, 0.97)
+        Theme.Outline(p, { 43 / 255, 40 / 255, 38 / 255, 1 })
+      end
+      if type(p.topAccent) ~= "table" then
+        local line = p:CreateTexture(nil, "ARTWORK")
+        line:SetHeight((Theme.api and Theme.api.LINE) or 2)
+        line:SetPoint("TOPLEFT", 1, 0)
+        line:SetPoint("TOPRIGHT", -1, 0)
+        p.topAccent = line
+      end
+      if Theme.api and type(Theme.api.PaintAccent) == "function" then
+        Theme:CallAPI("PaintAccent", p.topAccent, 0.85)
+      else
+        Theme.PaintColor(p.topAccent, tok.accent)
+      end
+    else
+      if type(p.baseBg) ~= "table" then
+        local base = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+        base:SetPoint("TOPLEFT", 3, -3)
+        base:SetPoint("BOTTOMRIGHT", -3, 3)
+        base:SetColorTexture(0.05, 0.04, 0.03, 0.96)
+        p.baseBg = base
+      end
+      if type(p.rockBg) ~= "table" and fileExists(Theme.ROCK) then
+        local rock = p:CreateTexture(nil, "BACKGROUND", nil, -7)
+        rock:SetPoint("TOPLEFT", 3, -3)
+        rock:SetPoint("BOTTOMRIGHT", -3, 3)
+        rock:SetTexture(Theme.ROCK, "REPEAT", "REPEAT")
+        p.rockBg = rock
+      end
+      if type(p.washBg) ~= "table" then
+        local wash = p:CreateTexture(nil, "BACKGROUND", nil, -6)
+        wash:SetPoint("TOPLEFT", 3, -3)
+        wash:SetPoint("BOTTOMRIGHT", -3, 3)
+        wash:SetColorTexture(12 / 255, 10 / 255, 8 / 255, 0.55)
+        p.washBg = wash
+      end
+      if type(p.borderFrame) ~= "table" then
+        local bf = CreateFrame("Frame", nil, p, BACKDROP)
+        bf:SetPoint("TOPLEFT", -5, 5)
+        bf:SetPoint("BOTTOMRIGHT", 5, -5)
+        bf:SetFrameLevel((p:GetFrameLevel() or 1) + 4)
+        if bf.EnableMouse then bf:EnableMouse(false) end
+        if bf.SetBackdrop then
+          local edge = fileExists(Theme.DIALOG_BORDER) and Theme.DIALOG_BORDER or Theme.DIALOG_BORDER_ALT
+          bf:SetBackdrop({ edgeFile = edge, edgeSize = 22 })
+        end
+        p.borderFrame = bf
+      end
+    end
+  end
+
+  function p:SyncShellTexCoords()
+    if type(self.rockBg) == "table" and self.rockBg.SetTexCoord then
+      local w = math.max(1, (self:GetWidth() or 350) - 6)
+      local h = math.max(1, (self:GetHeight() or 220) - 6)
+      self.rockBg:SetTexCoord(0, (w * 2) / 1024, 0, (h * 2) / 1024)
+    end
+  end
+
+  paintShell()
+  p:HookScript("OnSizeChanged", function(selfFrame) selfFrame:SyncShellTexCoords() end)
+  p:Hide()
+  self:RegisterDismissible(p, { transient = true })
+  self:OnRefresh(function()
+    paintShell()
+    if type(opts.onRefresh) == "function" then opts.onRefresh(p, Theme:EffortTokens()) end
+  end)
+  return p
+end
+
 function Theme:RepaintWindowShell(frame, extras)
   if not self.initialized then self:Init() end
   if type(frame) ~= "table" then return end

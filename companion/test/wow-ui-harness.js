@@ -20,6 +20,8 @@ export const DEFAULT_UI_FILES = [
   'core/AmbientSync.lua',
   'ui/Theme.lua',
   'ui/RichText.lua',
+  'ui/EffortDraw.lua',
+  'ui/Effort.lua',
   'ui/Window.lua',
   'ui/Bubble.lua',
   'ui/Button.lua',
@@ -370,6 +372,11 @@ export function createWowUiPrelude({
         self.atlas = nil
       end,
       GetTexture = function(self) return self.tex end,
+      GetTextureFileID = function(self)
+        if type(self.tex) ~= "string" or self.tex == "" then return nil end
+        if GetFileIDFromPath then return GetFileIDFromPath(self.tex) end
+        return 123456
+      end,
       SetAtlas = function(self, a)
         self.atlas = a
         self.tex = nil

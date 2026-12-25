@@ -187,6 +187,10 @@ _Avoid_: Local wiki, builtin guide, topics file, static knowledge base
 How much an AI model thinks before it answers, chosen per **Chat** from the levels that model offers.
 _Avoid_: thinking level, reasoning level
 
+**Effort Look**:
+The picture style of the in-game effort button and panel.
+_Avoid_: skin, theme
+
 **Model Catalog**:
 The companion's single source of truth for which models each catalog-backed preset (Claude subscription, Antigravity, Gemini API) offers, along with each subscription model's **Effort** levels (provider-ordered ids, names, and optional descriptions, distinguishing unknown from none) and optional default. Subscription presets learn the list at app startup, right after sign-in if never fetched, and via **Refresh the list** (with the player's own Antigravity profile button-only); once a list exists, turns and timers never change stored levels or defaults, though a turn can still prove a model retired. The Gemini API preset refreshes on its 24-hour TTL. It is a **live list** once discovered or observed and a **seed list** (the adapter's bundled last-known list) before that. Only a live list can prove a model retired. A turn never triggers a discovery.
 _Avoid_: Model table, model list, hardcoded models
