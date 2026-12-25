@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
 import defaultCatalog, { EFFORT_SUFFIX_RE } from '../models/catalog.js';
+import { resolveOptionEffort } from '../models/effort.js';
 import { writeAtomic } from '../downlink/state.js';
 import { err } from '../i18n.js';
 import {
@@ -310,25 +311,6 @@ async function setSessionModel({
   };
 }
 
-function resolveOptionEffort(avail, desiredEffort, defaultEffort = null) {
-  const findExact = (want) => {
-    const clean = String(want || '').trim().toLowerCase();
-    return clean ? (avail.find((v) => v.toLowerCase() === clean) || null) : null;
-  };
-  if (desiredEffort) {
-    const matched = findExact(desiredEffort);
-    if (matched) return matched;
-  }
-  if (!avail.length) return desiredEffort || defaultEffort || null;
-  if (defaultEffort !== null && defaultEffort !== undefined) {
-    const defMatch = findExact(defaultEffort);
-    if (defMatch) return defMatch;
-    return findExact('default') || findExact('medium') || avail[0];
-  }
-  const fb = pickFallbackEffort(avail, desiredEffort);
-  return findExact(fb) || fb;
-}
-
 async function setSessionEffort({
   client,
   protocolGen,
@@ -367,7 +349,7 @@ async function setSessionEffort({
 
   const opts = flattenConfigOptions(effortOpt.options);
   const avail = opts.map((o) => o.value);
-  const targetEffort = resolveOptionEffort(avail, desiredEffort, defaultEffort);
+  const targetEffort = resolveOptionEffort(avail, desiredEffort, defaultEffort, pickFallbackEffort);
   if (!targetEffort) return { appliedEffort: null };
   if (!alwaysSend && targetEffort === effortOpt.currentValue) {
     return { appliedEffort: targetEffort };
@@ -382,7 +364,9 @@ async function setSessionEffort({
     if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
     return { appliedEffort: targetEffort };
   } catch (e) {
-    const retry = typeof fallbackEffort === 'function' ? fallbackEffort(e.message, targetEffort, avail) : undefined;
+    const retry = typeof fallbackEffort === 'function'
+      ? fallbackEffort(e.message, targetEffort, avail, defaultEffort)
+      : undefined;
     if (typeof retry === 'string' && retry && retry !== targetEffort) {
       const retryTarget = avail.find((v) => v.toLowerCase() === retry.toLowerCase()) || retry;
       const res = await client.request(

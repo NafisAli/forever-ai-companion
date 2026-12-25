@@ -726,7 +726,9 @@ export function createCompactionCoordinator({
           id: provider,
           preset: meta.preset || provider,
           requestedModel: meta.requestedModel || enginePromptOpts?.model || null,
-          effort: meta.effort || enginePromptOpts?.effort || null,
+          effort: meta.effort !== undefined
+            ? meta.effort
+            : (enginePromptOpts?.ledgerEffort !== undefined ? enginePromptOpts.ledgerEffort : (enginePromptOpts?.effort ?? null)),
         },
         webSearchEnabled: false,
         turnId: meta.turnId,

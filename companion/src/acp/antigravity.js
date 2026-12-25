@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
 import catalog from '../models/catalog.js';
-import { resolveTurnEffort } from '../models/effort.js';
+import { matchEffortId, pickLowestOrMediumEffort, resolveTurnEffort } from '../models/effort.js';
 import { withModelRepair } from '../models/repair.js';
 import antigravitySource from '../models/sources/antigravity.js';
 import { acpUsage, createAcpClient, pickFallbackEffort } from './rpc.js';
@@ -172,19 +172,26 @@ export function resolveAntigravityModel(model, effort, models = catalog) {
   return { model: m, effort: null };
 }
 
-export function fallbackAntigravityEffort(errorText, currentEffort, available = null) {
+export function fallbackAntigravityEffort(errorText, currentEffort, available = null, defaultEffort = null) {
   const text = String(errorText || '');
   if (/effort\s+(?:isn't|is not)\s+adjustable/i.test(text)) return null;
+  const pickFrom = (list) => {
+    if (!list.length) return null;
+    if (defaultEffort !== null && defaultEffort !== undefined) {
+      return matchEffortId(list, defaultEffort) || pickLowestOrMediumEffort(list);
+    }
+    return pickFallbackEffort(list, currentEffort);
+  };
   if (/thinking level\s+["'`]?[a-z]+["'`]?\s+is not (?:offered|available)/i.test(text)) {
     const cur = String(currentEffort || '').trim().toLowerCase();
     const rest = (Array.isArray(available) ? available : [])
       .filter((v) => String(v || '').trim().toLowerCase() !== cur);
-    return rest.length ? pickFallbackEffort(rest, cur) : null;
+    return pickFrom(rest);
   }
   const m = /has no ["'`]?[a-z]+["'`]? effort\s*\(\s*available\s*:\s*([^)]+)\)/i.exec(text);
   if (!m) return undefined;
   const parsed = m[1].split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  return parsed.length ? pickFallbackEffort(parsed, currentEffort) : null;
+  return pickFrom(parsed);
 }
 
 export function antigravityUsage(u) {

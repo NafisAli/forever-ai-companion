@@ -5,7 +5,19 @@
 // send to the provider and the real effort level for the Token Usage Ledger.
 import defaultCatalog, { EFFORT_SUFFIX_RE } from './catalog.js';
 
-const KNOWN_CLAUDE_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+const EFFORT_RANK = ['low', 'medium', 'high', 'xhigh', 'max'];
+const KNOWN_CLAUDE_EFFORTS = new Set(EFFORT_RANK);
+
+const makeResult = ({
+  wireEffort = null,
+  defaultEffort = null,
+  knownDefaultEffort = null,
+  cliEffort = null,
+  ledgerEffort = null,
+  supported = null,
+} = {}) => ({ wireEffort, defaultEffort, knownDefaultEffort, cliEffort, ledgerEffort, supported });
+
+const UNSUPPORTED = makeResult({ supported: false });
 
 function findCatalogEntry(models, modelId) {
   if (!Array.isArray(models) || !models.length) return null;
@@ -31,25 +43,46 @@ function requestedChatEffort(req) {
   return clean;
 }
 
-function matchInList(list, want) {
+export function matchEffortId(list, want) {
   if (!want || !Array.isArray(list)) return null;
   const lower = String(want).trim().toLowerCase();
   return list.find((id) => String(id).toLowerCase() === lower) || null;
 }
 
-function pickAntigravityFallbackDefault(ids) {
-  return matchInList(ids, 'medium') || ids[0] || 'medium';
+// Picks Medium if offered, otherwise the lowest effort level (ranking standard
+// effort names first so unordered provider lists still pick the true lowest).
+export function pickLowestOrMediumEffort(ids) {
+  if (!Array.isArray(ids) || !ids.length) return 'medium';
+  const medium = matchEffortId(ids, 'medium');
+  if (medium) return medium;
+  for (const level of EFFORT_RANK) {
+    const hit = matchEffortId(ids, level);
+    if (hit) return hit;
+  }
+  return ids[0];
+}
+
+// Validates a desired effort against a live ACP `thought_level` option list.
+// Falls back to `defaultEffort` (if provided), else `'default'` if offered,
+// else Medium or the lowest offered level.
+export function resolveOptionEffort(avail, desiredEffort, defaultEffort = null, fallbackFn = null) {
+  const matched = matchEffortId(avail, desiredEffort);
+  if (matched) return matched;
+  if (!Array.isArray(avail) || !avail.length) return desiredEffort || defaultEffort || null;
+  if (defaultEffort !== null && defaultEffort !== undefined) {
+    return matchEffortId(avail, defaultEffort)
+      || matchEffortId(avail, 'default')
+      || pickLowestOrMediumEffort(avail);
+  }
+  if (typeof fallbackFn === 'function') {
+    const fb = fallbackFn(avail, desiredEffort);
+    return matchEffortId(avail, fb) || fb;
+  }
+  return pickLowestOrMediumEffort(avail);
 }
 
 // Resolves the effort for one turn of a subscription provider (`claude-code` or
 // `antigravity`), ignoring saved `cfg.efforts`.
-// Returns:
-//   wireEffort         - value to send over ACP `session/set_config_option` (null = model has no effort)
-//   defaultEffort      - wire value meaning "model default" if live options reject wireEffort
-//   knownDefaultEffort - real default effort name when known from the catalog (maps Claude 'default' -> real level)
-//   cliEffort          - value to pass via `--effort` on legacy `claude -p` (null = omit flag)
-//   ledgerEffort       - real effort level to record in the Token Usage Ledger (before live engine refinement)
-//   supported          - true (has levels), false (proven to have none), or null (unknown; defer to live session)
 export function resolveTurnEffort(preset, { model = 'default', req = {}, catalog = defaultCatalog } = {}) {
   const requested = requestedChatEffort(req);
   const models = catalog?.list?.(preset)?.models || [];
@@ -57,117 +90,64 @@ export function resolveTurnEffort(preset, { model = 'default', req = {}, catalog
 
   if (preset === 'claude-code') {
     if (Array.isArray(entry?.effortLevels)) {
-      if (!entry.effortLevels.length) {
-        return {
-          wireEffort: null,
-          defaultEffort: null,
-          knownDefaultEffort: null,
-          cliEffort: null,
-          ledgerEffort: null,
-          supported: false,
-        };
-      }
+      if (!entry.effortLevels.length) return { ...UNSUPPORTED };
       const ids = entry.effortLevels.map((l) => l.id);
-      const matched = matchInList(ids, requested);
-      const knownDefault = matchInList(ids, entry.defaultEffort);
+      const matched = matchEffortId(ids, requested);
+      const knownDefault = matchEffortId(ids, entry.defaultEffort);
       if (matched) {
-        return {
+        return makeResult({
           wireEffort: matched,
           defaultEffort: 'default',
           knownDefaultEffort: knownDefault,
           cliEffort: matched,
           ledgerEffort: matched,
           supported: true,
-        };
+        });
       }
-      return {
+      return makeResult({
         wireEffort: 'default',
         defaultEffort: 'default',
         knownDefaultEffort: knownDefault,
-        cliEffort: null,
         ledgerEffort: knownDefault || 'default',
         supported: true,
-      };
+      });
     }
 
     // Effort levels not yet discovered (seed catalog or unlisted model).
     if (requested) {
       const cliEffort = KNOWN_CLAUDE_EFFORTS.has(requested) ? requested : null;
-      return {
+      return makeResult({
         wireEffort: requested,
         defaultEffort: 'default',
-        knownDefaultEffort: null,
         cliEffort,
         ledgerEffort: cliEffort || 'default',
-        supported: null,
-      };
+      });
     }
-    return {
-      wireEffort: 'default',
-      defaultEffort: 'default',
-      knownDefaultEffort: null,
-      cliEffort: null,
-      ledgerEffort: 'default',
-      supported: null,
-    };
+    return makeResult({ wireEffort: 'default', defaultEffort: 'default', ledgerEffort: 'default' });
   }
 
   if (preset === 'antigravity') {
     if (Array.isArray(entry?.effortLevels)) {
-      if (!entry.effortLevels.length) {
-        return {
-          wireEffort: null,
-          defaultEffort: null,
-          knownDefaultEffort: null,
-          cliEffort: null,
-          ledgerEffort: null,
-          supported: false,
-        };
-      }
+      if (!entry.effortLevels.length) return { ...UNSUPPORTED };
       const ids = entry.effortLevels.map((l) => l.id);
-      const def = matchInList(ids, entry.defaultEffort) || pickAntigravityFallbackDefault(ids);
-      const matched = matchInList(ids, requested);
-      const chosen = matched || def;
-      return {
+      const def = matchEffortId(ids, entry.defaultEffort) || pickLowestOrMediumEffort(ids);
+      const chosen = matchEffortId(ids, requested) || def;
+      return makeResult({
         wireEffort: chosen,
         defaultEffort: def,
         knownDefaultEffort: def,
-        cliEffort: null,
         ledgerEffort: chosen,
         supported: true,
-      };
+      });
     }
 
     // Seed catalog or 2.2.1 cache without discovered effortLevels:
     // default is Medium (or lowest listed), and an explicit pick is deferred to live session options.
     const seedIds = Array.isArray(entry?.efforts) && entry.efforts.length ? entry.efforts : [];
-    const def = seedIds.length ? pickAntigravityFallbackDefault(seedIds) : 'medium';
-    if (requested) {
-      return {
-        wireEffort: requested,
-        defaultEffort: def,
-        knownDefaultEffort: null,
-        cliEffort: null,
-        ledgerEffort: requested,
-        supported: null,
-      };
-    }
-    return {
-      wireEffort: def,
-      defaultEffort: def,
-      knownDefaultEffort: null,
-      cliEffort: null,
-      ledgerEffort: def,
-      supported: null,
-    };
+    const def = seedIds.length ? pickLowestOrMediumEffort(seedIds) : 'medium';
+    const wireEffort = requested || def;
+    return makeResult({ wireEffort, defaultEffort: def, ledgerEffort: wireEffort });
   }
 
-  return {
-    wireEffort: null,
-    defaultEffort: null,
-    knownDefaultEffort: null,
-    cliEffort: null,
-    ledgerEffort: null,
-    supported: null,
-  };
+  return makeResult();
 }

@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../src/models/catalog.js';
-import { resolveTurnEffort } from '../src/models/effort.js';
+import { resolveOptionEffort, resolveTurnEffort } from '../src/models/effort.js';
 import { createAcpEngine } from '../src/acp/engine.js';
-import { askAntigravity, resetAntigravityAuthCache } from '../src/acp/antigravity.js';
+import { askAntigravity, fallbackAntigravityEffort, resetAntigravityAuthCache } from '../src/acp/antigravity.js';
 import { askClaudeCode, claudeCodeLegacy } from '../src/acp/claude.js';
 import { createCompactionCoordinator, HANDOFF_SUMMARY_PROMPT } from '../src/context/compactor.js';
 import { createForeverAlmanac } from '../src/context/almanac.js';
@@ -327,6 +327,11 @@ test('resolveTurnEffort: seed-only catalog without effortLevels falls back safel
   const agySeedPick = resolveTurnEffort('antigravity', { model: 'gemini-4-neon', req: { chat: { effort: 'xhigh' } }, catalog: cat });
   assert.equal(agySeedPick.wireEffort, 'xhigh');
   assert.equal(agySeedPick.defaultEffort, 'medium');
+
+  // Unordered option lists without Medium still pick the true lowest level (high < xhigh, not list[0]).
+  assert.equal(resolveOptionEffort(['xhigh', 'high'], 'bogus', 'medium'), 'high');
+  assert.equal(resolveOptionEffort(['max', 'high', 'low'], 'bogus', 'medium'), 'low');
+  assert.equal(fallbackAntigravityEffort('Thinking level "xhigh" is not offered for model "X"', 'xhigh', ['low', 'medium', 'high', 'xhigh'], 'medium'), 'medium');
 });
 
 const isWin = process.platform === 'win32';
