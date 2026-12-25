@@ -33,13 +33,20 @@ function withSavedEnv(t, keys) {
   });
 }
 
-function snapshotDir(dir) {
-  return fs.readdirSync(dir)
-    .sort()
-    .map((name) => {
-      const st = fs.lstatSync(path.join(dir, name));
-      return [name, st.size, st.mtimeMs];
-    });
+function snapshotTree(dir, { skip = new Set() } = {}) {
+  const out = [];
+  const walk = (cur, relPrefix) => {
+    for (const name of fs.readdirSync(cur).sort()) {
+      if (!relPrefix && skip.has(name)) continue;
+      const full = path.join(cur, name);
+      const rel = relPrefix ? `${relPrefix}/${name}` : name;
+      const st = fs.lstatSync(full);
+      out.push([rel, st.isDirectory() ? 'dir' : 'file', st.size, st.mtimeMs]);
+      if (st.isDirectory()) walk(full, rel);
+    }
+  };
+  walk(dir, '');
+  return out;
 }
 
 test('findWowDirs() throws loudly under node --test', () => {
@@ -103,7 +110,8 @@ test('createController() refuses the default env.dataDir under node --test befor
   env.dataDir = ROOT;
   t.after(() => { env.dataDir = prevDataDir; });
 
-  const before = snapshotDir(ROOT);
+  const skip = new Set(['node_modules', '.git']);
+  const before = snapshotTree(ROOT, { skip });
   let detectCalls = 0;
   assert.throws(
     () => createController({
@@ -113,7 +121,7 @@ test('createController() refuses the default env.dataDir under node --test befor
     /default env\.dataDir under `node --test`/i,
   );
   assert.equal(detectCalls, 0, 'must fail before running game detection');
-  assert.deepEqual(snapshotDir(ROOT), before, 'must not create or modify any file in the default data folder');
+  assert.deepEqual(snapshotTree(ROOT, { skip }), before, 'must not create or modify any file in the default data folder');
 });
 
 test('createController() throws without replacement detection before touching any file, even with FAIC_WOW_DIR set', (t) => {
@@ -122,7 +130,7 @@ test('createController() throws without replacement detection before touching an
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
   const envWow = makeFakeWowDir(path.join(root, 'env-wow'));
-  const beforeWow = snapshotDir(envWow);
+  const beforeWow = snapshotTree(envWow);
 
   const prevDataDir = env.dataDir;
   env.dataDir = dataDir;
@@ -136,7 +144,19 @@ test('createController() throws without replacement detection before touching an
     /findWowDirs\(\) is blocked under `node --test`/i,
   );
   assert.deepEqual(fs.readdirSync(dataDir), [], 'must not create knowledge/ or config.json when detection fails');
-  assert.deepEqual(snapshotDir(envWow), beforeWow, 'must not touch the env WoW folder');
+  assert.deepEqual(snapshotTree(envWow), beforeWow, 'must not touch the env WoW folder');
+
+  // Even a pre-existing config.json with a plaintext key must not be rewritten before detection fails.
+  const cfgPath = path.join(dataDir, 'config.json');
+  const rawCfg = JSON.stringify({ keys: { chatgpt: 'sk-plain-untouched' } });
+  fs.writeFileSync(cfgPath, rawCfg);
+  const beforeData = snapshotTree(dataDir);
+  assert.throws(
+    () => createController({ log: () => {} }),
+    /findWowDirs\(\) is blocked under `node --test`/i,
+  );
+  assert.equal(fs.readFileSync(cfgPath, 'utf8'), rawCfg, 'must not rewrite config.json before detection fails');
+  assert.deepEqual(snapshotTree(dataDir), beforeData, 'must not touch any file in dataDir when detection fails');
 });
 
 test('createController() uses replacement findWowDirs on first run and in detectWow()', async (t) => {

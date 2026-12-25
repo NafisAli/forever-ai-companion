@@ -76,16 +76,18 @@ export function createController({
   }
   const adapters = Array.isArray(cliAdapters) ? cliAdapters : DEFAULT_CLI_ADAPTERS;
   const cliAdapterByProvider = new Map(adapters.map((a) => [a.provider, a]));
-  let cfg = loadConfig();
-  const wowDirValid = () => Boolean(cfg.wowDir && fs.existsSync(cfg.wowDir));
 
-  // First run: find the game on our own before touching env.dataDir so test
-  // safeguards fail loudly before any file is written.
+  // First run: find the game on our own before loadConfig() or env.dataDir setup
+  // so test safeguards fail loudly before any file is written (including secret sealing).
+  const initialWowDir = (!process.env.NODE_TEST_CONTEXT && envVar('WOW_DIR')) || readUserConfig().wowDir || null;
   let detectedWowDir = null;
-  if (!wowDirValid()) {
+  if (!(initialWowDir && fs.existsSync(initialWowDir))) {
     const [found] = findWowDirs();
     if (found) detectedWowDir = found;
   }
+
+  let cfg = loadConfig();
+  const wowDirValid = () => Boolean(cfg.wowDir && fs.existsSync(cfg.wowDir));
 
   setAppLang(cfg.language);
   let watcher = null;
