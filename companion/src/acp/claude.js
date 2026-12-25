@@ -153,18 +153,37 @@ export function findClaudeAcp(cfgClaudeCode = {}, { findNodeImpl = findNode } = 
   return null;
 }
 
-// The version of the Claude Code that came with the adapter at `scriptPath`, or null.
-function bundledClaudeCodeVersion(scriptPath) {
+// Locates `@anthropic-ai/claude-agent-sdk` inside the installed adapter at `scriptPath`, or null.
+function findClaudeAgentSdkDir(scriptPath) {
+  if (!scriptPath) return null;
   for (let dir = path.dirname(scriptPath); dir !== path.dirname(dir); dir = path.dirname(dir)) {
-    const file = path.join(dir, 'node_modules', '@anthropic-ai', 'claude-agent-sdk', 'package.json');
-    if (!fs.existsSync(file)) continue;
-    try {
-      return JSON.parse(fs.readFileSync(file, 'utf8')).claudeCodeVersion || null;
-    } catch {
-      return null;
-    }
+    const sdkDir = path.join(dir, 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
+    if (fs.existsSync(path.join(sdkDir, 'package.json'))) return sdkDir;
   }
   return null;
+}
+
+export function findClaudeAgentSdk(scriptPath) {
+  const sdkDir = findClaudeAgentSdkDir(scriptPath);
+  if (!sdkDir) return null;
+  let mainFile = 'sdk.mjs';
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(sdkDir, 'package.json'), 'utf8'));
+    if (typeof pkg.main === 'string' && pkg.main.trim()) mainFile = pkg.main.trim();
+  } catch { /* default to sdk.mjs */ }
+  const entry = path.resolve(sdkDir, mainFile);
+  return fs.existsSync(entry) ? entry : null;
+}
+
+// The version of the Claude Code that came with the adapter at `scriptPath`, or null.
+function bundledClaudeCodeVersion(scriptPath) {
+  const sdkDir = findClaudeAgentSdkDir(scriptPath);
+  if (!sdkDir) return null;
+  try {
+    return JSON.parse(fs.readFileSync(path.join(sdkDir, 'package.json'), 'utf8')).claudeCodeVersion || null;
+  } catch {
+    return null;
+  }
 }
 
 // The environment every claude-agent-acp launch gets. The adapter is pinned and so is the Claude Code
@@ -286,18 +305,25 @@ export function claudeAcpInitializeParams(clientInfo = CLIENT_INFO) {
   };
 }
 
-// What the Model Catalog needs to discover the live models: the same claude-agent-acp launch
-// as a turn, locked down, and only `initialize` + `session/new` (no prompt). null: no ACP agent.
+// What the Model Catalog needs to discover live Claude models, effort levels, and defaults:
+// one short SDK session via the installed adapter's `node.exe` and `@anthropic-ai/claude-agent-sdk`
+// (never switching models through ACP, never sending a prompt). null: no adapter installed.
 export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl = findClaudeAcp, cwd, createClient = createAcpClient, ...envOpts } = {}) {
   const found = findClaudeAcpImpl(cfgClaudeCode);
   if (!found) return null;
   const workDir = cwd || ensureSandboxDir();
+  const childEnv = claudeAcpEnv(found, cfgClaudeCode, envOpts);
+  for (const key of Object.keys(childEnv)) {
+    if (key.toUpperCase() === 'CLAUDE_CODE_EFFORT_LEVEL') delete childEnv[key];
+  }
   return {
     createClient,
+    nodePath: found.kind === 'script' ? found.nodePath : null,
+    sdkPath: found.kind === 'script' ? findClaudeAgentSdk(found.scriptPath) : null,
     bin: found.kind === 'script' ? found.nodePath : found.binPath,
     args: found.kind === 'script' ? [found.scriptPath] : [],
     cwd: workDir,
-    env: claudeAcpEnv(found, cfgClaudeCode, envOpts),
+    env: childEnv,
     initParams: claudeAcpInitializeParams(),
     sessionParams: claudeAcpSessionParams({ anchoredPrefix: 'Model discovery.', webSearch: false, cwd: workDir }),
     timeoutMs: 30000,

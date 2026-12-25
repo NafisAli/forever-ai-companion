@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createCatalog, CATALOG_TTL_MS } from '../src/models/catalog.js';
 import claudeCode from '../src/models/sources/claude-code.js';
 import antigravity, { removeSessionStub } from '../src/models/sources/antigravity.js';
+import { discoverViaSession } from '../src/models/sources/session-discovery.js';
 import { claudeDiscoveryContext } from '../src/acp/claude.js';
 import { antigravityDiscoveryContext } from '../src/acp/antigravity.js';
 import { createController } from '../src/app/controller.js';
@@ -220,22 +221,22 @@ function fakeClient(log, { sessionId = 'sess-1', result, failAt } = {}) {
   };
 }
 
-test('claude-code discover(): initialize, session/new, close, exit; returns the normalized catalog', async () => {
+test('discoverViaSession(): initialize, session/new, close, exit; returns the normalized catalog', async () => {
   const log = [];
-  const models = await claudeCode.discover({
+  const models = await discoverViaSession({
     createClient: fakeClient(log, { result: { configOptions: claudeFx.configOptions } }),
     bin: 'node', args: ['acp.js'], cwd: '/sandbox', env: {}, initParams: { p: 1 }, sessionParams: { cwd: '/sandbox' },
-  });
+  }, { normalize: claudeCode.normalize });
   assert.equal(models.length, 14);
   assert.deepEqual(log.map((l) => l[0]), ['spawn', 'initialize', 'session/new', 'session/close', 'exit']);
   assert.deepEqual(log[3][1], { sessionId: 'sess-1' });
 });
 
-test('discover(): the agent is stopped even when session/new fails, and the error surfaces', async () => {
+test('discoverViaSession(): the agent is stopped even when session/new fails, and the error surfaces', async () => {
   const log = [];
-  await assert.rejects(claudeCode.discover({
+  await assert.rejects(discoverViaSession({
     createClient: fakeClient(log, { failAt: 'session/new' }), bin: 'x', args: [], cwd: '.', env: {}, initParams: {}, sessionParams: {},
-  }), /session\/new failed/);
+  }, { normalize: claudeCode.normalize }), /session\/new failed/);
   assert.equal(log.at(-1)[0], 'exit');
 });
 
