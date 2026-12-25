@@ -134,12 +134,18 @@ rl.on('line', (line) => {
     fn(msg);
     return;
   }
+  const mkOpts = (model = 'claude-sonnet-5-5', effort = 'default') => [
+    { configId: 'model', category: 'model', currentValue: model, options: [{ value: model, name: model }] },
+    { configId: 'effort', category: 'thought_level', currentValue: effort, options: [{ value: 'default', name: 'Default' }, { value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] },
+  ];
   if (msg.method === 'initialize') {
     send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 2, info: { name: 'fake', version: '1.0' }, capabilities: { session: { mcp: { acp: true, http: true }, systemPrompt: { mode: { override: true } }, compaction: {} } } } });
   } else if (msg.method === 'session/new' || msg.method === 'session/resume') {
-    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-' + (++seq), configOptions: [{ configId: 'model', category: 'model', currentValue: 'claude-sonnet-5-5', options: [{ value: 'claude-sonnet-5-5', name: 'Sonnet' }] }] } });
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-' + (++seq), configOptions: mkOpts() } });
   } else if (msg.method === 'session/set_config_option') {
-    send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ configId: 'model', category: 'model', currentValue: msg.params.value, options: [{ value: msg.params.value, name: msg.params.value }] }] } });
+    const model = msg.params.configId === 'model' ? msg.params.value : 'claude-sonnet-5-5';
+    const effort = msg.params.configId === 'effort' ? msg.params.value : 'low';
+    send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: mkOpts(model, effort) } });
   } else if (msg.method === 'session/prompt') {
     handlePrompt(msg.id, msg.params);
   } else if (msg.method === 'session/cancel') {

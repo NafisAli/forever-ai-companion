@@ -98,11 +98,14 @@ export async function runHybridAcpTurn({
   });
 
   const baseEngineOpts = buildBaseEngineOpts({ anchoredPrefix, webSearch: sessionWebSearch, sessionKey });
+  const baseLedgerEffort = baseEngineOpts.ledgerEffort !== undefined
+    ? baseEngineOpts.ledgerEffort
+    : (baseEngineOpts.effort ?? null);
   const compactionMeta = {
     turnId: req?.id || null,
     preset: cfg?.preset || provider,
     requestedModel: baseEngineOpts.model || null,
-    effort: baseEngineOpts.effort || null,
+    effort: baseLedgerEffort,
     usageLedger: opts?.usageLedger || null,
   };
 
@@ -354,7 +357,7 @@ export async function runHybridAcpTurn({
       id: provider,
       preset: cfg?.preset || provider,
       requestedModel: baseEngineOpts.model,
-      effort: baseEngineOpts.effort,
+      effort: baseLedgerEffort,
     },
     webSearchEnabled: turnWebSearch,
     turnId: req?.id,
@@ -424,7 +427,7 @@ export async function runHybridAcpTurn({
     const telemetry = {
       attempt,
       durationMs,
-      effort: result.effort ?? baseEngineOpts.effort ?? null,
+      effort: 'effort' in result ? result.effort : baseLedgerEffort,
       protocolGen: result.protocolGen || null,
       sessionId: result.sessionId || null,
       webSearchEnabled: turnWebSearch,

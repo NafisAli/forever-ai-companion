@@ -598,7 +598,7 @@ export function createController({
         startedAt: started,
       }, ended);
       try {
-        const res = await ask(cfg, system, buildMessages(req), req, { almanac, usageLedger });
+        const res = await ask(cfg, system, buildMessages(req), req, { almanac, usageLedger, modelCatalog: catalog });
         const cleanText = plainAnswer(cleanAnswer(splitSummary(res.text).text));
         recordTest({ result: res, replyChars: cleanText.length });
         return { text: cleanText, model: res.model, seconds: ((Date.now() - started) / 1000).toFixed(1) };

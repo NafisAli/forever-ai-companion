@@ -12,9 +12,9 @@ function configuredModel(cfg) {
   switch (cfg?.provider) {
     case 'anthropic': return { model: cfg.anthropic?.model, effort: cfg.anthropic?.effort };
     case 'openai': return { model: cfg.openai?.model, effort: cfg.openai?.params?.reasoning_effort };
-    case 'claude-code': return { model: cfg.claudeCode?.model, effort: cfg.claudeCode?.effort };
+    case 'claude-code': return { model: cfg.claudeCode?.model };
     case 'codex': return { model: cfg.codex?.model, effort: cfg.codex?.effort };
-    case 'antigravity': return { model: cfg.antigravity?.model, effort: cfg.antigravity?.effort };
+    case 'antigravity': return { model: cfg.antigravity?.model };
     default: return {};
   }
 }
@@ -113,7 +113,7 @@ export function buildInvocationRecord(context, ended, { nowMs }) {
     provider: {
       ...provider,
       resolvedModel: report.resolvedModel ?? null,
-      effort: report.effort ?? provider.effort,
+      effort: 'effort' in report && report.effort !== undefined ? report.effort : provider.effort,
       protocolGen: report.protocolGen ?? null,
       webSearchEnabled: report.webSearchEnabled ?? context.webSearchEnabled ?? maySearch,
     },

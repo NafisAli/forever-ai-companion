@@ -13,6 +13,7 @@ import { claudeCodeVersion, compareVersions, findClaudeCode, spawnArgs } from '.
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
 import { flattenPrompt } from '../context/prompt.js';
 import catalog from '../models/catalog.js';
+import { resolveTurnEffort } from '../models/effort.js';
 import { withModelRepair } from '../models/repair.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
@@ -392,7 +393,7 @@ export function claudeCodeArgs(c, systemFile, shell, { webSearch = false } = {})
     '--disable-slash-commands',
   ];
   if (c.model && c.model !== 'default') args.push('--model', c.model);
-  if (c.effort) args.push('--effort', c.effort);
+  if (c.effort && String(c.effort).trim().toLowerCase() !== 'default') args.push('--effort', c.effort);
   args.push(...(c.extraArgs || []));
   return args;
 }
@@ -426,18 +427,21 @@ function runLegacy(bin, args, input, timeoutMs, cwd, shell = isWin) {
   });
 }
 
-export async function claudeCodeLegacy(cfg, system, messages, { canSearch = true, cwd = ensureSandboxDir() } = {}) {
+export async function claudeCodeLegacy(cfg, system, messages, {
+  canSearch = true, cwd = ensureSandboxDir(), req = {}, modelCatalog = catalog,
+} = {}) {
   const c = cfg.claudeCode;
   const found = findClaudeCode(c.bin);
   if (!found) {
     throw err('claudeMissing');
   }
+  const resolvedEffort = resolveTurnEffort('claude-code', { model: c.model, req, catalog: modelCatalog });
   const { file, shell } = spawnArgs(found.path);
   // The system prompt goes in a file: with the server knowledge it can be far
   // longer than a Windows command line allows.
   const systemFile = path.join(cwd, `system-${process.pid}-${Date.now()}.txt`);
   fs.writeFileSync(systemFile, system);
-  const args = claudeCodeArgs(c, systemFile, shell, { webSearch: canSearch });
+  const args = claudeCodeArgs({ ...c, effort: resolvedEffort.cliEffort }, systemFile, shell, { webSearch: canSearch });
   let out;
   try {
     out = await runLegacy(file, args, flattenPrompt(null, messages), cfg.timeoutMs, cwd, shell);
@@ -467,13 +471,13 @@ export async function claudeCodeLegacy(cfg, system, messages, { canSearch = true
       usage,
       rawUsage,
       resolvedModel: used,
-      effort: c.effort || null,
+      effort: resolvedEffort.ledgerEffort,
       webSearchEnabled: Boolean(canSearch),
       extras: { fallbackTransport: 'claude-p' },
     };
     throw outErr;
   }
-  const label = used ? catalog.label('claude-code', used) : null;
+  const label = used ? modelCatalog.label('claude-code', used) : null;
   return {
     text: json.result,
     model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
@@ -481,7 +485,7 @@ export async function claudeCodeLegacy(cfg, system, messages, { canSearch = true
     usage,
     rawUsage,
     telemetry: {
-      effort: c.effort || null,
+      effort: resolvedEffort.ledgerEffort,
       protocolGen: null,
       webSearchEnabled: Boolean(canSearch),
       extras: { fallbackTransport: 'claude-p' },
@@ -532,6 +536,7 @@ export function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}
 
 async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts = {}) {
   const c = cfg.claudeCode;
+  const activeCatalog = opts.modelCatalog || catalog;
   // For the `claude -p` fallback: an automated tip never searches (ADR-0013).
   const webSearch = !req?.proactive && cfg.webSearch !== false;
   const workDir = opts.cwd || ensureSandboxDir();
@@ -539,9 +544,10 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
   const foundAcp = findAcpFn(c, opts);
 
   if (!foundAcp) {
-    return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir });
+    return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir, req, modelCatalog: activeCatalog });
   }
 
+  const resolvedEffort = resolveTurnEffort('claude-code', { model: c.model, req, catalog: activeCatalog });
   const bin = foundAcp.kind === 'script' ? foundAcp.nodePath : foundAcp.binPath;
   const args = foundAcp.kind === 'script' ? [foundAcp.scriptPath] : [];
   const childEnv = {
@@ -583,7 +589,10 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
           mcpServers,
         }),
         model: c.model,
-        effort: c.effort,
+        effort: resolvedEffort.wireEffort,
+        defaultEffort: resolvedEffort.defaultEffort,
+        knownDefaultEffort: resolvedEffort.knownDefaultEffort,
+        ledgerEffort: resolvedEffort.ledgerEffort,
         inputMode: 'exclusive',
         recycleOnCancel: false,
         timeoutMs: cfg.timeoutMs,
@@ -601,7 +610,7 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
         if (!text.trim()) {
           throw err('claudeNoAnswer');
         }
-        const label = catalog.label('claude-code', result.model || c.model);
+        const label = activeCatalog.label('claude-code', result.model || c.model);
         return {
           text,
           model: label ? `${label} · ${t('yourSubscription')}` : t('yourClaudeSubscription'),
@@ -611,7 +620,7 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
   } catch (e) {
     if (e?.code === 'ACP_SPAWN_ERROR' || e?.code === 'CLAUDE_ACP_LOCKDOWN_FAILED') {
       opts?.log?.(`Claude ACP unavailable (${e.message}); falling back to claude CLI.`);
-      return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir });
+      return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir, req, modelCatalog: activeCatalog });
     }
     if (e?.code === 'ACP_TIMEOUT' || e?.code === 'ACP_CANCELLED') throw e;
     if (e?.message === t('refused')) throw e;

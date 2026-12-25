@@ -470,7 +470,7 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   assert.equal(calls[5].cmd, 'acp-new');
   assert.match(calls[5].params._meta.antigravity.systemPrompt.append, /You are Fizzi/);
   assert.ok(calls[5].params._meta.antigravity.systemPrompt.append.includes(ANTIGRAVITY_NOTE));
-  assert.deepEqual(calls[6], { cmd: 'acp-config', params: { sessionId: 'sess-1', configId: 'thought_level', value: 'low' } });
+  assert.deepEqual(calls[6], { cmd: 'acp-config', params: { sessionId: 'sess-1', configId: 'thought_level', value: 'medium' } });
   const prompt1 = calls[7];
   assert.equal(prompt1.cmd, 'acp-prompt');
   assert.deepEqual(prompt1.perms, [
@@ -509,15 +509,15 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
   ]);
   delete process.env.FAKE_AGY_TEST_PERMS;
 
-  // 4. Explicit bare model + effort, and explicit effort-suffixed model.
-  const cfgBare = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon', effort: 'low' } };
-  const rBare = await runInLang('en', () => ask(cfgBare, 'You are Fizzi.', messages, req));
+  // 4. Explicit bare model + chat effort, and explicit effort-suffixed model.
+  const cfgBare = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-neon' } };
+  const rBare = await runInLang('en', () => ask(cfgBare, 'You are Fizzi.', messages, { ...req, chat: { effort: 'low' } }));
   assert.match(rBare.model, /Gemini 4 Neon · your subscription/);
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).model, 'gemini-4-neon');
   assert.equal(calls.at(-1).effort, 'low');
 
-  const cfgSuffixed = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-hydrogen-xhigh', effort: 'low' } };
+  const cfgSuffixed = { ...cfg, antigravity: { ...cfg.antigravity, model: 'gemini-4-hydrogen-xhigh' } };
   await runInLang('en', () => ask(cfgSuffixed, 'You are Fizzi.', messages, req));
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).model, 'gemini-4-hydrogen');
@@ -532,14 +532,14 @@ test('asking through Antigravity end to end (isolated flags, env stripping, sess
 
   // 5b. Model without 'low' in advertised thought_level options selects 'medium' directly.
   process.env.FAKE_AGY_NO_LOW_EFFORT = '1';
-  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, req));
+  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, { ...req, chat: { effort: 'low' } }));
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_NO_LOW_EFFORT;
 
   // 5c. Server rejects 'low' with Thinking level error: falls back to 'medium'.
   process.env.FAKE_AGY_REJECT_LOW_EFFORT = '1';
-  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, req));
+  await runInLang('en', () => ask(cfg, 'You are Fizzi.', messages, { ...req, chat: { effort: 'low' } }));
   calls = readFakeLog(logFile);
   assert.equal(calls.at(-1).effort, 'medium');
   delete process.env.FAKE_AGY_REJECT_LOW_EFFORT;
@@ -605,7 +605,7 @@ test('Antigravity keeps persistent ACP sessions, excludes freshness from _meta a
   const day1 = new Date(2026, 11, 16, 12);
   const day2 = new Date(2026, 11, 17, 12);
   const context = { character: { name: 'Thrall', class: 'Shaman', level: 18 } };
-  const c1 = { id: 'c1', title: 'Deadmines' };
+  const c1 = { id: 'c1', title: 'Deadmines', effort: 'low' };
   const askTurn = (req, opts = {}) => runInLang('en', () => ask(
     cfg, '', [{ role: 'user', content: req.question }], { context, ...req }, { now: day2, ...opts },
   ));

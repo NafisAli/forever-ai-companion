@@ -254,7 +254,8 @@ async function setSessionModel({
   const modelOpt = findConfigOption(configOptions, 'model');
   if (modelOpt) {
     const { targetModel, clearEffort, overrideEffort } = selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias);
-    if (afterResume || targetModel !== modelOpt.currentValue) {
+    const modelChanged = Boolean(afterResume || targetModel !== modelOpt.currentValue);
+    if (modelChanged) {
       try {
         const res = await client.request(
           'session/set_config_option',
@@ -275,6 +276,7 @@ async function setSessionModel({
       activeModel: latestOpt?.currentValue || targetModel,
       clearEffort,
       overrideEffort,
+      modelChanged,
     };
   }
 
@@ -291,6 +293,7 @@ async function setSessionModel({
         activeModel: targetModel,
         clearEffort: EFFORT_SUFFIX_RE.test(targetModel),
         overrideEffort: null,
+        modelChanged: true,
       };
     } catch (e) {
       if (e?.code !== -32601) throw e;
@@ -303,7 +306,27 @@ async function setSessionModel({
     activeModel: legacyModelId,
     clearEffort: resolved?.effort === null,
     overrideEffort: null,
+    modelChanged: true,
   };
+}
+
+function resolveOptionEffort(avail, desiredEffort, defaultEffort = null) {
+  const findExact = (want) => {
+    const clean = String(want || '').trim().toLowerCase();
+    return clean ? (avail.find((v) => v.toLowerCase() === clean) || null) : null;
+  };
+  if (desiredEffort) {
+    const matched = findExact(desiredEffort);
+    if (matched) return matched;
+  }
+  if (!avail.length) return desiredEffort || defaultEffort || null;
+  if (defaultEffort !== null && defaultEffort !== undefined) {
+    const defMatch = findExact(defaultEffort);
+    if (defMatch) return defMatch;
+    return findExact('default') || findExact('medium') || avail[0];
+  }
+  const fb = pickFallbackEffort(avail, desiredEffort);
+  return findExact(fb) || fb;
 }
 
 async function setSessionEffort({
@@ -313,42 +336,42 @@ async function setSessionEffort({
   getConfigOptions,
   setConfigOptions,
   desiredEffort,
+  defaultEffort = null,
   fallbackEffort,
   afterResume = false,
+  alwaysSend = false,
   fallbackConfigId = null,
   timeoutMs = 0,
 }) {
   const reqOpts = timeoutMs > 0 ? { timeoutMs } : undefined;
-  const effortOpt = findConfigOption(getConfigOptions(), 'thought_level');
+  const configOptions = getConfigOptions();
+  const effortOpt = findConfigOption(configOptions, 'thought_level');
   if (!effortOpt) {
-    if (afterResume && fallbackConfigId && desiredEffort) {
+    const noConfigReported = !Array.isArray(configOptions) || configOptions.length === 0;
+    const fallbackTarget = desiredEffort || defaultEffort || null;
+    if (afterResume && noConfigReported && fallbackConfigId && fallbackTarget) {
       try {
         const res = await client.request(
           'session/set_config_option',
-          setConfigOptionParams(protocolGen, sessionId, fallbackConfigId, desiredEffort),
+          setConfigOptionParams(protocolGen, sessionId, fallbackConfigId, fallbackTarget),
           reqOpts,
         );
         if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+        return { appliedEffort: fallbackTarget };
       } catch (e) {
         if (e?.code !== -32601) throw e;
       }
     }
-    return;
+    return { appliedEffort: null };
   }
 
   const opts = flattenConfigOptions(effortOpt.options);
   const avail = opts.map((o) => o.value);
-  const matched = avail.find((v) => v.toLowerCase() === desiredEffort);
-  let targetEffort = matched;
-  if (!targetEffort) {
-    if (avail.length > 0) {
-      const fb = pickFallbackEffort(avail, desiredEffort);
-      targetEffort = avail.find((v) => v.toLowerCase() === fb) || fb;
-    } else {
-      targetEffort = desiredEffort;
-    }
+  const targetEffort = resolveOptionEffort(avail, desiredEffort, defaultEffort);
+  if (!targetEffort) return { appliedEffort: null };
+  if (!alwaysSend && targetEffort === effortOpt.currentValue) {
+    return { appliedEffort: targetEffort };
   }
-  if (!targetEffort || (!afterResume && targetEffort === effortOpt.currentValue)) return;
 
   try {
     const res = await client.request(
@@ -357,6 +380,7 @@ async function setSessionEffort({
       reqOpts,
     );
     if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
+    return { appliedEffort: targetEffort };
   } catch (e) {
     const retry = typeof fallbackEffort === 'function' ? fallbackEffort(e.message, targetEffort, avail) : undefined;
     if (typeof retry === 'string' && retry && retry !== targetEffort) {
@@ -367,9 +391,12 @@ async function setSessionEffort({
         reqOpts,
       );
       if (Array.isArray(res?.configOptions)) setConfigOptions(res.configOptions);
-    } else if (retry !== null) {
-      throw e;
+      return { appliedEffort: retryTarget };
     }
+    if (retry === null) {
+      return { appliedEffort: null };
+    }
+    throw e;
   }
 }
 
@@ -384,9 +411,12 @@ async function configureSession({
   hadExplicitModel = false,
   model,
   effort,
+  defaultEffort = null,
+  knownDefaultEffort = null,
   resolveModel,
   fallbackEffort,
   matchModelAlias = false,
+  isNewSession = false,
   afterResume = false,
   knownModelConfigId = null,
   knownEffortConfigId = null,
@@ -395,12 +425,16 @@ async function configureSession({
   const requestedModel = String(model || '').trim();
   const hasExplicitModel = Boolean(requestedModel && requestedModel !== 'default');
   let desiredEffort = String(effort || '').trim().toLowerCase() || null;
+  const resolvedDefaultEffort = String(defaultEffort || '').trim().toLowerCase() || null;
+  const resolvedKnownDefault = String(knownDefaultEffort || '').trim().toLowerCase() || null;
   const resolved = typeof resolveModel === 'function'
-    ? resolveModel(model, effort)
+    ? resolveModel(model, desiredEffort)
     : { model: hasExplicitModel ? requestedModel : null, effort: desiredEffort };
 
   let nextActiveModel = activeModel;
   let nextHadExplicit = hadExplicitModel;
+  let modelChanged = false;
+  let clearedByModel = false;
 
   if (hasExplicitModel) {
     const mRes = await setSessionModel({
@@ -418,8 +452,12 @@ async function configureSession({
     });
     nextActiveModel = mRes.activeModel;
     nextHadExplicit = true;
+    modelChanged = Boolean(mRes.modelChanged);
     if (mRes.overrideEffort) desiredEffort = mRes.overrideEffort;
-    else if (mRes.clearEffort) desiredEffort = null;
+    else if (mRes.clearEffort) {
+      desiredEffort = null;
+      clearedByModel = true;
+    }
   } else if (hadExplicitModel && initialModel) {
     const mRes = await setSessionModel({
       client,
@@ -436,26 +474,34 @@ async function configureSession({
     });
     nextActiveModel = mRes.activeModel;
     nextHadExplicit = false;
+    modelChanged = Boolean(mRes.modelChanged);
   }
 
-  if (desiredEffort) {
-    await setSessionEffort({
+  let appliedEffort = null;
+  if (clearedByModel) {
+    appliedEffort = EFFORT_SUFFIX_RE.exec(String(nextActiveModel || ''))?.[2]?.toLowerCase() || null;
+  } else if (desiredEffort || resolvedDefaultEffort) {
+    const effRes = await setSessionEffort({
       client,
       protocolGen,
       sessionId,
       getConfigOptions,
       setConfigOptions,
       desiredEffort,
+      defaultEffort: resolvedDefaultEffort,
       fallbackEffort,
       afterResume,
+      alwaysSend: Boolean(isNewSession || afterResume || modelChanged),
       fallbackConfigId: knownEffortConfigId,
       timeoutMs,
     });
+    const rawApplied = effRes.appliedEffort;
+    appliedEffort = rawApplied === 'default' ? (resolvedKnownDefault || 'default') : rawApplied;
   }
 
   const latestOpt = findConfigOption(getConfigOptions(), 'model');
   if (latestOpt?.currentValue) nextActiveModel = latestOpt.currentValue;
-  return { activeModel: nextActiveModel, hadExplicitModel: nextHadExplicit, appliedEffort: desiredEffort };
+  return { activeModel: nextActiveModel, hadExplicitModel: nextHadExplicit, appliedEffort };
 }
 
 function isSessionCorruptionError(error) {
@@ -926,6 +972,8 @@ export function createAcpEngine({
         buildPrompt = null,
         model,
         effort,
+        defaultEffort = null,
+        knownDefaultEffort = null,
         toolPolicy = null, // createTurnToolPolicy(); without one, every tool call is refused
         onMcpMessage = null,
         mcpServers = [],
@@ -1129,9 +1177,12 @@ export function createAcpEngine({
             hadExplicitModel: entry.hadExplicitModel,
             model,
             effort,
+            defaultEffort,
+            knownDefaultEffort,
             resolveModel,
             fallbackEffort,
             matchModelAlias: Boolean(catalog.matchesAlias?.(provider)),
+            isNewSession,
             afterResume: isResumedSession,
             knownModelConfigId: entry.modelConfigId || 'model',
             knownEffortConfigId: entry.effortConfigId || 'thought_level',
@@ -1139,7 +1190,7 @@ export function createAcpEngine({
           });
           entry.activeModel = cfgRes.activeModel;
           entry.hadExplicitModel = cfgRes.hadExplicitModel;
-          entry.activeEffort = cfgRes.appliedEffort ?? entry.activeEffort;
+          entry.activeEffort = cfgRes.appliedEffort;
           const mOpt = findConfigOption(entry.configOptions, 'model');
           const eOpt = findConfigOption(entry.configOptions, 'thought_level');
           if (mOpt) entry.modelConfigId = configOptionId(mOpt) || entry.modelConfigId;
@@ -1224,7 +1275,7 @@ export function createAcpEngine({
               rawUsage: rawU,
               contextUsage: turnState.contextUsage ?? entry.contextUsage ?? null,
               resolvedModel: entry.activeModel ?? null,
-              effort: cfgRes.appliedEffort ?? entry.activeEffort ?? (effort || null),
+              effort: cfgRes.appliedEffort,
               protocolGen: server.protocolGen,
               sessionId: entry.sessionId,
               isNewSession: Boolean(isNewSession),
@@ -1264,7 +1315,7 @@ export function createAcpEngine({
           const latestOpt = findConfigOption(entry.configOptions, 'model');
           if (latestOpt?.currentValue) entry.activeModel = latestOpt.currentValue;
           const rawUsage = promptRes?.usage || promptRes?._meta?.usage || turnState.lastUsage || null;
-          const resolvedEffort = cfgRes.appliedEffort ?? entry.activeEffort ?? (effort || null);
+          const resolvedEffort = cfgRes.appliedEffort;
           const toolTelemetry = turnState.toolTracker.summarize(externalToolTelemetry);
           const compactionSource = pendingHandoff?.source || null;
 

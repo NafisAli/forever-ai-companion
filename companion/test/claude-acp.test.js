@@ -62,6 +62,7 @@ const v2ConfigOptions = () => [
     type: 'select',
     currentValue: activeEffort,
     options: [
+      { value: 'default', name: 'Default' },
       { value: 'low', name: 'Low' },
       { value: 'medium', name: 'Medium' },
       { value: 'high', name: 'High' },
@@ -331,7 +332,7 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
     cfg,
     system,
     messages,
-    { chat: { id: 'cc-1' }, id: 't1', context },
+    { chat: { id: 'cc-1', effort: 'low' }, id: 't1', context },
     {
       wowMcp,
       now: new Date(2026, 11, 16, 12),

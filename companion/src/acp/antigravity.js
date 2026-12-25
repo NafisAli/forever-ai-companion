@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { env } from '../config.js';
 import catalog from '../models/catalog.js';
+import { resolveTurnEffort } from '../models/effort.js';
 import { withModelRepair } from '../models/repair.js';
 import antigravitySource from '../models/sources/antigravity.js';
 import { acpUsage, createAcpClient, pickFallbackEffort } from './rpc.js';
@@ -302,6 +303,9 @@ async function askAntigravityTurn(engine, cfg, messages, req = {}, opts = {}) {
     if (s.loggedIn) antigravityLogin = { ok: true, at: Date.now(), bin: found.path, useDefaultProfile };
   }
 
+  const activeCatalog = opts.modelCatalog || catalog;
+  const resolvedEffort = resolveTurnEffort('antigravity', { model: c.model, req, catalog: activeCatalog });
+
   try {
     return await runHybridAcpTurn({
       engine,
@@ -335,8 +339,11 @@ async function askAntigravityTurn(engine, cfg, messages, req = {}, opts = {}) {
         }),
         validateResult: (res) => classifyAntigravityResult(res),
         model: c.model,
-        effort: c.effort,
-        resolveModel: resolveAntigravityModel,
+        effort: resolvedEffort.wireEffort,
+        defaultEffort: resolvedEffort.defaultEffort,
+        knownDefaultEffort: resolvedEffort.knownDefaultEffort,
+        ledgerEffort: resolvedEffort.ledgerEffort,
+        resolveModel: (m, e) => resolveAntigravityModel(m, e, activeCatalog),
         fallbackEffort: fallbackAntigravityEffort,
         inputMode: 'exclusive',
         recycleOnCancel: true,
@@ -346,7 +353,7 @@ async function askAntigravityTurn(engine, cfg, messages, req = {}, opts = {}) {
       }),
       formatAnswer: (result) => {
         const text = classifyAntigravityResult(result);
-        const name = catalog.label('antigravity', result.model || c.model);
+        const name = activeCatalog.label('antigravity', result.model || c.model);
         return {
           text,
           model: `${name || 'Gemini'} · ${t('yourSubscription')}`,
