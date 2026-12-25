@@ -1,6 +1,6 @@
 # Restore Chats After a SavedVariables Wipe via Per-Character Transcript Store and Multi-Control-Frame Bundles
 
-> **Changed on 2026-12-25 ([#98](https://github.com/NafisAli/forever-ai-companion/issues/98)): Chat Restore is offered, not automatic.** This section replaces everything below about when a restore starts, wipe detection with `dbFresh`, and bringing back the old assistant. The store, the deleted-chat tombstones and the `CONTROL(restore)` packing still apply. The code follows once #98 is done.
+> **Changed on 2026-12-25 ([#98](https://github.com/NafisAli/forever-ai-companion/issues/98)): Chat Restore is offered, not automatic.** This section replaces everything below about when a restore starts, wipe detection with `dbFresh`, and bringing back the old assistant. The store, the deleted-chat tombstones and the `CONTROL(restore)` packing still apply.
 
 ## Offer after the player picks an assistant (2026-12-25)
 

@@ -82,6 +82,11 @@ Personas.list = {
     cancelledEmpty = L.FIZZI_CANCELLED_EMPTY,
     restoredOne = L.FIZZI_RESTORED_ONE,
     restoredMany = L.FIZZI_RESTORED_MANY,
+    restoreTitle = L.FIZZI_RESTORE_TITLE,
+    restoreOfferOne = L.FIZZI_RESTORE_OFFER_ONE,
+    restoreOfferMany = L.FIZZI_RESTORE_OFFER_MANY,
+    restoreWorking = L.FIZZI_RESTORE_WORKING,
+    restoreStalled = L.FIZZI_RESTORE_STALLED,
     cues = L.FIZZI_CUES,
     errors = L.FIZZI_ERRORS,
     colors = {
@@ -139,6 +144,11 @@ Personas.list = {
     cancelledEmpty = L.RIZZIK_CANCELLED_EMPTY,
     restoredOne = L.RIZZIK_RESTORED_ONE,
     restoredMany = L.RIZZIK_RESTORED_MANY,
+    restoreTitle = L.RIZZIK_RESTORE_TITLE,
+    restoreOfferOne = L.RIZZIK_RESTORE_OFFER_ONE,
+    restoreOfferMany = L.RIZZIK_RESTORE_OFFER_MANY,
+    restoreWorking = L.RIZZIK_RESTORE_WORKING,
+    restoreStalled = L.RIZZIK_RESTORE_STALLED,
     cues = L.RIZZIK_CUES,
     errors = L.RIZZIK_ERRORS,
     colors = {
@@ -233,7 +243,11 @@ end
 function Personas:Set(id)
   local key = charKey()
   if not self.list[id] or not key then return end
+  local wasChosen = self:Chosen()
   store()[key] = id
+  if not wasChosen and ns.Core and ns.Core.OnFirstAssistant then
+    ns.Core:OnFirstAssistant(key, id)
+  end
   if ns.UI and ns.UI.ApplyPersona then ns.UI:ApplyPersona() end
   if ns.Button and ns.Button.ApplyPersona then ns.Button:ApplyPersona() end
 end
@@ -299,4 +313,21 @@ function Personas:RestoredCopy(count)
   local n = tonumber(count) or 0
   if n == 1 then return p.restoredOne end
   return string.format(p.restoredMany, n)
+end
+
+function Personas:RestoreOfferCopy(count)
+  local p = self:Current()
+  local n = tonumber(count) or 0
+  local body = n == 1 and p.restoreOfferOne or string.format(p.restoreOfferMany, n)
+  return p.restoreTitle, body
+end
+
+function Personas:RestoreWorkingCopy()
+  local p = self:Current()
+  return p.restoreTitle, p.restoreWorking
+end
+
+function Personas:RestoreStalledCopy()
+  local p = self:Current()
+  return p.restoreTitle, p.restoreStalled
 end

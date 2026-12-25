@@ -346,8 +346,8 @@ function Chats:Init()
   db.history = nil
   if type(db.dbToken) ~= "string" or db.dbToken == "" then
     db.dbToken = newDbToken()
-    db.dbFresh = (#db.chats == 0)
   end
+  db.dbFresh = nil
 end
 
 -- Once the character key is known (see Core:OnCharacterKey): what depends

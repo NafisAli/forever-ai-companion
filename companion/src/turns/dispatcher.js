@@ -28,14 +28,13 @@ function legacyKeyFor(req, charKey) {
     : null;
 }
 
-// Processes deleted-chat tombstones, optional icon metadata, and SavedVariables-wipe
-// Chat Restore (#54, ADR-0020). Runs once per fresh request BEFORE resolveSyncRequest
-// so a wiped DB recovers immediately even if context-cache.json holds pre-wipe sections.
-function processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, log }) {
-  if (!req || !transcripts) return { forgotten: 0, restored: 0, deferred: false };
+// Processes deleted-chat tombstones and optional icon metadata (#54, ADR-0020).
+// Runs on every fresh request; never triggers Chat Restore automatically (#98).
+function processForgetAndMeta(req, { transcripts, forgetSessionFn, log }) {
+  if (!req || !transcripts) return { forgotten: 0 };
 
   const charKey = resolveCharKey(req.context, req.charKey);
-  if (!charKey) return { forgotten: 0, restored: 0, deferred: false };
+  if (!charKey) return { forgotten: 0 };
   const legacyCharKey = legacyKeyFor(req, charKey);
 
   let forgotten = 0;
@@ -56,23 +55,62 @@ function processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, 
     transcripts.recordChatMeta(charKey, req.chatMeta, legacyCharKey);
   }
 
+  return { forgotten };
+}
+
+// Handles op="hello" for offered Chat Restore (#98, ADR-0020):
+//   - restore="check" (default): reports available count, none, or deferred (final-only)
+//   - restore="send": streams CONTROL(restore) frames and acks with sent / failed / none / deferred
+// Never blocks on restoredTokens so Try again always completes a partial restore.
+function handleHelloRestore(req, { transcripts, downlink, log }) {
+  const sendAck = (extra) => {
+    try {
+      downlink.sendControl({ kind: 'ack', id: req.id, op: 'hello', ...extra });
+    } catch (e) {
+      log(`Could not send hello ack: ${e.message}`);
+    }
+  };
+
+  const charKey = resolveCharKey(req.context, req.charKey);
   const dbToken = typeof req.dbToken === 'string' ? req.dbToken.trim() : '';
-  if (req.dbFresh !== true || !dbToken || !transcripts.shouldRestore(charKey, legacyCharKey, dbToken, true)) {
-    return { forgotten, restored: 0, deferred: false };
+  const mode = req.restore === 'send' ? 'send' : 'check';
+
+  if (!charKey || !transcripts || !dbToken) {
+    sendAck({ restore: 'none', count: 0 });
+    return { id: req.id, ok: true, hello: true, restore: 'none', count: 0 };
   }
 
   const tier = typeof downlink?.getBudgetTier === 'function' ? downlink.getBudgetTier() : 'full';
   if (tier === 'final-only') {
-    log(`Chat restore deferred for ${charKey}: Downlink budget tier is final-only.`);
-    return { forgotten, restored: 0, deferred: true };
+    log(`Chat restore ${mode} deferred for ${charKey}: Downlink budget tier is final-only.`);
+    sendAck({ restore: 'deferred' });
+    return { id: req.id, ok: true, hello: true, restore: 'deferred', count: 0 };
   }
 
+  const legacyCharKey = legacyKeyFor(req, charKey);
   const limits = tier === 'phase-only'
     ? { maxChats: 6, maxSlots: 4 }
     : { maxChats: 16, maxSlots: 16 };
-  const bundle = transcripts.getRestoreBundle(charKey, legacyCharKey, { maxChats: limits.maxChats });
+  const excludeIds = Array.isArray(req.have) ? req.have : null;
+  const excludeFieldNotesMsgIds = Array.isArray(req.fnHave) ? req.fnHave : null;
+  const bundle = transcripts.getRestoreBundle(charKey, legacyCharKey, {
+    maxChats: limits.maxChats,
+    excludeIds,
+    excludeFieldNotesMsgIds,
+  });
   const frames = packRestoreFrames(bundle, { dbToken, maxSlots: limits.maxSlots });
-  if (!frames.length) return { forgotten, restored: 0, deferred: false };
+  const totalChats = frames.reduce((sum, f) => sum + f.chats.length, 0);
+
+  if (totalChats === 0) {
+    sendAck({ restore: 'none', count: 0 });
+    return { id: req.id, ok: true, hello: true, restore: 'none', count: 0 };
+  }
+
+  if (mode === 'check') {
+    log(`Chat restore check for ${charKey}: ${totalChats} earlier chat(s) available (tier=${tier}).`);
+    sendAck({ restore: 'available', count: totalChats });
+    return { id: req.id, ok: true, hello: true, restore: 'available', count: totalChats };
+  }
 
   let sent = 0;
   let failed = false;
@@ -92,11 +130,14 @@ function processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, 
       break;
     }
   }
-  if (sent > 0 && !failed) {
-    transcripts.markTokenRestored(charKey, legacyCharKey, dbToken);
+  if (!failed) {
     log(`Restored ${restoredChats} chat(s) in ${sent} frame(s) for ${charKey} (tier=${tier}).`);
+    sendAck({ restore: 'sent', count: restoredChats, parts: sent });
+    return { id: req.id, ok: true, hello: true, restore: 'sent', count: restoredChats, parts: sent };
   }
-  return { forgotten, restored: failed ? 0 : restoredChats, deferred: false };
+  log(`Chat restore stopped after ${sent}/${frames.length} frame(s) for ${charKey} (tier=${tier}).`);
+  sendAck({ restore: 'failed', count: restoredChats, parts: sent, total: frames.length });
+  return { id: req.id, ok: false, hello: true, restore: 'failed', count: restoredChats, parts: sent };
 }
 
 // Returns true when the turn may proceed. A mismatched request is not acked,
@@ -572,20 +613,14 @@ export function createTurnDispatcher({
     // even when callers construct req directly without parseRequest.
     withProactiveQuestion(req);
 
-    // Run legacy Character Key migration and Chat Restore before Context Sync
-    // resolution so a wiped SavedVariables DB recovers on packet #1.
+    // Run legacy Character Key migration and deleted-chat tombstones before Context Sync.
     const moved = moveLegacyCharKey(req, { contextCache: cache, memory, log });
-    processForgetAndRestore(req, { transcripts, forgetSessionFn, downlink, log });
+    processForgetAndMeta(req, { transcripts, forgetSessionFn, log });
 
-    // Quiet wipe-check hello: zero LLM cost, acks so the addon clears pendingForget (#54).
+    // Offered Chat Restore check / send: zero LLM cost, acks with result (#98, ADR-0020).
     if (req.op === 'hello') {
       downlink.markProcessed(req.id);
-      try {
-        downlink.sendControl({ kind: 'ack', id: req.id, op: 'hello' });
-      } catch (e) {
-        log(`Could not send hello ack: ${e.message}`);
-      }
-      return Promise.resolve({ id: req.id, ok: true, hello: true });
+      return Promise.resolve(handleHelloRestore(req, { transcripts, downlink, log }));
     }
 
     // Context Sync Token (ADR-0016): capture sentNow before resolveSync mutates req.context.

@@ -423,6 +423,8 @@ export const CORE_MOCK = `
         if f then cb({ status = "ok", frame = f }) else cb({ status = "empty" }) end
       end,
     })
+    local ck = ns.CharKey and ns.CharKey.Current and ns.CharKey.Current()
+    ForeverAICompanionNext_DB = ForeverAICompanionNext_DB or { personas = ck and { [ck] = "fizzi" } or {} }
     FIRE_EVENT("ADDON_LOADED", addonName)
     FIRE_EVENT("PLAYER_LOGIN")
     ns.Live:SetAppState("ready")

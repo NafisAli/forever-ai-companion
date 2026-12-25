@@ -272,49 +272,61 @@ test('the voice copy is acked while its Rune Halo copy is being built: the copy 
 
 const HELLO = `
   FAILS = 0
+  LAST_WAS_SENT = nil
   function FRESH(opts)
     SETUP(opts)
-    ns.db.dbFresh, ns.db.pendingForget = true, { "c-old" }
+    ns.Live.app = { state = "ready" }
+    ns.db.pendingForget = { "c-old" }
+    ns.Core:ResetRestoreSession(ns.CharKey.Current())
+    ns.Core:CharData().restore = "open"
   end
-  function SAY_HELLO()
-    HELLO_ID, WHY = ns.Core:SendHello(function() FAILS = FAILS + 1 end)
+  function SAY_HELLO(mode)
+    HELLO_ID, WHY = ns.Core:SendHello(mode or "check", function(wasSent)
+      FAILS = FAILS + 1
+      LAST_WAS_SENT = wasSent
+    end)
     return HELLO_ID
   end
   function HELLO_STATE()
-    return FAILS .. "/" .. tostring(ns.Core.helloSent) .. "/" .. tostring(next(ns.Core.inflightForget) ~= nil)
+    return FAILS .. "/" .. tostring(ns.Core.hello ~= nil) .. "/" .. tostring(next(ns.Core.inflightForget) ~= nil)
       .. "/" .. (ns.db.pendingForget and #ns.db.pendingForget or 0)
   end
 `;
 const hello = (script) => runHarness(script, undefined, DRIVER + HELLO);
 
-test('hello goes by the voice, or else as a background cast, with the restore fields; the ack settles the deleted chats', () => {
+test('hello goes by the voice, or else as a background cast, with restore="check" and forget; the ack settles deleted chats and clears Core.hello', () => {
   for (const voice of [true, false]) {
     const { r, sent } = hello(`
       FRESH({ voice = ${voice} })
-      SAY_HELLO(); PUMP()
+      SAY_HELLO("check"); PUMP()
       local r = {}
       if not ${voice} then r.early = HELLO_STATE(); FAKE:Finish(true) end
       r.sent = HELLO_STATE()
-      ns.Core:ApplyControl({ kind = "ack", id = HELLO_ID, op = "hello" })
+      r.unacked = tostring(ns.Core:HasUnackedPending())
+      r.again = tostring(select(2, ns.Core:SendHello("check")))
+      ns.Core:ApplyControl({ kind = "ack", id = HELLO_ID, op = "hello", restore = "none" })
       r.acked = HELLO_STATE()
-      r.again = tostring(select(2, ns.Core:SendHello()))
+      r.unackedAfter = tostring(ns.Core:HasUnackedPending())
       FINISH(r)
     `);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].via, voice ? 'voice' : 'halo');
     assert.equal(sent[0].background, !voice);
     assert.equal(sent[0].req.op, 'hello');
-    assert.equal(sent[0].req.dbFresh, true);
+    assert.equal(sent[0].req.restore, 'check');
+    assert.equal(sent[0].req.dbFresh, undefined);
     assert.deepEqual(sent[0].req.forget, ['c-old']);
     assert.equal(sent[0].req.context, undefined, 'no character context');
-    if (!voice) assert.equal(r.early, '0/nil/true/1', 'not sent until it was drawn');
+    if (!voice) assert.equal(r.early, '0/true/true/1', 'tracked in Core.hello while playing');
     assert.equal(r.sent, '0/true/true/1', 'waiting for the ack');
-    assert.equal(r.acked, '0/true/false/0');
-    assert.equal(r.again, 'already-sent');
+    assert.equal(r.unacked, 'true', 'HasUnackedPending stays true so Live keeps reading Slots');
+    assert.equal(r.again, 'in-flight');
+    assert.equal(r.acked, '0/false/false/0');
+    assert.equal(r.unackedAfter, 'false');
   }
 });
 
-test('hello preempted at any stage calls onFail exactly once and keeps the deleted chats for the next request', () => {
+test('hello preempted at any stage calls onFail(false) once and keeps the deleted chats for the next request', () => {
   const reach = { fresh: '', building: 'UNTIL_BUILDING()', playing: 'PUMP()' };
   const abort = {
     combat: 'ns.Uplink:AbortBackgroundDrawing("combat")',
@@ -324,74 +336,74 @@ test('hello preempted at any stage calls onFail exactly once and keeps the delet
     for (const [why, fire] of Object.entries(abort)) {
       const { r } = hello(`
         FRESH({ voice = false }); SLOW_BEATS()
-        SAY_HELLO(); ${get}
+        SAY_HELLO("check"); ${get}
         ${fire}
         PUMP()
-        FINISH({ state = HELLO_STATE(), can = CAN() })
+        FINISH({ state = HELLO_STATE(), wasSent = tostring(LAST_WAS_SENT), can = CAN() })
       `);
-      assert.equal(r.state, '1/nil/false/1', `${stage}, ${why}`);
+      assert.equal(r.state, '1/false/false/1', `${stage}, ${why}`);
+      assert.equal(r.wasSent, 'false', `${stage}, ${why}: aborted before send does not count as sent`);
       assert.equal(r.can, 'manual/background', `${stage}, ${why}`);
     }
   }
 });
 
-test('hello that turns out not to be quiet, or cannot be prepared, calls onFail once', () => {
+test('hello that turns out not to be quiet, or cannot be prepared, calls onFail(false) once', () => {
   const { r } = hello(`
     FRESH({ voice = false })
     local busy = false
     ns.Uplink:SetQuietCheck(function() return busy end)
-    SAY_HELLO(); busy = true; PUMP()
-    local r = { quiet = HELLO_STATE() .. "/" .. #FAKE.plays }
-    busy, FAILS = false, 0
+    SAY_HELLO("check"); busy = true; PUMP()
+    local r = { quiet = HELLO_STATE() .. "/" .. tostring(LAST_WAS_SENT) .. "/" .. #FAKE.plays }
+    busy, FAILS, LAST_WAS_SENT = false, 0, nil
     FAKE.BuildBeat = function() error("texture", 0) end
-    SAY_HELLO(); PUMP()
-    r.failed = HELLO_STATE()
+    SAY_HELLO("check"); PUMP()
+    r.failed = HELLO_STATE() .. "/" .. tostring(LAST_WAS_SENT)
     FINISH(r)
   `);
-  assert.deepEqual(r, { quiet: '1/nil/false/1/0', failed: '1/nil/false/1' });
+  assert.deepEqual(r, { quiet: '1/false/false/1/false/0', failed: '1/false/false/1/false' });
 });
 
-test('hello acked while it is still being drawn is a success: no onFail, no second hello, deleted chats settled', () => {
+test('hello acked while it is still being drawn is a success: no onFail, deleted chats settled', () => {
   const { r } = hello(`
     FRESH({ voice = false })
-    SAY_HELLO(); PUMP()
+    SAY_HELLO("check"); PUMP()
     local playing = tostring(FAKE.playing)
-    ns.Core:ApplyControl({ kind = "ack", id = HELLO_ID, op = "hello" })
-    FINISH({ playing = playing, state = HELLO_STATE(), again = tostring(select(2, ns.Core:SendHello())) })
+    ns.Core:ApplyControl({ kind = "ack", id = HELLO_ID, op = "hello", restore = "none" })
+    FINISH({ playing = playing, state = HELLO_STATE() })
   `);
-  assert.deepEqual(r, { playing: 'true', state: '0/true/false/0', again: 'already-sent' });
+  assert.deepEqual(r, { playing: 'true', state: '0/false/false/0' });
 });
 
 test('hello is refused as "busy" over another send or an unacked one, and as "quiet" when nothing may be drawn', () => {
   const { r } = hello(`
     FRESH({ voice = false })
     local r = {}
-    SEND("m"); SAY_HELLO(); r.sending = tostring(HELLO_ID) .. "/" .. WHY
+    SEND("m"); SAY_HELLO("check"); r.sending = tostring(HELLO_ID) .. "/" .. WHY
     ns.Uplink:Release("m", "ack")
     SEND("b", { background = true }); PUMP(); FAKE:Finish(true)
-    SAY_HELLO(); r.unacked = tostring(HELLO_ID) .. "/" .. WHY
+    SAY_HELLO("check"); r.unacked = tostring(HELLO_ID) .. "/" .. WHY
     ns.Uplink:Release("b", "ack")
     ns.Uplink:SetQuietCheck(function() return true end)
-    SAY_HELLO(); r.quiet = tostring(HELLO_ID) .. "/" .. WHY
+    SAY_HELLO("check"); r.quiet = tostring(HELLO_ID) .. "/" .. WHY
     r.state = HELLO_STATE()
     FINISH(r)
   `);
-  assert.deepEqual(r, { sending: 'nil/busy', unacked: 'nil/busy', quiet: 'nil/quiet', state: '0/nil/false/1' });
+  assert.deepEqual(r, { sending: 'nil/busy', unacked: 'nil/busy', quiet: 'nil/quiet', state: '0/false/false/1' });
 });
 
-test('login retries a hello that combat interrupted while it was being prepared', () => {
+test('login retries an open restore hello that combat interrupted while it was being prepared without costing a try', () => {
   const { r, sent } = hello(`
     FRESH({ voice = false })
-    ns.AmbientSync.Enabled = function() return false end
-    ns.Core.helloScheduled = nil
     ns.Core:OnCharacterKey(ns.CharKey.Current())
-    ADVANCE(4.1)
+    ADVANCE(0.1)
     local first = tostring(ns.Uplink.job ~= nil)
     ns.Uplink:AbortBackgroundDrawing("combat")
+    local triesAfterAbort = ns.Core.restore.tries
     ADVANCE(6.1); PUMP(); FAKE:Finish(true)
-    FINISH({ first = first, sent = tostring(ns.Core.helloSent) })
+    FINISH({ first = first, triesAfterAbort = triesAfterAbort, inFlight = tostring(ns.Core.hello ~= nil) })
   `);
-  assert.deepEqual(r, { first: 'true', sent: 'true' });
+  assert.deepEqual(r, { first: 'true', triesAfterAbort: '0', inFlight: 'true' });
   assert.deepEqual(sent.map((s) => s.req.op), ['hello']);
 });
 
@@ -400,7 +412,7 @@ test('login retries a hello that combat interrupted while it was being prepared'
 test('deleted chats: a dropped background burst gives its record up, a question given up waiting keeps it for a late answer', () => {
   const { r } = hello(`
     FRESH({ voice = false })
-    ns.db.dbFresh = nil
+    ns.Core:CharData().restore = "done"
     local function state(id) return tostring(ns.Core.inflightForget[id] ~= nil) .. "/" .. (ns.db.pendingForget and #ns.db.pendingForget or 0) end
     local r = {}
     local s = ns.Core:Sync("x"); PUMP(); FAKE:Finish(true)

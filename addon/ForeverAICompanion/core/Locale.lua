@@ -619,7 +619,21 @@ local EN = {
   CHAT_ICON_RENAME = "Rename",
   CHAT_ICON_TITLE = "Choose chat icon",
 
-  -- Chat restore notice (#54, EN-only on next)
+  -- Chat restore offer & notice (#54, #98, EN-only on next)
+  RESTORE_BTN_RESTORE = "Restore chats",
+  RESTORE_BTN_FRESH = "Start fresh",
+  RESTORE_BTN_RETRY = "Try again",
+  RESTORE_BTN_CLOSE = "Close",
+  FIZZI_RESTORE_TITLE = "Earlier workshop chats found",
+  FIZZI_RESTORE_OFFER_ONE = "Aha! I still have 1 earlier chat saved in my workshop notes for this character. Want me to bring it back?",
+  FIZZI_RESTORE_OFFER_MANY = "Aha! I still have %d earlier chats saved in my workshop notes for this character. Want me to bring them back?",
+  FIZZI_RESTORE_WORKING = "Bringing your earlier chats back from the workshop...",
+  FIZZI_RESTORE_STALLED = "The rest of your chats didn't come through. Everything that arrived is already in your list.",
+  RIZZIK_RESTORE_TITLE = "Earlier ledger chats found",
+  RIZZIK_RESTORE_OFFER_ONE = "Good news, pal — I kept 1 earlier chat in my back-room ledger for this character. Want me to pull it back?",
+  RIZZIK_RESTORE_OFFER_MANY = "Good news, pal — I kept %d earlier chats in my back-room ledger for this character. Want me to pull them back?",
+  RIZZIK_RESTORE_WORKING = "Pulling your earlier chats out of the back room...",
+  RIZZIK_RESTORE_STALLED = "The rest of those chats didn't come through, pal. Everything that made it is safe in your list.",
   FIZZI_RESTORED_ONE = "Good news! I recovered your recent conversation from my workshop backup.",
   FIZZI_RESTORED_MANY = "Good news! I recovered %d recent conversations from my workshop backup.",
   RIZZIK_RESTORED_ONE = "Relax, pal — I pulled your recent conversation straight out of my back-room ledger.",

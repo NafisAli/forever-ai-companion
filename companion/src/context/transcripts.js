@@ -351,40 +351,61 @@ export function createTranscriptStore({
     return Object.values(bucket.chats).some((c) => !forgotten.has(c.id) && Array.isArray(c.messages) && c.messages.length > 0);
   }
 
-  function getRestoreBundle(charKey, legacyCharKey, { maxChats = 16, maxMessages = MAX_MESSAGES_PER_CHAT, maxChars = MAX_MSG_CHARS } = {}) {
+  function getRestoreBundle(charKey, legacyCharKey, {
+    maxChats = 16,
+    maxMessages = MAX_MESSAGES_PER_CHAT,
+    maxChars = MAX_MSG_CHARS,
+    excludeIds = null,
+    excludeFieldNotesMsgIds = null,
+  } = {}) {
     if (blockedByTestGuard()) return { assistant: null, chats: [] };
     const data = load();
     const ck = safeKey(charKey);
     const bucket = resolveBucket(data, ck, legacyCharKey);
     if (!bucket) return { assistant: null, chats: [] };
     const forgotten = new Set(bucket.forgotten);
+    const excludedChats = new Set(Array.isArray(excludeIds) ? excludeIds.filter((x) => typeof x === 'string' && x) : []);
+    const excludedFnMsgs = new Set(Array.isArray(excludeFieldNotesMsgIds) ? excludeFieldNotesMsgIds.filter((x) => typeof x === 'string' && x) : []);
     const list = Object.values(bucket.chats)
-      .filter((c) => !forgotten.has(c.id) && Array.isArray(c.messages) && c.messages.length > 0)
+      .filter((c) => {
+        if (forgotten.has(c.id)) return false;
+        if (!c.fieldNotes && excludedChats.has(c.id)) return false;
+        if (!Array.isArray(c.messages) || c.messages.length === 0) return false;
+        if (c.fieldNotes && excludedFnMsgs.size > 0) {
+          return c.messages.some((m) => !excludedFnMsgs.has(m.id));
+        }
+        return true;
+      })
       .sort((a, b) => {
         if (Boolean(a.fieldNotes) !== Boolean(b.fieldNotes)) return a.fieldNotes ? -1 : 1;
         return (b.updated || 0) - (a.updated || 0);
       })
       .slice(0, Math.max(0, maxChats))
-      .map((c) => ({
-        id: c.id,
-        title: c.title,
-        ...(c.fieldNotes ? { fieldNotes: true, pinned: true, proactive: true, charKey: ck || c.charKey } : {}),
-        ...(c.icon ? { icon: c.icon } : {}),
-        ...(c.iconAuto ? { iconAuto: c.iconAuto } : {}),
-        ...(c.iconManual ? { iconManual: true } : {}),
-        created: c.created,
-        updated: c.updated,
-        messages: c.messages.slice(-maxMessages).map((m) => ({
-          id: m.id,
-          question: trunc(m.question || '', maxChars),
-          status: m.status || 'done',
-          t: m.t,
-          ...(m.answer ? { answer: trunc(m.answer, maxChars) } : {}),
-          ...(m.summary ? { summary: trunc(m.summary, 200) } : {}),
-          ...(m.proactive ? { proactive: m.proactive } : {}),
-          ...(m.milestone ? { milestone: m.milestone } : {}),
-        })),
-      }));
+      .map((c) => {
+        const msgs = (c.fieldNotes && excludedFnMsgs.size > 0)
+          ? c.messages.filter((m) => !excludedFnMsgs.has(m.id))
+          : c.messages;
+        return {
+          id: c.id,
+          title: c.title,
+          ...(c.fieldNotes ? { fieldNotes: true, pinned: true, proactive: true, charKey: ck || c.charKey } : {}),
+          ...(c.icon ? { icon: c.icon } : {}),
+          ...(c.iconAuto ? { iconAuto: c.iconAuto } : {}),
+          ...(c.iconManual ? { iconManual: true } : {}),
+          created: c.created,
+          updated: c.updated,
+          messages: msgs.slice(-maxMessages).map((m) => ({
+            id: m.id,
+            question: trunc(m.question || '', maxChars),
+            status: m.status || 'done',
+            t: m.t,
+            ...(m.answer ? { answer: trunc(m.answer, maxChars) } : {}),
+            ...(m.summary ? { summary: trunc(m.summary, 200) } : {}),
+            ...(m.proactive ? { proactive: m.proactive } : {}),
+            ...(m.milestone ? { milestone: m.milestone } : {}),
+          })),
+        };
+      });
     return { assistant: bucket.assistant || null, chats: list };
   }
 
@@ -424,7 +445,6 @@ export function packRestoreFrames(bundle, {
 } = {}) {
   const chats = Array.isArray(bundle?.chats) ? bundle.chats : [];
   if (!chats.length || !dbToken) return [];
-  const assistant = bundle?.assistant || null;
 
   const fitsFrame = (chatsList) => {
     const rawBuf = Buffer.from(JSON.stringify({
@@ -432,7 +452,6 @@ export function packRestoreFrames(bundle, {
       gen: 999999,
       kind: 'restore',
       dbToken,
-      ...(assistant ? { assistant } : {}),
       part: 99,
       total: 99,
       chats: chatsList,
@@ -490,7 +509,6 @@ export function packRestoreFrames(bundle, {
   return frameGroups.map((group, idx) => ({
     kind: 'restore',
     dbToken,
-    ...(assistant ? { assistant } : {}),
     part: idx + 1,
     total,
     chats: group,

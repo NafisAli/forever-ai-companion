@@ -24,6 +24,7 @@ export const HARNESS = `
       if k == "SetText" then return function(self, v) self.textValue = v end end
       if k == "GetText" then return function(self) return self.textValue or "" end end
       if k == "SetScript" then return function(self, name, fn) self.scripts[name] = fn end end
+      if k == "Click" then return function(self, btn) if self.scripts.OnClick then self.scripts.OnClick(self, btn or "LeftButton") end end end
       if k == "HookScript" then return function(self, name, fn)
         local prev = self.scripts[name]
         self.scripts[name] = function(...) if prev then prev(...) end fn(...) end
@@ -142,9 +143,10 @@ export const HARNESS = `
   local function hex(s) return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end)) end
   function SETUP(opts)
     opts = opts or {}
-    ns.db = {}
+    local ck = ns.CharKey.Current()
+    ns.db = { personas = ck and { [ck] = "fizzi" } or {} }
     ns.Chats:Init()
-    ns.Personas:Set("fizzi")
+    ns.Core:ResetRestoreSession(ck)
     installCollect()
     if not opts.real then RECORDERS() end -- (real: the genuine ns.Proactive / ns.AmbientSync stay)
     ns.Live:SetHooks({

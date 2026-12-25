@@ -144,13 +144,14 @@ npm run app         # opens the companion dashboard from source
 - **Ambient Sync** (on by default): quiet, zero-AI background refreshes that keep the companion's cached character context and **Context Sync Token** warm after login, Tier-3 window updates (bank, recipes, auction house, stable, flight map, Beast Training), and periodic state changes—waiting whenever you are busy, in combat, paused, or low on **Downlink** slots.
 - **Companion Memory:** durable, cross-**Chat** **Memory Notes** (account-wide or per-character goals, farming plans, preferences) captured during play and editable or removable in the companion dashboard.
 
-### Automatic Chat Restore after a SavedVariables wipe
+### Chat Restore after a SavedVariables wipe
 
-If WoW wipes `ForeverAICompanionNext_DB`, the companion restores recent **Chats** (up to 16 chats / 16 slots at `full` budget, 6 chats / 4 slots at `phase-only`, or deferred at `final-only`), **Field Notes**, topic icons, and your persona choice from its local per-character store (`<dataDir>/transcripts.json`, storing up to 60 chats × 40 messages × 2,000 chars per character) over budget-safe `CONTROL(restore)` frames (see [`docs/adr/0020-savedvariables-wipe-chat-restore.md`](docs/adr/0020-savedvariables-wipe-chat-restore.md)):
+If WoW wipes `ForeverAICompanionNext_DB`, nothing is sent before you act. The first time a character picks an assistant (via the chooser, game options, `/ai assistant`, or `/ai <question>`), the addon checks the companion's local per-character backup (`<dataDir>/transcripts.json`, storing up to 60 **Chats** × 40 messages × 2,000 chars per **Character Key**) and—if earlier chats are available—offers a popup inside the **Companion Window** with **Restore chats** and **Start fresh** (see [`docs/adr/0020-savedvariables-wipe-chat-restore.md`](docs/adr/0020-savedvariables-wipe-chat-restore.md)):
 
-- Uses a **DB Token** + `dbFresh` flag so upgrades (`dbFresh = false`) and brand-new characters (0 stored chats) never trigger spurious restores.
-- Respects explicit deleted-chat tombstones (`forgotten` / `pendingForget`) and purges deleted chats from `acp-sessions.json`.
-- Restores exact `chat.id` + persona so follow-up turns immediately resume the existing **ACP Session**, suppresses false What's New dialogs, and prints **one** in-character restore notice.
+- **Offered per character:** each wiped character gets its own offer once you pick an assistant; brand-new characters and characters that already had an assistant see no popup.
+- **Restore chats:** brings back up to 16 recent **Chats** at `full` budget (6 chats / 4 slots at `phase-only`; deferred to the next login at `final-only`), merging older **Field Notes** entries with newer ones and preserving topic icons, while keeping the assistant you just picked and any chats you wrote since the wipe. If a restore stops partway through, whatever arrived stays and **Try again** finishes it without duplicates.
+- **Start fresh:** settles the offer for that character without deleting the companion's local copy or changing **Companion Memory**. Closing the popup, `/reload`, or relogging keeps the offer open for the next login.
+- **Deleted-chat tombstones & ACP continuity:** respects deleted chats (`forgotten` / `pendingForget`), purges them from `acp-sessions.json`, and keeps each restored chat's `chat.id` so follow-ups resume the existing **ACP Session**.
 
 ---
 
@@ -324,7 +325,7 @@ The companion bundles the **Forever Almanac** ([`docs/adr/0013-forever-almanac-a
 Use `/ai button` to show it or `/ai button reset` to restore its starting spot.
 
 **I wiped my WoW SavedVariables—can I get my chats back?**
-Yes: if the companion app is running with `<dataDir>/transcripts.json`, **Ambient Sync** (or the one-shot quiet `hello` when Ambient Sync is off) restores recent **Chats**, **Field Notes**, topic icons, and your persona automatically.
+Yes: once you pick an assistant on a character while the companion app is running with `<dataDir>/transcripts.json`, the addon checks for earlier chats and shows a popup in the **Companion Window** to **Restore chats** or **Start fresh**. Your chosen assistant stays, chats written since the wipe are kept, and each character gets its own offer.
 
 **Do I need to restart WoW after filling 10,000 Downlink slots?**
 No—the **Slot Pool** rolls over to an overflow generation (`slots\g<k>\`). Just type `/reload` when prompted.

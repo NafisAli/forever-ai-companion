@@ -1564,6 +1564,7 @@ function Window:Collapse()
   if self.collapsed then return end
   self:CancelSidebarDrag()
   ns.Theme:CloseTransientPopovers()
+  self:HideRestorePrompt(true)
   if not f:IsShown() then f:Show() end
   local p1, _, p2, x, y = f:GetPoint(1)
   if p1 then self.fullPoint = { p1, p2, x, y } end
@@ -1625,12 +1626,14 @@ function Window:Expand(silent)
     if not f:IsShown() then f:Show() end
     pushBaseWindow(f)
     self:Refresh()
+    self:MaybeShowRestorePrompt()
   end
 end
 
 function Window:SetCombat(on)
   self.inCombat = on and true or false
   if self.inCombat then
+    self:HideRestorePrompt(true)
     if self.frame and self.frame:IsShown() and not self.collapsed then
       self.combatCollapsed = true
       self:Collapse()
@@ -1646,6 +1649,7 @@ function Window:SetCombat(on)
       self.combatCollapsed = false
       self:Expand()
     end
+    self:MaybeShowRestorePrompt()
     if ns.Bubble and ns.Bubble.Pump then
       ns.Bubble:Pump()
     end
@@ -1721,6 +1725,9 @@ function Window:ApplyPersona(silent)
     })
   else
     self:RepaintTheme()
+  end
+  if self.restoreFrame and self.restoreFrame:IsShown() then
+    self:UpdateRestorePrompt()
   end
 end
 
@@ -2707,6 +2714,7 @@ function Window:PickPersona(id)
   if PlaySound and SOUNDKIT then PlaySound(SOUNDKIT.IG_QUEST_LIST_SELECT or 875) end
   self:SetStatus(string.format(L.NOW_YOUR_ASSISTANT, p.name))
   self:Refresh()
+  self:MaybeShowRestorePrompt()
   if self.input and self.input.SetFocus then self.input:SetFocus() end
 end
 
@@ -2727,7 +2735,7 @@ function Window:LayoutChooser()
       ch.cards[i].persona = ns.Personas.list[id]
     end
     local back = T:CreateButton(ch, L.BACK_TO_CHAT, 120, 22, false)
-    back:SetScript("OnClick", function() Window.choosing = false; Window:Refresh() end)
+    back:SetScript("OnClick", function() Window.choosing = false; Window:Refresh(); Window:MaybeShowRestorePrompt() end)
     ch.back = back
     self.chooser = ch
   end
@@ -3040,6 +3048,7 @@ function Window:Show()
   self.frame:Show()
   pushBaseWindow(self.frame)
   self:Refresh()
+  self:MaybeShowRestorePrompt()
 end
 
 function Window:CloseIconPicker()
@@ -3174,6 +3183,7 @@ function Window:Hide()
   if not self.frame then return end
   self:CancelSidebarDrag()
   ns.Theme:CloseTransientPopovers()
+  self:HideRestorePrompt(true)
   self:SetClickThrough(false)
   self.asleep = false
   self.combatCollapsed = false
@@ -3195,6 +3205,163 @@ end
 
 function Window:IsShown()
   return self.frame and self.frame:IsShown() or false
+end
+
+-- Chat Restore popup (#98, ADR-0020) -------------------------------------------
+-- Appears only while the Companion Window is open (expanded) and out of combat,
+-- and never overlaps What's new. Closing it via X or Esc hides it for this
+-- session without settling the per-character restore check.
+
+function Window:BuildRestorePrompt()
+  if self.restoreFrame then return self.restoreFrame end
+  local T = ns.Theme
+  local f = T:CreateDialogShell("ForeverAICompanionRestoreFrame", 416, 176, function()
+    Window:DismissRestorePrompt()
+  end, {
+    strata = "FULLSCREEN_DIALOG",
+    movable = true,
+    clamped = true,
+  })
+  f._escOpts = f._escOpts or {}
+  f._escOpts.onDismiss = function() Window:DismissRestorePrompt() end
+  f:HookScript("OnHide", function()
+    if Window.whatsNewPending then Window:ScheduleWhatsNew(1) end
+  end)
+
+  local portrait = T:CreatePortrait(f, 44)
+  portrait:SetPoint("TOPLEFT", 16, -42)
+  if portrait.EnableMouse then portrait:EnableMouse(false) end
+  f.portrait = portrait
+
+  local body = T:CreateText(f, "body", T.tokens.text)
+  body:SetPoint("TOPLEFT", portrait, "TOPRIGHT", 12, -2)
+  body:SetPoint("TOPRIGHT", -16, -44)
+  if body.SetWordWrap then body:SetWordWrap(true) end
+  if body.SetJustifyV then body:SetJustifyV("TOP") end
+  f.body = body
+
+  local spinner = T:CreateSpinner(f, 14)
+  spinner:ClearAllPoints()
+  spinner:SetPoint("BOTTOMLEFT", 18, 18)
+  spinner:Hide()
+  f.spinner = spinner
+
+  local primaryBtn = T:CreateButton(f, L.RESTORE_BTN_RESTORE, 128, 24, true)
+  primaryBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+  f.primaryBtn = primaryBtn
+
+  local secondaryBtn = T:CreateButton(f, L.RESTORE_BTN_FRESH, 112, 24, false)
+  secondaryBtn:SetPoint("RIGHT", primaryBtn, "LEFT", -8, 0)
+  f.secondaryBtn = secondaryBtn
+
+  T:OnRefresh(function()
+    if type(f.body) == "table" then T.Ink(f.body, T.tokens.text) end
+    if type(f.portrait) == "table" and type(f.portrait.rim) == "table" then
+      T.PaintColor(f.portrait.rim, T.tokens.persona, 0.75)
+    end
+  end)
+
+  self.restoreFrame = f
+  return f
+end
+
+function Window:RestorePromptBlocked()
+  if not self:IsShown() or self.collapsed == true then return true end
+  if self.choosing == true or not (ns.Personas and ns.Personas:Chosen()) then return true end
+  if self.inCombat == true then return true end
+  if InCombatLockdown and InCombatLockdown() then return true end
+  if UnitAffectingCombat and UnitAffectingCombat("player") then return true end
+  if ns.Bubble and ns.Bubble.InCombat and ns.Bubble:InCombat() then return true end
+  if self.whatsNewFrame and self.whatsNewFrame:IsShown() then return true end
+  if ns.Theme and ns.Theme.IsSuppressedOverlay and ns.Theme:IsSuppressedOverlay() then return true end
+  return false
+end
+
+function Window:UpdateRestorePrompt()
+  local r = ns.Core and ns.Core.restore
+  if not r then return end
+  local f = self.restoreFrame
+  if not f then
+    if r.phase ~= "offer" and r.phase ~= "restoring" and r.phase ~= "stalled" then return end
+    f = self:BuildRestorePrompt()
+  end
+  local T = ns.Theme
+  local p = persona()
+  if f.portrait and f.portrait.icon and ns.Personas and ns.Personas.SetPortrait then
+    ns.Personas.SetPortrait(f.portrait.icon, p)
+  end
+  if f.portrait and f.portrait.rim then
+    T.PaintColor(f.portrait.rim, T.tokens.persona, 0.75)
+  end
+  local title, body
+  if r.phase == "restoring" then
+    title, body = ns.Personas:RestoreWorkingCopy()
+    f.spinner:Show()
+    f.primaryBtn:Hide()
+    f.secondaryBtn:Hide()
+  elseif r.phase == "stalled" then
+    title, body = ns.Personas:RestoreStalledCopy()
+    f.spinner:Hide()
+    T:SetButtonText(f.primaryBtn, L.RESTORE_BTN_RETRY)
+    f.primaryBtn:SetScript("OnClick", function() ns.Core:RetryRestore() end)
+    f.primaryBtn:Show()
+    T:SetButtonText(f.secondaryBtn, L.RESTORE_BTN_CLOSE)
+    f.secondaryBtn:SetScript("OnClick", function() Window:DismissRestorePrompt() end)
+    f.secondaryBtn:Show()
+  else
+    title, body = ns.Personas:RestoreOfferCopy(r.count)
+    f.spinner:Hide()
+    T:SetButtonText(f.primaryBtn, L.RESTORE_BTN_RESTORE)
+    f.primaryBtn:SetScript("OnClick", function() ns.Core:AcceptRestore() end)
+    f.primaryBtn:Show()
+    T:SetButtonText(f.secondaryBtn, L.RESTORE_BTN_FRESH)
+    f.secondaryBtn:SetScript("OnClick", function() ns.Core:DeclineRestore() end)
+    f.secondaryBtn:Show()
+  end
+  f.title:SetText(title or "")
+  f.body:SetText(body or "")
+  local ok, bh = pcall(f.body.GetStringHeight, f.body)
+  f:SetHeight(max(160, 44 + max(44, (ok and tonumber(bh) or 44)) + 54))
+end
+
+function Window:MaybeShowRestorePrompt()
+  local r = ns.Core and ns.Core.restore
+  if not r or r.dismissed then return false end
+  if r.phase ~= "offer" and r.phase ~= "restoring" and r.phase ~= "stalled" then return false end
+  if self:RestorePromptBlocked() then return false end
+  if self.restoreFrame and self.restoreFrame:IsShown() then
+    self:UpdateRestorePrompt()
+    return true
+  end
+  local f = self.restoreFrame or self:BuildRestorePrompt()
+  self:UpdateRestorePrompt()
+  f:ClearAllPoints()
+  if self.frame and self.frame:IsShown() then
+    f:SetPoint("CENTER", self.frame, "CENTER", 0, 0)
+  else
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+  end
+  ns.Theme:ShowDismissible(f)
+  return true
+end
+
+function Window:HideRestorePrompt()
+  if self.restoreFrame and self.restoreFrame:IsShown() then
+    self.restoreFrame:Hide()
+  end
+end
+
+function Window:DismissRestorePrompt()
+  if ns.Core and ns.Core.DismissRestore then ns.Core:DismissRestore() end
+  self:HideRestorePrompt()
+end
+
+function Window:OnRestoreStalled()
+  if self.restoreFrame and self.restoreFrame:IsShown() then
+    self:UpdateRestorePrompt()
+  else
+    self:MaybeShowRestorePrompt()
+  end
 end
 
 -- What's new dialog -------------------------------------------------------------
@@ -3243,8 +3410,10 @@ function Window:ShowWhatsNew()
     if text.SetWordWrap then text:SetWordWrap(true) end
     scroll:SetScrollChild(child)
     f.text, f.child = text, child
+    f:HookScript("OnHide", function() Window:MaybeShowRestorePrompt() end)
     self.whatsNewFrame = f
   end
+  self:HideRestorePrompt()
   local f = self.whatsNewFrame
   f.title:SetText(persona().whatsNewTitle or L.TINKER_WHATS_NEW)
   f.text:SetText(whatsNewBody())
@@ -3260,6 +3429,7 @@ function Window:WhatsNewBlocked()
     return true
   end
   if ns.Uplink and not ns.Uplink:CanSend() then return true end
+  if self.restoreFrame and self.restoreFrame:IsShown() then return true end
   if ns.Theme and ns.Theme:IsSuppressedOverlay() then return true end
   return false
 end
@@ -3286,15 +3456,10 @@ function Window:AutoShowWhatsNew()
   if seen == nil then
     local chats = ns.db.chats
     local fresh = not (type(chats) == "table" and #chats > 0)
-      and not (ns.Personas and ns.Personas.Chosen and ns.Personas:Chosen())
+      and (not (ns.Personas and ns.Personas.Chosen and ns.Personas:Chosen())
+        or (ns.Core and ns.Core.IsRestoreOpen and ns.Core:IsRestoreOpen()))
     if fresh then
       prefs.seenVersion = cur
-      return
-    end
-    -- A wiped DB where the player opened the UI before Ambient Sync/hello restored chats.
-    if ns.db.dbFresh == true and (self.whatsNewFreshRetries or 0) < 4 then
-      self.whatsNewFreshRetries = (self.whatsNewFreshRetries or 0) + 1
-      self:ScheduleWhatsNew(5)
       return
     end
   else

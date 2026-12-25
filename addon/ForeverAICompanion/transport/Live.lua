@@ -243,6 +243,9 @@ function Live:SetAppState(state, detail, provider, version, tier)
   if (app.state ~= beforeState or app.detail ~= beforeDetail) and ns.UI and ns.UI.RefreshStatusBar then
     ns.UI:RefreshStatusBar()
   end
+  if app.state == "ready" and beforeState ~= "ready" and ns.Core and ns.Core.OnAppReady then
+    pcall(ns.Core.OnAppReady, ns.Core)
+  end
 end
 
 -- The companion reports its version in CONTROL(status). When it differs from

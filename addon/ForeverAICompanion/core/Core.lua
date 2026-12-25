@@ -217,6 +217,29 @@ local SYNC_TIMEOUT = 45 -- seconds an Ambient Sync may wait for its ack (contrac
 Core.SYNC_TIMEOUT = SYNC_TIMEOUT
 Core.syncs = {}         -- id -> { id, t, sent, gone, burstId } while the sync awaits its ack
 
+-- Offered Chat Restore (#98, ADR-0020): per-character hello check/send & stall tracking.
+Core.RESTORE_HELLO_TIMEOUT = 10
+Core.RESTORE_RETRY_DELAY = 6
+Core.RESTORE_MAX_TRIES = 3
+Core.RESTORE_STALL_TIMEOUT = 45
+Core.hello = nil        -- { id, mode, t, sent, sentAt, burstId, onFail, timeoutGen }
+Core.restore = {
+  phase = "idle",
+  count = 0,
+  tries = 0,
+  dismissed = false,
+  accepted = false,
+  imported = 0,
+  announced = false,
+  retryGen = 0,
+  stallGen = 0,
+}
+
+local function restoreNow()
+  if ns.Live and ns.Live.Epoch then return ns.Live:Epoch() end
+  return time and time() or 0
+end
+
 -- Two generations of reported ids: a result is delivered at most once per id.
 local reportedNow, reportedOld, reportedCount = {}, {}, 0
 local function isReported(id)
@@ -295,9 +318,10 @@ function Core:FinishSync(id, result)
   return true
 end
 
--- Another automatic send still on its way (an unacked tip or sync): a new one
+-- Another automatic send still on its way (an unacked tip, sync or hello): a new one
 -- waits, so it never replaces a cast the companion may still ask Beats of.
 function Core:BackgroundInFlight(exceptId)
+  if self.hello and self.hello.id ~= exceptId then return true end
   for id in pairs(self.syncs) do
     if id ~= exceptId then return true end
   end
@@ -311,7 +335,7 @@ function Core:BackgroundInFlight(exceptId)
 end
 
 function Core:HasUnackedPending()
-  local unacked = next(self.syncs) ~= nil
+  local unacked = (next(self.syncs) ~= nil) or (self.hello ~= nil)
   ns.Chats:EachEntry(function(e)
     if e.status == "pending" and not e.acked then unacked = true end
   end)
@@ -390,6 +414,22 @@ function Core:HasPending()
     if now - (rec.t or now) > SYNC_TIMEOUT then lostSyncs[#lostSyncs + 1] = id else any = true end
   end
   for _, id in ipairs(lostSyncs) do self:FinishSync(id, "failed") end
+  -- Keep polling Slots while a restore hello awaits its ack or a restore awaits remaining parts (#98).
+  local rNow = restoreNow()
+  if self.hello then
+    if self.hello.sent and (rNow - (self.hello.sentAt or self.hello.t or rNow)) >= self.RESTORE_HELLO_TIMEOUT then
+      self:FailHello(self.hello.id, true)
+    else
+      any = true
+    end
+  end
+  if self.restore and self.restore.phase == "restoring" then
+    if self.restore.lastPartAt and (rNow - self.restore.lastPartAt) >= self.RESTORE_STALL_TIMEOUT then
+      self:OnRestoreStalled()
+    else
+      any = true
+    end
+  end
   if resend then
     local tip = resend.entry.proactive
     C_Timer.After(0, function()
@@ -939,14 +979,11 @@ end
 -- request is settled (SettleForget, the only place that ends a record).
 Core.inflightForget = {}
 
--- Attaches DB Token, dbFresh flag, and pending deleted-chat tombstones (#54, ADR-0020).
+-- Attaches DB Token and pending deleted-chat tombstones (#54, #98, ADR-0020).
 function Core:AttachRestoreFields(req)
   if not ns.db or type(req) ~= "table" then return end
   if type(ns.db.dbToken) == "string" and ns.db.dbToken ~= "" then
     req.dbToken = ns.db.dbToken
-  end
-  if ns.db.dbFresh == true then
-    req.dbFresh = true
   end
   if type(ns.db.pendingForget) == "table" and #ns.db.pendingForget > 0 then
     local copy = {}
@@ -980,35 +1017,476 @@ function Core:AckPendingForget(id)
   self:SettleForget(id, true)
 end
 
--- One-shot quiet hello after a fresh/wiped SavedVariables DB when Ambient Sync
--- is disabled or paused (#54). Zero AI cost; returns request id or nil, why.
--- onFail() (optional) runs once if it did not go out after all, whatever the
--- reason (preempted, stopped, not prepared), so the caller can retry.
-function Core:SendHello(onFail)
+-- Offered Chat Restore (#98, ADR-0020) -----------------------------------------
+-- Per-character restore state lives in CharData().restore ("open" | "done" | nil).
+-- Nothing is sent before the character chooses an assistant. The first assistant
+-- pick opens a check; the addon keeps reading its Slots while a hello is in flight
+-- and only imports CONTROL(restore) frames after the player clicks Restore chats.
+
+function Core:AfterRestore(delay, fn)
+  if ns.Live and ns.Live.After then
+    ns.Live:After(delay, fn)
+  elseif C_Timer and C_Timer.After then
+    C_Timer.After(delay, fn)
+  end
+end
+
+function Core:IsRestoreOpen()
+  local data = self:CharData()
+  return type(data) == "table" and data.restore == "open"
+end
+
+function Core:RestoreMustWait()
+  if self.loading then return true end
+  if ns.Proactive and ns.Proactive.loading then return true end
+  if ns.Uplink and ns.Uplink.BackgroundMustWait and ns.Uplink:BackgroundMustWait() then return true end
+  if InCombatLockdown and InCombatLockdown() then return true end
+  if UnitAffectingCombat and UnitAffectingCombat("player") then return true end
+  if UnitIsAFK and UnitIsAFK("player") then return true end
+  if UIParent and UIParent.IsShown and not UIParent:IsShown() then return true end
+  if InCinematic and InCinematic() then return true end
+  if MovieFrame and MovieFrame.IsShown and MovieFrame:IsShown() then return true end
+  if ns.RuneHalo and ns.RuneHalo.IsMoveMode and ns.RuneHalo:IsMoveMode() then return true end
+  return false
+end
+
+function Core:AppIsReadyForRestore()
+  if not (ns.Live and ns.Live.AppState) then return true end
+  return ns.Live:AppState() == "ready"
+end
+
+function Core:CollectHaveChats(charKey)
+  local have, fnHave = {}, {}
+  if not (ns.db and type(ns.db.chats) == "table") then return have, fnHave end
+  for _, ch in ipairs(ns.db.chats) do
+    if type(ch) == "table" and type(ch.id) == "string" and ch.id ~= ""
+      and type(ch.messages) == "table" and #ch.messages > 0 then
+      if ch.fieldNotes then
+        if not charKey or not ch.charKey or ch.charKey == charKey then
+          for _, m in ipairs(ch.messages) do
+            if type(m) == "table" and type(m.id) == "string" and m.id ~= "" then
+              fnHave[#fnHave + 1] = m.id
+            end
+          end
+        end
+      else
+        have[#have + 1] = ch.id
+      end
+    end
+  end
+  return have, fnHave
+end
+
+function Core:ResetRestoreSession(charKey)
+  if self.hello then self:CancelHello() end
+  local prevRetry = (self.restore and self.restore.retryGen) or 0
+  local prevStall = (self.restore and self.restore.stallGen) or 0
+  self.restore = {
+    charKey = charKey,
+    phase = "idle",
+    count = 0,
+    tries = 0,
+    dismissed = false,
+    accepted = false,
+    imported = 0,
+    announced = false,
+    waitingApp = nil,
+    lastSendId = nil,
+    total = nil,
+    received = nil,
+    lastPartAt = nil,
+    retryGen = prevRetry + 1,
+    stallGen = prevStall + 1,
+  }
+end
+
+function Core:CancelHello()
+  local rec = self.hello
+  if not rec then return end
+  self.hello = nil
+  rec.timeoutGen = (rec.timeoutGen or 0) + 1
+  self:SettleForget(rec.id, false)
+  ns.Uplink:Release(rec.id, "dropped")
+end
+
+function Core:ConfirmHello(id)
+  local rec = self.hello
+  if not rec or rec.id ~= id then return nil end
+  self.hello = nil
+  rec.timeoutGen = (rec.timeoutGen or 0) + 1
+  self:AckPendingForget(id)
+  ns.Uplink:Release(id, "ack")
+  return rec
+end
+
+function Core:FailHello(id, wasSent)
+  local rec = self.hello
+  if not rec or rec.id ~= id then return false end
+  self.hello = nil
+  rec.timeoutGen = (rec.timeoutGen or 0) + 1
+  self:SettleForget(id, false)
+  ns.Uplink:Release(id, wasSent and "timeout" or "dropped")
+  if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
+  if type(rec.onFail) == "function" then rec.onFail(wasSent and true or false) end
+  return true
+end
+
+-- Sends one small op="hello" for Chat Restore ("check" or "send"). Zero AI cost.
+-- Returns request id or nil, why. onFail(wasSent) runs once if it does not get
+-- confirmed; wasSent is true only after the hello actually finished sending.
+function Core:SendHello(mode, onFail)
+  if type(mode) == "function" then
+    onFail = mode
+    mode = "check"
+  end
+  mode = (mode == "send") and "send" or "check"
   if not ns.db then return nil, "no-db" end
-  if ns.db.dbFresh ~= true then return nil, "not-fresh" end
-  if self.helloSent then return nil, "already-sent" end
+  if self.hello then return nil, "in-flight" end
   local charKey = ns.CharKey.Current()
   if not charKey then return nil, "no-key" end
   if not ns.Uplink:CanSend(true) or self:BackgroundInFlight() then return nil, "busy" end
-  if ns.Uplink:BackgroundMustWait() then return nil, "quiet" end
+  if self:RestoreMustWait() then return nil, "quiet" end
   self:AbortCheck()
 
   local req = self:NewRequest(nil, charKey, "hello")
+  req.restore = mode
+  local have, fnHave = self:CollectHaveChats(charKey)
+  if #have > 0 then req.have = have end
+  if #fnHave > 0 then req.fnHave = fnHave end
+
+  local id = req.id
+  local rec = {
+    id = id,
+    mode = mode,
+    t = restoreNow(),
+    sent = false,
+    onFail = onFail,
+    timeoutGen = 0,
+  }
+  self.hello = rec
+  if mode == "send" and self.restore then
+    self.restore.lastSendId = id
+  end
+
   local json = ns.Json.Encode(req)
   self:Send(req, {
     background = true,
     voice = true,
-    build = function(step) return ns.Uplink.Frame(json, step) end, -- (tiny: it fits either way)
+    build = function(step) return ns.Uplink.Frame(json, step) end,
+    onReady = function(info)
+      rec.burstId = info.burstId
+    end,
     onOutcome = function(outcome)
-      if outcome.result == "sent" or outcome.result == "confirmed" then
-        Core.helloSent = true
-      elseif type(onFail) == "function" then
-        onFail()
+      if Core.hello ~= rec then return end
+      if outcome.result == "confirmed" then
+        return
+      elseif outcome.result == "sent" then
+        rec.sent = true
+        rec.sentAt = restoreNow()
+        rec.timeoutGen = (rec.timeoutGen or 0) + 1
+        local gen = rec.timeoutGen
+        Core:AfterRestore(Core.RESTORE_HELLO_TIMEOUT, function()
+          if Core.hello == rec and rec.timeoutGen == gen then
+            Core:FailHello(id, true)
+          end
+        end)
+      else
+        Core:FailHello(id, false)
       end
     end,
   })
-  return req.id
+  return id
+end
+
+function Core:ScheduleRestoreAttempt(delay)
+  local r = self.restore
+  r.retryGen = (r.retryGen or 0) + 1
+  local gen = r.retryGen
+  self:AfterRestore(delay or self.RESTORE_RETRY_DELAY, function()
+    if Core.restore.retryGen ~= gen then return end
+    Core:AttemptRestoreHello()
+  end)
+end
+
+function Core:StartRestoreCheck(delay)
+  if not ns.db or not self:IsRestoreOpen() then return end
+  if not (ns.Personas and ns.Personas:Chosen()) then return end
+  local r = self.restore
+  if r.phase ~= "idle" then return end
+  r.charKey = ns.CharKey and ns.CharKey.Current and ns.CharKey.Current() or r.charKey
+  r.phase = "waiting"
+  r.tries = 0
+  r.dismissed = false
+  r.waitingApp = nil
+  self:ScheduleRestoreAttempt(delay or 0)
+end
+
+function Core:AttemptRestoreHello()
+  local r = self.restore
+  if not ns.db or not self:IsRestoreOpen() then return end
+  if not (ns.Personas and ns.Personas:Chosen()) then return end
+  local mode
+  if r.phase == "waiting" then
+    mode = "check"
+  elseif r.phase == "restoring" then
+    mode = "send"
+  else
+    return
+  end
+  if self.hello then return end
+  if (r.tries or 0) >= self.RESTORE_MAX_TRIES then
+    if mode == "check" then
+      r.phase = "gave_up"
+    else
+      self:OnRestoreStalled()
+    end
+    return
+  end
+  -- Waiting for the app does not count as a try and adds no polling while the
+  -- Companion Window is closed; Live:SetAppState("ready") calls OnAppReady().
+  if not self:AppIsReadyForRestore() then
+    r.waitingApp = true
+    return
+  end
+  r.waitingApp = nil
+  -- Combat, loading screens, AFK or an in-flight send delay without costing a try.
+  if self:RestoreMustWait() or not ns.Uplink:CanSend(true) or self:BackgroundInFlight() then
+    self:ScheduleRestoreAttempt(self.RESTORE_RETRY_DELAY)
+    return
+  end
+  local id, why = self:SendHello(mode, function(wasSent)
+    if wasSent then
+      r.tries = (r.tries or 0) + 1
+      if r.tries >= Core.RESTORE_MAX_TRIES then
+        if mode == "check" then
+          r.phase = "gave_up"
+        else
+          Core:OnRestoreStalled()
+        end
+        return
+      end
+    end
+    if (mode == "check" and r.phase == "waiting") or (mode == "send" and r.phase == "restoring") then
+      Core:ScheduleRestoreAttempt(Core.RESTORE_RETRY_DELAY)
+    end
+  end)
+  if not id then
+    if why == "no-db" then return end
+    self:ScheduleRestoreAttempt(self.RESTORE_RETRY_DELAY)
+  end
+end
+
+function Core:OnFirstAssistant(key)
+  if not ns.db or not key then return end
+  if self.restore and self.restore.charKey and self.restore.charKey ~= key then
+    self:ResetRestoreSession(key)
+  end
+  local data = self:CharData()
+  if not data or data.restore == "done" then return end
+  data.restore = "open"
+  self:StartRestoreCheck(0)
+end
+
+function Core:OnAppReady()
+  local r = self.restore
+  if not r or not r.waitingApp then return end
+  if (r.phase == "waiting" or r.phase == "restoring") and not self.hello then
+    r.waitingApp = nil
+    self:ScheduleRestoreAttempt(0)
+  end
+end
+
+function Core:ArmRestoreStallTimer()
+  local r = self.restore
+  r.lastPartAt = restoreNow()
+  r.stallGen = (r.stallGen or 0) + 1
+  local gen = r.stallGen
+  self:AfterRestore(self.RESTORE_STALL_TIMEOUT, function()
+    if Core.restore.stallGen ~= gen then return end
+    if Core.restore.phase == "restoring" then
+      Core:OnRestoreStalled()
+    end
+  end)
+end
+
+function Core:OnRestoreStalled()
+  local r = self.restore
+  if not r or r.phase == "done" then return end
+  r.phase = "stalled"
+  r.stallGen = (r.stallGen or 0) + 1
+  r.retryGen = (r.retryGen or 0) + 1
+  if self.hello then self:CancelHello() end
+  if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
+  if ns.Window and ns.Window.OnRestoreStalled then
+    ns.Window:OnRestoreStalled()
+  elseif ns.Window and ns.Window.UpdateRestorePrompt then
+    ns.Window:UpdateRestorePrompt()
+  end
+end
+
+function Core:AcceptRestore()
+  if not ns.db or not self:IsRestoreOpen() then return false end
+  local r = self.restore
+  r.phase = "restoring"
+  r.accepted = true
+  r.dismissed = false
+  r.tries = 0
+  r.waitingApp = nil
+  r.total = nil
+  r.received = {}
+  self:ArmRestoreStallTimer()
+  if ns.Window and ns.Window.UpdateRestorePrompt then ns.Window:UpdateRestorePrompt() end
+  self:AttemptRestoreHello()
+  return true
+end
+
+function Core:RetryRestore()
+  return self:AcceptRestore()
+end
+
+function Core:DeclineRestore()
+  if not ns.db then return false end
+  local data = self:CharData()
+  if data then data.restore = "done" end
+  local r = self.restore
+  r.phase = "done"
+  r.accepted = false
+  r.dismissed = false
+  r.waitingApp = nil
+  r.retryGen = (r.retryGen or 0) + 1
+  r.stallGen = (r.stallGen or 0) + 1
+  if self.hello then self:CancelHello() end
+  if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
+  if ns.Window and ns.Window.HideRestorePrompt then ns.Window:HideRestorePrompt(true) end
+  return true
+end
+
+function Core:DismissRestore()
+  if self.restore then
+    self.restore.dismissed = true
+  end
+end
+
+function Core:OnHelloAck(id, ctrl)
+  local rec = self:ConfirmHello(id)
+  local r = self.restore
+  if not r then return end
+  local mode = (rec and rec.mode) or (r.lastSendId == id and "send" or "check")
+  local res = type(ctrl) == "table" and ctrl.restore or nil
+  r.tries = 0
+  r.waitingApp = nil
+
+  if res == "none" then
+    local data = self:CharData()
+    if data then data.restore = "done" end
+    r.phase = "done"
+    r.retryGen = (r.retryGen or 0) + 1
+    r.stallGen = (r.stallGen or 0) + 1
+    if ns.Window and ns.Window.HideRestorePrompt then ns.Window:HideRestorePrompt(true) end
+    return
+  end
+
+  if res == "deferred" then
+    -- final-only tier: no popup; keep CharData().restore = "open" for the next login.
+    r.phase = "deferred"
+    r.retryGen = (r.retryGen or 0) + 1
+    r.stallGen = (r.stallGen or 0) + 1
+    if ns.Window and ns.Window.HideRestorePrompt then ns.Window:HideRestorePrompt(true) end
+    return
+  end
+
+  if res == "available" then
+    local count = tonumber(ctrl.count) or 0
+    if count <= 0 then
+      local data = self:CharData()
+      if data then data.restore = "done" end
+      r.phase = "done"
+      return
+    end
+    r.phase = "offer"
+    r.count = count
+    if ns.Window and ns.Window.MaybeShowRestorePrompt then
+      ns.Window:MaybeShowRestorePrompt()
+    end
+    return
+  end
+
+  if res == "failed" then
+    if r.phase ~= "done" then self:OnRestoreStalled() end
+    return
+  end
+
+  if res == "sent" then
+    if r.phase == "restoring" and not r.lastPartAt then
+      self:ArmRestoreStallTimer()
+    end
+    return
+  end
+
+  -- Plain ack without a restore field (older companion): leave open for next login.
+  if mode == "check" then
+    r.phase = "deferred"
+  end
+end
+
+function Core:ApplyRestoreFrame(ctrl)
+  if not ns.db or type(ctrl.dbToken) ~= "string" or ctrl.dbToken == "" or ctrl.dbToken ~= ns.db.dbToken then
+    return false
+  end
+  local r = self.restore
+  if not r or not r.accepted or not self:IsRestoreOpen() then
+    return false
+  end
+  if ctrl.id then
+    self:AckPendingForget(ctrl.id)
+    if self.hello and self.hello.id == ctrl.id then
+      self:ConfirmHello(ctrl.id)
+    end
+  end
+
+  local count = (ns.Chats and ns.Chats.ImportRestored) and ns.Chats:ImportRestored(ctrl) or 0
+  r.imported = (r.imported or 0) + count
+
+  local part = math.max(1, math.floor(tonumber(ctrl.part) or 1))
+  local total = math.max(1, math.floor(tonumber(ctrl.total) or 1))
+  r.received = r.received or {}
+  local isNewPart = not r.received[part]
+  r.received[part] = true
+  r.total = total
+
+  local allArrived = true
+  for i = 1, total do
+    if not r.received[i] then allArrived = false break end
+  end
+
+  if allArrived then
+    local data = self:CharData()
+    if data then data.restore = "done" end
+    r.phase = "done"
+    r.stallGen = (r.stallGen or 0) + 1
+    r.retryGen = (r.retryGen or 0) + 1
+    ns.db.prefs = ns.db.prefs or {}
+    if ns.db.prefs.seenVersion == nil and ns.ADDON_VERSION then
+      ns.db.prefs.seenVersion = ns.ADDON_VERSION
+    end
+    if ns.Live and ns.Live.OnAnswer then ns.Live:OnAnswer() end
+    if ns.Window and ns.Window.HideRestorePrompt then ns.Window:HideRestorePrompt(true) end
+    if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+    if ns.Button and ns.Button.Update then ns.Button:Update() end
+    if (r.imported or 0) > 0 and not r.announced then
+      r.announced = true
+      local copy = (ns.Personas and ns.Personas.RestoredCopy)
+        and ns.Personas:RestoredCopy(r.imported)
+        or (r.imported == 1 and L.FIZZI_RESTORED_ONE or string.format(L.FIZZI_RESTORED_MANY, r.imported))
+      chat(copy)
+    end
+  else
+    r.phase = "restoring"
+    if isNewPart then self:ArmRestoreStallTimer() end
+    if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
+    if ns.Button and ns.Button.Update then ns.Button:Update() end
+  end
+  return true
 end
 
 -- Ambient Sync (contract section 3): tells the companion which sections changed
@@ -1108,6 +1586,10 @@ function Core:OnAck(id, ctrl)
   self:AckPendingForget(id)
   ns.Uplink:Release(id, "ack") -- the companion has the burst: no more replays, the lock is free
   if self.syncs[id] then self:FinishSync(id, "acked") end
+  if (self.hello and self.hello.id == id)
+    or (type(ctrl) == "table" and ctrl.op == "hello" and self.restore and self.restore.lastSendId == id) then
+    self:OnHelloAck(id, ctrl)
+  end
   local entry = self:FindEntry(id)
   if entry and (entry.status == "pending" or entry.timedOut) then
     -- The companion has the sections this request sent (and forgot the gone ones).
@@ -1412,6 +1894,7 @@ function Core:ApplyControl(ctrl)
     -- it could not read just ends, silently (no error text, no status line).
     local failed = 0
     local tips, syncs, seenTip = {}, {}, {}
+    local helloFail
     local function failTip(e)
       if not seenTip[e.id] then seenTip[e.id] = true; tips[#tips + 1] = e end
     end
@@ -1432,6 +1915,7 @@ function Core:ApplyControl(ctrl)
       for id, rec in pairs(self.syncs) do
         if rec.burstId == burstId then syncs[#syncs + 1] = id end
       end
+      if self.hello and self.hello.burstId == burstId then helloFail = self.hello end
     else
       -- Unacknowledged pending questions sent shortly before it fail.
       local failedAt = tonumber(ctrl.failedAt)
@@ -1451,6 +1935,9 @@ function Core:ApplyControl(ctrl)
         for id, rec in pairs(self.syncs) do
           if rec.burstId and rec.t and rec.t <= failedAt and rec.t >= failedAt - 300 then syncs[#syncs + 1] = id end
         end
+        if self.hello and self.hello.burstId and self.hello.t and self.hello.t <= failedAt and self.hello.t >= failedAt - 300 then
+          helloFail = self.hello
+        end
       end
     end
     -- It may also name the request.
@@ -1458,10 +1945,12 @@ function Core:ApplyControl(ctrl)
       local e = self:FindEntry(ctrl.id)
       if e and e.proactive and e.status == "pending" then failTip(e) end
       if self.syncs[ctrl.id] then syncs[#syncs + 1] = ctrl.id end
+      if self.hello and self.hello.id == ctrl.id then helloFail = self.hello end
     end
     -- (Before the cast is released: releasing it would report a tip or sync as aborted.)
     for _, e in ipairs(tips) do self:DropTip(e, "failed") end
     for _, id in ipairs(syncs) do self:FinishSync(id, "failed") end
+    if helloFail then self:FailHello(helloFail.id, helloFail.sent) end
     if burstId then ns.Uplink:ReleaseBurst(burstId, "failed") end
     if failed > 0 then
       ns.Live:OnAnswer()
@@ -1483,45 +1972,7 @@ function Core:ApplyControl(ctrl)
   elseif ctrl.kind == "resync_retry" then
     return self:ResyncRetry(ctrl)
   elseif ctrl.kind == "restore" then
-    if not ns.db or type(ctrl.dbToken) ~= "string" or ctrl.dbToken == "" or ctrl.dbToken ~= ns.db.dbToken then
-      return false
-    end
-    if ctrl.id then
-      self:AckPendingForget(ctrl.id)
-    end
-    if (ctrl.assistant == "fizzi" or ctrl.assistant == "rizzik") and ns.Personas then
-      if ns.CharKey and ns.CharKey.Current and ns.CharKey.Current() then
-        if not ns.Personas:Chosen() then ns.Personas:Set(ctrl.assistant) end
-      else
-        self.pendingRestorePersona = ctrl.assistant
-      end
-    end
-    local st = self.restoreState
-    if not st or st.dbToken ~= ctrl.dbToken then
-      st = { dbToken = ctrl.dbToken, imported = 0, announced = false }
-      self.restoreState = st
-    end
-    local count = (ns.Chats and ns.Chats.ImportRestored) and ns.Chats:ImportRestored(ctrl) or 0
-    st.imported = st.imported + count
-    local part = tonumber(ctrl.part) or 1
-    local total = tonumber(ctrl.total) or 1
-    if part >= total then
-      ns.db.dbFresh = nil
-      ns.db.prefs = ns.db.prefs or {}
-      if ns.db.prefs.seenVersion == nil and ns.ADDON_VERSION then
-        ns.db.prefs.seenVersion = ns.ADDON_VERSION
-      end
-    end
-    if ns.UI and ns.UI.Refresh then ns.UI:Refresh() end
-    if ns.Button and ns.Button.Update then ns.Button:Update() end
-    if part >= total and st.imported > 0 and not st.announced then
-      st.announced = true
-      local copy = (ns.Personas and ns.Personas.RestoredCopy)
-        and ns.Personas:RestoredCopy(st.imported)
-        or (st.imported == 1 and L.FIZZI_RESTORED_ONE or string.format(L.FIZZI_RESTORED_MANY, st.imported))
-      chat(copy)
-    end
-    return true
+    return self:ApplyRestoreFrame(ctrl)
   end
 end
 
@@ -1560,29 +2011,13 @@ end
 function Core:OnCharacterKey(key)
   if not ns.db then return end
   ns.CharKey.Migrate(ns.db, key, ns.CharKey.Legacy())
-  if self.pendingRestorePersona and ns.Personas and not ns.Personas:Chosen() then
-    ns.Personas:Set(self.pendingRestorePersona)
-    self.pendingRestorePersona = nil
+  if self.restore and self.restore.charKey and self.restore.charKey ~= key then
+    self:ResetRestoreSession(key)
   end
   ns.Chats:InitCharacter()
   self.characterReady = true -- keyed data is where it belongs now (see CharacterReady)
-  if ns.db.dbFresh == true and not self.helloScheduled and C_Timer and C_Timer.After then
-    self.helloScheduled = true
-    local function attempt(tries)
-      if not ns.db or ns.db.dbFresh ~= true or self.helloSent then return end
-      local ambientOff = (ns.AmbientSync and ns.AmbientSync.Enabled and not ns.AmbientSync:Enabled())
-        or (ns.Proactive and ns.Proactive.Paused and ns.Proactive:Paused())
-      if not ambientOff then return end
-      local retry = function()
-        if tries < 3 then C_Timer.After(6, function() attempt(tries + 1) end) end
-      end
-      if ns.Proactive and ns.Proactive.AppReady and not ns.Proactive:AppReady() then
-        retry()
-        return
-      end
-      if not Core:SendHello(retry) then retry() end
-    end
-    C_Timer.After(4, function() attempt(1) end)
+  if self:IsRestoreOpen() and ns.Personas and ns.Personas:Chosen() then
+    self:StartRestoreCheck(0)
   end
   if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, ns.UI) end
   if ns.Button and ns.Button.Update then pcall(ns.Button.Update, ns.Button) end
@@ -1599,7 +2034,9 @@ end
 -- Events ------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT",
+                     "PLAYER_LEAVING_WORLD", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
+                     "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
                      "PLAYERBANKSLOTS_CHANGED", "TAXIMAP_OPENED", "QUEST_TURNED_IN",
                      "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
                      "CRAFT_SHOW", "CRAFT_UPDATE", "TRAINER_SHOW", "TRAINER_UPDATE",
@@ -1664,6 +2101,15 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
   elseif event == "PLAYER_LOGOUT" then
     if ns.Live and ns.Live.SavePendingReassembly then pcall(ns.Live.SavePendingReassembly, ns.Live) end
+  elseif event == "PLAYER_LEAVING_WORLD" then
+    Core.loading = true
+  elseif event == "PLAYER_ENTERING_WORLD" then
+    Core.loading = false
+  elseif event == "PLAYER_REGEN_ENABLED" then
+    local r = Core.restore
+    if r and (r.phase == "waiting" or r.phase == "restoring") and not r.waitingApp and not Core.hello then
+      Core:ScheduleRestoreAttempt(0.5)
+    end
   elseif not ns.db then
     return
   elseif event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" or event == "PLAYERBANKSLOTS_CHANGED" then
