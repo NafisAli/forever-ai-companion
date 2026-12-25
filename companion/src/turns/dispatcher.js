@@ -21,6 +21,18 @@ import { probeReport } from '../uplink/probe.js';
 import { runInLang, t } from '../i18n.js';
 
 const RESYNC_RETRY_IDS_MAX = 256;
+const PROACTIVE_RETRY_ERRORS = new Set(['auth', 'quota', 'rate_limit']);
+
+function waitRetryDelay(ms, sig) {
+  if (!(ms > 0)) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (sig.aborted) return reject(sig.reason);
+    const onAbort = () => { clearTimeout(timer); reject(sig.reason); };
+    const timer = setTimeout(() => { sig.removeEventListener('abort', onAbort); resolve(); }, ms);
+    timer.unref?.();
+    sig.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function legacyKeyFor(req, charKey) {
   return (typeof req.legacyCharKey === 'string' && req.legacyCharKey && req.legacyCharKey !== charKey)
@@ -476,17 +488,6 @@ export function createTurnDispatcher({
       return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
     };
 
-    const waitRetryDelay = (ms, sig) => {
-      if (!(ms > 0)) return Promise.resolve();
-      return new Promise((resolve, reject) => {
-        if (sig.aborted) return reject(sig.reason);
-        const onAbort = () => { clearTimeout(timer); reject(sig.reason); };
-        const timer = setTimeout(() => { sig.removeEventListener('abort', onAbort); resolve(); }, ms);
-        timer.unref?.();
-        sig.addEventListener('abort', onAbort, { once: true });
-      });
-    };
-
     const runAttempt = (sig, askOpts) => {
       // Channel probe: answered by the app itself, not by the AI.
       const workPromise = req.probeStart && probeMonitor
@@ -519,8 +520,6 @@ export function createTurnDispatcher({
         );
       });
     };
-
-    const PROACTIVE_RETRY_ERRORS = new Set(['auth', 'quota', 'rate_limit']);
 
     let answer;
     let afterDelivery = null;

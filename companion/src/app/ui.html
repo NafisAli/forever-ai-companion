@@ -1750,6 +1750,9 @@ function effortNoteHtml(preset, model) {
     : t('ai.effortInGame.auto');
   return `<div class="effort-note"><b>${t('ai.effortInGame.title')}</b>${text}</div>`;
 }
+function activeAiPreset() {
+  return aiChoice || status?.ai?.preset || 'claude-code';
+}
 function currentModelFor(preset) {
   const p = ALL[preset];
   return aiModel || status?.ai?.models?.[preset] || status?.ai?.defaults?.[preset]
@@ -1848,7 +1851,7 @@ function bindFieldNotesTips() {
   const details = $('field-notes-tips');
   if (details) {
     details.ontoggle = () => {
-      const preset = aiChoice || status?.ai?.preset || 'claude-code';
+      const preset = activeAiPreset();
       aiDrafts[preset] = { ...(aiDrafts[preset] || {}), tipOpen: Boolean(details.open) };
     };
   }
@@ -1860,14 +1863,14 @@ function bindFieldNotesTips() {
 function updateFieldNotesTipsSlot() {
   const slot = $('field-notes-tips-slot');
   if (!slot) return;
-  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const preset = activeAiPreset();
   slot.innerHTML = fieldNotesTipsHtml(preset, currentModelFor(preset));
   bindFieldNotesTips();
 }
 function updateEffortNoteSlot() {
   const slot = $('effort-note-slot');
   if (!slot) return;
-  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const preset = activeAiPreset();
   slot.innerHTML = effortNoteHtml(preset, currentModelFor(preset));
 }
 function reconcileTipEffort(preset) {
@@ -1881,7 +1884,7 @@ function reconcileTipEffort(preset) {
   }
 }
 function selectTipModel(val) {
-  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const preset = activeAiPreset();
   const clean = typeof val === 'string' && val.trim() ? val.trim() : null;
   aiDrafts[preset] = { ...(aiDrafts[preset] || {}), tipModel: clean };
   reconcileTipEffort(preset);
@@ -1890,10 +1893,10 @@ function selectTipModel(val) {
   renderWizard(false);
 }
 function selectTipEffort(val) {
-  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const preset = activeAiPreset();
   const clean = typeof val === 'string' && val.trim() ? val.trim().toLowerCase() : null;
   const st = resolvedTipState(preset);
-  const nextEffort = !clean || (st.defLevel && clean === st.defLevel.id) ? null : clean;
+  const nextEffort = !clean || clean === 'default' || (st.defLevel && clean === st.defLevel.id) ? null : clean;
   aiDrafts[preset] = { ...(aiDrafts[preset] || {}), tipEffort: nextEffort };
   aiTest = null;
   updateFieldNotesTipsSlot();
@@ -2046,7 +2049,7 @@ function buildData() {
 }
 
 function selectProviderModel(val) {
-  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const preset = activeAiPreset();
   aiModel = val;
   aiDrafts[preset] = { ...(aiDrafts[preset] || {}), model: val };
   aiTest = null;
@@ -2056,13 +2059,16 @@ function selectProviderModel(val) {
 }
 
 function selectProviderEffort(val) {
-  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const preset = activeAiPreset();
   aiEffort = val;
   aiDrafts[preset] = { ...(aiDrafts[preset] || {}), effort: val };
   aiTest = null;
 }
 
 function switchAiProvider(nextId) {
+  if (aiChoice && $('key')) {
+    aiDrafts[aiChoice] = { ...(aiDrafts[aiChoice] || {}), apiKey: $('key').value };
+  }
   if (aiChoice === 'antigravity' && nextId !== 'antigravity' && ['starting', 'browser', 'code'].includes(cli.antigravity?.login?.phase)) {
     api('antigravity-login-cancel').catch(() => {});
   }
@@ -2072,6 +2078,7 @@ function switchAiProvider(nextId) {
   aiEffort = draft.effort ?? null;
   aiTest = null;
   render();
+  if ($('key') && typeof draft.apiKey === 'string') $('key').value = draft.apiKey;
   if (CLI[nextId]) checkCli(nextId);
   if (catalogPresets().includes(nextId)) syncModels(nextId);
 }
@@ -3259,6 +3266,12 @@ async function saveAndTest() {
         if (effort !== undefined) payload.effort = effort;
       }
       await api('set-ai', payload);
+      // Clear saved draft values so subsequent live status updates (e.g. retired-tip repair) take effect.
+      const keepOpen = Boolean(aiDrafts[aiChoice]?.tipOpen);
+      delete aiDrafts[aiChoice];
+      if (keepOpen) aiDrafts[aiChoice] = { tipOpen: true };
+      aiModel = null;
+      aiEffort = null;
     } catch (e) {
       aiTest = { state: 'bad', html: callout('bad', t('ai.saveFail'), esc(e.message)) };
       return;

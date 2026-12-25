@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EFFORTS, PRESETS, ROOT, env, canSearch, presetEffort, presetFieldNotesTip, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
+import { EFFORTS, IN_GAME_EFFORT_PRESETS, PRESETS, ROOT, env, canSearch, isInGameEffortPreset, normalizeFieldNotesTip, presetEffort, presetFieldNotesTip, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
 import {
   DISPLAY_NAME, EDITION, EDITION_BADGE, LEGACY_MIGRATION_ENABLED, UPSTREAM_UPDATER_ENABLED,
   displayVersion, readDevBuildInfo,
@@ -20,7 +20,7 @@ import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { DEFAULT_PERSONA, buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../context/prompt.js';
 import modelCatalog from '../models/catalog.js';
-import { IN_GAME_EFFORT_PRESETS, buildStatusEffort, isInGameEffortPreset } from '../models/effort.js';
+import { buildStatusEffort } from '../models/effort.js';
 import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
 import { ask, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
@@ -616,12 +616,7 @@ export function createController({
         patch.efforts = { [preset]: effort };
       }
       if (isInGameEffortPreset(preset) && fieldNotesTips && typeof fieldNotesTips === 'object') {
-        const tipModel = typeof fieldNotesTips.model === 'string' && fieldNotesTips.model.trim()
-          ? fieldNotesTips.model.trim()
-          : null;
-        const rawTipEffort = typeof fieldNotesTips.effort === 'string' ? fieldNotesTips.effort.trim().toLowerCase() : '';
-        const tipEffort = rawTipEffort && rawTipEffort !== 'default' ? rawTipEffort : null;
-        patch.fieldNotesTips = { [preset]: { model: tipModel, effort: tipEffort } };
+        patch.fieldNotesTips = { [preset]: normalizeFieldNotesTip(fieldNotesTips) };
       }
       if (PRESETS[preset].needsKey && !patch.keys && !cfg.keys?.[preset]) {
         throw err('pasteKey');

@@ -35,13 +35,26 @@ export function modelRepairNotice({ label, fromLabel, substitutedFrom, reason, s
     : `${was} was retired, now using ${now}.`;
 }
 
+function fireRepairHook(payload) {
+  try { repairHook?.(payload); } catch { /* a notice must never fail a turn */ }
+}
+
 function report(preset, r, catalog, stored) {
   if (!r?.substitutedFrom) return;
   if (!catalog.isGone(preset, stored)) {
     repairLog(`Model ${r.substitutedFrom} used ${r.id} for one turn (not proven retired: the stored choice is kept).`);
     return;
   }
-  try { repairHook?.({ preset, ...r }); } catch { /* a notice must never fail a turn */ }
+  fireRepairHook({ preset, ...r });
+}
+
+async function runFallback(run, nextId, originalErr, label) {
+  try {
+    return await run(nextId);
+  } catch (e2) {
+    repairLog(`${label} ${nextId} also failed: ${String(e2?.message || e2).slice(0, 200)}`);
+    throw originalErr;
+  }
 }
 
 // run(modelId) -> the turn's result; isRejected(error) -> true for a model-rejected error.
@@ -58,12 +71,7 @@ export async function withModelRepair({ preset, chosen, run, isRejected, catalog
     if (next.id === first.id) throw e;
     const second = { ...next, substitutedFrom: stored || first.id };
     if (first.substitutedFrom) second.fromLabel = first.fromLabel;
-    try {
-      result = await run(next.id);
-    } catch (e2) {
-      repairLog(`Model fallback ${next.id} for ${preset} also failed: ${String(e2?.message || e2).slice(0, 200)}`);
-      throw e;
-    }
+    result = await runFallback(run, next.id, e, `Model fallback for ${preset}`);
     report(preset, second, catalog, stored);
     return result;
   }
@@ -76,18 +84,15 @@ function reportTipRetired(preset, stored, catalog, reason = 'retired') {
     repairLog(`Field Notes tip model ${stored} fell back to the chat model for one turn (not proven retired: the stored choice is kept).`);
     return;
   }
-  const fromLabel = catalog.label(preset, stored) || stored;
-  try {
-    repairHook?.({
-      preset,
-      scope: 'fieldNotesTips',
-      id: null,
-      label: 'Same as chat',
-      substitutedFrom: stored,
-      fromLabel,
-      reason,
-    });
-  } catch { /* a notice must never fail a turn */ }
+  fireRepairHook({
+    preset,
+    scope: 'fieldNotesTips',
+    id: null,
+    label: 'Same as chat',
+    substitutedFrom: stored,
+    fromLabel: catalog.label(preset, stored) || stored,
+    reason,
+  });
 }
 
 // Wraps a proactive Field Notes tip turn when a separate tip model is chosen.
@@ -103,8 +108,7 @@ export async function withTipModelRepair({ preset, tipModel, chatModel, run, isR
   }
   const fallbackModel = () => catalog.resolve(preset, chatModel).id;
   if (catalog.isGone(preset, stored)) {
-    const fb = fallbackModel();
-    const result = await run(fb);
+    const result = await run(fallbackModel());
     reportTipRetired(preset, stored, catalog, 'retired');
     return result;
   }
@@ -118,13 +122,7 @@ export async function withTipModelRepair({ preset, tipModel, chatModel, run, isR
       if (forced.id === stored) throw e;
       fb = forced.id;
     }
-    let result;
-    try {
-      result = await run(fb);
-    } catch (e2) {
-      repairLog(`Field Notes tip fallback ${fb} for ${preset} also failed: ${String(e2?.message || e2).slice(0, 200)}`);
-      throw e;
-    }
+    const result = await runFallback(run, fb, e, `Field Notes tip fallback for ${preset}`);
     reportTipRetired(preset, stored, catalog, 'unknown');
     return result;
   }

@@ -14,7 +14,7 @@ import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
 import { flattenPrompt } from '../context/prompt.js';
 import catalog from '../models/catalog.js';
 import { resolveTurnEffort } from '../models/effort.js';
-import { withModelRepair, withTipModelRepair } from '../models/repair.js';
+import { withTipModelRepair } from '../models/repair.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
 import { createAcpClient } from './rpc.js';
@@ -535,33 +535,21 @@ function friendlyClaudeError(message) {
 
 // A retired stored model is repaired around the turn (see models/repair.js).
 export function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}) {
-  const activeCatalog = opts.modelCatalog || catalog;
-  const isProactive = req?.proactive !== undefined;
-  const tip = isProactive ? presetFieldNotesTip(cfg, 'claude-code') : null;
-  const runModel = (model) => askClaudeCodeTurn(
-    engine,
-    { ...cfg, claudeCode: { ...cfg.claudeCode, model, tipEffort: tip?.effort ?? null } },
-    system,
-    messages,
-    req,
-    opts,
-  );
-  if (isProactive && tip?.model) {
-    return withTipModelRepair({
-      preset: 'claude-code',
-      tipModel: tip.model,
-      chatModel: cfg.claudeCode?.model,
-      catalog: activeCatalog,
-      isRejected: (e) => e?.isModelRejected === true,
-      run: runModel,
-    });
-  }
-  return withModelRepair({
+  const tip = req?.proactive !== undefined ? presetFieldNotesTip(cfg, 'claude-code') : null;
+  return withTipModelRepair({
     preset: 'claude-code',
-    chosen: cfg.claudeCode?.model,
-    catalog: activeCatalog,
+    tipModel: tip?.model ?? null,
+    chatModel: cfg.claudeCode?.model,
+    catalog: opts.modelCatalog || catalog,
     isRejected: (e) => e?.isModelRejected === true,
-    run: runModel,
+    run: (model) => askClaudeCodeTurn(
+      engine,
+      { ...cfg, claudeCode: { ...cfg.claudeCode, model, tipEffort: tip?.effort ?? null } },
+      system,
+      messages,
+      req,
+      opts,
+    ),
   });
 }
 

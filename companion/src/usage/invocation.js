@@ -12,14 +12,12 @@ function configuredModel(cfg, kind = null) {
   switch (cfg?.provider) {
     case 'anthropic': return { model: cfg.anthropic?.model, effort: cfg.anthropic?.effort };
     case 'openai': return { model: cfg.openai?.model, effort: cfg.openai?.params?.reasoning_effort };
-    case 'claude-code': {
-      const tip = kind === 'proactive' ? presetFieldNotesTip(cfg, 'claude-code') : null;
-      return { model: tip?.model || cfg.claudeCode?.model };
-    }
     case 'codex': return { model: cfg.codex?.model, effort: cfg.codex?.effort };
+    case 'claude-code':
     case 'antigravity': {
-      const tip = kind === 'proactive' ? presetFieldNotesTip(cfg, 'antigravity') : null;
-      return { model: tip?.model || cfg.antigravity?.model };
+      const chatModel = cfg.provider === 'claude-code' ? cfg.claudeCode?.model : cfg.antigravity?.model;
+      const tip = kind === 'proactive' ? presetFieldNotesTip(cfg, cfg.provider) : null;
+      return { model: tip?.model || chatModel };
     }
     default: return {};
   }

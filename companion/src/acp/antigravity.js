@@ -8,7 +8,7 @@ import path from 'node:path';
 import { env, presetFieldNotesTip } from '../config.js';
 import catalog from '../models/catalog.js';
 import { matchEffortId, pickLowestOrMediumEffort, resolveTurnEffort } from '../models/effort.js';
-import { withModelRepair, withTipModelRepair } from '../models/repair.js';
+import { withTipModelRepair } from '../models/repair.js';
 import antigravitySource from '../models/sources/antigravity.js';
 import { acpUsage, createAcpClient, pickFallbackEffort } from './rpc.js';
 import { pathDirs } from '../providers/legacy/codex.js';
@@ -276,32 +276,20 @@ export function resetAntigravityAuthCache() {
 
 // A retired stored model is repaired around the turn (see models/repair.js).
 export function askAntigravity(engine, cfg, _system, messages, req = {}, opts = {}) {
-  const activeCatalog = opts.modelCatalog || catalog;
-  const isProactive = req?.proactive !== undefined;
-  const tip = isProactive ? presetFieldNotesTip(cfg, 'antigravity') : null;
-  const runModel = (model) => askAntigravityTurn(
-    engine,
-    { ...cfg, antigravity: { ...cfg.antigravity, model, tipEffort: tip?.effort ?? null } },
-    messages,
-    req,
-    opts,
-  );
-  if (isProactive && tip?.model) {
-    return withTipModelRepair({
-      preset: 'antigravity',
-      tipModel: tip.model,
-      chatModel: cfg.antigravity?.model,
-      catalog: activeCatalog,
-      isRejected: (e) => e?.isModelRejected === true,
-      run: runModel,
-    });
-  }
-  return withModelRepair({
+  const tip = req?.proactive !== undefined ? presetFieldNotesTip(cfg, 'antigravity') : null;
+  return withTipModelRepair({
     preset: 'antigravity',
-    chosen: cfg.antigravity?.model,
-    catalog: activeCatalog,
+    tipModel: tip?.model ?? null,
+    chatModel: cfg.antigravity?.model,
+    catalog: opts.modelCatalog || catalog,
     isRejected: (e) => e?.isModelRejected === true,
-    run: runModel,
+    run: (model) => askAntigravityTurn(
+      engine,
+      { ...cfg, antigravity: { ...cfg.antigravity, model, tipEffort: tip?.effort ?? null } },
+      messages,
+      req,
+      opts,
+    ),
   });
 }
 

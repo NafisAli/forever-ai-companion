@@ -4,131 +4,9 @@
 // `efforts` in config.json, and keeping Codex + API-key providers unchanged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import vm from 'node:vm';
-import { uiHtml } from '../src/assets.js';
-import { env, readUserConfig } from '../src/config.js';
+import { readUserConfig } from '../src/config.js';
 import { createController } from '../src/app/controller.js';
-
-function withTempDataDir(t, config = {}) {
-  const prevDir = env.dataDir;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-effort-note-'));
-  env.dataDir = dir;
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null, ...config }));
-  t.after(() => {
-    env.dataDir = prevDir;
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
-}
-
-// Lightweight DOM + fetch harness for running ui.html's inline script at the
-// controller/UI seam without a real browser.
-function bootUi({ statusPayload, onApi = null } = {}) {
-  const html = uiHtml();
-  const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
-  const byId = new Map();
-  const apiCalls = [];
-
-  const makeEl = (id = '') => {
-    const el = {
-      id,
-      _html: '',
-      innerHTML: '',
-      textContent: '',
-      value: '',
-      checked: false,
-      disabled: false,
-      className: '',
-      style: {},
-      dataset: {},
-      attrs: {},
-      setAttribute(k, v) { this.attrs[k] = v; },
-      addEventListener() {},
-      scrollTo() {},
-      scrollIntoView() {},
-      focus() {},
-      closest() { return makeEl(); },
-      querySelectorAll: () => [],
-      querySelector: () => null,
-      classList: { toggle() {}, add() {}, remove() {} },
-    };
-    return el;
-  };
-  const getEl = (id) => {
-    if (!byId.has(id)) byId.set(id, makeEl(id));
-    return byId.get(id);
-  };
-
-  let checkedModel = null;
-  let checkedEffort = null;
-  const navSteps = makeEl('nav.steps');
-
-  const document = {
-    documentElement: { lang: 'en' },
-    activeElement: null,
-    getElementById: getEl,
-    querySelector(sel) {
-      if (sel === 'nav.steps') return navSteps;
-      if (sel === 'input[name=model]:checked') return checkedModel ? { value: checkedModel } : null;
-      if (sel === 'input[name=effort]:checked') return checkedEffort ? { value: checkedEffort } : null;
-      if (sel === '.models') return getEl('__models');
-      if (sel === '.models.efforts') return getEl('__efforts');
-      return null;
-    },
-    querySelectorAll() { return []; },
-    addEventListener() {},
-    createElement: () => makeEl(),
-  };
-
-  const fetch = async (url, init = {}) => {
-    const u = String(url);
-    if (u.startsWith('/api/status')) {
-      return { ok: true, json: async () => statusPayload };
-    }
-    if (u.startsWith('/api/')) {
-      const route = u.slice('/api/'.length).split('?')[0];
-      const body = init.body ? JSON.parse(init.body) : undefined;
-      apiCalls.push({ route, body });
-      if (onApi) {
-        const res = await onApi(route, body);
-        if (res !== undefined) return { ok: true, json: async () => res };
-      }
-      if (route === 'voice-status') return { ok: true, json: async () => ({ supported: false, active: false }) };
-      if (route === 'test-ai') return { ok: true, json: async () => ({ text: 'ok', model: 'Test', seconds: '0.5' }) };
-      return { ok: true, json: async () => ({}) };
-    }
-    return { ok: true, json: async () => ({}) };
-  };
-
-  const ctx = {
-    document,
-    window: { addEventListener() {}, location: { search: '' } },
-    navigator: { language: 'en-US', platform: 'Win32' },
-    fetch,
-    setInterval: () => 0,
-    clearInterval() {},
-    setTimeout: () => 0,
-    clearTimeout() {},
-    URLSearchParams,
-    console,
-  };
-  vm.runInNewContext(script, ctx);
-  vm.runInNewContext(`status = ${JSON.stringify(statusPayload)}; buildData();`, ctx);
-
-  return {
-    ctx,
-    byId,
-    apiCalls,
-    eval: (code) => vm.runInNewContext(code, ctx),
-    setChecked({ model, effort }) {
-      if (model !== undefined) checkedModel = model;
-      if (effort !== undefined) checkedEffort = effort;
-    },
-  };
-}
+import { bootUi, withTempDataDir } from './ui-test-harness.js';
 
 function makeStatus(overrides = {}) {
   const base = {
@@ -383,4 +261,8 @@ test('ui.html switching between providers remembers each provider draft choice a
   assert.equal(ui.eval(`aiModel`), 'gpt-6-luna');
   assert.equal(ui.eval(`aiEffort`), 'medium');
   assert.equal(ui.apiCalls.filter((c) => c.route === 'set-ai').length, 0);
+
+  // Unsaved pasted API key also survives switching away and back.
+  ui.eval(`switchAiProvider('claude'); $('key').value = 'sk-ant-unsaved'; switchAiProvider('codex'); $('key').value = ''; switchAiProvider('claude');`);
+  assert.equal(ui.byId.get('key').value, 'sk-ant-unsaved');
 });

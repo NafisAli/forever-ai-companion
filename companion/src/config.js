@@ -157,7 +157,9 @@ export function presetEffort(cfg, preset = cfg.preset) {
   return EFFORTS.includes(chosen) ? chosen : p.effort;
 }
 
-const TIP_OVERRIDE_PRESETS = new Set(['claude-code', 'antigravity']);
+export const IN_GAME_EFFORT_PRESETS = Object.freeze(['claude-code', 'antigravity']);
+const IN_GAME_EFFORT_SET = new Set(IN_GAME_EFFORT_PRESETS);
+export const isInGameEffortPreset = (preset) => IN_GAME_EFFORT_SET.has(preset);
 
 function cleanTipToken(val, { lower = false } = {}) {
   if (typeof val !== 'string') return null;
@@ -166,16 +168,23 @@ function cleanTipToken(val, { lower = false } = {}) {
   return lower ? s.toLowerCase() : s;
 }
 
+export function normalizeFieldNotesTip(raw) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const model = cleanTipToken(obj.model);
+  const rawEffort = cleanTipToken(obj.effort, { lower: true });
+  const effort = rawEffort && rawEffort !== 'default' ? rawEffort : null;
+  return { model, effort };
+}
+
 // Per-provider Field Notes tips override for Claude subscription and Antigravity.
 // Returns { model: string|null, effort: string|null } (null model = "Same as chat"),
 // or null for presets that do not have a separate tips setting.
 export function presetFieldNotesTip(cfg, preset = cfg?.preset) {
-  if (!TIP_OVERRIDE_PRESETS.has(preset)) return null;
+  if (!isInGameEffortPreset(preset)) return null;
   const saved = cfg?.fieldNotesTips?.[preset];
+  if (saved && typeof saved === 'object') return normalizeFieldNotesTip(saved);
   const fallbackObj = preset === 'claude-code' ? cfg?.claudeCode : cfg?.antigravity;
-  const model = cleanTipToken(saved && typeof saved === 'object' ? saved.model : fallbackObj?.tipModel);
-  const effort = cleanTipToken(saved && typeof saved === 'object' ? saved.effort : fallbackObj?.tipEffort, { lower: true });
-  return { model, effort };
+  return normalizeFieldNotesTip({ model: fallbackObj?.tipModel, effort: fallbackObj?.tipEffort });
 }
 
 // Providers that can search the web (WoW Forever is newer than the models).

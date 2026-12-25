@@ -3,13 +3,12 @@
 // ignoring `req.chat.effort` on proactive tips), validates it against the
 // Model Catalog's per-model effort levels, and returns both the wire value to
 // send to the provider and the real effort level for the Token Usage Ledger.
+import { IN_GAME_EFFORT_PRESETS, isInGameEffortPreset } from '../config.js';
 import defaultCatalog, { EFFORT_SUFFIX_RE } from './catalog.js';
 
 const EFFORT_RANK = ['low', 'medium', 'high', 'xhigh', 'max'];
 const KNOWN_CLAUDE_EFFORTS = new Set(EFFORT_RANK);
-export const IN_GAME_EFFORT_PRESETS = Object.freeze(['claude-code', 'antigravity']);
-const SUBSCRIPTION_EFFORT_PRESETS = new Set(IN_GAME_EFFORT_PRESETS);
-export const isInGameEffortPreset = (preset) => SUBSCRIPTION_EFFORT_PRESETS.has(preset);
+export { IN_GAME_EFFORT_PRESETS, isInGameEffortPreset };
 export const MAX_STATUS_EFFORT_DESC_CHARS = 400;
 export const MAX_STATUS_EFFORT_DESC_BYTES = 512;
 
@@ -185,7 +184,7 @@ function truncateEffortDesc(raw, maxChars = MAX_STATUS_EFFORT_DESC_CHARS, maxByt
 // `{ model, levels: [{ id, name, desc? }], default? }`, or null when levels are unknown,
 // empty, seed-only, or for providers outside Claude Subscription and Antigravity.
 export function buildStatusEffort(preset, { model = 'default', catalog = defaultCatalog } = {}) {
-  if (!SUBSCRIPTION_EFFORT_PRESETS.has(preset)) return null;
+  if (!isInGameEffortPreset(preset)) return null;
   const listed = catalog?.list?.(preset);
   if (!listed || listed.source !== 'live' || !Array.isArray(listed.models)) return null;
   const entry = findCatalogEntry(listed.models, model);
