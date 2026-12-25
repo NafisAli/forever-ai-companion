@@ -297,8 +297,9 @@ local TITAN_RAW = {
 local TITAN_MASKS = {}
 for i = 1, #TITAN_RAW do TITAN_MASKS[i] = parseBitmap(TITAN_RAW[i]) end
 
--- Persona palettes: swatches 1..4 are the 2-bit symbols 0..3; the brightest (4)
--- is the ruler `W`. `glow` tints the BACKGROUND ornaments (never read).
+-- Curated 4c Visual Uplink palettes (ADR-0015, ADR-0021): swatches 1..4 are the
+-- 2-bit symbols 0..3; the brightest (4) is the ruler `W`. `glow` tints the
+-- BACKGROUND ornaments (never read). Kept in lockstep with src/uplink/rune-halo.js.
 RuneHalo.PALETTES = {
   fizzi4 = {
     id = "fizzi4", bits = 2, glow = { 95, 214, 245 },
@@ -308,8 +309,23 @@ RuneHalo.PALETTES = {
     id = "rizzik4", bits = 2, glow = { 255, 96, 52 },
     swatches = { { 204, 36, 20 }, { 255, 105, 64 }, { 255, 176, 128 }, { 255, 238, 217 } },
   },
+  gold4 = {
+    id = "gold4", bits = 2, glow = { 248, 188, 58 },
+    swatches = { { 196, 118, 16 }, { 245, 176, 36 }, { 255, 214, 118 }, { 255, 244, 204 } },
+  },
+  verdant4 = {
+    id = "verdant4", bits = 2, glow = { 72, 218, 134 },
+    swatches = { { 20, 148, 72 }, { 48, 208, 116 }, { 132, 236, 168 }, { 216, 252, 224 } },
+  },
+  violet4 = {
+    id = "violet4", bits = 2, glow = { 182, 108, 245 },
+    swatches = { { 126, 44, 188 }, { 178, 96, 238 }, { 212, 162, 255 }, { 242, 222, 255 } },
+  },
+  storm4 = {
+    id = "storm4", bits = 2, glow = { 122, 186, 248 },
+    swatches = { { 42, 108, 196 }, { 86, 164, 240 }, { 156, 206, 252 }, { 226, 240, 255 } },
+  },
 }
-local PALETTE_BY_PERSONA = { fizzi = "fizzi4", rizzik = "rizzik4" }
 
 -- Capstone header digit cells (26 base-4 digits, in header order).
 local CAPSTONE_HDR = {
@@ -605,10 +621,14 @@ function RuneHalo:CycleSize()
   return self:GetSize()
 end
 
--- The active persona's palette (fizzi -> fizzi4, rizzik -> rizzik4).
+-- The active persona's palette (via persona.palette, falling back to fizzi4).
 function RuneHalo:Palette()
   local persona = ns.Personas and ns.Personas:Current()
-  return self.PALETTES[PALETTE_BY_PERSONA[persona and persona.id or "fizzi"] or "fizzi4"]
+  local palId = persona and persona.palette
+  if type(palId) == "string" and self.PALETTES[palId] then
+    return self.PALETTES[palId]
+  end
+  return self.PALETTES.fizzi4
 end
 
 local function clamp01(v)

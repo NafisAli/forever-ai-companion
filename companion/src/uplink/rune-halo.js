@@ -34,11 +34,16 @@ export const HALO_LAYOUT = Object.freeze({ N: 16, step: 10, R: 44, cx: 5, cy: 4,
 // Playback envelope (contract section 3).
 export const TIMINGS = Object.freeze({ preMs: 140, holdMs: 200, holdMinFrames: 4, gapMs: 50, postMs: 200 });
 
-// Persona palettes: swatches 0..3 are the 2-bit symbols; the brightest (3) is
-// the ruler `W`. `glow` tints the ornament layer (not read by the decoder).
+// Curated 4c Visual Uplink palettes (ADR-0015, ADR-0021): swatches 0..3 are the
+// 2-bit symbols; the brightest (3) is the ruler `W`. `glow` tints the ornament
+// layer (not read by the decoder). Kept in lockstep with transport/RuneHalo.lua.
 export const PALETTES = Object.freeze({
   fizzi4: Object.freeze({ id: 'fizzi4', bits: 2, swatches: [[20, 191, 204], [64, 215, 255], [128, 207, 255], [217, 234, 255]], glow: [95, 214, 245] }),
   rizzik4: Object.freeze({ id: 'rizzik4', bits: 2, swatches: [[204, 36, 20], [255, 105, 64], [255, 176, 128], [255, 238, 217]], glow: [255, 96, 52] }),
+  gold4: Object.freeze({ id: 'gold4', bits: 2, swatches: [[196, 118, 16], [245, 176, 36], [255, 214, 118], [255, 244, 204]], glow: [248, 188, 58] }),
+  verdant4: Object.freeze({ id: 'verdant4', bits: 2, swatches: [[20, 148, 72], [48, 208, 116], [132, 236, 168], [216, 252, 224]], glow: [72, 218, 134] }),
+  violet4: Object.freeze({ id: 'violet4', bits: 2, swatches: [[126, 44, 188], [178, 96, 238], [212, 162, 255], [242, 222, 255]], glow: [182, 108, 245] }),
+  storm4: Object.freeze({ id: 'storm4', bits: 2, swatches: [[42, 108, 196], [86, 164, 240], [156, 206, 252], [226, 240, 255]], glow: [122, 186, 248] }),
 });
 
 // Capstone header digit cells (26 base-4 digits, in header order).

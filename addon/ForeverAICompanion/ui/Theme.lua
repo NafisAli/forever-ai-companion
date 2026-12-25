@@ -1684,10 +1684,11 @@ function Theme:CreateWell(frame, kind)
 end
 
 -- Styles a card: kind = "ai" | "user" | "error" | "cancelled" | "bubble" | "chooser"
-function Theme:StyleCard(frame, kind, personaOverride)
+function Theme:StyleCard(frame, kind, personaOverride, active)
   if not self.initialized then self:Init() end
   local t = self.tokens
   local pColor = (type(personaOverride) == "table" and type(personaOverride.colors) == "table" and personaOverride.colors.accent) or t.persona
+  local isActive = active == true
   if self.mode == "daylight" then
     if kind == "bubble" then
       self:CallAPI("Skin", frame, { window = true, borderPx = 2 })
@@ -1712,6 +1713,14 @@ function Theme:StyleCard(frame, kind, personaOverride)
         t.card[3] * 0.75 + pColor[3] * 0.25,
         1,
       }
+    elseif kind == "chooser" and isActive then
+      bg = {
+        t.card[1] * 0.84 + pColor[1] * 0.16,
+        t.card[2] * 0.84 + pColor[2] * 0.16,
+        t.card[3] * 0.84 + pColor[3] * 0.16,
+        1,
+      }
+      edge = { pColor[1], pColor[2], pColor[3], 0.9 }
     elseif kind == "error" then
       bg, edge = t.errorCard, t.errorEdge
     elseif kind == "cancelled" then
@@ -1724,8 +1733,8 @@ function Theme:StyleCard(frame, kind, personaOverride)
     if kind == "chooser" then
       frame.stripe:SetPoint("TOPLEFT", 1, -1)
       frame.stripe:SetPoint("TOPRIGHT", -1, -1)
-      frame.stripe:SetHeight(3)
-      self.PaintColor(frame.stripe, pColor, 0.85)
+      frame.stripe:SetHeight(isActive and 4 or 3)
+      self.PaintColor(frame.stripe, pColor, isActive and 1 or 0.85)
       frame.stripe:Show()
     elseif kind == "ai" then
       frame.stripe:SetPoint("TOPLEFT", 1, -1)
@@ -1774,7 +1783,17 @@ function Theme:StyleCard(frame, kind, personaOverride)
     elseif kind == "cancelled" then
       bg = t.cancelledCard
     elseif kind == "chooser" then
-      edge = { 0.78, 0.64, 0.38, 0.95 }
+      if isActive then
+        bg = {
+          t.card[1] * 0.82 + pColor[1] * 0.18,
+          t.card[2] * 0.82 + pColor[2] * 0.18,
+          t.card[3] * 0.82 + pColor[3] * 0.18,
+          0.90,
+        }
+        edge = { pColor[1], pColor[2], pColor[3], 1 }
+      else
+        edge = { 0.78, 0.64, 0.38, 0.95 }
+      end
     end
     frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
     frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], kind == "user" and 0.65 or (edge[4] or 1))
@@ -1786,8 +1805,8 @@ function Theme:StyleCard(frame, kind, personaOverride)
     if kind == "chooser" then
       frame.stripe:SetPoint("TOPLEFT", 4, -4)
       frame.stripe:SetPoint("TOPRIGHT", -4, -4)
-      frame.stripe:SetHeight(3)
-      self.PaintColor(frame.stripe, pColor, 0.9)
+      frame.stripe:SetHeight(isActive and 4 or 3)
+      self.PaintColor(frame.stripe, pColor, isActive and 1 or 0.9)
     else
       frame.stripe:SetPoint("TOPLEFT", 3, -3)
       frame.stripe:SetPoint("BOTTOMLEFT", 3, 3)
@@ -1810,7 +1829,8 @@ function Theme:CreatePortrait(parent, size, opts)
     local rim = b:CreateTexture(nil, "BACKGROUND")
     rim:SetPoint("TOPLEFT", -2, 2)
     rim:SetPoint("BOTTOMRIGHT", 2, -2)
-    self.PaintColor(rim, self.tokens.persona, 0.75)
+    local rimColor = (opts and opts.persona and opts.persona.colors and opts.persona.colors.accent) or self.tokens.persona
+    self.PaintColor(rim, rimColor, 0.75)
     self.MaskCircle(b, rim)
     local icon = b:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints()

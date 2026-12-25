@@ -1319,7 +1319,7 @@ function Window:RefreshHUD()
     cueText = p.cancelling or L.CANCELLING
   elseif self.inCombat then
     showCue = true
-    cueText = p.id == "rizzik" and L.RIZZIK_COMBAT_HOLD or L.FIZZI_COMBAT_HOLD
+    cueText = (ns.Personas and ns.Personas.CombatHoldCopy and ns.Personas:CombatHoldCopy(p)) or p.combatHold or L.PERSONA_FALLBACK_COMBAT_HOLD
   end
 
   local hudLeft = type(f.hudLeft) == "number" and f.hudLeft or 64
@@ -1862,8 +1862,7 @@ function Window:HandleTinker(key)
   local s = settings()
   local T = ns.Theme
   if key == "companion" then
-    local nextId = persona().id == "fizzi" and "rizzik" or "fizzi"
-    ns.Personas:Set(nextId)
+    self:ShowChooser()
   elseif key == "replyLength" then
     local cur = ns.Core and ns.Core:ReplyLength() or "balanced"
     if ns.Core and ns.Core.SetReplyLength then
@@ -2672,18 +2671,30 @@ local function buildChooserCard(parent, p)
   local T = ns.Theme
   local tok = T.tokens
   local card = CreateFrame("Frame", nil, parent, BACKDROP)
-  T:StyleCard(card, "chooser", p)
+  T:StyleCard(card, "chooser", p, false)
 
-  local portrait = T:CreatePortrait(card, 68, { persona = p })
+  local activeBadge = T:CreateText(card, "tiny", tok.ok)
+  activeBadge:SetPoint("TOPRIGHT", -10, -10)
+  activeBadge:SetJustifyH("RIGHT")
+  activeBadge:SetText(L.ACTIVE_PERSONA)
+  activeBadge:Hide()
+  card.activeBadge = activeBadge
+
+  local portrait = T:CreatePortrait(card, 64, { persona = p })
   portrait:SetPoint("TOP", 0, -12)
   portrait:SetScript("OnClick", function() Window:PickPersona(p.id) end)
+  card.portrait = portrait
 
   local name = T:CreateText(card, "head", tok.title)
-  name:SetPoint("TOP", 0, -88)
+  name:SetPoint("TOP", 0, -82)
+  name:SetJustifyH("CENTER")
   name:SetText(p.nameColor .. p.fullName .. "|r")
+  card.name = name
 
   local role = T:CreateText(card, "small", tok.label)
   role:SetPoint("TOP", name, "BOTTOM", 0, -3)
+  role:SetJustifyH("CENTER")
+  role:SetText(p.role or "")
   card.role = role
 
   local pitch = T:CreateText(card, "small", tok.text)
@@ -2694,7 +2705,7 @@ local function buildChooserCard(parent, p)
   card.pitch = pitch
 
   local sample = T:CreateText(card, "tiny", tok.label)
-  sample:SetPoint("TOP", pitch, "BOTTOM", 0, -8)
+  sample:SetPoint("TOP", pitch, "BOTTOM", 0, -6)
   sample:SetJustifyH("CENTER")
   if sample.SetWordWrap then sample:SetWordWrap(true) end
   sample:SetText(p.sample)
@@ -2720,48 +2731,80 @@ end
 
 function Window:LayoutChooser()
   local T = ns.Theme
+  local tok = T.tokens
   if not self.chooser then
     local ch = CreateFrame("Frame", nil, self.content)
-    local title = T:CreateText(ch, "title", T.tokens.title)
+    local title = T:CreateText(ch, "title", tok.title)
     title:SetPoint("TOP", 0, -12)
     title:SetText(L.CHOOSER_TITLE)
-    local sub = T:CreateText(ch, "small", T.tokens.label)
+    ch.title = title
+    local sub = T:CreateText(ch, "small", tok.label)
     sub:SetPoint("TOP", title, "BOTTOM", 0, -6)
     sub:SetJustifyH("CENTER")
+    if sub.SetWordWrap then sub:SetWordWrap(true) end
     sub:SetText(L.CHOOSER_SUB)
+    ch.sub = sub
     ch.cards = {}
-    for i, id in ipairs(ns.Personas.ORDER) do
-      ch.cards[i] = buildChooserCard(ch, ns.Personas.list[id])
-      ch.cards[i].persona = ns.Personas.list[id]
-    end
+    ch.cardsById = {}
     local back = T:CreateButton(ch, L.BACK_TO_CHAT, 120, 22, false)
     back:SetScript("OnClick", function() Window.choosing = false; Window:Refresh(); Window:MaybeShowRestorePrompt() end)
     ch.back = back
     self.chooser = ch
   end
   local ch = self.chooser
+  T.Ink(ch.title, tok.title)
+  T.Ink(ch.sub, tok.label)
   local width = self.content:GetWidth()
   if not width or width < 200 then width = 440 end
+  ch.sub:SetWidth(min(520, width - 24))
   local cols = width >= 440 and 2 or 1
   local cardW = floor((min(width, 600) - (cols - 1) * 12) / cols)
   local left = floor((width - (cardW * cols + (cols - 1) * 12)) / 2)
-  local suggested = ns.Personas:Suggested().id
+  local chosen = ns.Personas and ns.Personas:Chosen() or false
+  local activeId = chosen and ns.Personas:Current().id or nil
+
+  local ordered = {}
+  for _, id in ipairs(ns.Personas.ORDER) do
+    local p = ns.Personas.list[id]
+    if p then
+      local card = ch.cardsById[id]
+      if not card then
+        card = buildChooserCard(ch, p)
+        ch.cardsById[id] = card
+      end
+      card.persona = p
+      ordered[#ordered + 1] = card
+    end
+  end
+  ch.cards = ordered
+
   for i, card in ipairs(ch.cards) do
     local col, rowN = (i - 1) % cols, floor((i - 1) / cols)
+    local p = card.persona
+    local isActive = (activeId ~= nil and p.id == activeId)
+    card.isActive = isActive
+    T:StyleCard(card, "chooser", p, isActive)
     card:SetSize(cardW, CARD_H)
     card:ClearAllPoints()
     card:SetPoint("TOPLEFT", ch, "TOPLEFT", left + col * (cardW + 12), -(72 + rowN * (CARD_H + 12)))
+    card.name:SetWidth(cardW - 24)
+    card.role:SetWidth(cardW - 24)
     card.pitch:SetWidth(cardW - 24)
     card.sample:SetWidth(cardW - 24)
-    local p = card.persona
-    card.role:SetText(p.role .. " · " .. p.factionLabel
-      .. (p.id == suggested and ("  |cff66dd66" .. L.YOUR_FACTION .. "|r") or ""))
+    card.role:SetText(p.role or "")
+    T.Ink(card.role, tok.label)
+    T.Ink(card.pitch, tok.text)
+    T.Ink(card.sample, tok.label)
+    T.Ink(card.activeBadge, tok.ok)
+    card.activeBadge:SetShown(isActive)
+    T:SetButtonText(card.pick, isActive and L.CURRENT_PERSONA or string.format(L.PICK_PERSONA, p.name))
+    card:Show()
   end
   local rows = math.ceil(#ch.cards / cols)
   local h = 72 + rows * (CARD_H + 12)
   ch.back:ClearAllPoints()
   ch.back:SetPoint("TOP", ch, "TOP", 0, -h)
-  ch.back:SetShown(ns.Personas:Chosen())
+  ch.back:SetShown(chosen)
   ch:ClearAllPoints()
   ch:SetPoint("TOPLEFT")
   ch:SetSize(width, h + 34)
@@ -2788,7 +2831,8 @@ function Window:RefreshConversation(keepScroll)
     if self.welcome then self.welcome:Hide() end
     for i = 1, #self.bubbles do self.bubbles[i]:Hide() end
     self.content:SetHeight(max(10, self:LayoutChooser()))
-    self.scroll:SetVerticalScroll(0)
+    if type(self.scroll.bar) == "table" and type(self.scroll.bar.Update) == "function" then pcall(self.scroll.bar.Update) end
+    if not keepScroll then self.scroll:SetVerticalScroll(0) end
     self:RefreshContextArea()
     return
   end

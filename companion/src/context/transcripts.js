@@ -6,6 +6,7 @@ import { env } from '../config.js';
 import { lzwCompress } from '../downlink/codec.js';
 import { SOFT_WIRE_CAP } from '../downlink/frame.js';
 import { writeAtomic } from '../downlink/state.js';
+import { isKnownPersona } from './personas.js';
 
 export const TRANSCRIPTS_VERSION = 1;
 export const MAX_CHATS_PER_CHAR = 60;
@@ -72,7 +73,7 @@ function normalizeCharBucket(raw) {
   const b = defaultCharBucket();
   if (!isPlainObject(raw)) return b;
   const fallbackTs = Math.floor(Date.now() / 1000);
-  if (raw.assistant === 'fizzi' || raw.assistant === 'rizzik') b.assistant = raw.assistant;
+  if (isKnownPersona(raw.assistant)) b.assistant = raw.assistant;
   if (isPlainObject(raw.chats)) {
     for (const [id, c] of Object.entries(raw.chats)) {
       const cid = safeKey(id);
@@ -241,7 +242,7 @@ export function createTranscriptStore({
 
     const bucket = ensureChar(data, ck);
     if (bucket.forgotten.includes(cid)) return false;
-    if (assistant === 'fizzi' || assistant === 'rizzik') bucket.assistant = assistant;
+    if (isKnownPersona(assistant)) bucket.assistant = assistant;
 
     const ts = Number.isFinite(message.t) ? message.t : now();
     const isFieldNotes = Boolean(fieldNotes || cid.startsWith('fn:'));

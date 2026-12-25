@@ -197,19 +197,27 @@ test('capacity per Beat is within 350..370 bytes for j = 0..13', () => {
   assert.equal(capacityBytes(0), 359);
 });
 
-test('palettes keep swatches apart', () => {
+test('palettes keep swatches apart and satisfy all Capstone contrast invariants', () => {
+  assert.deepEqual(
+    Object.keys(PALETTES).sort(),
+    ['fizzi4', 'gold4', 'rizzik4', 'storm4', 'verdant4', 'violet4'],
+    'all 6 curated 4c palettes registered',
+  );
+  const darkLum = (RUNE_DARK[0] + RUNE_DARK[1] + RUNE_DARK[2]) / 3;
   for (const [id, pal] of Object.entries(PALETTES)) {
     assert.equal(pal.swatches.length, 4, id);
     const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-    let min = Infinity, calMin = Infinity;
+    let min = Infinity;
     for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) {
       min = Math.min(min, dist(pal.swatches[a], pal.swatches[b]));
-      calMin = Math.min(calMin, dist(pal.swatches[a], pal.swatches[b]));
     }
-    assert.ok(min >= 48, `${id} min swatch distance ${min}`);
+    assert.ok(min >= 48, `${id} min swatch distance ${min} >= 48 (safety margin >= 45)`);
     const white = runeWhite(pal);
-    assert.deepEqual(white, pal.swatches[3]);
-    assert.ok(calMin >= (white[0] + white[1] + white[2]) / 3 / 6, `${id} calibration`);
+    assert.deepEqual(white, pal.swatches[3], `${id} brightest swatch is index 3`);
+    const whiteLum = (white[0] + white[1] + white[2]) / 3;
+    assert.ok(whiteLum >= 50, `${id} white luminance ${whiteLum} >= 50`);
+    assert.ok(darkLum < whiteLum / 4, `${id} RUNE_DARK lum ${darkLum} < white / 4 (${whiteLum / 4})`);
+    assert.ok(min >= whiteLum / 6, `${id} calibration min ${min} >= white / 6 (${whiteLum / 6})`);
   }
 });
 

@@ -9,7 +9,7 @@ local Options = {}
 ns.Options = Options
 
 local THEME_VALUES = { "auto", "blizzard", "daylight" }
-local ASSISTANT_VALUES = { "fizzi", "rizzik" }
+local ALLEGIANCE_FALLBACK = { "auto", "Alliance", "Horde", "Neutral" }
 local LENGTH_VALUES = { "short", "balanced", "detailed" }
 local RETENTION_VALUES = { "sources", "minimal", "all" }
 local ECHO_VALUES = { "summary", "full", "off" }
@@ -176,7 +176,7 @@ function Options:BuildPanel()
     end,
   })
 
-  addChoice(panel, rows, L.OPT_ASSISTANT, L.OPT_ASSISTANT_TIP, ASSISTANT_VALUES, function(v)
+  addChoice(panel, rows, L.OPT_ASSISTANT, L.OPT_ASSISTANT_TIP, (ns.Personas and ns.Personas.ORDER) or { "fizzi" }, function(v)
     local p = ns.Personas and ns.Personas.list and ns.Personas.list[v]
     return (p and (p.fullName or p.name)) or tostring(v)
   end, 0, {
@@ -185,6 +185,20 @@ function Options:BuildPanel()
     end,
     set = function(v)
       if ns.Personas and ns.Personas.Set then ns.Personas:Set(v) end
+    end,
+  })
+
+  addChoice(panel, rows, L.OPT_ALLEGIANCE, L.OPT_ALLEGIANCE_TIP, (ns.Personas and ns.Personas.ALLEGIANCE_ORDER) or ALLEGIANCE_FALLBACK, function(v)
+    if ns.Personas and ns.Personas.AllegianceLabel then
+      return ns.Personas.AllegianceLabel(v)
+    end
+    return tostring(v)
+  end, 0, {
+    get = function()
+      return (ns.Personas and ns.Personas.Allegiance and ns.Personas:Allegiance()) or "auto"
+    end,
+    set = function(v)
+      if ns.Personas and ns.Personas.SetAllegiance then ns.Personas:SetAllegiance(v) end
     end,
   })
 

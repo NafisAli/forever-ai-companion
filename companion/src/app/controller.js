@@ -18,7 +18,7 @@ import {
 import { normalizeStateKey } from '../downlink/state.js';
 import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
-import { buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../context/prompt.js';
+import { DEFAULT_PERSONA, buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../context/prompt.js';
 import modelCatalog from '../models/catalog.js';
 import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
@@ -560,7 +560,7 @@ export function createController({
       const req = { id: 'test', question: t('testQuestion'), context: sampleContext(getAppLang()), history: [] };
       const started = Date.now();
       const baseGuide = almanac.getBaseGuide();
-      const system = buildSystem(loadKnowledge(), 'fizzi', { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });
+      const system = buildSystem(loadKnowledge(), DEFAULT_PERSONA, { canSearch: canSearch(cfg), client: req.context?.client, ...(baseGuide ? { guide: baseGuide } : {}) });
       const recordTest = (ended) => usageLedger?.recordInvocation({
         kind: 'test',
         cfg,

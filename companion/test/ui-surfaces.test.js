@@ -10,7 +10,9 @@
 //     escapeStandIn Alt+Z guard, RichText hook, Context Pills, <=3 Chips, Consulted Drawer, neutral ink)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ADDON_NAME } from '../src/config.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ADDON_NAME, ADDON_SRC } from '../src/config.js';
 import { runLua } from './helpers.js';
 import { SURFACE_UI_FILES, DUI_MOCK, createWowUiPrelude } from './wow-ui-harness.js';
 import { deriveSummary } from '../src/context/summary.js';
@@ -2351,4 +2353,108 @@ test('DaylightUI Companion Window shell is fully opaque across resizes and Compa
     RESULT = tostring(ns.Theme:IsDaylight()) .. "|" .. tostring(f.shellType) .. "|" .. tostring(skinCount)
   `, {}, UI_FILES, LUA_PRELUDE);
   assert.equal(blizzardOut, 'false|ButtonFrameTemplate|0');
+});
+
+test('8-persona chooser (no faction badges, active highlight), Tinker -> Chooser, dynamic Options + Allegiance, combat hold, and /ai assistant <id> (#66)', () => {
+  // Static guard: no 2-way fizzi/rizzik toggle remains anywhere in addon code.
+  const addonWindow = fs.readFileSync(path.join(ADDON_SRC, 'ui', 'Window.lua'), 'utf8');
+  assert.doesNotMatch(addonWindow, /persona\(\)\.id\s*==\s*"fizzi"\s*and\s*"rizzik"/, 'no 2-way fizzi/rizzik toggle in Window.lua');
+  assert.doesNotMatch(addonWindow, /p\.id\s*==\s*"rizzik"\s*and\s*L\.RIZZIK_COMBAT_HOLD/, 'no hardcoded combat-hold persona branch');
+
+  for (const [theme, setup] of [['blizzard', 'MOCK_BUTTON_FRAME_TPL = true'], ['daylight', DUI_MOCK]]) {
+    const out = runLua(`
+      ${setup}
+      ns.db = { ui = { theme = "${theme}" }, prefs = {}, proactive = { levelEvery = 1, cooldownMin = 5 } }
+      ns.Chats:Init()
+      local W = ns.Window
+      W:Show()
+
+      -- First open (unchosen): chooser renders all 8 cards, zero faction labels/badges, zero active badges.
+      local ch = W.chooser
+      local count = ch and #ch.cards or 0
+      local hasFactionText = false
+      local activeCountBefore = 0
+      for _, card in ipairs(ch.cards) do
+        local rt = card.role:GetText() or ""
+        if rt:find("Alliance", 1, true) or rt:find("Horde", 1, true) or rt:find("your faction", 1, true) then
+          hasFactionText = true
+        end
+        if card.isActive or card.activeBadge:IsShown() then activeCountBefore = activeCountBefore + 1 end
+      end
+
+      -- Narrow width switches to 1 column cleanly; wide width uses 2 columns with >0 scrollable height.
+      W.scroll:SetWidth(360)
+      W:RefreshConversation(true)
+      local narrowH = W.content:GetHeight()
+      W.scroll:SetWidth(640)
+      W:RefreshConversation(true)
+      local wideH = W.content:GetHeight()
+
+      -- Pick Vespera from chooser -> persists, closes chooser.
+      W:PickPersona("vespera")
+      local afterPick = ns.Personas:Current().id .. ":" .. tostring(W.choosing)
+
+      -- Tinker... -> Companion opens the chooser instead of toggling two IDs, and highlights Vespera as active.
+      W:HandleTinker("companion")
+      local tinkerOpenedChooser = tostring(W.choosing)
+      local activeIds = {}
+      local vesperaBtnText = ""
+      local bramBtnText = ""
+      for _, card in ipairs(W.chooser.cards) do
+        if card.isActive and card.activeBadge:IsShown() then activeIds[#activeIds + 1] = card.persona.id end
+        if card.persona.id == "vespera" then vesperaBtnText = (card.pick.text and card.pick.text:GetText()) or card.pick:GetText() end
+        if card.persona.id == "bram" then bramBtnText = (card.pick.text and card.pick.text:GetText()) or card.pick:GetText() end
+      end
+
+      -- Game Options exposes all 8 personas dynamically and Faction allegiance selector.
+      local panel = ns.Options:Init()
+      panel:Refresh()
+      local optAssistantRow, optAllegianceRow
+      for _, row in ipairs(panel.rows) do
+        if row.kind == "choice" and row.text and row.text:GetText() == ns.L.OPT_ASSISTANT then optAssistantRow = row end
+        if row.kind == "choice" and row.text and row.text:GetText() == ns.L.OPT_ALLEGIANCE then optAllegianceRow = row end
+      end
+      local optAsstCount = optAssistantRow and #optAssistantRow.values or 0
+      local optAsstLabel = optAssistantRow and optAssistantRow.button:GetText() or ""
+      local algInitial = optAllegianceRow and optAllegianceRow.button:GetText() or ""
+      optAllegianceRow.button:Click()
+      local algAfterClick1 = ns.Personas:Allegiance() .. ":" .. optAllegianceRow.button:GetText()
+      optAllegianceRow.button:Click()
+      local algAfterClick2 = ns.Personas:Allegiance() .. ":" .. optAllegianceRow.button:GetText()
+      optAllegianceRow.button:Click()
+      local algAfterClick3 = ns.Personas:Allegiance() .. ":" .. optAllegianceRow.button:GetText()
+
+      -- /ai assistant <id> selects any registered persona; /ai assistant opens chooser.
+      SlashCmdList.FOREVERAICOMPANION("assistant torga")
+      local slashTorga = ns.Personas:Current().id
+      W.choosing = false
+      SlashCmdList.FOREVERAICOMPANION("assistant")
+      local slashChooser = tostring(W.choosing)
+
+      -- Combat HUD uses Personas:CombatHoldCopy for non-Fizzi/Rizzik personas.
+      W.choosing = false
+      W:Collapse()
+      W.inCombat = true
+      W:RefreshHUD()
+      local torgaCombatCue = W.frame.hudCue:GetText() or ""
+
+      RESULT = table.concat({
+        tostring(count), tostring(hasFactionText), tostring(activeCountBefore),
+        tostring(narrowH > wideH and wideH > 800),
+        afterPick, tinkerOpenedChooser, table.concat(activeIds, ","),
+        vesperaBtnText, bramBtnText,
+        tostring(optAsstCount), optAsstLabel, algInitial, algAfterClick1, algAfterClick2, algAfterClick3,
+        slashTorga, slashChooser, torgaCombatCue,
+      }, "|")
+    `, {}, UI_FILES, LUA_PRELUDE);
+
+    assert.deepEqual(out.split('|'), [
+      '8', 'false', '0',
+      'true',
+      'vespera:false', 'true', 'vespera',
+      'Current', 'Choose Bram',
+      '8', 'Vespera Ashveil', 'Auto', 'Alliance:Alliance', 'Horde:Horde', 'Neutral:Neutral',
+      'torga', 'true', "Stand firm — I'll hold my words until peace returns.",
+    ], `${theme}: ${out}`);
+  }
 });

@@ -105,12 +105,12 @@ function CharKey.Migrate(db, key, legacy)
   if type(db) ~= "table" or not key or not legacy or key == legacy then return false end
   local owner = db.charKeyClaims and db.charKeyClaims[legacy]
   if owner and owner ~= key then return false end
-  local chars, personas, chats = db.chars or {}, db.personas or {}, db.chats or {}
+  local chars, personas, allegiances, chats = db.chars or {}, db.personas or {}, db.allegiances or {}, db.chats or {}
   local oldChats = {}
   for _, chat in ipairs(chats) do
     if chat.charKey == legacy then oldChats[#oldChats + 1] = chat end
   end
-  if chars[legacy] == nil and personas[legacy] == nil and #oldChats == 0 then return false end
+  if chars[legacy] == nil and personas[legacy] == nil and allegiances[legacy] == nil and #oldChats == 0 then return false end
 
   db.charKeyClaims = db.charKeyClaims or {}
   db.charKeyClaims[legacy] = key
@@ -125,6 +125,10 @@ function CharKey.Migrate(db, key, legacy)
   if personas[legacy] ~= nil then
     if personas[key] == nil then personas[key] = personas[legacy] end
     personas[legacy] = nil
+  end
+  if allegiances[legacy] ~= nil then
+    if allegiances[key] == nil then allegiances[key] = allegiances[legacy] end
+    allegiances[legacy] = nil
   end
   local fieldNotes
   for _, chat in ipairs(chats) do

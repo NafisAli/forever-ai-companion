@@ -48,7 +48,7 @@ test('the tray icon gets its texts in the app language', () => {
   assert.equal(de.quit, 'App schließen');
 });
 
-test('addon Locale.lua and Personas.lua cover all 14 cues and 11 errors for Fizzi and Rizzik without jargon or es/de orphans', () => {
+test('addon Locale.lua and Personas.lua cover all 14 cues, 11 errors, and ADR-0012 copy across all 8 personas without jargon or es/de orphans', () => {
   const out = runLua(`
     ns.db = {}
     local en, es, de = ns.Locales.en, ns.Locales.es, ns.Locales.de
@@ -63,40 +63,72 @@ test('addon Locale.lua and Personas.lua cover all 14 cues and 11 errors for Fizz
 
     local issues = {}
     local lines = {}
+    local function checkStr(pid, field, val)
+      if type(val) ~= "string" or val == "" then
+        issues[#issues + 1] = pid .. ":" .. field
+      else
+        if val:find("{name}", 1, true) or val:find("{device}", 1, true) or val:find("{arg}", 1, true) then
+          issues[#issues + 1] = pid .. ":unresolved:" .. field
+        end
+        lines[#lines + 1] = val
+      end
+    end
+
     for _, pid in ipairs(ns.Personas.ORDER) do
       local p = ns.Personas.list[pid]
       ns.Personas:Set(pid)
-      if type(p.cancelling) ~= "string" or p.cancelling == "" then issues[#issues + 1] = pid .. ":cancelling" end
-      if type(p.cancelledPartial) ~= "string" or p.cancelledPartial == "" then issues[#issues + 1] = pid .. ":cancelledPartial" end
-      if type(p.cancelledEmpty) ~= "string" or p.cancelledEmpty == "" then issues[#issues + 1] = pid .. ":cancelledEmpty" end
-      lines[#lines + 1] = p.cancelling
-      lines[#lines + 1] = p.cancelledPartial
-      lines[#lines + 1] = p.cancelledEmpty
+      checkStr(pid, "hello", string.format(p.hello, "Alden"))
+      checkStr(pid, "helloNoName", p.helloNoName)
+      checkStr(pid, "sub", p.sub)
+      checkStr(pid, "placeholder", p.placeholder)
+      checkStr(pid, "pitch", p.pitch)
+      checkStr(pid, "sample", p.sample)
+      checkStr(pid, "notifyOk", p.notifyOk)
+      checkStr(pid, "notifyFail", p.notifyFail)
+      checkStr(pid, "tooltipThinking", p.tooltipThinking)
+      checkStr(pid, "whatsNewTitle", p.whatsNewTitle)
+      checkStr(pid, "cancelling", p.cancelling)
+      checkStr(pid, "cancelledPartial", ns.Personas:CancelledCopy(true))
+      checkStr(pid, "cancelledEmpty", ns.Personas:CancelledCopy(false))
+      checkStr(pid, "combatHold", ns.Personas:CombatHoldCopy())
+      local vn, vnr = ns.Personas:VersionCopy(true)
+      local vo, vor = ns.Personas:VersionCopy(false)
+      checkStr(pid, "versionNewer", vn)
+      checkStr(pid, "versionNewerRec", vnr)
+      checkStr(pid, "versionOlder", vo)
+      checkStr(pid, "versionOlderRec", vor)
+      checkStr(pid, "restoredOne", ns.Personas:RestoredCopy(1))
+      checkStr(pid, "restoredMany", ns.Personas:RestoredCopy(3))
+      local rt1, ro1 = ns.Personas:RestoreOfferCopy(1)
+      local rt2, ro2 = ns.Personas:RestoreOfferCopy(4)
+      local rwt, rw = ns.Personas:RestoreWorkingCopy()
+      local rst, rs = ns.Personas:RestoreStalledCopy()
+      checkStr(pid, "restoreTitle1", rt1); checkStr(pid, "restoreOfferOne", ro1)
+      checkStr(pid, "restoreTitle2", rt2); checkStr(pid, "restoreOfferMany", ro2)
+      checkStr(pid, "restoreWorkingTitle", rwt); checkStr(pid, "restoreWorking", rw)
+      checkStr(pid, "restoreStalledTitle", rst); checkStr(pid, "restoreStalled", rs)
+
       for _, c in ipairs(cueCodes) do
-        local tmpl = p.cues and p.cues[c]
+        local tmpl = (p.cues and p.cues[c]) or (ns.L.PERSONA_FALLBACK_CUES and ns.L.PERSONA_FALLBACK_CUES[c])
         if not tmpl then
           issues[#issues + 1] = pid .. ":missing-cue:" .. c
         else
           local plain = ns.Personas:CueText(c, nil, 0)
           local withArg = ns.Personas:CueText(c, "100% Frost", 1)
-          if type(plain) ~= "string" or plain == "" then issues[#issues + 1] = pid .. ":empty-cue:" .. c end
+          checkStr(pid, "cue:" .. c, plain)
+          checkStr(pid, "cueArg:" .. c, withArg)
           if type(tmpl) == "table" and tmpl.withArg and not withArg:find("100% Frost", 1, true) then
             issues[#issues + 1] = pid .. ":arg-sub:" .. c
           end
-          lines[#lines + 1] = plain
-          lines[#lines + 1] = withArg
         end
       end
       for _, ec in ipairs(errCodes) do
-        local entry = p.errors and p.errors[ec]
-        if not entry or type(entry.headline) ~= "string" or entry.headline == ""
-          or type(entry.recovery) ~= "string" or entry.recovery == "" then
-          issues[#issues + 1] = pid .. ":missing-err:" .. ec
+        local h, r, rc = ns.Personas:ErrorCopy(ec)
+        if rc ~= ec then
+          issues[#issues + 1] = pid .. ":err-resolve:" .. ec
         else
-          local h, r, rc = ns.Personas:ErrorCopy(ec)
-          if rc ~= ec then issues[#issues + 1] = pid .. ":err-resolve:" .. ec end
-          lines[#lines + 1] = h
-          lines[#lines + 1] = r
+          checkStr(pid, "errH:" .. ec, h)
+          checkStr(pid, "errR:" .. ec, r)
         end
       end
     end
@@ -114,9 +146,24 @@ test('addon Locale.lua and Personas.lua cover all 14 cues and 11 errors for Fizz
   assert.equal(orphans, '', 'no orphan keys in es or de');
   assert.deepEqual(luaCues.split(','), [...CUE_CODES]);
   assert.deepEqual(luaErrs.split(','), [...ERR_CODES]);
-  assert.equal(issues, '', `missing or broken cue/error entries: ${issues}`);
+  assert.equal(issues, '', `missing or broken ADR-0012 copy entries: ${issues}`);
   assert.doesNotMatch(allLines, /\b(?:JSON|MCP|ACP|LLM|API|UTF-8|\.ttf)\b/, 'diegetic copy must contain zero dev jargon');
   assert.doesNotMatch(allLines, /\b(?:wot|fer|gonna|wanna|ya'll|dat|dis)\b/i, 'diegetic copy must avoid phonetic slang');
+
+  // Fizzi and Rizzik preserve their bespoke en/es/de localized strings intact.
+  for (const [wowLoc, expectedFizzi, expectedRizzik] of [
+    ['enUS', 'Fizzi Sparkwrench|Pocket Gnomish Communicator|Fizzi has an answer!', 'Rizzik Fastfuse|Goblin Deluxe Transmitter|Rizzik closed the deal!'],
+    ['esES', 'Fizzi Chispatuerca|Comunicador Gnómico de Bolsillo|¡Fizzi tiene una respuesta!', 'Rizzik Bujíaveloz|Transmisor Goblin Deluxe|¡Rizzik cerró el trato!'],
+    ['deDE', 'Fizzi Funkenschlüssel|Gnomischer Taschenkommunikator|Fizzi hat eine Antwort!', 'Rizzik Schnellzünder|Goblin-Deluxe-Sender|Rizzik hat den Deal klargemacht!'],
+  ]) {
+    const locOut = runLua(`
+      local f, r = ns.Personas.list.fizzi, ns.Personas.list.rizzik
+      RESULT = f.fullName .. "|" .. f.device .. "|" .. f.notifyOk .. "#" .. r.fullName .. "|" .. r.device .. "|" .. r.notifyOk
+    `, {}, ['core/Locale.lua', 'core/CharKey.lua', 'core/Personas.lua'], `GetLocale = function() return "${wowLoc}" end`);
+    const [fGot, rGot] = locOut.split('#');
+    assert.equal(fGot, expectedFizzi, `${wowLoc} Fizzi bespoke strings preserved`);
+    assert.equal(rGot, expectedRizzik, `${wowLoc} Rizzik bespoke strings preserved`);
+  }
 });
 
 // The Rune Halo replaced the top-edge strip (ADR-0015): what the player reads about a
@@ -132,7 +179,7 @@ test('unreadable-uplink copy talks about the Uplink runes, not the old top-edge 
 
   const locale = fs.readFileSync(path.join(ADDON_SRC, 'core', 'Locale.lua'), 'utf8');
   const cues = [...locale.matchAll(/unreadable = \{\s*headline = "([^"]*)",\s*recovery = "([^"]*)"/g)];
-  assert.equal(cues.length, 2, 'Fizzi and Rizzik cues');
+  assert.equal(cues.length, 3, 'Fizzi, Rizzik, and fallback unreadable error copy');
   for (const [, headline, recovery] of cues) {
     assert.doesNotMatch(headline + ' ' + recovery, OLD);
     assert.match(headline + ' ' + recovery, /rune/i);

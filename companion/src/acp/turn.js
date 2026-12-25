@@ -3,7 +3,7 @@
 import { ACP_TOPICS_BUDGET, createForeverAlmanac } from '../context/almanac.js';
 import { buildContextTurn, evaluateCompaction, isContextOverflowError, resolveCharKey } from '../context/compactor.js';
 import { proactiveQuestion, proactiveTopicQuery } from '../context/proactive.js';
-import { PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from '../context/prompt.js';
+import { DEFAULT_PERSONA, PROACTIVE_TURN, buildAcpSystem, flattenPrompt, guideSection } from '../context/prompt.js';
 import { NO_TOOLS_POLICY, createTurnToolPolicy } from './tool-policy.js';
 
 let fallbackAlmanac = null;
@@ -86,7 +86,7 @@ export async function runHybridAcpTurn({
 
   const uk = alm.getUserKnowledgeInline();
   const baseGuide = alm.getBaseGuide();
-  const anchoredPrefix = buildAcpSystem(uk.inline, req?.assistant || 'fizzi', {
+  const anchoredPrefix = buildAcpSystem(uk.inline, req?.assistant || DEFAULT_PERSONA, {
     canSearch: sessionWebSearch,
     guide: baseGuide,
     client,

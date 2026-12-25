@@ -509,7 +509,7 @@ test('assistant: first open asks Fizzi or Rizzik, suggests by faction, themes id
   const [chooser, welcomeHidden, cards, back, suggested, chosen, afterPick, accent, hello, pending, reopened, accent2, final] = out.split('#');
   assert.equal(chooser, 'true', 'the first time, the window asks for an assistant');
   assert.equal(welcomeHidden, 'true');
-  assert.equal(cards, '2');
+  assert.equal(cards, '8');
   assert.equal(back, 'false');
   assert.equal(suggested, 'rizzik', 'Horde characters get the goblin suggested');
   assert.equal(chosen, 'rizzik,true');
@@ -634,13 +634,13 @@ const RECORD_TEXT = FAKE_UI.replace('GetStringHeight" then return function() ret
   'GetStringHeight" then return function() return 10 end end\n      if k == "SetText" then return function(self, v) self.textValue = v end end');
 const inLocale = (locale) => `LOCALE = ${JSON.stringify(locale)}\n` + RECORD_TEXT + PRELUDE_DRIVE;
 
-for (const { locale, code, title, hello, hint, chip, chooserTitle, pick, role, faction } of [
+for (const { locale, code, title, hello, hint, chip, chooserTitle, pick, role } of [
   { locale: 'enUS', code: 'en', title: 'New chat', hello: 'Hi, Sharp! What shall we invent today?',
     hint: 'Each chat remembers its own conversation: use one per topic.', chip: 'Which dungeon should I run now?',
-    chooserTitle: 'Your assistant', pick: 'Choose Fizzi|Choose Rizzik', role: 'Gnomeregan inventor · Alliance', faction: '(your faction)' },
+    chooserTitle: 'Your assistant', pick: 'Choose Fizzi|Choose Rizzik', role: 'Gnomeregan inventor' },
   { locale: 'esMX', code: 'es', title: 'Nuevo chat', hello: '¡Hola, Sharp! ¿Qué inventamos hoy?',
     hint: 'Cada chat recuerda su propia conversación: usa uno por tema.', chip: '¿Qué mazmorra me conviene hacer ahora?',
-    chooserTitle: 'Tu asistente', pick: 'Elegir a Fizzi|Elegir a Rizzik', role: 'Inventora de Gnomeregan · Alianza', faction: '(tu facción)' },
+    chooserTitle: 'Tu asistente', pick: 'Elegir a Fizzi|Elegir a Rizzik', role: 'Inventora de Gnomeregan' },
 ]) {
   test(`window and assistant chooser in ${locale}`, () => {
     const out = runLua(`
@@ -664,8 +664,7 @@ for (const { locale, code, title, hello, hint, chip, chooserTitle, pick, role, f
     assert.equal(gotCode, code);
     assert.equal(chooser, chooserTitle);
     assert.equal(picks, pick);
-    assert.match(gotRole, new RegExp(`^${role}`));
-    assert.ok(gotRole.includes(faction), `suggested assistant marked: ${gotRole}`);
+    assert.equal(gotRole, role, 'chooser card shows role without faction badge');
     assert.equal(full, code === 'en' ? 'Fizzi Sparkwrench|Rizzik Fastfuse' : 'Fizzi Chispatuerca|Rizzik Bujíaveloz');
     assert.equal(gotTitle, title);
     assert.equal(gotHello, hello);

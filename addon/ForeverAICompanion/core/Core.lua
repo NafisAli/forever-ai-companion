@@ -842,6 +842,7 @@ function Core:Ask(question, extra, chatId, again, opts)
   local id = req.id
   req.question = question
   req.assistant = ns.Personas:Current().id
+  req.allegiance = ns.Personas.ResolvedAllegiance and ns.Personas:ResolvedAllegiance() or nil
   req.history = silent and {} or self:RecentTurns(chatData, HISTORY_TURNS_SENT)
   req.prefs = {
     thoughts = self:ThoughtsEnabled(),
@@ -1477,7 +1478,7 @@ function Core:ApplyRestoreFrame(ctrl)
       r.announced = true
       local copy = (ns.Personas and ns.Personas.RestoredCopy)
         and ns.Personas:RestoredCopy(r.imported)
-        or (r.imported == 1 and L.FIZZI_RESTORED_ONE or string.format(L.FIZZI_RESTORED_MANY, r.imported))
+        or (r.imported == 1 and L.PERSONA_FALLBACK_RESTORED_ONE or string.format(L.PERSONA_FALLBACK_RESTORED_MANY, r.imported))
       chat(copy)
     end
   else
@@ -2223,7 +2224,7 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
     ns.UI:Refresh()
   elseif cmd == "assistant" and rest == "" then
     ns.UI:ShowChooser()
-  elseif cmd == "assistant" and (rest == "fizzi" or rest == "rizzik") then
+  elseif cmd == "assistant" and ns.Personas and ns.Personas.list and ns.Personas.list[rest] then
     ns.Personas:Set(rest)
     chat(string.format(L.NOW_YOUR_ASSISTANT, ns.Personas:Current().name))
   elseif cmd == "proactive" and (rest == "" or rest == "on" or rest == "off" or rest == "pause" or rest == "resume") then

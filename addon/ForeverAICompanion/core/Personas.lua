@@ -1,17 +1,31 @@
--- The player's personal assistant in Azeroth. Each character picks one the
--- first time the window opens (suggested by faction) and can change it later:
---   Alliance: Fizzi Chispatuerca, gnome inventor from Gnomeregan.
---   Horde:    Rizzik Bujíaveloz, goblin engineer and dealer of the Bilgewater Cartel.
--- A persona sets the window colors, the texts, the minimap button and the
--- personality the AI plays (the companion app has the matching prompt).
--- Texts come from Locale.lua (English names: Fizzi Sparkwrench, Rizzik Fastfuse).
+-- The player's personal assistant in Azeroth (ADR-0012, ADR-0021).
+-- Each character picks a built-in Persona the first time the window opens and
+-- can switch anytime. Selection and faction allegiance are stored per character
+-- in SavedVariables (`ns.db.personas[charKey]`, `ns.db.allegiances[charKey]`).
+--
+-- Parallel data-driven registry kept in lockstep with
+-- `companion/src/context/personas.js` via automated cross-runtime parity tests.
+-- New presets author a concise identity set plus optional signature overrides;
+-- every other diegetic copy field resolves through shared `{name}` / `{device}`
+-- fallback templates from Locale.lua while keeping Fizzi and Rizzik's full
+-- `en`/`es`/`de` bespoke tables intact.
 local _, ns = ...
 local L = ns.L
 
 local Personas = {}
 ns.Personas = Personas
 
-Personas.ORDER = { "fizzi", "rizzik" }
+Personas.DEFAULT_ID = "fizzi"
+Personas.ORDER = {}
+Personas.list = {}
+
+Personas.ALLEGIANCE_ORDER = { "auto", "Alliance", "Horde", "Neutral" }
+local ALLEGIANCE_BY_LOWER = {
+  auto = "auto",
+  alliance = "Alliance",
+  horde = "Horde",
+  neutral = "Neutral",
+}
 
 Personas.CUE_CODES = {
   "compacting",
@@ -44,14 +58,73 @@ Personas.ERR_CODES = {
   "unknown",
 }
 
-Personas.list = {
-  fizzi = {
+local FALLBACK_SCALARS = {
+  sub = "PERSONA_FALLBACK_SUB",
+  online = "PERSONA_FALLBACK_ONLINE",
+  statusOnline = "PERSONA_FALLBACK_STATUS_ONLINE",
+  notifyOk = "PERSONA_FALLBACK_NOTIFY_OK",
+  notifyFail = "PERSONA_FALLBACK_NOTIFY_FAIL",
+  errorIntro = "PERSONA_FALLBACK_ERROR_INTRO",
+  whatsNewTitle = "PERSONA_FALLBACK_WHATS_NEW_TITLE",
+  versionNewer = "PERSONA_FALLBACK_VERSION_NEWER",
+  versionOlder = "PERSONA_FALLBACK_VERSION_OLDER",
+  tooltipThinking = "PERSONA_FALLBACK_TOOLTIP_THINKING",
+  cancelling = "PERSONA_FALLBACK_CANCELLING",
+  cancelledPartial = "PERSONA_FALLBACK_CANCELLED_PARTIAL",
+  cancelledEmpty = "PERSONA_FALLBACK_CANCELLED_EMPTY",
+  combatHold = "PERSONA_FALLBACK_COMBAT_HOLD",
+  restoreTitle = "PERSONA_FALLBACK_RESTORE_TITLE",
+  restoreOfferOne = "PERSONA_FALLBACK_RESTORE_OFFER_ONE",
+  restoreOfferMany = "PERSONA_FALLBACK_RESTORE_OFFER_MANY",
+  restoreWorking = "PERSONA_FALLBACK_RESTORE_WORKING",
+  restoreStalled = "PERSONA_FALLBACK_RESTORE_STALLED",
+  restoredOne = "PERSONA_FALLBACK_RESTORED_ONE",
+  restoredMany = "PERSONA_FALLBACK_RESTORED_MANY",
+}
+
+local function interpolate(template, p)
+  if type(template) ~= "string" then return template end
+  local name = (p and p.name) or "Fizzi"
+  local device = (p and p.device) or ""
+  return (template
+    :gsub("{name}", function() return name end)
+    :gsub("{device}", function() return device end))
+end
+
+local function resolveField(p, field)
+  local val = p and p[field]
+  if type(val) == "string" and val ~= "" then
+    return interpolate(val, p)
+  end
+  local key = FALLBACK_SCALARS[field]
+  if key and type(L[key]) == "string" then
+    return interpolate(L[key], p)
+  end
+  return ""
+end
+
+function Personas:Register(spec)
+  if type(spec) ~= "table" or type(spec.id) ~= "string" or spec.id == "" then return nil end
+  spec.palette = (type(spec.palette) == "string" and spec.palette ~= "") and spec.palette or "fizzi4"
+  for field in pairs(FALLBACK_SCALARS) do
+    if type(spec[field]) ~= "string" or spec[field] == "" then
+      spec[field] = resolveField(spec, field)
+    end
+  end
+  if not self.list[spec.id] then
+    self.ORDER[#self.ORDER + 1] = spec.id
+  end
+  self.list[spec.id] = spec
+  return spec
+end
+
+local BUILTINS = {
+  {
     id = "fizzi",
     name = "Fizzi",
     fullName = L.FIZZI_FULLNAME,
     role = L.FIZZI_ROLE,
-    faction = "Alliance",
-    factionLabel = L.FACTION_ALLIANCE,
+    palette = "fizzi4",
     -- Best first: race icons of the character creator, then icon files.
     portraits = {
       { atlas = "raceicon128-gnome-female" },
@@ -80,6 +153,7 @@ Personas.list = {
     cancelling = L.FIZZI_CANCELLING,
     cancelledPartial = L.FIZZI_CANCELLED_PARTIAL,
     cancelledEmpty = L.FIZZI_CANCELLED_EMPTY,
+    combatHold = L.FIZZI_COMBAT_HOLD,
     restoredOne = L.FIZZI_RESTORED_ONE,
     restoredMany = L.FIZZI_RESTORED_MANY,
     restoreTitle = L.FIZZI_RESTORE_TITLE,
@@ -106,14 +180,12 @@ Personas.list = {
       badge    = { 0.2, 0.72, 0.9, 1 },
     },
   },
-
-  rizzik = {
+  {
     id = "rizzik",
     name = "Rizzik",
     fullName = L.RIZZIK_FULLNAME,
     role = L.RIZZIK_ROLE,
-    faction = "Horde",
-    factionLabel = L.FACTION_HORDE,
+    palette = "rizzik4",
     portraits = {
       { atlas = "raceicon128-goblin-male" },
       { atlas = "raceicon-goblin-male" },
@@ -142,6 +214,7 @@ Personas.list = {
     cancelling = L.RIZZIK_CANCELLING,
     cancelledPartial = L.RIZZIK_CANCELLED_PARTIAL,
     cancelledEmpty = L.RIZZIK_CANCELLED_EMPTY,
+    combatHold = L.RIZZIK_COMBAT_HOLD,
     restoredOne = L.RIZZIK_RESTORED_ONE,
     restoredMany = L.RIZZIK_RESTORED_MANY,
     restoreTitle = L.RIZZIK_RESTORE_TITLE,
@@ -168,11 +241,258 @@ Personas.list = {
       badge    = { 0.85, 0.18, 0.13, 1 },
     },
   },
+  {
+    id = "bram",
+    name = "Bram",
+    fullName = L.BRAM_FULLNAME,
+    role = L.BRAM_ROLE,
+    palette = "gold4",
+    portraits = {
+      { atlas = "raceicon128-dwarf-male" },
+      { atlas = "raceicon-dwarf-male" },
+      { file = "Interface\\Icons\\Achievement_Character_Dwarf_Male" },
+      { file = "Interface\\Icons\\INV_Misc_Book_09" },
+    },
+    gadget = "Interface\\Icons\\INV_Misc_Map_01",
+    device = L.BRAM_DEVICE,
+    nameColor = "|cfff5be4f",
+    pitch = L.BRAM_PITCH,
+    sample = L.BRAM_SAMPLE,
+    hello = L.BRAM_HELLO,
+    helloNoName = L.BRAM_HELLO_NONAME,
+    placeholder = L.BRAM_PLACEHOLDER,
+    thinking = L.BRAM_THINKING,
+    whatsNewTitle = L.BRAM_WHATS_NEW_TITLE,
+    combatHold = L.BRAM_COMBAT_HOLD,
+    colors = {
+      window   = { 0.072, 0.064, 0.048, 0.97 },
+      sidebar  = { 0.054, 0.047, 0.036, 1 },
+      header   = { 0.105, 0.09, 0.064, 1 },
+      line     = { 0.94, 0.72, 0.24, 0.26 },
+      user     = { 0.28, 0.21, 0.08, 0.95 },
+      ai       = { 0.15, 0.135, 0.11, 0.95 },
+      accent   = { 0.94, 0.72, 0.24, 1 },
+      onAccent = { 0.1, 0.07, 0.02, 1 },
+      button   = { 0.21, 0.175, 0.12, 1 },
+      chip     = { 0.16, 0.135, 0.095, 1 },
+      input    = { 0.11, 0.095, 0.07, 1 },
+      selected = { 0.94, 0.72, 0.24, 0.16 },
+      ring     = { 0.96, 0.76, 0.30 },
+      badge    = { 0.88, 0.65, 0.18, 1 },
+    },
+  },
+  {
+    id = "sylvara",
+    name = "Sylvara",
+    fullName = L.SYLVARA_FULLNAME,
+    role = L.SYLVARA_ROLE,
+    palette = "verdant4",
+    portraits = {
+      { atlas = "raceicon128-nightelf-female" },
+      { atlas = "raceicon-nightelf-female" },
+      { file = "Interface\\Icons\\Achievement_Character_Nightelf_Female" },
+      { file = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
+    },
+    gadget = "Interface\\Icons\\Trade_Herbalism",
+    device = L.SYLVARA_DEVICE,
+    nameColor = "|cff5ce090",
+    pitch = L.SYLVARA_PITCH,
+    sample = L.SYLVARA_SAMPLE,
+    hello = L.SYLVARA_HELLO,
+    helloNoName = L.SYLVARA_HELLO_NONAME,
+    placeholder = L.SYLVARA_PLACEHOLDER,
+    thinking = L.SYLVARA_THINKING,
+    whatsNewTitle = L.SYLVARA_WHATS_NEW_TITLE,
+    combatHold = L.SYLVARA_COMBAT_HOLD,
+    colors = {
+      window   = { 0.048, 0.072, 0.058, 0.97 },
+      sidebar  = { 0.036, 0.052, 0.043, 1 },
+      header   = { 0.064, 0.1, 0.078, 1 },
+      line     = { 0.32, 0.82, 0.50, 0.24 },
+      user     = { 0.09, 0.26, 0.16, 0.95 },
+      ai       = { 0.11, 0.15, 0.125, 0.95 },
+      accent   = { 0.32, 0.82, 0.50, 1 },
+      onAccent = { 0.02, 0.1, 0.05, 1 },
+      button   = { 0.12, 0.19, 0.15, 1 },
+      chip     = { 0.1, 0.155, 0.125, 1 },
+      input    = { 0.075, 0.11, 0.09, 1 },
+      selected = { 0.32, 0.82, 0.50, 0.15 },
+      ring     = { 0.42, 0.88, 0.58 },
+      badge    = { 0.24, 0.72, 0.42, 1 },
+    },
+  },
+  {
+    id = "veyra",
+    name = "Veyra",
+    fullName = L.VEYRA_FULLNAME,
+    role = L.VEYRA_ROLE,
+    palette = "storm4",
+    portraits = {
+      { atlas = "raceicon128-skyborne-female" },
+      { atlas = "raceicon-skyborne-female" },
+      { atlas = "raceicon128-skyborne-male" },
+      { atlas = "raceicon-skyborne-male" },
+      { file = "Interface\\Icons\\Spell_Nature_Lightning" },
+    },
+    gadget = "Interface\\Icons\\Spell_Nature_Lightning",
+    device = L.VEYRA_DEVICE,
+    nameColor = "|cff8ec8ff",
+    pitch = L.VEYRA_PITCH,
+    sample = L.VEYRA_SAMPLE,
+    hello = L.VEYRA_HELLO,
+    helloNoName = L.VEYRA_HELLO_NONAME,
+    placeholder = L.VEYRA_PLACEHOLDER,
+    thinking = L.VEYRA_THINKING,
+    whatsNewTitle = L.VEYRA_WHATS_NEW_TITLE,
+    combatHold = L.VEYRA_COMBAT_HOLD,
+    colors = {
+      window   = { 0.052, 0.064, 0.086, 0.97 },
+      sidebar  = { 0.038, 0.048, 0.066, 1 },
+      header   = { 0.07, 0.09, 0.122, 1 },
+      line     = { 0.46, 0.74, 0.96, 0.24 },
+      user     = { 0.11, 0.21, 0.34, 0.95 },
+      ai       = { 0.115, 0.135, 0.175, 0.95 },
+      accent   = { 0.46, 0.74, 0.96, 1 },
+      onAccent = { 0.03, 0.07, 0.12, 1 },
+      button   = { 0.135, 0.17, 0.23, 1 },
+      chip     = { 0.11, 0.14, 0.19, 1 },
+      input    = { 0.08, 0.1, 0.135, 1 },
+      selected = { 0.46, 0.74, 0.96, 0.15 },
+      ring     = { 0.58, 0.82, 0.98 },
+      badge    = { 0.36, 0.64, 0.90, 1 },
+    },
+  },
+  {
+    id = "korgath",
+    name = "Korgath",
+    fullName = L.KORGATH_FULLNAME,
+    role = L.KORGATH_ROLE,
+    palette = "rizzik4",
+    portraits = {
+      { atlas = "raceicon128-orc-male" },
+      { atlas = "raceicon-orc-male" },
+      { file = "Interface\\Icons\\Achievement_Character_Orc_Male" },
+      { file = "Interface\\Icons\\INV_Banner_02" },
+    },
+    gadget = "Interface\\Icons\\INV_Banner_02",
+    device = L.KORGATH_DEVICE,
+    nameColor = "|cffe8704a",
+    pitch = L.KORGATH_PITCH,
+    sample = L.KORGATH_SAMPLE,
+    hello = L.KORGATH_HELLO,
+    helloNoName = L.KORGATH_HELLO_NONAME,
+    placeholder = L.KORGATH_PLACEHOLDER,
+    thinking = L.KORGATH_THINKING,
+    whatsNewTitle = L.KORGATH_WHATS_NEW_TITLE,
+    combatHold = L.KORGATH_COMBAT_HOLD,
+    colors = {
+      window   = { 0.074, 0.056, 0.05, 0.97 },
+      sidebar  = { 0.055, 0.042, 0.038, 1 },
+      header   = { 0.105, 0.074, 0.064, 1 },
+      line     = { 0.86, 0.36, 0.22, 0.28 },
+      user     = { 0.28, 0.13, 0.09, 0.95 },
+      ai       = { 0.155, 0.125, 0.115, 0.95 },
+      accent   = { 0.86, 0.36, 0.22, 1 },
+      onAccent = { 1, 0.95, 0.9, 1 },
+      button   = { 0.22, 0.145, 0.12, 1 },
+      chip     = { 0.165, 0.115, 0.1, 1 },
+      input    = { 0.115, 0.082, 0.074, 1 },
+      selected = { 0.86, 0.36, 0.22, 0.16 },
+      ring     = { 0.92, 0.44, 0.28 },
+      badge    = { 0.82, 0.30, 0.18, 1 },
+    },
+  },
+  {
+    id = "vespera",
+    name = "Vespera",
+    fullName = L.VESPERA_FULLNAME,
+    role = L.VESPERA_ROLE,
+    palette = "violet4",
+    portraits = {
+      { atlas = "raceicon128-undead-female" },
+      { atlas = "raceicon-undead-female" },
+      { atlas = "raceicon128-scourge-female" },
+      { atlas = "raceicon-scourge-female" },
+      { file = "Interface\\Icons\\Achievement_Character_Undead_Female" },
+      { file = "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
+    },
+    gadget = "Interface\\Icons\\Trade_Alchemy",
+    device = L.VESPERA_DEVICE,
+    nameColor = "|cffc58cff",
+    pitch = L.VESPERA_PITCH,
+    sample = L.VESPERA_SAMPLE,
+    hello = L.VESPERA_HELLO,
+    helloNoName = L.VESPERA_HELLO_NONAME,
+    placeholder = L.VESPERA_PLACEHOLDER,
+    thinking = L.VESPERA_THINKING,
+    whatsNewTitle = L.VESPERA_WHATS_NEW_TITLE,
+    combatHold = L.VESPERA_COMBAT_HOLD,
+    colors = {
+      window   = { 0.064, 0.052, 0.082, 0.97 },
+      sidebar  = { 0.048, 0.038, 0.062, 1 },
+      header   = { 0.092, 0.072, 0.118, 1 },
+      line     = { 0.72, 0.46, 0.94, 0.26 },
+      user     = { 0.22, 0.12, 0.30, 0.95 },
+      ai       = { 0.14, 0.12, 0.17, 0.95 },
+      accent   = { 0.72, 0.46, 0.94, 1 },
+      onAccent = { 0.08, 0.03, 0.12, 1 },
+      button   = { 0.185, 0.14, 0.23, 1 },
+      chip     = { 0.145, 0.115, 0.18, 1 },
+      input    = { 0.1, 0.08, 0.125, 1 },
+      selected = { 0.72, 0.46, 0.94, 0.16 },
+      ring     = { 0.78, 0.56, 0.98 },
+      badge    = { 0.64, 0.38, 0.88, 1 },
+    },
+  },
+  {
+    id = "torga",
+    name = "Torga",
+    fullName = L.TORGA_FULLNAME,
+    role = L.TORGA_ROLE,
+    palette = "gold4",
+    portraits = {
+      { atlas = "raceicon128-tauren-male" },
+      { atlas = "raceicon-tauren-male" },
+      { file = "Interface\\Icons\\Achievement_Character_Tauren_Male" },
+      { file = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
+    },
+    gadget = "Interface\\Icons\\Spell_Nature_Rejuvenation",
+    device = L.TORGA_DEVICE,
+    nameColor = "|cffe6b86a",
+    pitch = L.TORGA_PITCH,
+    sample = L.TORGA_SAMPLE,
+    hello = L.TORGA_HELLO,
+    helloNoName = L.TORGA_HELLO_NONAME,
+    placeholder = L.TORGA_PLACEHOLDER,
+    thinking = L.TORGA_THINKING,
+    whatsNewTitle = L.TORGA_WHATS_NEW_TITLE,
+    combatHold = L.TORGA_COMBAT_HOLD,
+    colors = {
+      window   = { 0.07, 0.062, 0.05, 0.97 },
+      sidebar  = { 0.052, 0.046, 0.038, 1 },
+      header   = { 0.098, 0.085, 0.066, 1 },
+      line     = { 0.86, 0.66, 0.34, 0.26 },
+      user     = { 0.26, 0.19, 0.10, 0.95 },
+      ai       = { 0.15, 0.135, 0.115, 0.95 },
+      accent   = { 0.86, 0.66, 0.34, 1 },
+      onAccent = { 0.1, 0.07, 0.03, 1 },
+      button   = { 0.2, 0.165, 0.125, 1 },
+      chip     = { 0.155, 0.13, 0.1, 1 },
+      input    = { 0.108, 0.092, 0.074, 1 },
+      selected = { 0.86, 0.66, 0.34, 0.16 },
+      ring     = { 0.90, 0.72, 0.40 },
+      badge    = { 0.78, 0.58, 0.26, 1 },
+    },
+  },
 }
+
+for _, spec in ipairs(BUILTINS) do
+  Personas:Register(spec)
+end
 
 -- The first portrait this client has: an atlas the game knows, or an icon
 -- file that exists. Without a way to check, the first icon file is used. If
--- none exists, the persona's gadget (gear or coin).
+-- none exists, the persona's gadget icon.
 local function exists(img)
   if img.atlas then
     if not (C_Texture and C_Texture.GetAtlasInfo) then return false end
@@ -186,7 +506,7 @@ end
 
 function Personas.Portrait(p)
   if not p.resolved then
-    for _, img in ipairs(p.portraits) do
+    for _, img in ipairs(p.portraits or {}) do
       if exists(img) then p.resolved = img break end
     end
     p.resolved = p.resolved or { file = p.gadget }
@@ -216,33 +536,40 @@ local function charKey()
 end
 
 local function store()
+  ns.db = ns.db or {}
   ns.db.personas = ns.db.personas or {}
   return ns.db.personas
 end
 
--- The one matching the character's faction.
-function Personas:Suggested()
-  local faction = UnitFactionGroup and UnitFactionGroup("player")
-  for _, id in ipairs(self.ORDER) do
-    if self.list[id].faction == faction then return self.list[id] end
-  end
-  return self.list.fizzi
+local function allegianceStore()
+  ns.db = ns.db or {}
+  ns.db.allegiances = ns.db.allegiances or {}
+  return ns.db.allegiances
 end
 
--- Has this character picked an assistant yet?
+-- First-run default: Fizzi for Alliance, Rizzik for Horde, else Fizzi.
+function Personas:Suggested()
+  local faction = UnitFactionGroup and UnitFactionGroup("player")
+  if faction == "Horde" and self.list.rizzik then return self.list.rizzik end
+  return self.list[self.DEFAULT_ID] or self.list.fizzi
+end
+
+-- Has this character picked a known assistant yet?
 function Personas:Chosen()
   local key = charKey()
-  return key ~= nil and self.list[store()[key] or ""] ~= nil
+  local id = key and store()[key]
+  return type(id) == "string" and self.list[id] ~= nil
 end
 
 function Personas:Current()
   local key = charKey()
-  return key and self.list[store()[key] or ""] or self:Suggested()
+  local id = key and store()[key]
+  return (type(id) == "string" and self.list[id]) or self:Suggested()
 end
 
 function Personas:Set(id)
   local key = charKey()
-  if not self.list[id] or not key then return end
+  if type(id) ~= "string" or not self.list[id] or not key then return end
   local wasChosen = self:Chosen()
   store()[key] = id
   if not wasChosen and ns.Core and ns.Core.OnFirstAssistant then
@@ -252,6 +579,48 @@ function Personas:Set(id)
   if ns.Button and ns.Button.ApplyPersona then ns.Button:ApplyPersona() end
 end
 
+-- Per-character faction allegiance ("auto" | "Alliance" | "Horde" | "Neutral").
+function Personas.NormalizeAllegiance(mode)
+  if type(mode) ~= "string" then return nil end
+  return ALLEGIANCE_BY_LOWER[mode:lower()]
+end
+
+function Personas:Allegiance()
+  local key = charKey()
+  local raw = key and allegianceStore()[key]
+  return Personas.NormalizeAllegiance(raw) or "auto"
+end
+
+function Personas:SetAllegiance(mode)
+  local norm = Personas.NormalizeAllegiance(mode)
+  if not norm then return self:Allegiance() end
+  local key = charKey()
+  if not key then return norm end
+  local map = allegianceStore()
+  if norm == "auto" then
+    map[key] = nil
+  else
+    map[key] = norm
+  end
+  return norm
+end
+
+function Personas:ResolvedAllegiance()
+  local mode = self:Allegiance()
+  if mode ~= "auto" then return mode end
+  local faction = UnitFactionGroup and UnitFactionGroup("player")
+  if faction == "Alliance" or faction == "Horde" then return faction end
+  return "Neutral"
+end
+
+function Personas.AllegianceLabel(mode)
+  local norm = Personas.NormalizeAllegiance(mode) or "auto"
+  if norm == "Alliance" then return L.FACTION_ALLIANCE end
+  if norm == "Horde" then return L.FACTION_HORDE end
+  if norm == "Neutral" then return L.ALLEGIANCE_NEUTRAL end
+  return L.ALLEGIANCE_AUTO
+end
+
 -- "Counting the profits..." : a new phrase every ~2.7 s, dots every tick.
 function Personas:ThinkingText(tick)
   tick = tick or 0
@@ -259,23 +628,26 @@ function Personas:ThinkingText(tick)
   return list[math.floor(tick / 6) % #list + 1] .. string.rep(".", tick % 3 + 1)
 end
 
--- Maps a semantic cue code (+ optional short arg) into persona-owned microcopy.
--- Unknown or missing cue codes fall back gracefully to rotating ThinkingText.
+-- Maps a semantic cue code (+ optional short arg) into persona-owned microcopy,
+-- falling back to shared interpolated ADR-0012 templates before ThinkingText.
 function Personas:CueText(cue, arg, tick)
   local p = self:Current()
-  local tmpl = type(cue) == "string" and p.cues and p.cues[cue] or nil
+  local tmpl = nil
+  if type(cue) == "string" then
+    tmpl = (p.cues and p.cues[cue]) or (L.PERSONA_FALLBACK_CUES and L.PERSONA_FALLBACK_CUES[cue])
+  end
   if not tmpl then
     return self:ThinkingText(tick)
   end
   local text
   if type(tmpl) == "table" then
     if type(arg) == "string" and arg ~= "" and type(tmpl.withArg) == "string" then
-      text = tmpl.withArg:gsub("{arg}", function() return arg end)
+      text = interpolate(tmpl.withArg, p):gsub("{arg}", function() return arg end)
     else
-      text = tmpl.base or ""
+      text = interpolate(tmpl.base or "", p)
     end
   else
-    text = tostring(tmpl)
+    text = interpolate(tostring(tmpl), p)
   end
   local dots = string.rep(".", ((tick ~= nil and tick or 2) % 3) + 1)
   return text .. dots
@@ -284,12 +656,19 @@ end
 -- Maps a structured errCode into two-tier diegetic headline + 1 plain recovery line.
 function Personas:ErrorCopy(errCode, detail)
   local p = self:Current()
-  local errors = p.errors or {}
-  local resolved = (type(errCode) == "string" and errors[errCode]) and errCode or "unknown"
-  local entry = errors[resolved] or {}
-  local headline = entry.headline or p.errorIntro or L.SOMETHING_WRONG
-  local recovery = entry.recovery or L.TRY_AGAIN
+  local own = p.errors or {}
+  local fb = L.PERSONA_FALLBACK_ERRORS or {}
+  local known = type(errCode) == "string" and (own[errCode] ~= nil or fb[errCode] ~= nil)
+  local resolved = known and errCode or "unknown"
+  local entry = own[resolved] or fb[resolved] or own.unknown or fb.unknown or {}
+  local headline = entry.headline and interpolate(entry.headline, p) or resolveField(p, "errorIntro")
+  if headline == "" then headline = L.SOMETHING_WRONG end
+  local recovery = entry.recovery and interpolate(entry.recovery, p) or L.TRY_AGAIN
   return headline, recovery, resolved, detail
+end
+
+function Personas:CombatHoldCopy(p)
+  return resolveField(p or self:Current(), "combatHold")
 end
 
 -- Two-tier copy for a companion/addon version mismatch: a persona headline and
@@ -298,36 +677,36 @@ end
 function Personas:VersionCopy(companionNewer)
   local p = self:Current()
   if companionNewer then
-    return p.versionNewer, L.VERSION_NEWER_RECOVERY
+    return resolveField(p, "versionNewer"), L.VERSION_NEWER_RECOVERY
   end
-  return p.versionOlder, L.VERSION_OLDER_RECOVERY
+  return resolveField(p, "versionOlder"), L.VERSION_OLDER_RECOVERY
 end
 
 function Personas:CancelledCopy(hadPartial)
   local p = self:Current()
-  return hadPartial and p.cancelledPartial or p.cancelledEmpty
+  return resolveField(p, hadPartial and "cancelledPartial" or "cancelledEmpty")
 end
 
 function Personas:RestoredCopy(count)
   local p = self:Current()
   local n = tonumber(count) or 0
-  if n == 1 then return p.restoredOne end
-  return string.format(p.restoredMany, n)
+  if n == 1 then return resolveField(p, "restoredOne") end
+  return string.format(resolveField(p, "restoredMany"), n)
 end
 
 function Personas:RestoreOfferCopy(count)
   local p = self:Current()
   local n = tonumber(count) or 0
-  local body = n == 1 and p.restoreOfferOne or string.format(p.restoreOfferMany, n)
-  return p.restoreTitle, body
+  local body = n == 1 and resolveField(p, "restoreOfferOne") or string.format(resolveField(p, "restoreOfferMany"), n)
+  return resolveField(p, "restoreTitle"), body
 end
 
 function Personas:RestoreWorkingCopy()
   local p = self:Current()
-  return p.restoreTitle, p.restoreWorking
+  return resolveField(p, "restoreTitle"), resolveField(p, "restoreWorking")
 end
 
 function Personas:RestoreStalledCopy()
   local p = self:Current()
-  return p.restoreTitle, p.restoreStalled
+  return resolveField(p, "restoreTitle"), resolveField(p, "restoreStalled")
 end
