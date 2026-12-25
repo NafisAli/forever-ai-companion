@@ -56,7 +56,7 @@ test('the installed fork never asks upstream for updates', async (t) => {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url) => { requests.push(String(url)); throw new Error('offline'); });
 
-  controller = createController();
+  controller = createController({ findWowDirs: () => [] });
   assert.deepEqual(await controller.checkUpdate(), { status: 'unsupported' });
   assert.deepEqual(requests, []);
 });

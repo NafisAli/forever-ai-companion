@@ -84,6 +84,12 @@ function commonDirs() {
 
 // Returns every WoW Forever folder found, best first.
 export function findWowDirs() {
+  if (process.env.NODE_TEST_CONTEXT) {
+    throw new Error(
+      'findWowDirs() is blocked under `node --test` so tests cannot touch a real WoW folder: ' +
+      'pass a replacement `findWowDirs` option to createController() or configure a temporary `wowDir`.',
+    );
+  }
   const roots = [...registryInstallDirs(), ...battleNetDefaultDir(), ...commonDirs()];
   const found = new Set();
   for (const root of roots) {

@@ -198,7 +198,7 @@ export function loadConfig(file = configFile()) {
     try { writeConfig(file, sealSecrets(saved)); } catch { /* left as is; retried on the next start */ }
   }
   const cfg = applyPreset(merge(DEFAULTS, user));
-  if (envVar('WOW_DIR')) cfg.wowDir = envVar('WOW_DIR');
+  if (!process.env.NODE_TEST_CONTEXT && envVar('WOW_DIR')) cfg.wowDir = envVar('WOW_DIR');
   if (envVar('PROVIDER')) cfg.provider = envVar('PROVIDER');
   return cfg;
 }
@@ -231,6 +231,12 @@ export function resolveWowDir(cfg) {
   if (cfg.wowDir) {
     if (!fs.existsSync(cfg.wowDir)) throw new Error(`The configured WoW folder does not exist: ${cfg.wowDir}`);
     return cfg.wowDir;
+  }
+  if (process.env.NODE_TEST_CONTEXT) {
+    throw new Error(
+      'resolveWowDir() is blocked from scanning for a real WoW folder under `node --test`: ' +
+      'pass an explicit temporary `cfg.wowDir`.',
+    );
   }
   const found = candidateDirs().find((d) => fs.existsSync(d));
   if (!found) {

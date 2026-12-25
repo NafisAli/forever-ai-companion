@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { canSearch, env } from '../src/config.js';
+import { canSearch, env, loadConfig } from '../src/config.js';
+import { install } from '../src/install.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
 
@@ -24,7 +25,7 @@ function withTempDataDir(t, config = {}) {
 
 test('controller.status().ai exposes catalogPresets, searchPresets, and effortLevels; canSearch works without preset', async (t) => {
   withTempDataDir(t);
-  const controller = createController();
+  const controller = createController({ findWowDirs: () => [] });
   t.after(() => controller.stop());
 
   const st = await controller.status();
@@ -139,7 +140,7 @@ test('catalog-side discovery-context registry resolves gemini/custom presets and
 
   // Controller delegates modelDiscoveryContext(preset, opts) cleanly.
   withTempDataDir(t);
-  const controller = createController();
+  const controller = createController({ findWowDirs: () => [] });
   t.after(() => controller.stop());
   assert.equal(controller.modelDiscoveryContext('gemini'), null);
   assert.equal(controller.modelDiscoveryContext('gemini', { apiKey: 'temp-123' }).apiKey, 'temp-123');
@@ -148,7 +149,7 @@ test('catalog-side discovery-context registry resolves gemini/custom presets and
 
 test('default controller exposes all 15 built-in subscription-CLI routes via cliActions', (t) => {
   withTempDataDir(t);
-  const controller = createController();
+  const controller = createController({ findWowDirs: () => [] });
   t.after(() => controller.stop());
 
   assert.equal(typeof controller.cliActions, 'object');
@@ -166,7 +167,12 @@ test('default controller exposes all 15 built-in subscription-CLI routes via cli
 
 test('a fake 4th CLI adapter plugs into createController + createServer for checkLogin(), stop(), noteSignIn, and HTTP dispatch', async (t) => {
   const { DEFAULT_CLI_ADAPTERS } = await import('../src/app/cli-adapters.js');
-  withTempDataDir(t, { provider: 'fake-cli' });
+  const dataDir = withTempDataDir(t, { provider: 'fake-cli' });
+  const wowDir = path.join(dataDir, 'World of Warcraft', '_forever_');
+  fs.mkdirSync(path.join(wowDir, 'Interface', 'AddOns'), { recursive: true });
+  fs.mkdirSync(path.join(wowDir, 'WTF'), { recursive: true });
+  install(loadConfig(), { wowDir, wowRunning: false, log: () => {} });
+  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({ guideUrl: null, provider: 'fake-cli', wowDir }));
 
   let loggedIn = false;
   let checkCount = 0;
@@ -215,10 +221,14 @@ test('a fake 4th CLI adapter plugs into createController + createServer for chec
   };
 
   let showWindowCalls = 0;
-  const controller = createController({ cliAdapters: [...DEFAULT_CLI_ADAPTERS, fakeAdapter] });
+  const controller = createController({ cliAdapters: [...DEFAULT_CLI_ADAPTERS, fakeAdapter], findWowDirs: () => [] });
   const server = createServer(controller, { onShowWindow: () => { showWindowCalls++; } });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  t.after(() => server.close());
+  let stopped = false;
+  t.after(() => {
+    if (!stopped) controller.stop();
+    server.close();
+  });
 
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = (route, body = {}) => fetch(`${base}/api/${route}`, {
@@ -256,6 +266,7 @@ test('a fake 4th CLI adapter plugs into createController + createServer for chec
 
   // 6. controller.stop() invokes the adapter's stop() hook.
   controller.stop();
+  stopped = true;
   assert.equal(stopCount, 1);
 });
 
@@ -282,7 +293,7 @@ test('built-in CLI routes dispatch end-to-end through createServer and reject du
     codex: { bin: missingBin },
     antigravity: { bin: missingBin, useDefaultProfile: false },
   });
-  const controller = createController();
+  const controller = createController({ findWowDirs: () => [] });
   const server = createServer(controller);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => {
@@ -311,6 +322,7 @@ test('built-in CLI routes dispatch end-to-end through createServer and reject du
   // Duplicate CLI routes across adapters fail fast instead of silently overwriting.
   assert.throws(
     () => createController({
+      findWowDirs: () => [],
       cliAdapters: [
         ...DEFAULT_CLI_ADAPTERS,
         { provider: 'dup', checkLogin: async () => null, actions: () => ({ 'claude-status': () => ({}) }) },

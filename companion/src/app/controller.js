@@ -9,7 +9,7 @@ import {
   displayVersion, readDevBuildInfo,
 } from '../identity.js';
 import { startBeacon } from '../downlink/beacon.js';
-import { findWowDirs, isWowRunning, isWowRunningAsync, normalizeWowDir } from '../detect.js';
+import { findWowDirs as defaultFindWowDirs, isWowRunning, isWowRunningAsync, normalizeWowDir } from '../detect.js';
 import { createDownlink } from '../downlink/pool.js';
 import {
   bundledAddonVersion, ensureAddon, finishLegacyMigration, hasLegacyAddon, install, installedAddonVersion, isAddonInstalled,
@@ -66,10 +66,27 @@ export function createController({
   memory = getCompanionMemory(),
   usageLedger = getUsageLedger(),
   cliAdapters = DEFAULT_CLI_ADAPTERS,
+  findWowDirs = defaultFindWowDirs,
 } = {}) {
+  if (process.env.NODE_TEST_CONTEXT && (!env.dataDir || sys.samePath(env.dataDir, ROOT))) {
+    throw new Error(
+      'createController() refuses to use the default env.dataDir under `node --test`: ' +
+      'point env.dataDir to a temporary folder before creating a controller.',
+    );
+  }
   const adapters = Array.isArray(cliAdapters) ? cliAdapters : DEFAULT_CLI_ADAPTERS;
   const cliAdapterByProvider = new Map(adapters.map((a) => [a.provider, a]));
   let cfg = loadConfig();
+  const wowDirValid = () => Boolean(cfg.wowDir && fs.existsSync(cfg.wowDir));
+
+  // First run: find the game on our own before touching env.dataDir so test
+  // safeguards fail loudly before any file is written.
+  let detectedWowDir = null;
+  if (!wowDirValid()) {
+    const [found] = findWowDirs();
+    if (found) detectedWowDir = found;
+  }
+
   setAppLang(cfg.language);
   let watcher = null;
   let watcherError = null;
@@ -118,7 +135,6 @@ export function createController({
     onPatch: () => almanac.checkUpdates('patch'),
   };
 
-  const wowDirValid = () => Boolean(cfg.wowDir && fs.existsSync(cfg.wowDir));
   const addonOk = () => wowDirValid() && isAddonInstalled(cfg.wowDir);
 
   function getDownlink() {
@@ -307,13 +323,10 @@ export function createController({
     }
   }
 
-  // First run: find the game on our own.
-  if (!wowDirValid()) {
-    const [found] = findWowDirs();
-    if (found) {
-      cfg = saveConfig({ wowDir: found });
-      log(`WoW Forever found in ${found}`);
-    }
+  // First run: persist the game folder found above, if any.
+  if (detectedWowDir) {
+    cfg = saveConfig({ wowDir: detectedWowDir });
+    log(`WoW Forever found in ${detectedWowDir}`);
   }
   restartWatcher();
 

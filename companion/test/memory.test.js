@@ -842,7 +842,7 @@ test('server.js Memory CRUD HTTP endpoints enforce Host + X-Forever-AI-Companion
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'context-cache.json'), JSON.stringify({ 'CachedAlt-Forever': {} }));
 
-  const controller = createController({ log: () => {} });
+  const controller = createController({ log: () => {}, findWowDirs: () => [] });
   const server = createServer(controller, { log: () => {} });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 

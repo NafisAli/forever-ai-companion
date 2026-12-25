@@ -239,7 +239,7 @@ test('controller: the stored choice is rewritten after success, the notice shows
   let controller = null;
   t.after(() => { controller?.stop(); env.dataDir = prev; setModelRepairHook(null); setModelRepairLog(null); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* a handle still closing */ } });
   saveConfig({ preset: 'antigravity', models: { antigravity: 'gemini-3.8-flash' } });
-  controller = createController({ log: () => {} });
+  controller = createController({ log: () => {}, findWowDirs: () => [] });
 
   const c = liveAgy();
   // Nothing is rewritten while the turn has not succeeded.
@@ -256,7 +256,7 @@ test('controller: the stored choice is rewritten after success, the notice shows
 
   // A restart keeps the notice until it is dismissed.
   controller.stop();
-  controller = createController({ log: () => {} });
+  controller = createController({ log: () => {}, findWowDirs: () => [] });
   assert.equal((await controller.status()).ai.modelNotice.text, st.ai.modelNotice.text);
 
   // The repaired choice resolves cleanly, and a late duplicate report is ignored: no second notice.
@@ -272,7 +272,7 @@ test('controller: the stored choice is rewritten after success, the notice shows
   await withModelRepair({ preset: 'antigravity', chosen: 'default', run: runner().run, isRejected, catalog: c });
   assert.equal((await controller.status()).ai.modelNotice, null);
   controller.stop();
-  controller = createController({ log: () => {} });
+  controller = createController({ log: () => {}, findWowDirs: () => [] });
   assert.equal((await controller.status()).ai.modelNotice, null);
 
   // An unset choice (the built-in default) that is proven gone is persisted too.

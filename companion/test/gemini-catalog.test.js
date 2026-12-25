@@ -359,7 +359,7 @@ test('openaiCompatible attaches code=modelGone & status=404 only on model 404s; 
   const realFetch = globalThis.fetch;
   makeTempEnv(testCtx, 'faic-gem-repair-');
   saveConfig({ preset: 'gemini', keys: { gemini: 'AIza-turn-key' }, models: { gemini: 'gemini-3.8-flash' } });
-  const controller = createController({ log: () => {} });
+  const controller = createController({ log: () => {}, findWowDirs: () => [] });
   testCtx.after(() => {
     globalThis.fetch = realFetch;
     setModelRepairHook(null);
@@ -473,7 +473,7 @@ test('controller & server POST /api/models/refresh: missing key, saved key, and 
   const logs = [];
   const fetchCalls = [];
   const serverCatalog = createCatalog([gemini]);
-  const controller = createController({ log: (m) => logs.push(m) });
+  const controller = createController({ log: (m) => logs.push(m), findWowDirs: () => [] });
   serverCatalog.configure({ context: (p, o) => controller.modelDiscoveryContext(p, o) });
   const server = createServer(controller, { log: (m) => logs.push(m), catalog: serverCatalog });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

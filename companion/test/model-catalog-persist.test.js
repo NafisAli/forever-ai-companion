@@ -13,6 +13,7 @@ import { claudeDiscoveryContext } from '../src/acp/claude.js';
 import { antigravityDiscoveryContext } from '../src/acp/antigravity.js';
 import { createController } from '../src/app/controller.js';
 import { createServer } from '../src/app/server.js';
+import { env } from '../src/config.js';
 
 const claudeFx = JSON.parse(fs.readFileSync(new URL('./fixtures/acp/claude-session-new.json', import.meta.url), 'utf8'));
 const agyFx = JSON.parse(fs.readFileSync(new URL('./fixtures/acp/antigravity-session-new.json', import.meta.url), 'utf8'));
@@ -413,10 +414,23 @@ test('antigravity discover(): a discovery that fails still cleans the stub it cr
 
 // --- POST /api/models/refresh ----------------------------------------------
 
+function withTempDataDir(t, config = {}) {
+  const prevDir = env.dataDir;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-catalog-ctrl-'));
+  env.dataDir = dir;
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null, ...config }));
+  t.after(() => {
+    env.dataDir = prevDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
+
 test('POST /api/models/refresh needs the app header and runs the discovery', async (t) => {
+  withTempDataDir(t);
   const calls = [];
   const catalog = createCatalog([fakeSource(calls, [entry('found')])], { context: () => ({}) });
-  const controller = createController({ log: () => {} });
+  const controller = createController({ log: () => {}, findWowDirs: () => [] });
   const server = createServer(controller, { log: () => {}, catalog });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { controller.stop(); server.close(); });
@@ -434,9 +448,33 @@ test('POST /api/models/refresh needs the app header and runs the discovery', asy
   assert.equal(get.source, 'live');
 });
 
-test('the controller only offers discovery for the two catalog presets', () => {
-  const controller = createController({ log: () => {} });
-  try {
-    assert.equal(controller.modelDiscoveryContext('ollama'), null);
-  } finally { controller.stop(); }
+test('the controller offers discovery for all three catalog presets and refuses unsupported ones', (t) => {
+  const dir = withTempDataDir(t);
+  const fakeClaudeAcp = path.join(dir, 'fake-claude-acp.bin');
+  const fakeAgy = path.join(dir, 'fake-agy.bin');
+  fs.writeFileSync(fakeClaudeAcp, '');
+  fs.writeFileSync(fakeAgy, '');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+    guideUrl: null,
+    claudeCode: { acpBin: fakeClaudeAcp },
+    antigravity: { bin: fakeAgy },
+    keys: { gemini: 'test-gemini-key' },
+  }));
+
+  const controller = createController({ log: () => {}, findWowDirs: () => [] });
+  t.after(() => controller.stop());
+
+  const claudeCtx = controller.modelDiscoveryContext('claude-code');
+  assert.ok(claudeCtx, 'claude-code should offer a discovery context');
+  assert.equal(claudeCtx.bin, fakeClaudeAcp);
+
+  const agyCtx = controller.modelDiscoveryContext('antigravity');
+  assert.ok(agyCtx, 'antigravity should offer a discovery context');
+  assert.equal(agyCtx.bin, fakeAgy);
+
+  const gemCtx = controller.modelDiscoveryContext('gemini');
+  assert.ok(gemCtx, 'gemini should offer a discovery context');
+  assert.equal(gemCtx.apiKey, 'test-gemini-key');
+
+  assert.equal(controller.modelDiscoveryContext('ollama'), null);
 });

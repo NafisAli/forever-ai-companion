@@ -113,7 +113,7 @@ test('FAIC_NO_NOTIFICATIONS suppresses tray notify and balloon while keeping the
       });
     `);
     const logs = [];
-    const controller = createController();
+    const controller = createController({ findWowDirs: () => [] });
     controllers.push(controller);
     const tray = startTray({ exe: process.execPath, icoPath: stub, log: (m) => logs.push(m) });
     assert.ok(tray, 'tray handle should start');

@@ -189,19 +189,19 @@ test('controller status.lang honors FAIC_LANG > config.json language > English d
   // 1. No language in config.json and no FAIC_LANG -> defaults to 'en'.
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null }));
   assert.equal(loadConfig().language, 'en');
-  const c1 = createController();
+  const c1 = createController({ findWowDirs: () => [] });
   controllers.push(c1);
   assert.equal((await c1.status()).lang, 'en');
 
   // 2. Explicit config.json language -> 'es'.
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null, language: 'es' }));
-  const c2 = createController();
+  const c2 = createController({ findWowDirs: () => [] });
   controllers.push(c2);
   assert.equal((await c2.status()).lang, 'es');
 
   // 3. FAIC_LANG overrides config.json language ('de' beats 'es').
   process.env.FAIC_LANG = 'de';
-  const c3 = createController();
+  const c3 = createController({ findWowDirs: () => [] });
   controllers.push(c3);
   assert.equal((await c3.status()).lang, 'de');
 });

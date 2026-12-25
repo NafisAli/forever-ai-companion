@@ -5,6 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { env } from '../src/config.js';
 import { createCatalog } from '../src/models/catalog.js';
 import claudeCode from '../src/models/sources/claude-code.js';
 import antigravity from '../src/models/sources/antigravity.js';
@@ -69,9 +72,22 @@ test('catalog: unknown preset is a seed-safe empty list, observe ignores it', ()
   assert.deepEqual(catalog.list('nope'), { models: [], source: 'seed', fetchedAt: null });
 });
 
+function withTempDataDir(t) {
+  const prevDir = env.dataDir;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faic-models-ctrl-'));
+  env.dataDir = dir;
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null }));
+  t.after(() => {
+    env.dataDir = prevDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
+
 test('GET /api/models serves the catalog', async (t) => {
+  withTempDataDir(t);
   const catalog = createCatalog();
-  const controller = createController({ log: () => {} });
+  const controller = createController({ log: () => {}, findWowDirs: () => [] });
   const server = createServer(controller, { log: () => {}, catalog });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { controller.stop(); server.close(); });
@@ -152,7 +168,8 @@ test('catalog: antigravity seed until observed, then live (and GET /api/models s
     'default', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-3.8-flash']);
   assert.deepEqual(seed.models.find((m) => m.id === 'gemini-3.8-flash').efforts, ['low', 'medium', 'high']);
 
-  const controller = createController({ log: () => {} });
+  withTempDataDir(t);
+  const controller = createController({ log: () => {}, findWowDirs: () => [] });
   const server = createServer(controller, { log: () => {}, catalog });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { controller.stop(); server.close(); });

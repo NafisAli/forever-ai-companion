@@ -804,7 +804,7 @@ test('controller + server expose /api/status usage summary, /api/usage, usage-op
   env.dataDir = dir;
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ guideUrl: null, provider: 'echo', preset: 'echo' }));
 
-  controller = createController({ usageLedger: ledger });
+  controller = createController({ usageLedger: ledger, findWowDirs: () => [] });
   // Echo testAI must NOT record.
   await controller.testAI();
   assert.equal((await controller.status()).usage.totalRecords, 0);
@@ -816,7 +816,7 @@ test('controller + server expose /api/status usage summary, /api/usage, usage-op
     keys: { chatgpt: 'sk-test-key' },
   }));
   controller.stop();
-  controller = createController({ usageLedger: ledger });
+  controller = createController({ usageLedger: ledger, findWowDirs: () => [] });
   globalThis.fetch = async (url, init) => {
     if (String(url).startsWith('http://127.0.0.1:')) return realFetch(url, init);
     return new Response(JSON.stringify({
