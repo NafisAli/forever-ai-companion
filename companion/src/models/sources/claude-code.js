@@ -58,6 +58,48 @@ function versionedDisplayName(model) {
   return `${withoutContext} ${version}${contextSuffix[0]}`;
 }
 
+function buildBaseEntry(id, label, description) {
+  const entry = { id, label };
+  if (typeof description === 'string' && description.trim()) entry.description = description.trim();
+  const tier = id === 'default' ? undefined : tierOf(id, label);
+  if (tier) entry.tier = tier;
+  if (id === 'default') entry.isDefault = true;
+  if (isAlias(id)) entry.alias = true;
+  return entry;
+}
+
+// Aliases and the plan default stay first-class; concrete ids follow.
+const orderEntries = (entries) => [...entries.filter((e) => e.alias), ...entries.filter((e) => !e.alias)];
+
+// Match claude-agent-acp's modelRows(): add concrete versions to terse alias names unless they collide.
+function resolveSdkLabels(rows) {
+  const versioned = rows.map(versionedDisplayName);
+  const versionedCounts = new Map();
+  for (const n of versioned) versionedCounts.set(n, (versionedCounts.get(n) || 0) + 1);
+  const labels = rows.map((m, i) => (
+    versionedCounts.get(versioned[i]) === 1 ? versioned[i] : String(m.displayName || m.value).trim()
+  ));
+  const labelCounts = new Map();
+  for (const n of labels) labelCounts.set(n, (labelCounts.get(n) || 0) + 1);
+  return rows.map((m, i) => (
+    labelCounts.get(labels[i]) === 1 ? labels[i] : `${labels[i]} (${String(m.value).trim()})`
+  ));
+}
+
+function sdkRowEffortLevels(model) {
+  if (model?.supportsEffort === false || !Array.isArray(model?.supportedEffortLevels)) return [];
+  const seen = new Set();
+  const levels = [];
+  for (const lvl of model.supportedEffortLevels) {
+    if (typeof lvl !== 'string') continue;
+    const clean = lvl.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    levels.push(clean);
+  }
+  return levels;
+}
+
 // Turns `@anthropic-ai/claude-agent-sdk` initializationResult().models plus per-model
 // `getSettings().applied.effort` readings into ModelEntry[]. Throws if the SDK no longer
 // reports effort metadata so a changed SDK never overwrites a saved catalog.
@@ -79,19 +121,7 @@ export function normalizeSdkModels(sdkModels, defaultsById = {}) {
     throw new Error('Claude SDK model list has no effort metadata');
   }
 
-  // Match claude-agent-acp's modelRows(): add concrete versions to terse alias names unless they collide.
-  const versioned = rows.map(versionedDisplayName);
-  const versionedCounts = new Map();
-  for (const n of versioned) versionedCounts.set(n, (versionedCounts.get(n) || 0) + 1);
-  const labels = rows.map((m, i) => (
-    versionedCounts.get(versioned[i]) === 1 ? versioned[i] : String(m.displayName || m.value).trim()
-  ));
-  const labelCounts = new Map();
-  for (const n of labels) labelCounts.set(n, (labelCounts.get(n) || 0) + 1);
-  const finalLabels = rows.map((m, i) => (
-    labelCounts.get(labels[i]) === 1 ? labels[i] : `${labels[i]} (${String(m.value).trim()})`
-  ));
-
+  const finalLabels = resolveSdkLabels(rows);
   const targetNameByResolved = new Map();
   rows.forEach((m, i) => {
     const id = String(m.value).trim();
@@ -101,51 +131,32 @@ export function normalizeSdkModels(sdkModels, defaultsById = {}) {
     }
   });
 
-  const getDefault = (id) => (defaultsById instanceof Map ? defaultsById.get(id) : defaultsById?.[id]);
-
   const entries = rows.map((m, i) => {
     const id = String(m.value).trim();
-    const label = finalLabels[i];
-    const entry = { id, label };
     const resolved = typeof m.resolvedModel === 'string' ? m.resolvedModel.trim() : '';
-    if (id === 'default' && resolved) {
-      entry.description = targetNameByResolved.get(resolved) || resolved;
-    } else if (typeof m.description === 'string' && m.description.trim()) {
-      entry.description = m.description.trim();
-    }
-    const tier = id === 'default' ? undefined : tierOf(id, label);
-    if (tier) entry.tier = tier;
-    if (id === 'default') entry.isDefault = true;
-    if (isAlias(id)) entry.alias = true;
-
-    const rawLevels = m.supportsEffort && Array.isArray(m.supportedEffortLevels) ? m.supportedEffortLevels : [];
-    const seenLevels = new Set();
-    const levels = [];
-    for (const lvl of rawLevels) {
-      if (typeof lvl !== 'string') continue;
-      const clean = lvl.trim();
-      if (!clean || seenLevels.has(clean)) continue;
-      seenLevels.add(clean);
-      levels.push(clean);
-    }
+    const description = id === 'default' && resolved
+      ? (targetNameByResolved.get(resolved) || resolved)
+      : m.description;
+    const entry = buildBaseEntry(id, finalLabels[i], description);
+    const levels = sdkRowEffortLevels(m);
     entry.effortLevels = levels.map((lvl) => ({ id: lvl, name: effortLevelName(lvl) }));
     if (levels.length) {
       entry.efforts = levels;
-      const rawDefault = getDefault(id);
+      const rawDefault = defaultsById?.[id];
       const def = typeof rawDefault === 'string' ? rawDefault.trim() : '';
       if (def && levels.includes(def)) entry.defaultEffort = def;
     }
     return entry;
   });
 
-  // Aliases and the plan default stay first-class; concrete ids follow.
-  return [...entries.filter((e) => e.alias), ...entries.filter((e) => !e.alias)];
+  return orderEntries(entries);
 }
 
-function stripEffortEnv(env) {
+function stripDiscoveryEnv(env) {
   const out = { ...(env || process.env) };
   for (const key of Object.keys(out)) {
-    if (key.toUpperCase() === 'CLAUDE_CODE_EFFORT_LEVEL') delete out[key];
+    const upper = key.toUpperCase();
+    if (upper === 'CLAUDE_CODE_EFFORT_LEVEL' || upper === 'CLAUDE_AGENT_SDK_VERSION') delete out[key];
   }
   return out;
 }
@@ -172,10 +183,6 @@ async function main() {
   if (typeof sdk?.query !== 'function') {
     throw new Error('Claude Agent SDK query() is unavailable');
   }
-  const cleanEnv = { ...process.env };
-  for (const key of Object.keys(cleanEnv)) {
-    if (key.toUpperCase() === 'CLAUDE_CODE_EFFORT_LEVEL') delete cleanEnv[key];
-  }
   let release;
   const closed = new Promise((resolve) => { release = resolve; });
   async function* input() { await closed; }
@@ -188,7 +195,7 @@ async function main() {
   try {
     const options = {
       cwd: cfg.cwd,
-      env: cleanEnv,
+      env: { ...process.env },
       settingSources: [],
       tools: [],
       strictMcpConfig: true,
@@ -211,7 +218,7 @@ async function main() {
         const id = typeof m?.value === 'string' ? m.value.trim() : '';
         if (!id || seen.has(id)) continue;
         seen.add(id);
-        if (!m.supportsEffort || !Array.isArray(m.supportedEffortLevels) || !m.supportedEffortLevels.length) continue;
+        if (m.supportsEffort === false || !Array.isArray(m.supportedEffortLevels) || !m.supportedEffortLevels.length) continue;
         try {
           await q.applyFlagSettings({ model: id });
           const settings = await q.getSettings();
@@ -245,7 +252,7 @@ function runSdkProbe(ctx) {
     return Promise.reject(new Error('Claude Agent SDK not found inside the installed adapter'));
   }
   const timeoutMs = ctx.timeoutMs ?? 30000;
-  const cleanEnv = stripEffortEnv(ctx.env);
+  const cleanEnv = stripDiscoveryEnv(ctx.env);
   const pathToClaudeCodeExecutable = Object.entries(cleanEnv)
     .find(([k]) => k.toUpperCase() === 'CLAUDE_CODE_EXECUTABLE')?.[1] || null;
   const payload = JSON.stringify({
@@ -302,7 +309,7 @@ function runSdkProbe(ctx) {
 }
 
 export async function discoverClaudeModels(ctx) {
-  const raw = await (typeof ctx?.runSdkProbe === 'function' ? ctx.runSdkProbe(ctx) : runSdkProbe(ctx));
+  const raw = await runSdkProbe(ctx);
   return normalizeSdkModels(raw?.models, raw?.defaults);
 }
 
@@ -311,16 +318,9 @@ export function normalize(configOptions) {
   const entries = flattenConfigOptions(opt?.options).map((o) => {
     const id = String(o.value).trim();
     const label = String(o.name || id).trim();
-    const entry = { id, label };
-    if (typeof o.description === 'string' && o.description.trim()) entry.description = o.description.trim();
-    const tier = id === 'default' ? undefined : tierOf(id, label);
-    if (tier) entry.tier = tier;
-    if (id === 'default') entry.isDefault = true;
-    if (isAlias(id)) entry.alias = true;
-    return entry;
+    return buildBaseEntry(id, label, o.description);
   });
-  // Aliases and the plan default stay first-class; concrete ids follow.
-  return [...entries.filter((e) => e.alias), ...entries.filter((e) => !e.alias)];
+  return orderEntries(entries);
 }
 
 // A name for an id the catalog has no entry for: "claude-sonnet-5-5" -> "Claude Sonnet 5.5", "sonnet" -> "Claude Sonnet".

@@ -8,17 +8,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { claudeAcpEntrypoint, claudeDiscoveryContext, findClaudeAgentSdk } from '../src/acp/claude.js';
-import { createCatalog } from '../src/models/catalog.js';
-import claudeCode, { effortLevelName, normalizeSdkModels } from '../src/models/sources/claude-code.js';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as esbuild } from 'esbuild';
-import { DEFAULT_CLAUDE_ACP_VERSION, findClaudeAcp, findNode } from '../src/acp/claude.js';
+import {
+  DEFAULT_CLAUDE_ACP_VERSION,
+  claudeAcpEntrypoint,
+  claudeDiscoveryContext,
+  findClaudeAcp,
+  findClaudeAgentSdk,
+  findNode,
+} from '../src/acp/claude.js';
 import { APP_ID, roamingDir } from '../src/config.js';
+import { createCatalog } from '../src/models/catalog.js';
+import claudeCode, { effortLevelName, normalizeSdkModels } from '../src/models/sources/claude-code.js';
 
 const FIVE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const FOUR_LEVELS = ['low', 'medium', 'high', 'max'];
@@ -126,6 +132,11 @@ test('claudeDiscoveryContext includes nodePath and sdkPath, strips inherited CLA
     false,
     'inherited CLAUDE_CODE_EFFORT_LEVEL must be stripped from discovery env',
   );
+  assert.equal(
+    Object.keys(ctx.env).some((k) => k.toUpperCase() === 'CLAUDE_AGENT_SDK_VERSION'),
+    false,
+    'inherited CLAUDE_AGENT_SDK_VERSION must be stripped so the installed SDK reports its own version',
+  );
   // Parent process.env is not mutated.
   assert.equal(process.env.CLAUDE_CODE_EFFORT_LEVEL, 'low');
 });
@@ -204,6 +215,15 @@ test('normalizeSdkModels leaves missing or unrecognized defaults as unknown (nev
     { value: 'opus', displayName: 'Opus 5.6' },
     { value: 'sonnet', displayName: 'Sonnet 5.6' },
   ], {}), /effort/i);
+
+  // If the SDK omits supportsEffort but still sends supportedEffortLevels, read levels rather than collapsing to [].
+  const levelsOnly = normalizeSdkModels([
+    { value: 'opus', displayName: 'Opus', resolvedModel: 'claude-opus-5-6', supportedEffortLevels: ['low', 'medium', 'high'] },
+    { value: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5', supportsEffort: false, supportedEffortLevels: ['low'] },
+  ], { opus: 'medium' });
+  assert.deepEqual(levelsOnly[0].effortLevels.map((l) => l.id), ['low', 'medium', 'high']);
+  assert.equal(levelsOnly[0].defaultEffort, 'medium');
+  assert.deepEqual(levelsOnly[1].effortLevels, []);
 });
 
 test('claudeCode.discover runs one SDK session via external node, returns all 16 models, never calls setModel, strips CLAUDE_CODE_EFFORT_LEVEL, and forwards newer Claude Code', async (t) => {
@@ -502,26 +522,34 @@ test('local server: real Claude SDK lookup sends no model request and ignores in
     else process.env.CLAUDE_CODE_EFFORT_LEVEL = savedEffort;
   });
 
-  const ctx = claudeDiscoveryContext({}, { findClaudeAcpImpl: () => installed, cwd: os.tmpdir() });
-  ctx.env = {
-    ...ctx.env,
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${srv.address().port}`,
-    ANTHROPIC_API_KEY: 'sk-ant-test-local-dummy',
-    CLAUDE_CODE_EFFORT_LEVEL: 'low',
+  const runWithInheritedEffort = async (inheritedLevel) => {
+    process.env.CLAUDE_CODE_EFFORT_LEVEL = inheritedLevel;
+    const ctx = claudeDiscoveryContext({}, { findClaudeAcpImpl: () => installed, cwd: os.tmpdir() });
+    ctx.env = {
+      ...ctx.env,
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${srv.address().port}`,
+      ANTHROPIC_API_KEY: 'sk-ant-test-local-dummy',
+      CLAUDE_CODE_EFFORT_LEVEL: inheritedLevel,
+    };
+    return claudeCode.discover(ctx);
   };
 
-  const models = await claudeCode.discover(ctx);
-  assert.ok(models.length > 0, 'real SDK lookup should return models');
+  const modelsFromLow = await runWithInheritedEffort('low');
+  const modelsFromMax = await runWithInheritedEffort('max');
+  assert.ok(modelsFromLow.length > 0, 'real SDK lookup should return models');
 
   // Verify zero model requests (no POST /v1/messages or any messages/completions request).
   const modelRequests = requests.filter((r) => r.method === 'POST' || /\/messages|\/complete/i.test(r.url || ''));
   assert.deepEqual(modelRequests, [], `expected zero model requests, saw: ${JSON.stringify(modelRequests)}`);
 
-  // Verify effort levels use adapter names and inherited CLAUDE_CODE_EFFORT_LEVEL=low was not mistaken for default.
-  const opus = models.find((m) => m.id === 'opus') || models.find((m) => m.effortLevels?.length);
-  assert.ok(opus, 'expected at least one model with effort levels');
-  assert.ok(opus.effortLevels.length >= 3);
-  assert.equal(opus.effortLevels[0].name, 'Low');
-  assert.notEqual(opus.defaultEffort, 'low', 'inherited CLAUDE_CODE_EFFORT_LEVEL=low must not become the model default');
-  assert.ok(opus.effortLevels.some((l) => l.id === opus.defaultEffort), 'defaultEffort should be one of the model levels');
+  // Verify effort levels use adapter names and inherited CLAUDE_CODE_EFFORT_LEVEL (low vs max) produces the exact same true defaults.
+  const opusLow = modelsFromLow.find((m) => m.id === 'opus') || modelsFromLow.find((m) => m.effortLevels?.length);
+  const opusMax = modelsFromMax.find((m) => m.id === opusLow.id);
+  assert.ok(opusLow && opusMax, 'expected at least one model with effort levels');
+  assert.ok(opusLow.effortLevels.length >= 3);
+  assert.equal(opusLow.effortLevels[0].name, 'Low');
+  assert.equal(opusLow.defaultEffort, opusMax.defaultEffort, 'inherited CLAUDE_CODE_EFFORT_LEVEL must not alter the model default');
+  assert.notEqual(opusLow.defaultEffort, 'low');
+  assert.notEqual(opusLow.defaultEffort, 'max');
+  assert.ok(opusLow.effortLevels.some((l) => l.id === opusLow.defaultEffort), 'defaultEffort should be one of the model levels');
 });

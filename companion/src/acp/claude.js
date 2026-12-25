@@ -153,37 +153,33 @@ export function findClaudeAcp(cfgClaudeCode = {}, { findNodeImpl = findNode } = 
   return null;
 }
 
-// Locates `@anthropic-ai/claude-agent-sdk` inside the installed adapter at `scriptPath`, or null.
-function findClaudeAgentSdkDir(scriptPath) {
+// Locates `@anthropic-ai/claude-agent-sdk` and reads its package.json inside the installed adapter, or null.
+function readClaudeAgentSdkPackage(scriptPath) {
   if (!scriptPath) return null;
   for (let dir = path.dirname(scriptPath); dir !== path.dirname(dir); dir = path.dirname(dir)) {
     const sdkDir = path.join(dir, 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
-    if (fs.existsSync(path.join(sdkDir, 'package.json'))) return sdkDir;
+    const pkgPath = path.join(sdkDir, 'package.json');
+    if (!fs.existsSync(pkgPath)) continue;
+    try {
+      return { sdkDir, pkg: JSON.parse(fs.readFileSync(pkgPath, 'utf8')) };
+    } catch {
+      return { sdkDir, pkg: null };
+    }
   }
   return null;
 }
 
 export function findClaudeAgentSdk(scriptPath) {
-  const sdkDir = findClaudeAgentSdkDir(scriptPath);
-  if (!sdkDir) return null;
-  let mainFile = 'sdk.mjs';
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(sdkDir, 'package.json'), 'utf8'));
-    if (typeof pkg.main === 'string' && pkg.main.trim()) mainFile = pkg.main.trim();
-  } catch { /* default to sdk.mjs */ }
-  const entry = path.resolve(sdkDir, mainFile);
+  const found = readClaudeAgentSdkPackage(scriptPath);
+  if (!found) return null;
+  const mainFile = typeof found.pkg?.main === 'string' && found.pkg.main.trim() ? found.pkg.main.trim() : 'sdk.mjs';
+  const entry = path.resolve(found.sdkDir, mainFile);
   return fs.existsSync(entry) ? entry : null;
 }
 
 // The version of the Claude Code that came with the adapter at `scriptPath`, or null.
 function bundledClaudeCodeVersion(scriptPath) {
-  const sdkDir = findClaudeAgentSdkDir(scriptPath);
-  if (!sdkDir) return null;
-  try {
-    return JSON.parse(fs.readFileSync(path.join(sdkDir, 'package.json'), 'utf8')).claudeCodeVersion || null;
-  } catch {
-    return null;
-  }
+  return readClaudeAgentSdkPackage(scriptPath)?.pkg?.claudeCodeVersion || null;
 }
 
 // The environment every claude-agent-acp launch gets. The adapter is pinned and so is the Claude Code
@@ -314,7 +310,8 @@ export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl =
   const workDir = cwd || ensureSandboxDir();
   const childEnv = claudeAcpEnv(found, cfgClaudeCode, envOpts);
   for (const key of Object.keys(childEnv)) {
-    if (key.toUpperCase() === 'CLAUDE_CODE_EFFORT_LEVEL') delete childEnv[key];
+    const upper = key.toUpperCase();
+    if (upper === 'CLAUDE_CODE_EFFORT_LEVEL' || upper === 'CLAUDE_AGENT_SDK_VERSION') delete childEnv[key];
   }
   return {
     createClient,
