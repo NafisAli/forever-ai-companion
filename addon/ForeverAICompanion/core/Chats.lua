@@ -552,8 +552,10 @@ function Chats:ImportRestored(ctrl)
         if existing then
           if existing.fieldNotes and type(existing.messages) == "table" then
             local seenMsg = {}
+            local hasManual = false
             for _, em in ipairs(existing.messages) do
               if em.id then seenMsg[em.id] = true end
+              if not em.proactive then hasManual = true end
             end
             local added = 0
             for _, nm in ipairs(msgs) do
@@ -567,7 +569,7 @@ function Chats:ImportRestored(ctrl)
               table.sort(existing.messages, function(a, b) return (a.t or 0) < (b.t or 0) end)
               while #existing.messages > self.MAX_MESSAGES do table.remove(existing.messages, 1) end
               existing.updated = math.max(tonumber(existing.updated) or 0, tonumber(c.updated) or time())
-              if not sanitizeEffort(existing.effort) then
+              if not hasManual and not sanitizeEffort(existing.effort) then
                 local restoredEffort = sanitizeEffort(c.effort)
                 if restoredEffort then existing.effort = restoredEffort end
               end
@@ -667,6 +669,13 @@ local function findEffortLevel(levels, want)
   return nil, nil
 end
 
+local function activeEffortSpec()
+  local active = (ns.Live and ns.Live.Effort and ns.Live:Effort()) or nil
+  local levels = (type(active) == "table" and type(active.levels) == "table") and active.levels or nil
+  if not levels or #levels == 0 then return nil, nil end
+  return active, levels
+end
+
 -- Raw stored non-default Effort pick on a chat (or nil when at default).
 function Chats:EffortPick(chatOrId)
   local chat = resolveChat(self, chatOrId)
@@ -675,12 +684,11 @@ end
 
 -- Single source of truth answering which Effort level a chat shows and what the
 -- active model's default is (used by the in-game picker and tests).
-function Chats:ResolveEffort(chatOrId, spec)
+function Chats:ResolveEffort(chatOrId)
   local chat = resolveChat(self, chatOrId)
   local picked = chat and sanitizeEffort(chat.effort) or nil
-  local active = spec ~= nil and spec or (ns.Live and ns.Live.Effort and ns.Live:Effort()) or nil
-  local levels = (type(active) == "table" and type(active.levels) == "table") and active.levels or {}
-  if #levels == 0 then
+  local active, levels = activeEffortSpec()
+  if not levels then
     return {
       available = false,
       model = nil,
@@ -723,7 +731,7 @@ end
 -- Stores a chat's Effort pick only when it differs from the current model's
 -- default; picking the default (or nil / "default") clears the stored pick so
 -- the chat follows future model defaults. Sends nothing on the Uplink.
-function Chats:SetEffort(chatOrId, levelId, spec)
+function Chats:SetEffort(chatOrId, levelId)
   local chat = resolveChat(self, chatOrId)
   if not chat then return false end
   if levelId == nil then
@@ -731,15 +739,14 @@ function Chats:SetEffort(chatOrId, levelId, spec)
     return true
   end
   if type(levelId) ~= "string" then return false end
-  local clean = levelId:match("^%s*(.-)%s*$")
-  if clean == "" or clean:lower() == "default" then
+  local clean = sanitizeEffort(levelId)
+  if not clean then
     chat.effort = nil
     return true
   end
 
-  local active = spec ~= nil and spec or (ns.Live and ns.Live.Effort and ns.Live:Effort()) or nil
-  local levels = (type(active) == "table" and type(active.levels) == "table") and active.levels or nil
-  if not levels or #levels == 0 then return false end
+  local active, levels = activeEffortSpec()
+  if not levels then return false end
 
   local _, matched = findEffortLevel(levels, clean)
   if not matched then return false end

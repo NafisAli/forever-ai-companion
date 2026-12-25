@@ -511,11 +511,15 @@ test('Seam 4: after a SavedVariables wipe, Chat Restore brings back each chat la
     local cNorm = ns.Chats:Get("c-norm")
     local cFn = ns.Chats:Get("fn:Sharp-Forever")
 
-    -- On Sonnet (lacks xhigh, default=medium): c-deep shows default ("medium") while remembering "xhigh".
+    -- On Sonnet (lacks xhigh, default=medium): c-deep shows default ("medium") while remembering "xhigh",
+    -- and asking sends the remembered pick ("xhigh") so the companion validates it against the active model.
     ns.Live:SetEffort(${SONNET_SPEC})
     local deepSonnet = ns.Chats:ResolveEffort(cDeep)
     local normSonnet = ns.Chats:ResolveEffort(cNorm)
     local fnSonnet = ns.Chats:ResolveEffort(cFn)
+    local id0 = ns.Core:Ask("Follow-up deep on sonnet", nil, "c-deep")
+    PUMP()
+    ns.Core:ApplyReply({ id = id0, ok = true, text = "ok" })
 
     -- Switch to Opus (offers xhigh, default=high): c-deep shows "xhigh", c-norm follows Opus default ("high").
     ns.Live:SetEffort(${OPUS_SPEC})
@@ -556,7 +560,29 @@ test('Seam 4: after a SavedVariables wipe, Chat Restore brings back each chat la
   assert.equal(r.normOpusId, 'high');
   assert.equal(r.normOpusIsDef, 'true');
 
-  assert.equal(sent.length, 2);
-  assert.equal(sent[0].req.chat.effort, 'xhigh');
-  assert.equal('effort' in sent[1].req.chat, false);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].req.chat.effort, 'xhigh', 'sending while active model lacks pick still carries the remembered pick for companion validation');
+  assert.equal(sent[1].req.chat.effort, 'xhigh');
+  assert.equal('effort' in sent[2].req.chat, false);
+
+  // If the player already typed a post-wipe manual question in Field Notes at default,
+  // merging restored Field Notes messages must not overwrite their post-wipe default choice.
+  const { r: rManual } = run(`
+    SETUP()
+    ns.db.dbToken = "db-fresh-wipe"
+    local fnPre = ns.Chats:FieldNotes(nil, true)
+    ns.Chats:AddMessage(fnPre, { id = "post-wipe-manual", question = "Post-wipe question", answer = "ok", status = "done", t = 1700000300 })
+
+    ns.Core:CharData().restore = "open"
+    ns.Core:AcceptRestore()
+    ns.Core:CancelHello()
+    local frames = ns.Json.Decode(${JSON.stringify(framesJson)})
+    for _, frame in ipairs(frames) do
+      ns.Core:ApplyControl(frame)
+    end
+    local cFn = ns.Chats:Get("fn:Sharp-Forever")
+    FINISH({ fnRaw = tostring(cFn and cFn.effort), msgCount = #(cFn and cFn.messages or {}) })
+  `);
+  assert.equal(rManual.fnRaw, 'nil');
+  assert.equal(rManual.msgCount, '2');
 });
