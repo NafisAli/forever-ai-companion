@@ -785,4 +785,66 @@ test('resolveAntigravityModel honors effortLevels (including empty array for no-
   assert.deepEqual(resolveAntigravityModel('gemini-4-carbon', 'medium', cat), { model: 'gemini-4-carbon', effort: null });
 });
 
+test('review regressions: observe preserves 2.2.1 legacy efforts, and controller retries discoverIfMissing once context becomes available', async (t) => {
+  // 1. Loaded 2.2.1 cache (only `efforts`, no `effortLevels`) keeps its efforts across observe().
+  const legacyFile = dataFile();
+  fs.writeFileSync(legacyFile, JSON.stringify({
+    version: 1,
+    presets: {
+      'sub-legacy': {
+        models: [{ id: 'm1', label: 'M1', efforts: ['low', 'medium'] }],
+        fetchedAt: 1000,
+      },
+    },
+  }));
+  const legacySrc = { preset: 'sub-legacy', discoverOnStartup: true, seed: [{ id: 'm1', label: 'M1' }], normalize: (r) => r };
+  const legacyCat = createCatalog([legacySrc], { file: legacyFile });
+  legacyCat.observe('sub-legacy', [{ id: 'm1', label: 'M1', efforts: ['high'] }]);
+  assert.deepEqual(legacyCat.list('sub-legacy').models[0].efforts, ['low', 'medium']);
+
+  // 2. If checkLogin() ran while discovery context was unavailable (e.g. Claude ACP not installed yet),
+  //    a later status check once the context becomes available still triggers discoverIfMissing().
+  withTempDataDir(t, { preset: 'claude-code' });
+  let acpAvailable = false;
+  const calls = [];
+  const claudeSrc = {
+    ...claudeCode,
+    discover: async () => {
+      calls.push(1);
+      return [{ id: 'default', label: 'Default', alias: true, isDefault: true, effortLevels: [{ id: 'medium', name: 'Medium' }], defaultEffort: 'medium' }];
+    },
+  };
+  const cat = createCatalog([claudeSrc], {
+    context: (p) => (p === 'claude-code' && acpAvailable ? { ok: true } : null),
+  });
+  const fakeClaudeAdapter = {
+    provider: 'claude-code',
+    checkLogin: async () => true,
+    actions: ({ noteSignIn }) => ({
+      'claude-status': async () => {
+        const out = { installed: true, loggedIn: true, acp: { installed: acpAvailable } };
+        noteSignIn('claude-code', out);
+        return out;
+      },
+    }),
+  };
+  const controller = createController({
+    log: () => {},
+    findWowDirs: () => [],
+    cliAdapters: [fakeClaudeAdapter],
+    catalog: cat,
+  });
+  t.after(() => controller.stop());
+  await tick();
+  await tick();
+  assert.equal(calls.length, 0);
+
+  acpAvailable = true;
+  await controller.cliActions['claude-status']();
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(cat.list('claude-code').source, 'live');
+});
+
+
 

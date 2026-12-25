@@ -200,14 +200,13 @@ async function inspectAntigravityEfforts({ client, sessionId, initRes, sessionRe
   const modelOpt = findConfigOption(sessionRes?.configOptions, 'model');
   if (!modelOpt) return models;
   const modelConfigId = configOptionId(modelOpt) || 'model';
-  const protocolGen = initRes && typeof initRes === 'object' && Object.hasOwn(initRes, 'info') ? 'v2' : 'v1';
+  const protocolGen = initRes && typeof initRes === 'object' && 'info' in initRes ? 'v2' : 'v1';
   const byId = new Map(models.map((m) => [m.id, m]));
   const startingId = String(modelOpt.currentValue || '').trim()
     || models.find((m) => m.isDefault && m.id !== 'default')?.id
     || null;
 
   const visited = new Set();
-  const pendingDefaults = []; // models walked before a reset model was found
   let resetModelId = null;
   let cleared = false;
 
@@ -233,33 +232,8 @@ async function inspectAntigravityEfforts({ client, sessionId, initRes, sessionRe
     return extractEffortFromConfigOptions(res?.configOptions);
   };
 
-  // 2. Find an Orchestrator (or any model without effort levels) first so carry-over can be cleared.
-  const otherModels = models.filter((m) => m.id !== 'default' && !visited.has(m.id));
-  const hasAnySlugEfforts = models.some((m) => m.id !== 'default' && Array.isArray(m.efforts) && m.efforts.length > 0);
-  const resetCandidates = otherModels.filter((m) => /orchestrator/i.test(m.id) || /orchestrator/i.test(m.label)
-    || (hasAnySlugEfforts && !m.efforts?.length));
-
-  if (!resetModelId) {
-    for (const candidate of resetCandidates) {
-      let info;
-      try { info = await selectModel(candidate.id); } catch { continue; }
-      if (!info) continue;
-      visited.add(candidate.id);
-      if (info.effortLevels.length === 0) {
-        applyEffort(candidate, info, { trustDefault: true });
-        resetModelId = candidate.id;
-        cleared = true;
-        break;
-      }
-      applyEffort(candidate, info, { trustDefault: false });
-      pendingDefaults.push(candidate);
-      cleared = false;
-    }
-  }
-
-  // 3. Walk every remaining model, resetting through the Orchestrator first whenever available.
-  const walkModel = async (entry) => {
-    if (resetModelId && !cleared) {
+  const probeModel = async (entry, { allowReset = true } = {}) => {
+    if (allowReset && resetModelId && !cleared) {
       try {
         const resetInfo = await selectModel(resetModelId);
         cleared = Boolean(resetInfo && resetInfo.effortLevels.length === 0);
@@ -276,24 +250,25 @@ async function inspectAntigravityEfforts({ client, sessionId, initRes, sessionRe
       cleared = true;
     } else {
       applyEffort(entry, info, { trustDefault: cleared });
-      if (!cleared) pendingDefaults.push(entry);
       cleared = false;
     }
   };
 
+  // 2. Select an Orchestrator first (if one exists) to clear carry-over before walking other models.
+  const otherModels = models.filter((m) => m.id !== 'default' && !visited.has(m.id));
+  if (!resetModelId) {
+    for (const candidate of otherModels.filter((m) => /orchestrator/i.test(m.id) || /orchestrator/i.test(m.label))) {
+      visited.add(candidate.id);
+      await probeModel(candidate, { allowReset: false });
+      if (resetModelId) break;
+    }
+  }
+
+  // 3. Walk every remaining model, resetting through the Orchestrator first whenever available.
   for (const entry of otherModels) {
     if (visited.has(entry.id)) continue;
     visited.add(entry.id);
-    await walkModel(entry);
-  }
-
-  // If a level-less reset model was discovered partway through the walk, re-probe earlier models
-  // that lacked a trusted default so their true defaults are learned too.
-  if (resetModelId && pendingDefaults.length) {
-    for (const entry of pendingDefaults) {
-      if (entry.defaultEffort !== undefined) continue;
-      await walkModel(entry);
-    }
+    await probeModel(entry);
   }
 
   // 4. "Your plan's default" mirrors the levels and default of the model the plan picks.

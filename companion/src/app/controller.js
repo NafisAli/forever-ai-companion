@@ -231,10 +231,21 @@ export function createController({
 
   function noteProviderReady(provider, ready) {
     const prev = signedInByProvider.get(provider);
-    signedInByProvider.set(provider, ready);
-    if (ready && !prev) {
-      catalog.discoverIfMissing?.(provider)?.catch?.(() => {});
+    if (!ready) {
+      signedInByProvider.set(provider, false);
+      return;
     }
+    if (prev) return;
+    signedInByProvider.set(provider, true);
+    const pending = catalog.discoverIfMissing?.(provider);
+    if (!pending) return;
+    Promise.resolve(pending)
+      .then((r) => {
+        // If the agent isn't installed yet (e.g. Claude ACP installed after CLI sign-in),
+        // allow a later status/sign-in check to retry once it becomes available.
+        if (r?.error === 'unavailable') signedInByProvider.set(provider, false);
+      })
+      .catch(() => {});
   }
 
   function checkLogin() {
@@ -263,8 +274,7 @@ export function createController({
   function noteSignIn(provider, s) {
     if (s?.error) return;
     const ok = Boolean(s?.installed && s?.loggedIn);
-    const readyForCatalog = ok && (provider !== 'claude-code' || s?.acp === undefined || Boolean(s.acp?.installed));
-    noteProviderReady(provider, readyForCatalog);
+    noteProviderReady(provider, ok);
     if (cfg.provider !== provider) return;
     loginCheck = null;
     if (ok !== aiSignedIn) { aiSignedIn = ok; beacon?.refresh(); }

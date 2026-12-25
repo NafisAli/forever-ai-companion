@@ -38,10 +38,12 @@ const validEntryEffort = (m) => {
 const validEntries = (models) => Array.isArray(models) && models.length > 0
   && models.every((m) => m && typeof m === 'object' && typeof m.id === 'string' && m.id && typeof m.label === 'string' && validEntryEffort(m));
 
+const cloneEffortLevels = (levels) => levels.map((l) => ({ ...l }));
+
 const cloneEntry = (m) => ({
   ...m,
   ...(Array.isArray(m.efforts) ? { efforts: [...m.efforts] } : {}),
-  ...(Array.isArray(m.effortLevels) ? { effortLevels: m.effortLevels.map((l) => ({ ...l })) } : {}),
+  ...(Array.isArray(m.effortLevels) ? { effortLevels: cloneEffortLevels(m.effortLevels) } : {}),
 });
 
 // opts: { file (path or () => path; none = memory only), context (preset => discovery context),
@@ -215,7 +217,7 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       load();
       const out = snapshot(preset);
       const src = byPreset.get(preset);
-      const staleRefresh = src?.refreshOnStale ?? !src?.discoverOnStartup;
+      const staleRefresh = !src?.discoverOnStartup;
       if (background && staleRefresh && out.source === 'live' && src?.discover && context && !inflight.has(preset)) {
         const t = now();
         if (t - out.fetchedAt > ttlMs && t - (attemptedAt.get(preset) ?? -Infinity) > RETRY_MS) {
@@ -242,11 +244,11 @@ export function createCatalog(sources = SOURCES, opts = {}) {
         const prev = prevById.get(m.id);
         if (prev) {
           if (Array.isArray(prev.effortLevels)) {
-            next.effortLevels = prev.effortLevels.map((l) => ({ ...l }));
+            next.effortLevels = cloneEffortLevels(prev.effortLevels);
             if (prev.defaultEffort !== undefined) next.defaultEffort = prev.defaultEffort;
             if (prev.effortLevels.length > 0) next.efforts = prev.effortLevels.map((l) => l.id);
             else delete next.efforts;
-          } else if (!next.efforts && Array.isArray(prev.efforts) && prev.efforts.length) {
+          } else if (Array.isArray(prev.efforts) && prev.efforts.length) {
             next.efforts = [...prev.efforts];
           }
         }
