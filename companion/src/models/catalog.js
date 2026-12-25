@@ -57,6 +57,7 @@ export function createCatalog(sources = SOURCES, opts = {}) {
   const attemptedAt = new Map(); // preset -> ms of the last background attempt
   const refreshSeq = new Map(); // preset -> monotonic refresh start counter
   const storedSeq = new Map(); // preset -> seq of newest refresh written to live cache
+  const listeners = new Set(); // (preset) => void
   let { file = null, context = null } = opts;
   const now = opts.now || Date.now;
   const fs = opts.fs || nodeFs;
@@ -104,6 +105,9 @@ export function createCatalog(sources = SOURCES, opts = {}) {
     }
     live.set(preset, { models: models.map(cloneEntry), fetchedAt: now() });
     save();
+    for (const fn of listeners) {
+      try { fn(preset); } catch { /* a listener must never break catalog updates */ }
+    }
   };
 
   const snapshot = (preset) => {
@@ -343,6 +347,13 @@ export function createCatalog(sources = SOURCES, opts = {}) {
       if (!src?.discover) return Promise.resolve({ ...snapshot(preset), refreshed: false, error: 'unsupported' });
       if (live.has(preset)) return Promise.resolve({ ...snapshot(preset), refreshed: false });
       return refresh(preset, { background: true });
+    },
+    // Subscribe to live catalog updates (startup discovery, sign-in, manual refresh, observe).
+    // Returns an unsubscribe function.
+    onChange(fn) {
+      if (typeof fn !== 'function') return () => {};
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
     },
     // The app wires persistence and discovery once it knows its data folder and settings.
     configure(next = {}) {

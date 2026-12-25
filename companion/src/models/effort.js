@@ -7,6 +7,9 @@ import defaultCatalog, { EFFORT_SUFFIX_RE } from './catalog.js';
 
 const EFFORT_RANK = ['low', 'medium', 'high', 'xhigh', 'max'];
 const KNOWN_CLAUDE_EFFORTS = new Set(EFFORT_RANK);
+const SUBSCRIPTION_EFFORT_PRESETS = new Set(['claude-code', 'antigravity']);
+export const MAX_STATUS_EFFORT_DESC_CHARS = 240;
+export const MAX_STATUS_EFFORT_DESC_BYTES = 320;
 
 const makeResult = ({
   wireEffort = null,
@@ -150,4 +153,59 @@ export function resolveTurnEffort(preset, { model = 'default', req = {}, catalog
   }
 
   return makeResult();
+}
+
+function truncateEffortDesc(raw, maxChars = MAX_STATUS_EFFORT_DESC_CHARS, maxBytes = MAX_STATUS_EFFORT_DESC_BYTES) {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  const codepoints = Array.from(clean);
+  if (codepoints.length <= maxChars && Buffer.byteLength(clean, 'utf8') <= maxBytes) {
+    return clean;
+  }
+  const ellipsis = '...';
+  const charBudget = Math.max(0, maxChars - ellipsis.length);
+  const byteBudget = Math.max(0, maxBytes - Buffer.byteLength(ellipsis, 'utf8'));
+  let out = '';
+  let bytes = 0;
+  let chars = 0;
+  for (const ch of codepoints) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (chars + 1 > charBudget || bytes + chBytes > byteBudget) break;
+    out += ch;
+    bytes += chBytes;
+    chars += 1;
+  }
+  return `${out.trimEnd()}${ellipsis}`;
+}
+
+// Builds the `effort` field for a `status` Control Frame from the live Model Catalog:
+// `{ model, levels: [{ id, name, desc? }], default? }`, or null when levels are unknown,
+// empty, seed-only, or for providers outside Claude Subscription and Antigravity.
+export function buildStatusEffort(preset, { model = 'default', catalog = defaultCatalog } = {}) {
+  if (!SUBSCRIPTION_EFFORT_PRESETS.has(preset)) return null;
+  const listed = catalog?.list?.(preset);
+  if (!listed || listed.source !== 'live' || !Array.isArray(listed.models)) return null;
+  const entry = findCatalogEntry(listed.models, model);
+  if (!entry || !Array.isArray(entry.effortLevels) || !entry.effortLevels.length) return null;
+
+  const levels = [];
+  for (const lvl of entry.effortLevels) {
+    const id = typeof lvl?.id === 'string' ? lvl.id.trim() : '';
+    const name = typeof lvl?.name === 'string' ? lvl.name.trim() : '';
+    if (!id || !name) continue;
+    const rawDesc = typeof lvl.description === 'string'
+      ? lvl.description
+      : (typeof lvl.desc === 'string' ? lvl.desc : '');
+    const desc = truncateEffortDesc(rawDesc);
+    levels.push(desc ? { id, name, desc } : { id, name });
+  }
+  if (!levels.length) return null;
+
+  const matchedDefault = matchEffortId(levels.map((l) => l.id), entry.defaultEffort);
+  return {
+    model: entry.id,
+    levels,
+    ...(matchedDefault ? { default: matchedDefault } : {}),
+  };
 }

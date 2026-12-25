@@ -17,6 +17,7 @@ export function startBeacon({
   reason: getReason = () => null,
   detail: getDetail = () => null,
   provider: getProvider = () => null,
+  effort: getEffort = () => null,
   version = null,
   isWowRunning = isWowRunningAsync,
   log = () => {},
@@ -29,23 +30,50 @@ export function startBeacon({
   let lastWowDir = null;
   let lastState = null;
   let lastDetail = null;
+  let lastProvider = null;
+  let lastEffortKey = null;
   let lastFrameAt = 0;
   let lastError = null;
   let polling = false;
   let stopped = false;
 
-  const emitStatus = (dl, state, detail) => {
+  const resetLast = () => {
+    lastState = null;
+    lastDetail = null;
+    lastProvider = null;
+    lastEffortKey = null;
+  };
+
+  const readStatus = () => {
+    const state = getReason() || 'ready';
+    const detail = getDetail() || null;
     const provider = getProvider?.() || null;
+    const effort = getEffort?.() || null;
+    const effortKey = effort ? JSON.stringify(effort) : null;
+    return { state, detail, provider, effort, effortKey };
+  };
+
+  const hasChanged = (s) => (
+    s.state !== lastState
+    || s.detail !== lastDetail
+    || s.provider !== lastProvider
+    || s.effortKey !== lastEffortKey
+  );
+
+  const emitStatus = (dl, s) => {
     const ctrl = {
       kind: 'status',
-      state,
-      ...(detail ? { detail } : {}),
-      ...(provider ? { provider } : {}),
+      state: s.state,
+      ...(s.detail ? { detail: s.detail } : {}),
+      ...(s.provider ? { provider: s.provider } : {}),
+      ...(s.effort ? { effort: s.effort } : {}),
       ...(version ? { version } : {}),
     };
     dl.sendControl(ctrl);
-    lastState = state;
-    lastDetail = detail || null;
+    lastState = s.state;
+    lastDetail = s.detail;
+    lastProvider = s.provider;
+    lastEffortKey = s.effortKey;
     lastFrameAt = now();
     lastError = null;
   };
@@ -59,15 +87,13 @@ export function startBeacon({
       const dl = getDownlink?.() || null;
       if (!dl || !dl.isReady()) {
         wowRunning = running;
-        lastState = null;
-        lastDetail = null;
+        resetLast();
         return;
       }
 
       if (dl.wowDir !== lastWowDir) {
         lastWowDir = dl.wowDir;
-        lastState = null;
-        lastDetail = null;
+        resetLast();
         lastFrameAt = 0;
       }
 
@@ -75,8 +101,7 @@ export function startBeacon({
         const wasRunning = wowRunning === true;
         const startupClosed = wowRunning === null && resetOnStartup;
         wowRunning = false;
-        lastState = null;
-        lastDetail = null;
+        resetLast();
         if (wasRunning || startupClosed) {
           dl.resetPool();
         }
@@ -85,12 +110,10 @@ export function startBeacon({
 
       const justStarted = wowRunning !== true;
       wowRunning = true;
-      const state = getReason() || 'ready';
-      const detail = getDetail() || null;
-      const changed = state !== lastState || detail !== lastDetail;
+      const s = readStatus();
       const keepaliveDue = !lastFrameAt || (now() - lastFrameAt >= keepaliveMs);
-      if (justStarted || changed || keepaliveDue) {
-        emitStatus(dl, state, detail);
+      if (justStarted || hasChanged(s) || keepaliveDue) {
+        emitStatus(dl, s);
       }
     } catch (e) {
       if (e.message !== lastError) log(`Could not update Downlink status for the game: ${e.message}`);
@@ -105,10 +128,14 @@ export function startBeacon({
     try {
       const dl = getDownlink?.() || null;
       if (!dl || !dl.isReady()) return;
-      const state = getReason() || 'ready';
-      const detail = getDetail() || null;
-      if (state !== lastState || detail !== lastDetail) {
-        emitStatus(dl, state, detail);
+      if (dl.wowDir !== lastWowDir) {
+        lastWowDir = dl.wowDir;
+        resetLast();
+        lastFrameAt = 0;
+      }
+      const s = readStatus();
+      if (hasChanged(s)) {
+        emitStatus(dl, s);
       }
     } catch (e) {
       if (e.message !== lastError) log(`Could not update Downlink status for the game: ${e.message}`);

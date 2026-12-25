@@ -539,10 +539,28 @@ export function createDownlink({
         ...ctrl,
         gen: state.poolGen,
       };
-      const [frame] = encodeFrames(FRAME_TYPE.CONTROL, body, {
+      const encodeControl = (payload) => encodeFrames(FRAME_TYPE.CONTROL, payload, {
         messageId: nextMessageId(),
         gen: state.poolGen,
       });
+      let frame;
+      try {
+        [frame] = encodeControl(body);
+      } catch (e) {
+        if (body.kind !== 'status' || !body.effort || typeof body.effort !== 'object') throw e;
+        // Very long descriptions or oversized effort metadata must never overflow one Slot:
+        // drop level descriptions first, and drop effort only if even bare levels still don't fit.
+        const bareLevels = Array.isArray(body.effort.levels)
+          ? body.effort.levels.map(({ id, name }) => ({ id, name }))
+          : [];
+        const withoutDesc = { ...body, effort: { ...body.effort, levels: bareLevels } };
+        try {
+          [frame] = encodeControl(withoutDesc);
+        } catch {
+          const { effort: _droppedEffort, ...withoutEffort } = body;
+          [frame] = encodeControl(withoutEffort);
+        }
+      }
       const slot = state.nextSlot;
       writeAtomic(paths.downlinkSlot(slot, state.overflowGen), frame.ttf);
       recordPrimaryWrite(slot);

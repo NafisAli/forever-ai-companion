@@ -72,6 +72,41 @@ local VALID_LIVE_STATES = {
   problem = true,
 }
 
+local function trimString(s)
+  if type(s) ~= "string" then return nil end
+  local clean = s:match("^%s*(.-)%s*$")
+  if clean == "" then return nil end
+  return clean
+end
+
+local function normalizeEffort(raw)
+  if type(raw) ~= "table" then return nil end
+  local model = trimString(raw.model)
+  if not model or type(raw.levels) ~= "table" then return nil end
+  local levels = {}
+  local ids = {}
+  for _, lvl in ipairs(raw.levels) do
+    if type(lvl) == "table" then
+      local id = trimString(lvl.id)
+      local name = trimString(lvl.name)
+      if id and name and not ids[id] then
+        ids[id] = true
+        local entry = { id = id, name = name }
+        local desc = trimString(lvl.desc)
+        if desc then entry.desc = desc end
+        levels[#levels + 1] = entry
+      end
+    end
+  end
+  if #levels == 0 then return nil end
+  local out = { model = model, levels = levels }
+  local def = trimString(raw.default)
+  if def and ids[def] then
+    out.default = def
+  end
+  return out
+end
+
 -- Injectable test seam (fengari unit tests):
 --   slotReader(fontPath, cb) -> calls cb({ status = "empty"|"ok"|"error", frame?, err? })
 --   sentinelProbe(fontPath)  -> returns boolean
@@ -304,6 +339,31 @@ function Live:AppDetail()
   return self.app and self.app.detail or nil
 end
 
+function Live:SetEffort(raw)
+  local normalized = normalizeEffort(raw)
+  self.effort = normalized
+  if ns.db then
+    ns.db.effort = normalized
+  end
+  return normalized
+end
+
+function Live:Effort()
+  if ns.db then
+    if ns.db.effort == nil then
+      self.effort = nil
+      return nil
+    end
+    if self.effort == ns.db.effort then
+      return self.effort
+    end
+    self.effort = normalizeEffort(ns.db.effort)
+    ns.db.effort = self.effort
+    return self.effort
+  end
+  return self.effort
+end
+
 function Live:IsStopped()
   if self.stopped then return true end
   if self.app and (self.app.state == "restart" or self.app.state == "reload-pool") then return true end
@@ -440,6 +500,7 @@ function Live:DispatchFrame(frame)
         self.hasFreshFrame = false
         self:SetAppState("closed", payload.detail, payload.provider, payload.version, payload.tier)
       elseif isFresh and VALID_LIVE_STATES[st] then
+        self:SetEffort(payload.effort)
         self:SetAppState(st, payload.detail, payload.provider, payload.version, payload.tier)
       elseif isFresh and type(payload.tier) == "string" and payload.tier ~= "" and self.app then
         self.app.tier = payload.tier
@@ -699,6 +760,8 @@ function Live:Init()
   self.drainCallbacks = {}
   self.sweep = nil
   self.app = { state = "checking", detail = nil, provider = nil, version = nil, tier = nil }
+  self.effort = normalizeEffort(db.effort)
+  db.effort = self.effort
   if ns.DownlinkCodec and ns.DownlinkCodec.NewReassembler then
     self.reassembler = ns.DownlinkCodec.NewReassembler({ now = function() return self:Now() end })
     if db.nextSlot > 1 and db.reassemblerPending then

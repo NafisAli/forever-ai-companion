@@ -20,6 +20,7 @@ import { knowledgeReadme, sampleContext } from '../assets.js';
 import { splitSummary } from '../context/summary.js';
 import { DEFAULT_PERSONA, buildMessages, buildSystem, cleanAnswer, loadKnowledge, plainAnswer } from '../context/prompt.js';
 import modelCatalog from '../models/catalog.js';
+import { buildStatusEffort } from '../models/effort.js';
 import { resolveDiscoveryContext } from '../models/discovery.js';
 import { setModelRepairHook, setModelRepairLog, modelRepairNotice } from '../models/repair.js';
 import { ask, closeProviderSessions, getCompanionMemory, sandboxDir } from '../providers/index.js';
@@ -67,6 +68,7 @@ export function createController({
   usageLedger = getUsageLedger(),
   cliAdapters = DEFAULT_CLI_ADAPTERS,
   findWowDirs = defaultFindWowDirs,
+  isWowRunning: isWowRunningFn = isWowRunningAsync,
   catalog = modelCatalog,
 } = {}) {
   if (process.env.NODE_TEST_CONTEXT && (!env.dataDir || sys.samePath(env.dataDir, ROOT))) {
@@ -201,8 +203,10 @@ export function createController({
   }
 
   function save(patch) {
+    const prevProvider = cfg.provider;
     cfg = saveConfig(patch);
     restartWatcher();
+    if (cfg.provider === prevProvider) beacon?.refresh();
     checkLogin();
   }
 
@@ -220,12 +224,14 @@ export function createController({
     if (current !== String(r.substitutedFrom).trim()) return;
     cfg = saveConfig({ models: { [r.preset]: r.id }, modelNotice: { preset: r.preset, text: modelRepairNotice(r), at: Date.now() } });
     log(`Model repaired for ${r.preset}: ${r.substitutedFrom} -> ${r.id}`);
+    beacon?.refresh();
   });
 
   // Whether the chosen subscription AI is installed and signed in:
   // true / false, or null when unknown or not needed. Checked now
   // and then (it runs the AI's own program), and whenever settings change.
   let aiSignedIn = null;
+  let aiSignedInProvider = null;
   let loginCheck = null;
   const signedInByProvider = new Map();
 
@@ -253,8 +259,13 @@ export function createController({
     const adapter = cliAdapterByProvider.get(provider);
     if (!adapter) {
       aiSignedIn = null;
+      aiSignedInProvider = null;
       beacon?.refresh();
       return Promise.resolve();
+    }
+    if (aiSignedInProvider !== provider) {
+      aiSignedIn = null;
+      aiSignedInProvider = null;
     }
     // Not installed: false. The status check itself failing: unknown.
     const run = Promise.resolve().then(() => adapter.checkLogin(cfg));
@@ -262,9 +273,12 @@ export function createController({
     return run
       .then((ok) => {
         if (typeof ok === 'boolean') noteProviderReady(provider, ok);
-        if (loginCheck === run) aiSignedIn = typeof ok === 'boolean' ? ok : null;
+        if (loginCheck === run) {
+          aiSignedIn = typeof ok === 'boolean' ? ok : null;
+          aiSignedInProvider = typeof ok === 'boolean' ? provider : null;
+        }
       })
-      .catch(() => { if (loginCheck === run) aiSignedIn = null; })
+      .catch(() => { if (loginCheck === run) { aiSignedIn = null; aiSignedInProvider = null; } })
       .finally(() => beacon?.refresh());
   }
 
@@ -277,7 +291,11 @@ export function createController({
     noteProviderReady(provider, ok);
     if (cfg.provider !== provider) return;
     loginCheck = null;
-    if (ok !== aiSignedIn) { aiSignedIn = ok; beacon?.refresh(); }
+    if (ok !== aiSignedIn || aiSignedInProvider !== provider) {
+      aiSignedIn = ok;
+      aiSignedInProvider = provider;
+      beacon?.refresh();
+    }
   }
 
   // Why questions from the game can't be answered right now (null: ready).
@@ -361,15 +379,27 @@ export function createController({
   }
   restartWatcher();
 
+  function currentStatusEffort() {
+    const preset = cfg.preset || cfg.provider;
+    if (preset !== 'claude-code' && preset !== 'antigravity') return null;
+    const model = preset === 'claude-code'
+      ? (cfg.claudeCode?.model || cfg.models?.['claude-code'] || PRESETS['claude-code'].model)
+      : (cfg.antigravity?.model || cfg.models?.antigravity || PRESETS.antigravity.model);
+    return buildStatusEffort(preset, { model, catalog });
+  }
+
   // Tells the game whether this app is open and ready (the addon's chat header).
   beacon = startBeacon({
     downlink: getDownlink,
     reason: notReadyReason,
     detail: notReadyDetail,
     provider: () => cfg.preset || cfg.provider,
+    effort: currentStatusEffort,
     version: displayVersion(VERSION),
+    isWowRunning: isWowRunningFn,
     log,
   });
+  const unsubscribeCatalog = catalog.onChange?.(() => beacon?.refresh()) || null;
   checkLogin();
   loginTimer = setInterval(checkLogin, LOGIN_CHECK_MS);
   loginTimer.unref?.();
@@ -679,6 +709,7 @@ export function createController({
     },
 
     stop() {
+      unsubscribeCatalog?.();
       for (const adapter of adapters) adapter.stop?.();
       closeProviderSessions().catch(() => {});
       beacon.stop();
