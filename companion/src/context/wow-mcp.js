@@ -521,7 +521,7 @@ export function createWowMcpServer({
     },
     {
       name: 'search_forever_guide',
-      description: 'Search the local Forever Almanac topics and any overflow user knowledge/ notes, returning [reviewedDate, build, stale] metadata.',
+      description: 'Search the local Forever Almanac (base guide: new zones, dungeons, raids, Skyborne, riding/talents/hotfixes, calendar; plus detailed topics and overflow user knowledge/ notes), returning [reviewedDate, build, stale] metadata.',
       inputSchema: {
         type: 'object',
         required: ['query'],

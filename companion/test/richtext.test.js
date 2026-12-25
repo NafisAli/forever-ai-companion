@@ -105,13 +105,10 @@ test('prompt.js plainAnswer() handles all 7 token kinds and malformed/nested tok
   );
 
   for (const sys of [buildSystem('', 'fizzi', { canSearch: true }), buildAcpSystem('', 'rizzik', { canSearch: true })]) {
-    assert.match(sys, /\{\{item:ITEMID\|Name\}\}/);
-    assert.match(sys, /\{\{spell:SPELLID\|Name\}\}/);
-    assert.match(sys, /\{\{quest:QUESTID\|Title\}\}/);
-    assert.match(sys, /\{\{way:ZONE\|X,Y\}\}/);
-    assert.match(sys, /\{\{macro\|Name\}\}/);
-    assert.match(sys, /Never make up or guess an id/);
-    assert.match(sys, /never emit raw WoW "\|" escape codes/i);
+    assert.match(sys, /Use exact in-game names for items, spells, and quests \(linked automatically\)/);
+    assert.match(sys, /\{\{way:ZONE\|X,Y\|Label\}\}/);
+    assert.match(sys, /fenced code block/i);
+    assert.match(sys, /Diegetic voice \(strict\)/);
   }
 });
 

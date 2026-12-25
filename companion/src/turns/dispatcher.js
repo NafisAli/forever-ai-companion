@@ -482,7 +482,11 @@ export function createTurnDispatcher({
       const { text, model, usage } = res;
       afterDelivery = typeof res?.afterDelivery === 'function' ? res.afterDelivery : null;
       const split = splitSummary(text);
-      const replyText = cleanAnswer(split.text) || runInLang(lang, () => t('emptyAnswer'));
+      const replyText = cleanAnswer(split.text, {
+        context: req.context,
+        charKey: resolveCharKey(req.context, req.charKey),
+        contextCache: cache,
+      }) || runInLang(lang, () => t('emptyAnswer'));
       const isFirstTurn = !req.proactive && !(Array.isArray(req.history) && req.history.length > 0);
       const topic = isFirstTurn
         ? classifyChatTopic({

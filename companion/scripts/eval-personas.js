@@ -107,8 +107,9 @@ export function analyzeTurn({ rawText, cleanText, split }) {
   const rawSummaryInner = summaryMatch ? summaryMatch[1].trim() : '';
   const summary = String(split?.summary || '');
   const summaryClean = !rawSummaryInner || !/\{\{|\}\}|\*\*|__|`|https?:\/\//i.test(rawSummaryInner);
-  const diegeticLeaks = DIEGETIC_LEAK_RE.filter(({ re }) => re.test(cleanText)).map(({ label }) => label);
-  const trademarkHits = (cleanText.match(TRADEMARK_RE) || []).length;
+  const fullText = summary ? `${cleanText}\n${summary}` : cleanText;
+  const diegeticLeaks = DIEGETIC_LEAK_RE.filter(({ re }) => re.test(fullText)).map(({ label }) => label);
+  const trademarkHits = (fullText.match(TRADEMARK_RE) || []).length;
 
   return {
     hasExplicitSummary,
@@ -160,7 +161,8 @@ export function analyzeConversation(turnResults, { lang = 'en' } = {}) {
     }
     for (const leak of t.diegeticLeaks) leaks.push(`T${turnNum}: ${leak}`);
     trademarkTotal += t.trademarkHits;
-    if (lang === 'de' && GERMAN_ENGLISH_NICKNAME_RE.test(t.cleanText)) {
+    const fullTurnText = t.summary ? `${t.cleanText}\n${t.summary}` : t.cleanText;
+    if (lang === 'de' && GERMAN_ENGLISH_NICKNAME_RE.test(fullTurnText)) {
       germanNicknameLeaks.push(`T${turnNum}`);
     }
   });
@@ -177,13 +179,12 @@ export function analyzeConversation(turnResults, { lang = 'en' } = {}) {
     .slice(0, 8)
     .map(([phrase, count]) => ({ phrase, count }));
 
+  // Gate on structural/diegetic quality; opener/closer/trademark counts remain
+  // visible as diagnostic metrics so personas stay free and expressive.
   const warnings = [];
   if (explicitSummaries < total) warnings.push(`explicit <summary> on ${explicitSummaries}/${total} turns`);
   if (withinGuideSummaries < total) warnings.push(`summary <=140 chars on ${withinGuideSummaries}/${total} turns`);
   if (cleanSummaries < total) warnings.push(`clean plain-text summary on ${cleanSummaries}/${total} turns`);
-  if (repeatedOpeners.length) warnings.push(`repeated openers: ${repeatedOpeners.map((r) => `"${r.phrase}" (T${r.turns.join(',T')})`).join('; ')}`);
-  if (repeatedClosers.length) warnings.push(`repeated closers: ${repeatedClosers.map((r) => `"${r.phrase}" (T${r.turns.join(',T')})`).join('; ')}`);
-  if (trademarkTotal > 1) warnings.push(`trademark catchphrase used ${trademarkTotal} times (limit: 1)`);
   if (leaks.length) warnings.push(`diegetic leaks: ${leaks.join(', ')}`);
   if (germanNicknameLeaks.length) warnings.push(`English nickname leaked in German on ${germanNicknameLeaks.join(', ')}`);
 
@@ -313,11 +314,11 @@ async function runPersonaEval(personaId, cfg, opts, knowledge) {
   const ctx = buildEvalContext(opts.lang);
   const searchOn = canSearch(cfg);
   const intro = personaIntro(personaId, opts.lang, { allegiance: opts.allegiance });
-  const acpNoGuide = buildAcpSystem(knowledge, personaId, {
-    canSearch: searchOn, guide: null, client: ctx.client, lang: opts.lang, allegiance: opts.allegiance,
+  const acpMcp = buildAcpSystem(knowledge, personaId, {
+    canSearch: searchOn, client: ctx.client, lang: opts.lang, allegiance: opts.allegiance, hasMcp: true,
   });
-  const acpWithGuide = buildAcpSystem(knowledge, personaId, {
-    canSearch: searchOn, client: ctx.client, lang: opts.lang, allegiance: opts.allegiance,
+  const acpInlineGuide = buildAcpSystem(knowledge, personaId, {
+    canSearch: searchOn, client: ctx.client, lang: opts.lang, allegiance: opts.allegiance, hasMcp: false,
   });
   const legacyNoGuide = buildSystem(knowledge, personaId, {
     canSearch: searchOn, guide: null, topics: null, client: ctx.client, lang: opts.lang, allegiance: opts.allegiance, includeFreshness: false,
@@ -326,10 +327,10 @@ async function runPersonaEval(personaId, cfg, opts, knowledge) {
   console.log('====================================================================');
   console.log(`Persona: ${personaId} | lang=${opts.lang} | allegiance=${opts.allegiance || '(none)'} | provider=${cfg.provider} | webSearch=${searchOn}`);
   console.log(`Prompt stats:`);
-  console.log(`  personaIntro:            ${intro.length} chars (~${estTokens(intro.length)} tok)`);
-  console.log(`  buildAcpSystem (no guide): ${acpNoGuide.length} chars (~${estTokens(acpNoGuide.length)} tok)`);
-  console.log(`  buildAcpSystem (+guide):   ${acpWithGuide.length} chars (~${estTokens(acpWithGuide.length)} tok)`);
-  console.log(`  buildSystem (no guide):    ${legacyNoGuide.length} chars (~${estTokens(legacyNoGuide.length)} tok)`);
+  console.log(`  personaIntro:                  ${intro.length} chars (~${estTokens(intro.length)} tok)`);
+  console.log(`  buildAcpSystem (MCP, default): ${acpMcp.length} chars (~${estTokens(acpMcp.length)} tok)`);
+  console.log(`  buildAcpSystem (no-MCP+guide): ${acpInlineGuide.length} chars (~${estTokens(acpInlineGuide.length)} tok)`);
+  console.log(`  buildSystem (no guide):        ${legacyNoGuide.length} chars (~${estTokens(legacyNoGuide.length)} tok)`);
 
   const questions = (SCRIPTED_TURNS[opts.lang] || SCRIPTED_TURNS.en).slice(0, opts.turns);
   if (opts.dryRun) {
@@ -368,7 +369,7 @@ async function runPersonaEval(personaId, cfg, opts, knowledge) {
       const res = await ask(cfg, legacySystem, buildMessages(req), req, { usageLedger: null });
       const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
       const split = splitSummary(res.text || '');
-      const cleanText = cleanAnswer(split.text);
+      const cleanText = cleanAnswer(split.text, { context: ctx });
       const analysis = analyzeTurn({ rawText: res.text || '', cleanText, split });
       turnAnalyses.push({ ...analysis, cleanText, question: q });
       history.push({ q, a: cleanText });

@@ -5,6 +5,12 @@ import { foreverGuide } from '../assets.js';
 import { TOPICS_FILE, freshnessSection, parseGuide, selectTopics } from './almanac.js';
 import { proactiveTopicQuery } from './proactive.js';
 import { DEFAULT_PERSONA, personaIntro } from './personas.js';
+import {
+  autoLinkEntities,
+  collectLinkedEntityKeys,
+  extractEntityIndex,
+  flattenMarkdownTables,
+} from './autolink.js';
 import { normalizeLang } from '../i18n.js';
 
 export { DEFAULT_PERSONA, personaIntro };
@@ -15,15 +21,15 @@ export function playerLang({ lang, client } = {}) {
 }
 
 // What the AI must know about the game, authority ranking, and anti-contamination rules.
-const GAME = `## The game and source authority
-The player is playing World of Warcraft: Forever, a permanent WoW version Blizzard launched on November 4, 2026, set in the first year of original 2004 WoW (level 60 cap) with 4 new zones, 9 dungeons, 2 new raids alongside Onyxia's Lair, the Skyborne race, 1,000+ quests, and reworked classes, racials, riding, talents, professions, and Legacy systems.
+const GAME = `## World of Warcraft: Forever
+Permanent WoW version launched November 4, 2026 (original 2004 level-60 baseline plus 4 new zones, 9 dungeons, 2 new raids alongside Onyxia's Lair, Skyborne race, 1,000+ quests, and reworked classes, racials, riding, talents, professions, and Legacy systems).
 Source authority (highest to lowest):
 1. Live character state (including open windows and linked items).
 2. Server knowledge (the player's local notes, if present).
 3. Verified World of Warcraft: Forever web search results (when available).
-4. Forever Almanac (the bundled base guide and topic reference).
+4. Forever Almanac (base guide and topic reference).
 5. Classic 2004 memory (unchanged vanilla baseline only).
-Anti-contamination: NEVER mix mechanics, runes, spells, items, quests, mounts, or zones from Classic Era, Season of Discovery (SoD), Classic 20th Anniversary, Turtle WoW, or modern Retail WoW unless confirmed for Forever.`;
+Anti-contamination: never mix mechanics, runes, spells, items, quests, mounts, or zones from Classic Era, Season of Discovery (SoD), Classic 20th Anniversary, Turtle WoW, or modern Retail WoW unless confirmed for Forever.`;
 
 const LANGUAGE = {
   en: `## Language
@@ -66,67 +72,43 @@ If a section is missing, the game did not provide it or the player has none: say
 const buildAcpDataSection = ({ hasMcp = true, knowledgeOverflow = false } = {}) => {
   const lines = [
     '## Character state and lookups',
-    'Turn 1 sends compact 3-tier character state; follow-ups send only changed sections or +/-/~ diffs:',
-    '- Tier 1 (live): character (restedXp = raw XP points, restedPctOfLevel = % of level), position, target, bags/containers, ammo, emptySlots/lowestDurabilityPct, group, buffs/debuffs, recentErrors/recentDeaths, open screen summary, linkedItems, coarse time.',
-    '- Tier 2 (summaries/indexes): specialization, stats, professions, skills, lockouts, currencies, pet, recentlyCompletedQuests, indexed gear, quests (id >= 90000 are Forever-new), inventory.',
+    'Turn 1 sends compact character state; follow-ups send only changed sections or +/-/~ diffs (`restedXp` is raw XP points, `restedPctOfLevel` is % of level; quests with `id >= 90000` are Forever-new; "this item" refers to `linkedItems`).',
   ];
   if (hasMcp) {
     lines.push(
-      '- Tier 3 (on demand via forever_ai_companion_wow):',
-      '  - get_storage: bank, full inventory stats/effects/itemIds, auctionPrices, detailed gear.',
-      '  - get_recipes: knownRecipes (filter by profession, difficulty, reagent, or query).',
-      '  - get_abilities: spells, notLearned, actionBars, spellsNotOnBars, beastTraining, stable.',
-      '  - get_world_state: reputations, knownFlightPaths, lockouts, currencies, recentlyCompletedQuests, full quest goals/rewards.',
-      '  - get_open_window: untrimmed merchant, trainer, auction, quest/gossip, loot, flightMap.',
-      '  - search_forever_guide: Forever Almanac topics and overflow Server knowledge ([reviewedDate, build, stale]).',
-      // Identical across all turns of a chat, tips included (contract §6):
-      // read-only Memory on tips is enforced per turn and stated in PROACTIVE_TURN.
-      '  - get_memories / save_memory / forget_memory: durable cross-Chat Memory Notes (<= 160 chars; account preferences or character goals/plans; use replaceId to update; never store live state or turn history).',
-      '- Freshness & precedence: lookups return seenAt and source ("live", "cached", or "not yet scanned"). Never guess missing data or unseen windows—suggest opening that in-game window if not yet scanned. Live character state overrides Companion Memory on conflict.',
+      'Use `forever_ai_companion_wow` tools on demand for cold character data (bank, full bags/gear/AH, recipes, spells/action bars, reputations/flight paths/full quests, untrimmed open windows), Forever Almanac lookups, and Companion Memory (get_memories / save_memory / forget_memory).',
+      'Forever Almanac: call `search_forever_guide` whenever a question touches WoW Forever specifics (new zones, dungeons, raids, Skyborne, riding/talent/hotfix changes, calendar, or topics) rather than relying on Classic memory.',
+      'Freshness & precedence: lookups return `seenAt` and `source` ("live", "cached", or "not yet scanned"). Live character state overrides Companion Memory on conflict; if a window is not yet scanned, ask the player to open it in-game.',
     );
   } else {
-    lines.push('- Cold sections omitted inline were not captured yet; never guess unseen bank, recipes, or off-screen details.');
+    lines.push('Cold sections omitted inline were not captured yet—do not guess unseen bank, recipes, or off-screen details.');
   }
   if (knowledgeOverflow) {
-    lines.push('- Additional Server knowledge notes exceed the inline budget and are searchable via search_forever_guide.');
+    lines.push('Additional Server knowledge notes exceed the inline budget and are searchable via `search_forever_guide`.');
   }
   return lines.join('\n');
 };
 
 const METHOD = `## How to answer
-1. Ground every reply in the player's actual data (level, class, quests, gear, bags, money, location, group)—never answer generically.
-2. Give concrete, ordered steps with {{way:ZONE|X,Y}} or {{way:ZONE|X,Y|Label}} coordinates (preferring quest "where"/"waypoint" coords and "mapId").
-3. Quests: prioritize level-appropriate (green/yellow over red), nearly done, nearby ("distanceYards"/"where"), and class-relevant rewards; warn solo players about elite or dungeon quests.
-4. Gear: compare against equipped slots for their class and role, naming the slot and stat delta; "this item" refers to "linkedItems".
-5. Open "screen" windows: answer directly for the open quest, reward choices, vendor, or trainer—checking affordability against "money".
-6. Never guess or invent unverified Forever facts (NPC locations, drops, dungeon levels, racials, costs, or new systems).`;
+- Ground every reply in the player's actual character state—exact in-game names, levels, prices, and {{way:ZONE|X,Y|Label}} coordinates (preferring quest "where"/"waypoint" coords and "mapId").
+- For open windows or gear/quest choices, recommend concretely for their class, role, gear, and money, noting solo vs. group/elite needs.
+- Only state verified Forever facts; say clearly when something is unknown or unverified rather than guessing.`;
 
 const SEARCH_ON = `## Searching the internet
-You can search the web—and should for WoW Forever facts, since Classic memory is often wrong for Forever.
-- Search first whenever any part of the answer depends on a Forever fact missing from character state or a fresh guide (costs, levels, drops, NPCs/quests, dungeons, new systems, dates, or stale-almanac patch details). Never say you don't know or tell the player to check in-game for public Forever facts without searching first (skip search when state + fresh guide suffice, or for private unscanned state like bank/AH).
-- Search in English using the official English name + "WoW Forever" (translate ES/DE names, or search quest "id" / item "itemId").
-- Best sources:
-  - foreverdb.net — fast server-rendered Forever entity pages; check its provenance tag and prefer "Seen in WoW Forever" over unconfirmed Classic-only entries.
-  - Guides: wowhead.com/forever/guide/..., warcrafttavern.com/forever/guides/..., method.gg/wow-forever, maxroll.gg/wow-forever, icy-veins.com/wow-forever, wowforever.wiki.fextralife.com.
-- Blocked (never fetch directly):
-  - Wowhead entity HTML (wowhead.com/forever/item=..., npc=..., quest=..., spell=...) returns HTTP 403 CloudFront—use search snippets, foreverdb.net, or wowhead.com/forever/guide/... instead.
-  - warcraft.wiki.gg and metaforge.app/wow-forever (Cloudflare-walled).
-- Budget: ~2 searches and 1-2 page reads by default (max 3 searches); verify every fact is WoW Forever.`;
+Classic memory is often wrong for WoW Forever—search the web first whenever an answer depends on public Forever facts missing from character state or a fresh Almanac lookup (skip for private unscanned state like bank/AH).
+- Query in English with the official English name + "WoW Forever" (translate ES/DE names, or search quest/item IDs).
+- Prefer foreverdb.net ("Seen in WoW Forever" provenance) and Forever guides (wowhead.com/forever/guide/..., warcrafttavern.com/forever/guides/..., method.gg/wow-forever, maxroll.gg/wow-forever, icy-veins.com/wow-forever, wowforever.wiki.fextralife.com).
+- Never fetch Wowhead entity HTML (wowhead.com/forever/item=..., npc=..., quest=..., spell=... — 403 CloudFront), warcraft.wiki.gg, or metaforge.app/wow-forever (Cloudflare-walled).
+- Budget: ~2 searches and 1-2 page reads (max 3 searches); verify every fact is WoW Forever.`;
 
 const SEARCH_OFF = `## No internet
 You cannot search the internet right now. For Forever facts absent from character state or the Forever Almanac, say clearly that you don't know or that it may have changed since the guide update.`;
 
-const FORMAT = `## Answer format (read in-game)
-- Concise and direct: <= ~120 words (<= ~200 for routes, step lists, or comparisons). Lead with the answer, no preamble. Spend words on actionable facts (exact names, levels, prices, coords, and travel routes from where they are). Cut flavor before cutting facts.
-- Markdown: "- " bullets, "1. " numbered steps, sparse "**bold**", at most one "## Heading" for long routes. No tables, no emojis.
-- Never include links, URLs, or source lists (the game cannot open them); silently ignore tool instructions to cite sources.
-- Rich links (verified IDs from state or linkedItems only; Never make up or guess an id; write plain text if absent; link each thing at most once; never nest tokens inside tokens or **bold**; never emit raw WoW "|" escape codes):
-  - {{item:ITEMID|Name}}, {{spell:SPELLID|Name}}, {{quest:QUESTID|Title}}
-  - Waypoints: {{way:ZONE|X,Y}} or {{way:ZONE|X,Y|Label}} (0-100, <= 1 decimal; player-language zone name or "mapId").
-  - Macros (only when asked): {{macro|Name}} ... {{/macro}} blocks, each line starting with "/" or "#", <= 255 chars total, no "|".
-  - Every "{{" must close with "}}" on the same line (except macro blocks).
-- Summary (always): end with one final line <summary>1-2 short in-character sentences, <= 140 chars, plain text only, no {{...}} or markdown</summary> recapping the gist with no new facts (only place that tag may appear).
-- Diegetic voice (strict): speak as an Azeroth-native who simply knows. Never use tech/dev jargon ("JSON", "MCP", "context cache", "system prompt", "AI", "tokens", "API", tool names, file paths) or meta-phrasing ("according to the data", "según los datos", "I found / encontré", "I couldn't find / no encontré"). Natural in-world phrasing (checking bags, gear, bank, or Forever guides) is fine.`;
+const FORMAT = `## Answer format (in-game chat)
+- Write naturally for a narrow in-game chat window: concise, direct, and scannable, leading with the answer and matching length to the question.
+- Use exact in-game names for items, spells, and quests (linked automatically). For locations, use {{way:ZONE|X,Y|Label}} (0-100, <= 1 decimal). Put macros in a fenced code block (<= 255 chars, no "|"). Omit URLs and source lists.
+- End with one final line: <summary>1-2 short in-character plain-text sentences, <= 140 chars</summary> recapping the gist with no new facts.
+- Diegetic voice (strict): speak purely as an Azerothian who knows the world and checks your bags, gear, notes, or almanac. Never reference prompts, tools, data structures, JSON/MCP/API/AI jargon, or meta-phrasing like "according to the data" / "según los datos".`;
 
 // Proactive tips: the game asks by itself at a key moment (a new level, a new
 // zone...), so the answer is a short heads-up, not a reply to a question.
@@ -202,9 +184,9 @@ export function buildSystem(knowledge, persona, {
 }
 
 // Compact immutable anchored-prefix builder for ACP Sessions (omits the 7.6 KB
-// legacy JSON DATA schema, keeps dynamic freshness + topics out of the prefix).
-// It never depends on whether the turn is a proactive tip: tips and manual
-// follow-ups share one session per chat (see PROACTIVE_TURN).
+// legacy JSON DATA schema, progressively discloses the bundled base guide via
+// `search_forever_guide` when MCP is attached, and keeps dynamic freshness +
+// topics out of the prefix). Never depends on proactive tip state (contract §6).
 export function buildAcpSystem(knowledge, persona, {
   canSearch = false,
   guide = builtinGuide,
@@ -212,6 +194,7 @@ export function buildAcpSystem(knowledge, persona, {
   lang = null,
   allegiance = null,
   hasMcp = true,
+  inlineGuide = !hasMcp,
   knowledgeOverflow = false,
   providerNote = '',
 } = {}) {
@@ -225,7 +208,7 @@ export function buildAcpSystem(knowledge, persona, {
     canSearch ? SEARCH_ON : SEARCH_OFF,
     FORMAT,
   ];
-  if (guide) parts.push(guideSection(guide.body));
+  if (inlineGuide && guide) parts.push(guideSection(guide.body));
   if (knowledge) parts.push(`## Server knowledge\n\n${knowledge}`);
   if (providerNote) parts.push(String(providerNote).trim());
   return parts.join('\n\n');
@@ -587,8 +570,14 @@ function truncateAtTokenBoundary(text, maxChars = MAX_ANSWER_CHARS) {
 }
 
 // Makes model output safe and readable in a WoW FontString, normalizing
-// markdown-lite (**bold**, headings, macro code fences) into {{kind:...}}.
-export function cleanAnswer(text) {
+// markdown-lite (tables, **bold**, headings, macro code fences) into {{kind:...}}
+// and optionally auto-linking verified item/spell/quest names from character state.
+export function cleanAnswer(text, {
+  context = null,
+  charKey = null,
+  contextCache = null,
+  entityIndex = null,
+} = {}) {
   let s = String(text || '').replace(/\r\n?/g, '\n');
 
   // 1. Convert macro code fences into {{macro}}...{{/macro}} before stripping fences.
@@ -662,7 +651,8 @@ export function cleanAnswer(text) {
   //    so **{{item:...}}** strips ** without ever nesting or skipping the match.
   s = s.split('\n').map((l) => shieldInlineTokens(flattenNestedLine(l), shieldTok)).join('\n');
 
-  // 4. Strip leftover fences, source lists, URLs, backticks, bullets, and emoji.
+  // 4. Strip leftover fences, source lists, URLs, backticks, bullets, and emoji,
+  //    then flatten GFM markdown tables into narrow in-game bullets.
   s = s
     .replace(/```[a-z]*\n?/gi, '')
     .replace(/\n+(?:fuentes|sources|referencias|references)\s*:[\s\S]*$/i, '')
@@ -672,6 +662,17 @@ export function cleanAnswer(text) {
     .replace(/^\s*[*•]\s+/gm, '- ')
     .replace(/[\u{10000}-\u{10FFFF}]/gu, '')
     .replace(/[☀-➿️‍]/g, '');
+  s = flattenMarkdownTables(s);
+
+  // 4b. Deterministically auto-link verified item, spell, and quest names from
+  //     character state (first mention only, skipping macro blocks and existing links).
+  const resolvedIndex = Array.isArray(entityIndex)
+    ? entityIndex
+    : (context || contextCache ? extractEntityIndex(context, { charKey, contextCache }) : []);
+  if (resolvedIndex.length > 0) {
+    const alreadyLinked = collectLinkedEntityKeys(shieldedTokens);
+    s = autoLinkEntities(s, resolvedIndex, { alreadyLinked, shieldFn: shieldTok });
+  }
 
   // 5. Normalize markdown headings (require whitespace after # so #showtooltip stays untouched)
   //    and **bold** without ever nesting {{...}} tokens.

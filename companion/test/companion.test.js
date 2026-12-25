@@ -220,14 +220,14 @@ test('each assistant has its own personality over the same rules', () => {
   assert.match(buildSystem('', 'rizzik', { client: { locale: 'esMX' } }), /Rizzik Bujíaveloz/, 'old addons: from the client locale');
   assert.match(fizzi, /client is in English/);
 });
-test('personas vary their flavor instead of repeating one catchphrase', () => {
+test('personas stay in character without hardcoded catchphrase menus', () => {
   const fizzi = buildSystem('', 'fizzi');
   const rizzik = buildSystem('', 'rizzik');
-  // Live #45: a single quoted example made Rizzik open almost every reply with "time is money".
+  // No scripted catchphrase pool or "time is money" priming.
   assert.ok(!/investment \("time is money, pal"\)/.test(rizzik), 'no single anchoring catchphrase');
-  assert.match(rizzik, /[Tt]ime is money[^.]*at most once/, 'the trademark line is rationed');
+  assert.ok(!/time is money/i.test(rizzik), 'no hardcoded "time is money" priming');
   for (const s of [fizzi, rizzik]) {
-    assert.match(s, /never reuse an opener, sign-off, catchphrase, or signature line in the same chat/i);
+    assert.match(s, /never break character or claim to be an AI/i);
     assert.match(s, /accurate, actionable advice always comes first/i);
   }
 });
@@ -238,7 +238,7 @@ test('the AI knows WoW Forever and searches only when it can', () => {
   assert.match(withSearch, /The Drowned City/, 'built-in Forever guide is included');
   assert.match(withSearch, /## Searching the internet/);
   assert.match(without, /You cannot search the internet/);
-  assert.match(withSearch, /Never include links/);
+  assert.match(withSearch, /Omit URLs and source lists/);
 
   // Which providers search, and with what.
   assert.equal(canSearch({ provider: 'claude-code' }), true);

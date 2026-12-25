@@ -84,12 +84,12 @@ test('single-source-of-truth voice rules: no catchphrase pool, no inline nicknam
   assert.ok(!rizzikIntro.includes('socio'), 'no inline Spanish nickname table in Rizzik brief');
   assert.ok(!rizzikIntro.includes('Kumpel'), 'no inline German nickname table in Rizzik brief');
   assert.ok(!rizzikIntro.includes('now that\'s a bargain'), 'no legacy 8-quote catchphrase pool');
+  assert.ok(!/time is money/i.test(rizzikIntro), 'no "time is money" elephant-priming rule');
 
-  // Shared anti-repetition and diegetic discipline live in personaIntro for every persona.
+  // Shared diegetic discipline and advice-first framing live in personaIntro for every persona.
   for (const id of PERSONA_IDS) {
     const intro = personaIntro(id, 'en');
-    assert.match(intro, /never reuse an opener, sign-off, catchphrase, or signature line in the same chat/i);
-    assert.match(intro, /never break character or say you are an AI/i);
+    assert.match(intro, /never break character or claim to be an AI/i);
     assert.match(intro, /accurate, actionable advice always comes first/i);
   }
 });
@@ -162,26 +162,31 @@ test('all shared system prompt behavioral invariants survive deduplication and t
     assert.ok(sys.includes('warcraft.wiki.gg'));
     assert.ok(sys.includes('metaforge.app/wow-forever'));
 
-    // Rich links, summary tag, diegetic voice, and guide fencing.
-    for (const token of ['{{item:ITEMID|Name}}', '{{spell:SPELLID|Name}}', '{{quest:QUESTID|Title}}', '{{way:ZONE|X,Y}}', '{{macro|Name}}']) {
-      assert.ok(sys.includes(token), `format includes ${token}`);
-    }
+    // Waypoints, fenced macros, automatic entity linking, summary tag, and strict diegetic voice.
+    assert.ok(sys.includes('{{way:ZONE|X,Y|Label}}'), 'format includes waypoint syntax');
+    assert.match(sys, /linked automatically/i);
+    assert.match(sys, /fenced code block/i);
     assert.match(sys, /<summary>.*<\/summary>/);
+    assert.match(sys, /Diegetic voice \(strict\)/);
     assert.ok(sys.includes('según los datos'));
-    assert.ok(sys.includes('<forever-guide>'));
-    assert.ok(sys.includes('</forever-guide>'));
   }
 
-  // ACP MCP tools & freshness/precedence rules.
+  // Progressive disclosure: ACP with MCP points to search_forever_guide instead of inlining the 10 KB base guide.
   assert.ok(acp.includes('forever_ai_companion_wow'));
-  for (const tool of ['get_storage', 'get_recipes', 'get_abilities', 'get_world_state', 'get_open_window', 'search_forever_guide', 'get_memories', 'save_memory', 'forget_memory']) {
-    assert.ok(acp.includes(tool), `ACP data section lists ${tool}`);
-  }
+  assert.ok(acp.includes('search_forever_guide'));
+  assert.ok(!acp.includes('<forever-guide>'), 'MCP-enabled ACP discloses base guide via search_forever_guide');
   assert.match(acp, /seenAt.*live.*cached.*not yet scanned/i);
   assert.match(acp, /Live character state overrides Companion Memory/i);
 
-  // Legacy DATA JSON schema remains intact in buildSystem and omitted in buildAcpSystem.
+  // Without MCP, ACP falls back to inlining the fenced base guide.
+  const acpNoMcp = buildAcpSystem('Server note.', 'rizzik', { canSearch: true, hasMcp: false });
+  assert.ok(acpNoMcp.includes('<forever-guide>'));
+  assert.ok(acpNoMcp.includes('</forever-guide>'));
+
+  // Legacy DATA JSON schema and fenced base guide remain intact in buildSystem and omitted in ACP+MCP.
   assert.ok(legacy.includes('## The data you receive'));
+  assert.ok(legacy.includes('<forever-guide>'));
+  assert.ok(legacy.includes('</forever-guide>'));
   assert.ok(!acp.includes('## The data you receive'));
 });
 
@@ -262,16 +267,17 @@ test('eval-personas CLI argument parser and conversation analyzer catch summary 
     split: { text: 'Time is money! Head north to finish the quest.', summary: 'Finish the quest north.' },
   });
   const t2 = analyzeTurn({
-    rawText: 'Time is money! Repair your gear before leaving.',
+    rawText: 'Time is money! Repair your gear before leaving.\n<summary>According to the data, repair first.</summary>',
     cleanText: 'Time is money! Repair your gear before leaving.',
-    split: { text: 'Time is money! Repair your gear before leaving.', summary: 'Time is money!' },
+    split: { text: 'Time is money! Repair your gear before leaving.', summary: 'According to the data, repair first.' },
   });
   const report = analyzeConversation([
     { ...t1, cleanText: 'Time is money! Head north to finish the quest.' },
     { ...t2, cleanText: 'Time is money! Repair your gear before leaving.' },
   ]);
   assert.equal(report.passed, false);
-  assert.equal(report.explicitSummaries, 1);
-  assert.equal(report.trademarkTotal, 2);
-  assert.equal(report.repeatedOpeners.length, 1);
+  assert.equal(report.explicitSummaries, 2);
+  assert.equal(report.leaks.length, 1, 'catches diegetic leak inside <summary>');
+  assert.equal(report.trademarkTotal, 2, 'reports trademark count as diagnostic metric');
+  assert.equal(report.repeatedOpeners.length, 1, 'reports repeated openers as diagnostic metric');
 });
