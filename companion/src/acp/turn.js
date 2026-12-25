@@ -91,6 +91,7 @@ export async function runHybridAcpTurn({
     guide: baseGuide,
     client,
     lang: req?.lang || null,
+    allegiance: req?.allegiance || null,
     hasMcp: Boolean(wowMcp),
     knowledgeOverflow: uk.truncated,
     providerNote,

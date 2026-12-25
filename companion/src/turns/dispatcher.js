@@ -186,6 +186,7 @@ export function createTurnDispatcher({
         canSearch: canSearch(cfg),
         client,
         lang: req.lang,
+        allegiance: req.allegiance || null,
         question: req.question,
         context: req.context,
         proactive: req.proactive,

@@ -17,6 +17,7 @@
     "build:capture": "node scripts/build-capture.mjs",
     "build:mac": "node scripts/build-mac.js",
     "curseforge": "node scripts/curseforge.mjs",
+    "eval:personas": "node scripts/eval-personas.js",
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {

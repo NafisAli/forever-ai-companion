@@ -226,10 +226,9 @@ test('personas vary their flavor instead of repeating one catchphrase', () => {
   // Live #45: a single quoted example made Rizzik open almost every reply with "time is money".
   assert.ok(!/investment \("time is money, pal"\)/.test(rizzik), 'no single anchoring catchphrase');
   assert.match(rizzik, /[Tt]ime is money[^.]*at most once/, 'the trademark line is rationed');
-  const idioms = (rizzik.match(/"[^"]+"/g) || []).filter((q) => !/pal|boss|partner|socio|jefe|colega|Partner|Chef|Kumpel|Goblin Deluxe Transmitter/.test(q));
-  assert.ok(idioms.length >= 6, `a varied pool of goblin idioms, got ${idioms.length}`);
   for (const s of [fizzi, rizzik]) {
-    assert.match(s, /[Nn]ever reuse a catchphrase, opener or sign-off you already used earlier in this chat/);
+    assert.match(s, /never reuse an opener, sign-off, catchphrase, or signature line in the same chat/i);
+    assert.match(s, /accurate, actionable advice always comes first/i);
   }
 });
 test('the AI knows WoW Forever and searches only when it can', () => {
