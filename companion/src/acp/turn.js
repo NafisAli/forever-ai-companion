@@ -373,6 +373,7 @@ export async function runHybridAcpTurn({
     if (e && typeof e === 'object') {
       e.usageTelemetry = {
         ...(e.usageTelemetry || {}),
+        requestedModel: baseEngineOpts.model || null,
         attempt,
         durationMs: Math.max(0, Date.now() - attemptStarted),
         webSearchEnabled: turnWebSearch,
@@ -427,6 +428,7 @@ export async function runHybridAcpTurn({
     const telemetry = {
       attempt,
       durationMs,
+      requestedModel: baseEngineOpts.model || null,
       effort: 'effort' in result ? result.effort : baseLedgerEffort,
       protocolGen: result.protocolGen || null,
       sessionId: result.sessionId || null,

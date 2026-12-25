@@ -188,6 +188,15 @@
   .models .choice { padding: 11px 14px; }
   .effort-note { margin-top: 10px; padding: 10px 14px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; color: var(--muted); flex: 1 1 100%; }
   .effort-note b { display: block; color: var(--text); margin-bottom: 2px; }
+  .tip-details { margin-top: 12px; flex: 1 1 100%; }
+  .tip-details summary { cursor: pointer; font-weight: 600; font-size: 14.5px; color: var(--text); }
+  .tip-details summary i { font-style: normal; font-weight: 400; color: var(--muted); }
+  .tip-details .tip-intro { margin: 8px 0 10px; color: var(--muted); font-size: 14px; }
+  .tip-grid { display: flex; gap: 12px; flex-wrap: wrap; }
+  .tip-grid label { flex: 1 1 180px; font-size: 13px; color: var(--muted); }
+  .tip-grid select { display: block; width: 100%; margin-top: 4px; }
+  .tip-level-desc { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .tip-foot { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; }
   .result { margin-top: 14px; }
   .answer { white-space: pre-wrap; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.25); color: var(--text); font-size: 14px; }
 
@@ -569,6 +578,15 @@ const I18N = {
     'ai.effortInGame.auto': 'New chats start on Automatic. Change it for any chat with the button next to Send.',
     'ai.effortInGame.noneTitle': 'This model has no effort levels',
     'ai.effortInGame.noneText': 'So there is no effort button in the game.',
+    'ai.tips.title': 'Field Notes tips',
+    'ai.tips.sameAsChat': 'Same as chat',
+    'ai.tips.automatic': 'Automatic',
+    'ai.tips.defaultTag': '{level} (default)',
+    'ai.tips.intro': 'Picks the AI for automatic tips, if you turned them on in the game.',
+    'ai.tips.model': 'Model',
+    'ai.tips.effort': 'Effort',
+    'ai.tips.cost': 'Higher levels take longer and use more of your AI subscription.',
+    'ai.tips.noEffort': 'This model has no effort levels.',
     'effort.low': 'Quick',
     'effort.low.desc': 'Answers fastest, and is enough for most questions in the game.',
     'effort.medium': 'Balanced',
@@ -1737,11 +1755,149 @@ function currentModelFor(preset) {
   return aiModel || status?.ai?.models?.[preset] || status?.ai?.defaults?.[preset]
     || p?.models?.find((m) => m[3])?.[0] || p?.models?.[0]?.[0];
 }
+function tipDraftFor(preset) {
+  const saved = status?.ai?.fieldNotesTips?.[preset] || {};
+  const draft = aiDrafts[preset] || {};
+  return {
+    model: 'tipModel' in draft ? draft.tipModel : (saved.model ?? null),
+    effort: 'tipEffort' in draft ? draft.tipEffort : (saved.effort ?? null),
+    open: Boolean(draft.tipOpen),
+  };
+}
+function resolvedTipState(preset, chatModel = currentModelFor(preset)) {
+  const tip = tipDraftFor(preset);
+  const effectiveModel = tip.model || chatModel;
+  const entry = modelEntryFor(preset, effectiveModel);
+  const levels = Array.isArray(entry?.effortLevels) ? entry.effortLevels : null;
+  const hasLevels = Boolean(levels && levels.length > 0);
+  const defLevel = hasLevels && entry.defaultEffort
+    ? (levels.find((l) => l.id === entry.defaultEffort) || null)
+    : null;
+  const pickedLevel = hasLevels && tip.effort
+    ? (levels.find((l) => l.id === tip.effort) || null)
+    : null;
+  const effectiveEffort = pickedLevel ? pickedLevel.id : null;
+  const shownLevel = pickedLevel || defLevel;
+  const effortLabel = !hasLevels
+    ? null
+    : (shownLevel ? shownLevel.name : t('ai.tips.automatic'));
+  const levelDescription = hasLevels && typeof shownLevel?.description === 'string' && shownLevel.description.trim()
+    ? shownLevel.description.trim()
+    : null;
+  const p = ALL[preset];
+  const modelTitle = !tip.model
+    ? t('ai.tips.sameAsChat')
+    : (p?.models?.find(([v]) => v === tip.model)?.[1] || entry?.label || tip.model);
+  return {
+    tipModel: tip.model,
+    effectiveModel,
+    modelTitle,
+    levels,
+    hasLevels,
+    noLevels: Array.isArray(levels) && levels.length === 0,
+    defLevel,
+    pickedLevel,
+    effectiveEffort,
+    effortLabel,
+    levelDescription,
+    open: tip.open,
+  };
+}
+function fieldNotesTipsHtml(preset, chatModel = currentModelFor(preset)) {
+  if (!isInGameEffort(preset)) return '';
+  const p = ALL[preset];
+  if (!p?.models?.length) return '';
+  const st = resolvedTipState(preset, chatModel);
+  const summaryParts = [st.modelTitle];
+  if (st.effortLabel) summaryParts.push(st.effortLabel);
+  const modelOptions = [
+    `<option value=""${!st.tipModel ? ' selected' : ''}>${esc(t('ai.tips.sameAsChat'))}</option>`,
+    ...p.models.map(([id, title]) => `<option value="${esc(id)}"${st.tipModel === id ? ' selected' : ''}>${esc(title)}</option>`),
+  ];
+  if (st.tipModel && !p.models.some(([id]) => id === st.tipModel)) {
+    modelOptions.push(`<option value="${esc(st.tipModel)}" selected>${esc(st.modelTitle)}</option>`);
+  }
+  let effortHtml = '';
+  if (st.hasLevels) {
+    const effortOptions = [];
+    if (!st.defLevel) {
+      effortOptions.push(`<option value=""${!st.effectiveEffort ? ' selected' : ''}>${esc(t('ai.tips.automatic'))}</option>`);
+    }
+    for (const lvl of st.levels) {
+      const selected = st.effectiveEffort
+        ? st.effectiveEffort === lvl.id
+        : Boolean(st.defLevel && st.defLevel.id === lvl.id);
+      const label = st.defLevel && st.defLevel.id === lvl.id
+        ? t('ai.tips.defaultTag', { level: lvl.name })
+        : lvl.name;
+      effortOptions.push(`<option value="${esc(lvl.id)}"${selected ? ' selected' : ''}>${esc(label)}</option>`);
+    }
+    effortHtml = `<label>${esc(t('ai.tips.effort'))}<select id="tip-effort" class="select">${effortOptions.join('')}</select>${
+      st.levelDescription ? `<div class="tip-level-desc">${esc(st.levelDescription)}</div>` : ''
+    }</label>`;
+  }
+  const footText = st.hasLevels ? t('ai.tips.cost') : st.noLevels ? t('ai.tips.noEffort') : '';
+  return `<details class="tip-details" id="field-notes-tips"${st.open ? ' open' : ''}>`
+    + `<summary>${esc(t('ai.tips.title'))} <i>· ${esc(summaryParts.join(' · '))}</i></summary>`
+    + `<p class="tip-intro">${esc(t('ai.tips.intro'))}</p>`
+    + `<div class="tip-grid"><label>${esc(t('ai.tips.model'))}<select id="tip-model" class="select">${modelOptions.join('')}</select></label>${effortHtml}</div>`
+    + (footText ? `<p class="tip-foot">${esc(footText)}</p>` : '')
+    + `</details>`;
+}
+function bindFieldNotesTips() {
+  const details = $('field-notes-tips');
+  if (details) {
+    details.ontoggle = () => {
+      const preset = aiChoice || status?.ai?.preset || 'claude-code';
+      aiDrafts[preset] = { ...(aiDrafts[preset] || {}), tipOpen: Boolean(details.open) };
+    };
+  }
+  const tm = $('tip-model');
+  if (tm) tm.onchange = () => selectTipModel(tm.value);
+  const te = $('tip-effort');
+  if (te) te.onchange = () => selectTipEffort(te.value);
+}
+function updateFieldNotesTipsSlot() {
+  const slot = $('field-notes-tips-slot');
+  if (!slot) return;
+  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  slot.innerHTML = fieldNotesTipsHtml(preset, currentModelFor(preset));
+  bindFieldNotesTips();
+}
 function updateEffortNoteSlot() {
   const slot = $('effort-note-slot');
   if (!slot) return;
   const preset = aiChoice || status?.ai?.preset || 'claude-code';
   slot.innerHTML = effortNoteHtml(preset, currentModelFor(preset));
+}
+function reconcileTipEffort(preset) {
+  const draft = aiDrafts[preset] || {};
+  const tip = tipDraftFor(preset);
+  if (!tip.effort) return;
+  const entry = modelEntryFor(preset, tip.model || currentModelFor(preset));
+  if (!entry || !Array.isArray(entry.effortLevels)) return;
+  if (!entry.effortLevels.some((l) => l.id === tip.effort)) {
+    aiDrafts[preset] = { ...draft, tipEffort: null };
+  }
+}
+function selectTipModel(val) {
+  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const clean = typeof val === 'string' && val.trim() ? val.trim() : null;
+  aiDrafts[preset] = { ...(aiDrafts[preset] || {}), tipModel: clean };
+  reconcileTipEffort(preset);
+  aiTest = null;
+  updateFieldNotesTipsSlot();
+  renderWizard(false);
+}
+function selectTipEffort(val) {
+  const preset = aiChoice || status?.ai?.preset || 'claude-code';
+  const clean = typeof val === 'string' && val.trim() ? val.trim().toLowerCase() : null;
+  const st = resolvedTipState(preset);
+  const nextEffort = !clean || (st.defLevel && clean === st.defLevel.id) ? null : clean;
+  aiDrafts[preset] = { ...(aiDrafts[preset] || {}), tipEffort: nextEffort };
+  aiTest = null;
+  updateFieldNotesTipsSlot();
+  renderWizard(false);
 }
 // Presets already asked once in this window (the first open of the step with nothing saved).
 const DISCOVERY_TRIED = {};
@@ -1894,7 +2050,9 @@ function selectProviderModel(val) {
   aiModel = val;
   aiDrafts[preset] = { ...(aiDrafts[preset] || {}), model: val };
   aiTest = null;
+  reconcileTipEffort(preset);
   updateEffortNoteSlot();
+  updateFieldNotesTipsSlot();
 }
 
 function selectProviderEffort(val) {
@@ -1967,6 +2125,7 @@ async function syncModels(preset, { force = false } = {}) {
         effBox.innerHTML = effortRowsHtml(choices, choices.includes(eff) ? eff : (choices.includes(effRec) ? effRec : choices[0]), effRec);
       }
       updateEffortNoteSlot();
+      updateFieldNotesTipsSlot();
       bindModelInputs();
     }
   } catch { /* offline: only the plan's own pick */ }
@@ -2251,7 +2410,10 @@ const VIEWS = {
         + (catalogPresets().includes(id)
           ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 100%"><button class="btn small ghost" data-act="models-refresh" ${busyAction || needsClaudeAcp ? 'disabled' : ''}>${spinner('models-refresh', t('ai.modelsRefresh'), t('ai.modelsRefreshing'))}</button>${needsClaudeAcp ? `<span class="muted" style="font-size:12px">${t('ai.modelsRefreshNeedsAcp')}</span>` : ''}</div>`
           : '')
-        + (isInGameEffort(id) ? `<div id="effort-note-slot" style="flex:1 1 100%">${effortNoteHtml(id, current)}</div>` : '')]);
+        + (isInGameEffort(id)
+          ? `<div id="effort-note-slot" style="flex:1 1 100%">${effortNoteHtml(id, current)}</div>`
+            + `<div id="field-notes-tips-slot" style="flex:1 1 100%">${fieldNotesTipsHtml(id, current)}</div>`
+          : '')]);
     } else if (p.modelText) {
       items.push([true, t('ai.modelName'), t('ai.modelNameText'), `<input type="text" id="model-text" spellcheck="false" value="${esc(aiModel || status.ai.models[id] || status.ai.defaults[id] || 'llama3.2')}">`]);
     }
@@ -2306,6 +2468,7 @@ const VIEWS = {
           r.onchange = () => switchAiProvider(r.value);
         });
         bindModelInputs();
+        bindFieldNotesTips();
         bindWebSearch();
         const agyProf = $('agy-default-profile');
         if (agyProf) {
@@ -3085,7 +3248,13 @@ async function saveAndTest() {
       : p.modelText ? $('model-text')?.value : undefined;
     try {
       const payload = { preset: aiChoice, apiKey: pastedKey, model };
-      if (!isInGameEffort(aiChoice)) {
+      if (isInGameEffort(aiChoice)) {
+        const st = resolvedTipState(aiChoice, model || currentModelFor(aiChoice));
+        payload.fieldNotesTips = {
+          model: st.tipModel || null,
+          effort: st.effectiveEffort || null,
+        };
+      } else {
         const effort = document.querySelector('input[name=effort]:checked')?.value;
         if (effort !== undefined) payload.effort = effort;
       }

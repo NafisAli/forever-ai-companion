@@ -2,19 +2,25 @@
 // thrown error) into a v1 Token Usage Ledger envelope. Values are taken from the
 // first source that has them: the provider's report, the caller's context, the
 // provider config. Unknown stays null. See docs/adr/0019-local-token-usage-ledger.md.
-import { canSearch } from '../config.js';
+import { canSearch, presetFieldNotesTip } from '../config.js';
 import { normalizeErrorCode } from '../downlink/progress.js';
 
 const MAX_CAUSE_DEPTH = 8;
 
 // Where each provider keeps its model and effort in the companion config.
-function configuredModel(cfg) {
+function configuredModel(cfg, kind = null) {
   switch (cfg?.provider) {
     case 'anthropic': return { model: cfg.anthropic?.model, effort: cfg.anthropic?.effort };
     case 'openai': return { model: cfg.openai?.model, effort: cfg.openai?.params?.reasoning_effort };
-    case 'claude-code': return { model: cfg.claudeCode?.model };
+    case 'claude-code': {
+      const tip = kind === 'proactive' ? presetFieldNotesTip(cfg, 'claude-code') : null;
+      return { model: tip?.model || cfg.claudeCode?.model };
+    }
     case 'codex': return { model: cfg.codex?.model, effort: cfg.codex?.effort };
-    case 'antigravity': return { model: cfg.antigravity?.model };
+    case 'antigravity': {
+      const tip = kind === 'proactive' ? presetFieldNotesTip(cfg, 'antigravity') : null;
+      return { model: tip?.model || cfg.antigravity?.model };
+    }
     default: return {};
   }
 }
@@ -86,16 +92,16 @@ function reportFrom(result, error) {
 export function buildInvocationRecord(context, ended, { nowMs }) {
   const { result = null, error = null, outcome = null, replyChars = null } = ended;
   const { kind, cfg = null, startedAt = null, endedAt = null } = context;
-  const configured = configuredModel(cfg);
+  const configured = configuredModel(cfg, kind);
+  const report = reportFrom(result, error);
   const provider = {
     id: context.provider?.id ?? cfg?.provider ?? null,
     preset: context.provider?.preset ?? cfg?.preset ?? null,
-    requestedModel: context.provider?.requestedModel ?? configured.model ?? null,
+    requestedModel: report.requestedModel ?? context.provider?.requestedModel ?? configured.model ?? null,
     effort: context.provider?.effort ?? configured.effort ?? null,
   };
   if (provider.id === 'echo' || provider.preset === 'echo') return null;
 
-  const report = reportFrom(result, error);
   const maySearch = kind === 'proactive' ? false : (cfg ? canSearch(cfg) : null);
   // A compaction's own prompt is never seeded by an earlier Handoff Summary.
   const session = report.session && kind === 'compaction'

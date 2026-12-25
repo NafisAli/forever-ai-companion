@@ -160,7 +160,7 @@ A one-click suggested question offered for the player's current situation, such 
 _Avoid_: Suggestion button, prompt chip, shortcut
 
 **Field Notes**:
-The single pinned per-character **Chat** that collects proactive tips as dated entries (opt-in). Tips go out silently over whichever **Uplink** is configured, and the chat keeps one **ACP Session**, so the player can type a follow-up like in any other chat.
+The single pinned per-character **Chat** that collects proactive tips as dated entries (opt-in). Tips go out silently over whichever **Uplink** is configured, and the chat keeps one **ACP Session**, so the player can type a follow-up like in any other chat. On the Claude subscription and Antigravity, automatic tips can use their own model and **Effort** chosen in the companion app (starting as "Same as chat"), while typed follow-ups keep the chat's model and in-game **Effort**.
 _Avoid_: Proactive chat, tips inbox, notifications
 
 **Character Key**:
@@ -200,7 +200,7 @@ The per-provider adapter that tells the **Model Catalog** how that provider repo
 _Avoid_: Model adapter, model provider, model plugin
 
 **Model Notice**:
-The one-time line in the **Companion Window** saying a stored model was retired and which one replaced it. It appears only when the live **Model Catalog** proved the old id gone, and stays until the player clicks "Got it".
+The one-time line in the companion app saying a stored chat model or **Field Notes** tip model was retired and what replaced it (another model, or "Same as chat" for tips). It appears only when the live **Model Catalog** proved the old id gone, and stays until the player clicks "Got it".
 _Avoid_: Model warning, model banner
 
 **Token Usage Ledger**:

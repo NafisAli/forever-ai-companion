@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { env } from '../config.js';
+import { env, presetFieldNotesTip } from '../config.js';
 import { claudeCodeVersion, compareVersions, findClaudeCode, spawnArgs } from '../claude-code.js';
 import { pathDirs, shellQuote } from '../providers/legacy/codex.js';
 import { flattenPrompt } from '../context/prompt.js';
 import catalog from '../models/catalog.js';
 import { resolveTurnEffort } from '../models/effort.js';
-import { withModelRepair } from '../models/repair.js';
+import { withModelRepair, withTipModelRepair } from '../models/repair.js';
 import { err, t } from '../i18n.js';
 import { detectAcpVersion } from './engine.js';
 import { createAcpClient } from './rpc.js';
@@ -437,7 +437,12 @@ export async function claudeCodeLegacy(cfg, system, messages, {
   if (!found) {
     throw err('claudeMissing');
   }
-  const resolvedEffort = resolveTurnEffort('claude-code', { model: c.model, req, catalog: modelCatalog });
+  const resolvedEffort = resolveTurnEffort('claude-code', {
+    model: c.model,
+    req,
+    tipEffort: c.tipEffort ?? null,
+    catalog: modelCatalog,
+  });
   const { file, shell } = spawnArgs(found.path);
   // The system prompt goes in a file: with the server knowledge it can be far
   // longer than a Windows command line allows.
@@ -472,6 +477,7 @@ export async function claudeCodeLegacy(cfg, system, messages, {
     outErr.usageTelemetry = {
       usage,
       rawUsage,
+      requestedModel: c.model || null,
       resolvedModel: used,
       effort: resolvedEffort.ledgerEffort,
       webSearchEnabled: Boolean(canSearch),
@@ -487,6 +493,7 @@ export async function claudeCodeLegacy(cfg, system, messages, {
     usage,
     rawUsage,
     telemetry: {
+      requestedModel: c.model || null,
       effort: resolvedEffort.ledgerEffort,
       protocolGen: null,
       webSearchEnabled: Boolean(canSearch),
@@ -528,12 +535,33 @@ function friendlyClaudeError(message) {
 
 // A retired stored model is repaired around the turn (see models/repair.js).
 export function askClaudeCode(engine, cfg, system, messages, req = {}, opts = {}) {
+  const activeCatalog = opts.modelCatalog || catalog;
+  const isProactive = req?.proactive !== undefined;
+  const tip = isProactive ? presetFieldNotesTip(cfg, 'claude-code') : null;
+  const runModel = (model) => askClaudeCodeTurn(
+    engine,
+    { ...cfg, claudeCode: { ...cfg.claudeCode, model, tipEffort: tip?.effort ?? null } },
+    system,
+    messages,
+    req,
+    opts,
+  );
+  if (isProactive && tip?.model) {
+    return withTipModelRepair({
+      preset: 'claude-code',
+      tipModel: tip.model,
+      chatModel: cfg.claudeCode?.model,
+      catalog: activeCatalog,
+      isRejected: (e) => e?.isModelRejected === true,
+      run: runModel,
+    });
+  }
   return withModelRepair({
     preset: 'claude-code',
     chosen: cfg.claudeCode?.model,
-    catalog: opts.modelCatalog || catalog,
+    catalog: activeCatalog,
     isRejected: (e) => e?.isModelRejected === true,
-    run: (model) => askClaudeCodeTurn(engine, { ...cfg, claudeCode: { ...cfg.claudeCode, model } }, system, messages, req, opts),
+    run: runModel,
   });
 }
 
@@ -550,7 +578,12 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
     return claudeCodeLegacy(cfg, system, messages, { canSearch: webSearch, cwd: workDir, req, modelCatalog: activeCatalog });
   }
 
-  const resolvedEffort = resolveTurnEffort('claude-code', { model: c.model, req, catalog: activeCatalog });
+  const resolvedEffort = resolveTurnEffort('claude-code', {
+    model: c.model,
+    req,
+    tipEffort: c.tipEffort ?? null,
+    catalog: activeCatalog,
+  });
   const bin = foundAcp.kind === 'script' ? foundAcp.nodePath : foundAcp.binPath;
   const args = foundAcp.kind === 'script' ? [foundAcp.scriptPath] : [];
   const childEnv = {

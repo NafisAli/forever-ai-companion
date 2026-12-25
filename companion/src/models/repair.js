@@ -22,8 +22,13 @@ export function setModelRepairLog(fn) {
 }
 
 // The one-line, English-only notice shown in the app window.
-export function modelRepairNotice({ label, fromLabel, substitutedFrom, reason }) {
+export function modelRepairNotice({ label, fromLabel, substitutedFrom, reason, scope }) {
   const was = fromLabel || substitutedFrom;
+  if (scope === 'fieldNotesTips') {
+    return reason === 'unknown'
+      ? `${was} isn't available any more, Field Notes tips now use Same as chat.`
+      : `${was} was retired, Field Notes tips now use Same as chat.`;
+  }
   const now = label || "your plan's default";
   return reason === 'unknown'
     ? `${was} isn't available any more, now using ${now}.`
@@ -64,4 +69,63 @@ export async function withModelRepair({ preset, chosen, run, isRejected, catalog
   }
   report(preset, first, catalog, stored);
   return result;
+}
+
+function reportTipRetired(preset, stored, catalog, reason = 'retired') {
+  if (!catalog.isGone(preset, stored)) {
+    repairLog(`Field Notes tip model ${stored} fell back to the chat model for one turn (not proven retired: the stored choice is kept).`);
+    return;
+  }
+  const fromLabel = catalog.label(preset, stored) || stored;
+  try {
+    repairHook?.({
+      preset,
+      scope: 'fieldNotesTips',
+      id: null,
+      label: 'Same as chat',
+      substitutedFrom: stored,
+      fromLabel,
+      reason,
+    });
+  } catch { /* a notice must never fail a turn */ }
+}
+
+// Wraps a proactive Field Notes tip turn when a separate tip model is chosen.
+// - No tip model ("Same as chat"): behaves like a normal chat-model turn.
+// - Tip model proven retired (absent from live catalog): runs on the chat model
+//   and resets the tip setting to "Same as chat" with one Model Notice.
+// - Tip model rejected by the agent: falls back to the chat model for that turn
+//   only (rewriting to "Same as chat" only if the live catalog proves it gone).
+export async function withTipModelRepair({ preset, tipModel, chatModel, run, isRejected, catalog = defaultCatalog }) {
+  const stored = String(tipModel ?? '').trim();
+  if (!stored) {
+    return withModelRepair({ preset, chosen: chatModel, run, isRejected, catalog });
+  }
+  const fallbackModel = () => catalog.resolve(preset, chatModel).id;
+  if (catalog.isGone(preset, stored)) {
+    const fb = fallbackModel();
+    const result = await run(fb);
+    reportTipRetired(preset, stored, catalog, 'retired');
+    return result;
+  }
+  try {
+    return await run(stored);
+  } catch (e) {
+    if (!isRejected?.(e)) throw e;
+    let fb = fallbackModel();
+    if (fb === stored) {
+      const forced = catalog.resolve(preset, stored, { force: true });
+      if (forced.id === stored) throw e;
+      fb = forced.id;
+    }
+    let result;
+    try {
+      result = await run(fb);
+    } catch (e2) {
+      repairLog(`Field Notes tip fallback ${fb} for ${preset} also failed: ${String(e2?.message || e2).slice(0, 200)}`);
+      throw e;
+    }
+    reportTipRetired(preset, stored, catalog, 'unknown');
+    return result;
+  }
 }

@@ -71,6 +71,7 @@ export const DEFAULTS = {
   keys: {},
   models: {},
   efforts: {}, // reasoning per preset: "low" | "medium" | "high"
+  fieldNotesTips: {}, // per-subscription Field Notes tip override: { model: string|null, effort: string|null }
 
   slots: 50,
   signals: 500,
@@ -156,6 +157,27 @@ export function presetEffort(cfg, preset = cfg.preset) {
   return EFFORTS.includes(chosen) ? chosen : p.effort;
 }
 
+const TIP_OVERRIDE_PRESETS = new Set(['claude-code', 'antigravity']);
+
+function cleanTipToken(val, { lower = false } = {}) {
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s) return null;
+  return lower ? s.toLowerCase() : s;
+}
+
+// Per-provider Field Notes tips override for Claude subscription and Antigravity.
+// Returns { model: string|null, effort: string|null } (null model = "Same as chat"),
+// or null for presets that do not have a separate tips setting.
+export function presetFieldNotesTip(cfg, preset = cfg?.preset) {
+  if (!TIP_OVERRIDE_PRESETS.has(preset)) return null;
+  const saved = cfg?.fieldNotesTips?.[preset];
+  const fallbackObj = preset === 'claude-code' ? cfg?.claudeCode : cfg?.antigravity;
+  const model = cleanTipToken(saved && typeof saved === 'object' ? saved.model : fallbackObj?.tipModel);
+  const effort = cleanTipToken(saved && typeof saved === 'object' ? saved.effort : fallbackObj?.tipEffort, { lower: true });
+  return { model, effort };
+}
+
 // Providers that can search the web (WoW Forever is newer than the models).
 export function canSearch(cfg) {
   return cfg.webSearch !== false && ['claude-code', 'anthropic', 'codex', 'antigravity'].includes(cfg.provider);
@@ -173,11 +195,13 @@ export function applyPreset(cfg) {
   } else if (p.provider === 'openai') {
     cfg.openai = { ...cfg.openai, baseUrl: p.baseUrl, model, apiKey: key, apiKeyEnv: null, params: effort ? { reasoning_effort: effort } : null };
   } else if (p.provider === 'claude-code') {
-    cfg.claudeCode = { ...cfg.claudeCode, model, ...(effort ? { effort } : {}) };
+    const tip = presetFieldNotesTip(cfg, 'claude-code');
+    cfg.claudeCode = { ...cfg.claudeCode, model, ...(effort ? { effort } : {}), tipModel: tip.model, tipEffort: tip.effort };
   } else if (p.provider === 'codex') {
     cfg.codex = { ...cfg.codex, model, ...(effort ? { effort } : {}) };
   } else if (p.provider === 'antigravity') {
-    cfg.antigravity = { ...cfg.antigravity, model, ...(effort ? { effort } : {}) };
+    const tip = presetFieldNotesTip(cfg, 'antigravity');
+    cfg.antigravity = { ...cfg.antigravity, model, ...(effort ? { effort } : {}), tipModel: tip.model, tipEffort: tip.effort };
   }
   return cfg;
 }

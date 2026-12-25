@@ -203,6 +203,7 @@ export function createTurnDispatcher({
   closeSessionsFn = closeProviderSessions,
   forgetSessionFn = (chatId) => getAcpEngine().resetSession(chatId),
   progressOpts = null,
+  proactiveRetryDelayMs = 1500,
   log = () => {},
   onEvent = () => {},
 }) {
@@ -475,18 +476,18 @@ export function createTurnDispatcher({
       return { id: req.id, ok: false, cancelled: true, hadPartial: summary.hadPartial };
     };
 
-    let answer;
-    let afterDelivery = null;
-    try {
-      const sig = rec.controller.signal;
-      const askOpts = {
-        contextCache: cache,
-        almanac,
-        sentSections: cleanSentSections,
-        usageLedger,
-        onUpdate: emitter.onUpdate,
-        signal: sig,
-      };
+    const waitRetryDelay = (ms, sig) => {
+      if (!(ms > 0)) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        if (sig.aborted) return reject(sig.reason);
+        const onAbort = () => { clearTimeout(timer); reject(sig.reason); };
+        const timer = setTimeout(() => { sig.removeEventListener('abort', onAbort); resolve(); }, ms);
+        timer.unref?.();
+        sig.addEventListener('abort', onAbort, { once: true });
+      });
+    };
+
+    const runAttempt = (sig, askOpts) => {
       // Channel probe: answered by the app itself, not by the AI.
       const workPromise = req.probeStart && probeMonitor
         ? (probeMonitor.activate(), Promise.resolve({
@@ -502,7 +503,7 @@ export function createTurnDispatcher({
           askOpts,
         )));
 
-      const res = await new Promise((resolve, reject) => {
+      return new Promise((resolve, reject) => {
         // The turn ends here; only its ledger record waits for what the provider still reports.
         const onAbort = () => {
           usageDeferred = true;
@@ -517,6 +518,36 @@ export function createTurnDispatcher({
           (err) => { sig.removeEventListener('abort', onAbort); reject(err); },
         );
       });
+    };
+
+    const PROACTIVE_RETRY_ERRORS = new Set(['auth', 'quota', 'rate_limit']);
+
+    let answer;
+    let afterDelivery = null;
+    try {
+      const sig = rec.controller.signal;
+      const askOpts = {
+        contextCache: cache,
+        almanac,
+        sentSections: cleanSentSections,
+        usageLedger,
+        onUpdate: emitter.onUpdate,
+        signal: sig,
+      };
+      let res;
+      try {
+        res = await runAttempt(sig, askOpts);
+      } catch (firstErr) {
+        const firstCode = normalizeErrorCode(firstErr).errCode;
+        if (isProactive && !rec.cancelled && firstErr?.code !== 'ACP_CANCELLED' && PROACTIVE_RETRY_ERRORS.has(firstCode)) {
+          log(`Tip ${req.id} failed (${firstCode}); retrying once on ${cfg?.provider}.`);
+          await waitRetryDelay(proactiveRetryDelayMs, sig);
+          if (rec.cancelled) throw Object.assign(new Error('Cancelled'), { code: 'ACP_CANCELLED' });
+          res = await runAttempt(sig, askOpts);
+        } else {
+          throw firstErr;
+        }
+      }
 
       if (rec.cancelled) return finishCancelled({ res });
 
@@ -566,27 +597,42 @@ export function createTurnDispatcher({
       emitter.finish();
       const { errCode, detail } = normalizeErrorCode(e);
       recordTurnUsage({ error: e });
-      const errText = `Error: ${e.message}`;
-      answer = {
-        id: req.id,
-        ok: false,
-        errCode,
-        text: errText,
-        answer: errText,
-        ...(detail ? { detail } : {}),
-      };
-      log(`Error: ${e.message}`);
+      if (isProactive && PROACTIVE_RETRY_ERRORS.has(errCode)) {
+        answer = {
+          id: req.id,
+          ok: false,
+          skipped: true,
+          errCode,
+          text: '',
+          answer: '',
+        };
+        log(`Tip ${req.id} dropped silently after retry (${errCode}): ${e.message}`);
+      } else {
+        const errText = `Error: ${e.message}`;
+        answer = {
+          id: req.id,
+          ok: false,
+          errCode,
+          text: errText,
+          answer: errText,
+          ...(detail ? { detail } : {}),
+        };
+        log(`Error: ${e.message}`);
+      }
     } finally {
       rec.state = 'done';
       rec.emitter = null;
     }
 
-    onEvent({ type: 'answer', id: req.id, who, question: req.question, ok: answer.ok, answer: plainAnswer(answer.answer), tokens: answer.tokens || null });
+    if (!answer.skipped) {
+      onEvent({ type: 'answer', id: req.id, who, question: req.question, ok: answer.ok, answer: plainAnswer(answer.answer), tokens: answer.tokens || null });
+    }
 
     downlink.sendReply({
       id: answer.id,
       ok: answer.ok,
       text: answer.text,
+      ...(answer.skipped ? { skipped: true } : {}),
       ...(answer.errCode ? { errCode: answer.errCode } : {}),
       ...(answer.detail ? { detail: answer.detail } : {}),
       ...(answer.model ? { model: answer.model } : {}),

@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EFFORTS, PRESETS, ROOT, env, canSearch, presetEffort, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
+import { EFFORTS, PRESETS, ROOT, env, canSearch, presetEffort, presetFieldNotesTip, envVar, loadConfig, readUserConfig, saveConfig } from '../config.js';
 import {
   DISPLAY_NAME, EDITION, EDITION_BADGE, LEGACY_MIGRATION_ENABLED, UPSTREAM_UPDATER_ENABLED,
   displayVersion, readDevBuildInfo,
@@ -216,6 +216,16 @@ export function createController({
   // report the same repair: only the first still finds the retired choice stored.
   setModelRepairLog(log);
   setModelRepairHook((r) => {
+    if (r?.scope === 'fieldNotesTips') {
+      const currentTip = String(cfg.fieldNotesTips?.[r.preset]?.model || '').trim();
+      if (!currentTip || currentTip !== String(r.substitutedFrom).trim()) return;
+      cfg = saveConfig({
+        fieldNotesTips: { [r.preset]: { model: null, effort: null } },
+        modelNotice: { preset: r.preset, text: modelRepairNotice(r), at: Date.now() },
+      });
+      log(`Field Notes tip model repaired for ${r.preset}: ${r.substitutedFrom} -> Same as chat`);
+      return;
+    }
     // An unset choice means the built-in default was in use. applyPreset() fills the runners' model with
     // that default, so the repair sees it as the stored id and it is persisted like any other choice once
     // the live catalog proved it gone; this keeps the same fallback from happening on every turn. The
@@ -456,6 +466,7 @@ export function createController({
           // Reasoning chosen for each AI that has it, and the recommended one.
           efforts: Object.fromEntries(Object.keys(PRESETS).filter((k) => PRESETS[k].effort).map((k) => [k, presetEffort(cfg, k)])),
           effortDefaults: Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.effort).map(([k, v]) => [k, v.effort])),
+          fieldNotesTips: Object.fromEntries(IN_GAME_EFFORT_PRESETS.map((k) => [k, presetFieldNotesTip(cfg, k)])),
           webSearch: cfg.webSearch !== false,
           antigravityUseDefaultProfile: Boolean(cfg.antigravity?.useDefaultProfile),
           // Why the chosen AI can't answer yet: "need-ai" (no AI or no key),
@@ -596,13 +607,21 @@ export function createController({
       return { wowRunning };
     },
 
-    setAI({ preset, apiKey, model, effort }) {
+    setAI({ preset, apiKey, model, effort, fieldNotesTips }) {
       if (!PRESETS[preset]) throw err('unknownAI');
       const patch = { preset };
       if (typeof apiKey === 'string' && apiKey.trim()) patch.keys = { [preset]: apiKey.trim() };
       if (typeof model === 'string') patch.models = { [preset]: model.trim() || null };
       if (!isInGameEffortPreset(preset) && PRESETS[preset].effort && EFFORTS.includes(effort)) {
         patch.efforts = { [preset]: effort };
+      }
+      if (isInGameEffortPreset(preset) && fieldNotesTips && typeof fieldNotesTips === 'object') {
+        const tipModel = typeof fieldNotesTips.model === 'string' && fieldNotesTips.model.trim()
+          ? fieldNotesTips.model.trim()
+          : null;
+        const rawTipEffort = typeof fieldNotesTips.effort === 'string' ? fieldNotesTips.effort.trim().toLowerCase() : '';
+        const tipEffort = rawTipEffort && rawTipEffort !== 'default' ? rawTipEffort : null;
+        patch.fieldNotesTips = { [preset]: { model: tipModel, effort: tipEffort } };
       }
       if (PRESETS[preset].needsKey && !patch.keys && !cfg.keys?.[preset]) {
         throw err('pasteKey');

@@ -39,9 +39,8 @@ function findCatalogEntry(models, modelId) {
     || null;
 }
 
-function requestedChatEffort(req) {
-  if (req?.proactive !== undefined) return null;
-  const raw = req?.chat?.effort;
+function requestedTurnEffort(req, tipEffort = null) {
+  const raw = req?.proactive !== undefined ? tipEffort : req?.chat?.effort;
   if (typeof raw !== 'string') return null;
   const clean = raw.trim().toLowerCase();
   if (!clean || clean === 'default') return null;
@@ -87,9 +86,10 @@ export function resolveOptionEffort(avail, desiredEffort, defaultEffort = null, 
 }
 
 // Resolves the effort for one turn of a subscription provider (`claude-code` or
-// `antigravity`), ignoring saved `cfg.efforts`.
-export function resolveTurnEffort(preset, { model = 'default', req = {}, catalog = defaultCatalog } = {}) {
-  const requested = requestedChatEffort(req);
+// `antigravity`), ignoring saved `cfg.efforts`. Proactive tips use `tipEffort`
+// (never `req.chat.effort`); manual turns use `req.chat.effort` (never `tipEffort`).
+export function resolveTurnEffort(preset, { model = 'default', req = {}, tipEffort = null, catalog = defaultCatalog } = {}) {
+  const requested = requestedTurnEffort(req, tipEffort);
   const models = catalog?.list?.(preset)?.models || [];
   const entry = findCatalogEntry(models, model);
 
