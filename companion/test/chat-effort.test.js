@@ -518,14 +518,29 @@ process.stdin.on('data', (chunk) => {
       });
     } else if (msg.method === 'session/new') {
       const sid = 'cl-s-' + (++nextSid);
-      activeModel = 'sonnet';
+      const opts = msg.params?._meta?.claudeCode?.options || {};
+      const reqModel = opts.model && opts.settings?.model === opts.model ? opts.model : 'sonnet';
+      if (reqModel === 'claude-retired-4-1') {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Invalid params: unknown model claude-retired-4-1' } });
+        continue;
+      }
+      activeModel = reqModel;
       activeEffort = 'default';
-      record({ cmd: 'new', sid });
+      record({ cmd: 'new', sid, model: activeModel });
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: sid, configOptions: configOptions() } });
+    } else if (msg.method === 'session/close') {
+      record({ cmd: 'close', sid: msg.params.sessionId });
+      send({ jsonrpc: '2.0', id: msg.id, result: {} });
     } else if (msg.method === 'session/resume') {
-      activeModel = 'sonnet';
+      const opts = msg.params?._meta?.claudeCode?.options || {};
+      const reqModel = opts.model && opts.settings?.model === opts.model ? opts.model : 'sonnet';
+      if (reqModel === 'claude-retired-4-1') {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Invalid params: unknown model claude-retired-4-1' } });
+        continue;
+      }
+      activeModel = reqModel;
       activeEffort = 'default';
-      record({ cmd: 'resume', sid: msg.params.sessionId });
+      record({ cmd: 'resume', sid: msg.params.sessionId, model: activeModel });
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: msg.params.sessionId, configOptions: configOptions() } });
     } else if (msg.method === 'session/set_config_option') {
       record({ cmd: 'config', sid: msg.params.sessionId, configId: msg.params.configId, type: msg.params.type, value: msg.params.value });
@@ -909,7 +924,9 @@ test('Claude ACP: sends effort after new/resumed session and model change, suppo
   ));
   assert.equal(r6.telemetry.effort, 'medium');
   const switchSlice = readJsonl(logFile).slice(countBeforeSwitchBack);
-  assert.ok(switchSlice.some((e) => e.cmd === 'config' && e.configId === 'model' && e.value === 'sonnet'));
+  assert.ok(switchSlice.some((e) => e.cmd === 'close'));
+  assert.ok(switchSlice.some((e) => e.cmd === 'resume' && e.model === 'sonnet'));
+  assert.equal(switchSlice.some((e) => e.cmd === 'config' && e.configId === 'model'), false);
   assert.ok(switchSlice.some((e) => e.cmd === 'config' && e.configId === 'effort' && e.value === 'default'));
 
   // 5. Haiku 4.5 (no effort) -> sends no effort config option, telemetry.effort is null.

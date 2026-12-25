@@ -328,7 +328,8 @@ export function claudeDiscoveryContext(cfgClaudeCode = {}, { findClaudeAcpImpl =
   };
 }
 
-export function claudeAcpSessionParams({ anchoredPrefix, webSearch = false, cwd, mcpServers = [] }) {
+export function claudeAcpSessionParams({ anchoredPrefix, webSearch = false, cwd, mcpServers = [], model = null }) {
+  const cleanModel = typeof model === 'string' ? model.trim() : '';
   return {
     cwd,
     mcpServers,
@@ -343,6 +344,7 @@ export function claudeAcpSessionParams({ anchoredPrefix, webSearch = false, cwd,
           strictMcpConfig: true,
           settingSources: [],
           tools: webSearch ? ['WebSearch', 'WebFetch'] : [],
+          ...(cleanModel ? { model: cleanModel, settings: { model: cleanModel } } : {}),
         },
       },
     },
@@ -501,6 +503,7 @@ function isClaudeAuthError(error) {
 
 // The agent refused the chosen model (retired, or not in the player's plan).
 export function isClaudeModelError(error) {
+  if (error && typeof error === 'object' && error?.data?.errorKind === 'model_not_found') return true;
   const msg = typeof error === 'string' ? error : String(error?.message || '');
   if (isClaudeAuthError(msg) || /usage limit|rate limit|\b429\b|overloaded|quota|limit reached/i.test(msg)) return false;
   // Only wording that clearly means "this model id is invalid or not allowed": a 404, 503, overload or
@@ -587,6 +590,7 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
           webSearch: ws,
           cwd: workDir,
           mcpServers,
+          model: c.model,
         }),
         model: c.model,
         effort: resolvedEffort.wireEffort,
@@ -594,6 +598,8 @@ async function askClaudeCodeTurn(engine, cfg, system, messages, req = {}, opts =
         knownDefaultEffort: resolvedEffort.knownDefaultEffort,
         ledgerEffort: resolvedEffort.ledgerEffort,
         inputMode: 'exclusive',
+        reopenOnModelChange: true,
+        shouldAbortResume: isClaudeModelError,
         recycleOnCancel: false,
         timeoutMs: cfg.timeoutMs,
         inactivityTimeoutMs: opts?.inactivityTimeoutMs ?? cfg.timeoutMs,

@@ -8,6 +8,8 @@ _Note, 2026-12-23: a turn without a **Chat** (**Test AI**, `npm run ask`) runs t
 
 _Note, 2026-12-23 ([#87](https://github.com/NafisAli/forever-ai-companion/issues/87)): the permission and MCP allowlist hooks below are now three fixed **Turn Tool Policies** (normal, proactive and no tools) in `acp/tool-policy.js`. Callers can no longer pass their own allowlist or predicate; only tests did._
 
+_Note, 2026-12-25 ([#112](https://github.com/NafisAli/forever-ai-companion/issues/112)): Claude ACP names the requested model on `session/new` and `session/resume` in both `_meta.claudeCode.options.model` and `_meta.claudeCode.options.settings.model` (one alone is not enough), and `AcpEngine` skips `session/set_config_option` for `model` whenever the session's reported `currentValue` already matches. To change the Claude model in a running process without triggering Claude Code's extra one-token request, `AcpEngine` sends `session/close` and then `session/resume` with the new model—keeping the **ACP Session** conversation intact while re-applying **Effort** (recovering to a fresh session if resume fails, or falling back to in-place `session/set_config_option` if `session/close` is unsupported). ACP v2 `state_update` idle errors surface as RPC errors so retired or rejected models still repair via `withModelRepair`._
+
 ## Considered Options
 
 - **One ACP subprocess per active Chat (matching `pingdotgg/t3code`):** Necessary for coding IDEs whose sessions hold live terminals and dev servers, but wasteful in RAM and startup latency for a game companion with no workspace terminals; a single warm shared subprocess per active provider multiplexes up to 60 **ACP Sessions** (including proactive tips that promote seamlessly if the player replies) with minimal footprint.

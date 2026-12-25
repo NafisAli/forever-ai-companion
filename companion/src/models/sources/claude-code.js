@@ -315,11 +315,24 @@ export async function discoverClaudeModels(ctx) {
 
 export function normalize(configOptions) {
   const opt = findConfigOption(configOptions, 'model');
-  const entries = flattenConfigOptions(opt?.options).map((o) => {
-    const id = String(o.value).trim();
-    const label = String(o.name || id).trim();
-    return buildBaseEntry(id, label, o.description);
-  });
+  const rawOptions = flattenConfigOptions(opt?.options);
+  // When a session starts or resumes on an unlisted model, claude-agent-acp appends a bare
+  // `{ value: currentValue, name: currentValue }` row and Claude Code itself appends a
+  // `"Newer version available · ..."` row for that pinned model alone. Drop those ephemeral
+  // currentValue-only rows when real described rows exist so unlisted/rejected models never
+  // enter the live catalog or falsely trigger retirement after switching away.
+  const hasDescribedRows = rawOptions.some((o) => Boolean(o.description) || (o.name && o.name !== o.value));
+  const entries = rawOptions
+    .filter((o) => !(
+      hasDescribedRows
+      && opt?.currentValue === o.value
+      && ((o.name === o.value && !o.description) || /^Newer version available\b/i.test(String(o.description || '')))
+    ))
+    .map((o) => {
+      const id = String(o.value).trim();
+      const label = String(o.name || id).trim();
+      return buildBaseEntry(id, label, o.description);
+    });
   return orderEntries(entries);
 }
 

@@ -237,6 +237,28 @@ function selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias =
   };
 }
 
+function needsModelChange(entry, { model, resolveModel, matchModelAlias = false }) {
+  const requestedModel = String(model || '').trim();
+  if (!requestedModel) return false;
+  const modelOpt = findConfigOption(entry?.configOptions, 'model');
+  if (modelOpt) {
+    const opts = flattenConfigOptions(modelOpt.options);
+    const hasDefaultOption = opts.some((o) => o.value === 'default');
+    if (requestedModel === 'default' && !hasDefaultOption) {
+      if (!entry.hadExplicitModel || !entry.initialModel) return false;
+      const { targetModel } = selectModelTarget(modelOpt, entry.initialModel, { model: entry.initialModel, effort: null }, matchModelAlias);
+      return targetModel !== modelOpt.currentValue;
+    }
+    const resolved = typeof resolveModel === 'function'
+      ? resolveModel(model, null)
+      : { model: requestedModel, effort: null };
+    const { targetModel } = selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias);
+    return targetModel !== modelOpt.currentValue;
+  }
+  if (requestedModel === 'default') return Boolean(entry?.hadExplicitModel);
+  return Boolean(entry?.activeModel && requestedModel !== entry.activeModel);
+}
+
 async function setSessionModel({
   client,
   protocolGen,
@@ -255,7 +277,7 @@ async function setSessionModel({
   const modelOpt = findConfigOption(configOptions, 'model');
   if (modelOpt) {
     const { targetModel, clearEffort, overrideEffort } = selectModelTarget(modelOpt, requestedModel, resolved, matchModelAlias);
-    const modelChanged = Boolean(afterResume || targetModel !== modelOpt.currentValue);
+    const modelChanged = targetModel !== modelOpt.currentValue;
     if (modelChanged) {
       try {
         const res = await client.request(
@@ -407,7 +429,9 @@ async function configureSession({
   timeoutMs = 0,
 }) {
   const requestedModel = String(model || '').trim();
-  const hasExplicitModel = Boolean(requestedModel && requestedModel !== 'default');
+  const initialModelOpt = findConfigOption(getConfigOptions(), 'model');
+  const hasDefaultOption = Boolean(initialModelOpt && flattenConfigOptions(initialModelOpt.options).some((o) => o.value === 'default'));
+  const hasExplicitModel = Boolean(requestedModel && (requestedModel !== 'default' || hasDefaultOption));
   let desiredEffort = String(effort || '').trim().toLowerCase() || null;
   const resolvedDefaultEffort = String(defaultEffort || '').trim().toLowerCase() || null;
   const resolvedKnownDefault = String(knownDefaultEffort || '').trim().toLowerCase() || null;
@@ -519,6 +543,13 @@ function trackTurnEnd(turn, protocolGen) {
     if (promptRes?.stopReason || protocolGen !== 'v2') return promptRes;
     acked = true;
     const end = await Promise.race([idle, inactivityPromise]);
+    if (end?.error && typeof end.error === 'object') {
+      const e = new Error(String(end.error.message || 'ACP error'));
+      e.code = end.error.code;
+      e.data = end.error.data;
+      e.rpcError = true;
+      throw e;
+    }
     return { ...(promptRes || {}), stopReason: end?.stopReason || 'end_turn' };
   };
 }
@@ -969,6 +1000,8 @@ export function createAcpEngine({
         externalToolTelemetry = null,
         onAttemptReset = null,
         supportsResume = true,
+        reopenOnModelChange = false,
+        shouldAbortResume = null,
         recycleOnCancel = false,
         cancelGraceMs = defaultCancelGraceMs,
         timeoutMs = 180000,
@@ -1041,49 +1074,54 @@ export function createAcpEngine({
           return false;
         };
 
-        const runTurn = async (mode) => {
+        const runTurn = async (mode, { resumeFrom = null } = {}) => {
           if (pendingControl.cancelled) throw createTurnCancelledError();
 
           let entry = mode === 'reuse' ? server.sessions.get(sessionKey) : null;
           let isNewSession = false;
           let isResumedSession = false;
+          let observedCatalog = null;
 
           if (mode === 'resume') {
-            const file = resolveStoreFile();
-            const store = file ? loadAcpSessions(file) : null;
-            const persisted = store?.sessions?.[sessionStoreKey(provider, sessionKey)];
-            if (persisted && !shouldRollover(persisted) && supportsResume && server.capabilities?.supportsResume) {
+            let resumeTarget = resumeFrom;
+            if (!resumeTarget) {
+              const file = resolveStoreFile();
+              const store = file ? loadAcpSessions(file) : null;
+              resumeTarget = store?.sessions?.[sessionStoreKey(provider, sessionKey)] || null;
+            }
+            if (resumeTarget && !shouldRollover(resumeTarget) && supportsResume && server.capabilities?.supportsResume) {
               try {
                 const extraResume = typeof buildSessionParams === 'function'
                   ? buildSessionParams({ isNewSession: false, isResume: true, capabilities: server.capabilities, initResult: server.initResult })
                   : {};
                 const resumed = await server.client.request(
                   'session/resume',
-                  { sessionId: persisted.sessionId, ...baseSessionParams, ...extraResume },
+                  { sessionId: resumeTarget.sessionId, ...baseSessionParams, ...extraResume },
                   timeoutMs > 0 ? { timeoutMs } : undefined,
                 );
-                const resumedId = resumed?.sessionId || persisted.sessionId;
+                const resumedId = resumed?.sessionId || resumeTarget.sessionId;
                 const configOptions = Array.isArray(resumed?.configOptions) ? resumed.configOptions : null;
-                catalog.observe(provider, configOptions, resumed?.models);
+                observedCatalog = { configOptions, models: resumed?.models };
                 const initialModel = findConfigOption(configOptions, 'model')?.currentValue
                   || resumed?.models?.currentModelId
                   || null;
+                const prevModel = resumeTarget.model ?? resumeTarget.activeModel ?? null;
                 entry = {
                   sessionId: resumedId,
                   configOptions,
                   initialModel,
                   activeModel: initialModel,
                   activeEffort: null,
-                  hadExplicitModel: Boolean(persisted.model && persisted.model !== 'default'),
-                  modelConfigId: persisted.modelConfigId || null,
-                  effortConfigId: persisted.effortConfigId || null,
-                  anchoredPrefixHash: persisted.anchoredPrefixHash,
-                  lastTurnId: persisted.lastTurnId ?? null,
-                  turnCount: persisted.turnCount,
-                  createdAt: persisted.createdAt || Date.now(),
+                  hadExplicitModel: Boolean(prevModel && prevModel !== 'default'),
+                  modelConfigId: configOptionId(findConfigOption(configOptions, 'model')) || resumeTarget.modelConfigId || null,
+                  effortConfigId: configOptionId(findConfigOption(configOptions, 'thought_level')) || resumeTarget.effortConfigId || null,
+                  anchoredPrefixHash: resumeTarget.anchoredPrefixHash,
+                  lastTurnId: resumeTarget.lastTurnId ?? null,
+                  turnCount: resumeTarget.turnCount,
+                  createdAt: resumeTarget.createdAt || Date.now(),
                   lastUsedAt: Date.now(),
-                  contextUsage: persisted.contextUsage ?? null,
-                  contextState: persisted.contextState ? structuredClone(persisted.contextState) : { lastMemoryRev: null },
+                  contextUsage: resumeTarget.contextUsage ?? null,
+                  contextState: resumeTarget.contextState ? structuredClone(resumeTarget.contextState) : { lastMemoryRev: null },
                   availableCommands: [],
                 };
                 server.sessions.set(sessionKey, entry);
@@ -1097,10 +1135,11 @@ export function createAcpEngine({
                   || server.closed
                   || server.client.isClosed()
                   || (typeof shouldResetOnError === 'function' && shouldResetOnError(resumeErr))
+                  || (typeof shouldAbortResume === 'function' && shouldAbortResume(resumeErr))
                 ) {
                   throw resumeErr;
                 }
-                quarantineSession(provider, sessionKey, persisted.sessionId, resumeErr.message);
+                quarantineSession(provider, sessionKey, resumeTarget.sessionId, resumeErr.message);
                 entry = null;
               }
             }
@@ -1119,7 +1158,7 @@ export function createAcpEngine({
             const sessionId = created?.sessionId || null;
             if (!sessionId) throw new Error('ACP session/new returned no sessionId');
             const configOptions = Array.isArray(created.configOptions) ? created.configOptions : null;
-            catalog.observe(provider, configOptions, created.models);
+            observedCatalog = { configOptions, models: created.models };
             const initialModel = findConfigOption(configOptions, 'model')?.currentValue
               || created.models?.currentModelId
               || null;
@@ -1336,6 +1375,12 @@ export function createAcpEngine({
             throw valErr;
           }
 
+          // Observe the live model list only once the turn succeeded so a rejected synthetic
+          // currentValue injected by an adapter on session/new or session/resume never pollutes it.
+          if (observedCatalog) {
+            catalog.observe(provider, observedCatalog.configOptions, observedCatalog.models);
+          }
+
           if (internal) {
             entry.lastUsedAt = Date.now();
             entry.contextUsage = out.contextUsage ?? entry.contextUsage;
@@ -1362,6 +1407,53 @@ export function createAcpEngine({
 
         try {
           if (canReuseWarm) {
+            let reopen = Boolean(
+              reopenOnModelChange
+              && supportsResume
+              && server.capabilities?.supportsResume
+              && needsModelChange(warmEntry, {
+                model,
+                resolveModel,
+                matchModelAlias: Boolean(catalog.matchesAlias?.(provider)),
+              }),
+            );
+            if (reopen) {
+              try {
+                await server.client.request(
+                  'session/close',
+                  { sessionId: warmEntry.sessionId },
+                  timeoutMs > 0 ? { timeoutMs } : undefined,
+                );
+              } catch (closeErr) {
+                if (closeErr?.code === -32601) {
+                  reopen = false;
+                } else if (
+                  closeErr?.code === 'ACP_TIMEOUT'
+                  || closeErr?.code === 'ACP_CLOSED'
+                  || closeErr?.code === 'ACP_SPAWN_ERROR'
+                  || server.closed
+                  || server.client.isClosed()
+                  || (typeof shouldResetOnError === 'function' && shouldResetOnError(closeErr))
+                ) {
+                  throw closeErr;
+                }
+              }
+            }
+            if (reopen) {
+              server.sessions.delete(sessionKey);
+              try {
+                return await runTurn('resume', { resumeFrom: warmEntry });
+              } catch (e) {
+                const current = server.sessions.get(sessionKey);
+                if (isSessionCorruptionError(e) && current && !server.closed && !server.client.isClosed() && !pendingControl.cancelled) {
+                  quarantineSession(provider, sessionKey, current.sessionId, e.message);
+                  server.sessions.delete(sessionKey);
+                  onAttemptReset?.();
+                  return await runTurn('new');
+                }
+                throw e;
+              }
+            }
             try {
               return await runTurn('reuse');
             } catch (e) {

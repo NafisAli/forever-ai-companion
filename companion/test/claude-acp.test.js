@@ -123,6 +123,9 @@ process.stdin.on('data', async (chunk) => {
     } else if (msg.method === 'session/new') {
       record({ cmd: 'new', params: msg.params });
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'c-sess-' + (++nextSessionNum), configOptions: v2ConfigOptions() } });
+    } else if (msg.method === 'session/close') {
+      record({ cmd: 'close', params: msg.params });
+      send({ jsonrpc: '2.0', id: msg.id, result: {} });
     } else if (msg.method === 'session/resume') {
       record({ cmd: 'resume', params: msg.params });
       send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: msg.params.sessionId, configOptions: v2ConfigOptions() } });
@@ -363,6 +366,8 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
     strictMcpConfig: true,
     settingSources: [],
     tools: ['WebSearch', 'WebFetch'],
+    model: 'sonnet',
+    settings: { model: 'sonnet' },
   });
   assert.equal(JSON.stringify(calls).includes('disable-slash-commands'), false);
 
@@ -392,7 +397,10 @@ test('ClaudeAcpAdapter runs locked-down v2 ACP via direct node.exe spawn, suppor
   const resumeCall = calls.find((c) => c.cmd === 'resume');
   assert.equal(resumeCall.params.sessionId, 'c-sess-1');
   assert.equal(resumeCall.params.systemPrompt.mode, 'override');
-  assert.deepEqual(resumeCall.params._meta.claudeCode.options, newCall.params._meta.claudeCode.options);
+  assert.equal(resumeCall.params._meta.claudeCode.options.strictMcpConfig, true);
+  assert.deepEqual(resumeCall.params._meta.claudeCode.options.settingSources, []);
+  assert.deepEqual(resumeCall.params._meta.claudeCode.options.tools, newCall.params._meta.claudeCode.options.tools);
+  assert.equal(resumeCall.params._meta.claudeCode.options.model, resumeCall.params._meta.claudeCode.options.settings.model);
 
   // Web search off changes the instructions, so the chat rolls over to a session without web tools.
   await runInLang('en', () => ask(
