@@ -41,6 +41,7 @@ ui\EffortDraw.lua
 ui\Effort.lua
 ui\effort\arc_coil_dynamo.lua
 ui\effort\uldaman_rune_circle.lua
+ui\effort\azeroth_dawn.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua

@@ -851,13 +851,48 @@ function ED.Boom(c, slot, u, x, y)
   c:put(slot, "glow", x, y, 26 * k, 26 * k, a, hex("#fffbe0"), true)
 end
 
+-- A pip past the default in a look's own colours: orange to red by the strain of
+-- its own level. Kept per (n, d, i), so a frame builds nothing.
+local PAST_PIP = {}
+local function pastPip(i, n, d)
+  local key = (n * 100 + d) * 100 + i
+  local col = PAST_PIP[key]
+  if not col then
+    col = fx.mix("#ffa03c", "#ff4c32", max(0, (ED.Mood(i, n, d).s - 0.35) / 0.65))
+    PAST_PIP[key] = col
+  end
+  return col
+end
+
+-- The prototypes' drawButtonPips: a flat colour per pip on a thinner bar.
+local function ownPips(c, slot, L, n, d, own)
+  c:rect(slot, 1, 19.6, 22, 3.8, "#000000", 0.85)
+  local gap = n > 8 and 0.5 or 1.4
+  local w = max(0.5, (20 - gap * (n - 1)) / n)
+  local auto = L < 1
+  local lit = L == d and own.prime or own.calm
+  for i = 1, n do
+    local col = own.off
+    if auto then
+      col = own.auto
+    elseif i <= L then
+      col = ED.Past(i, d) and pastPip(i, n, d) or lit
+    end
+    c:rect(slot + 1 + i, 2 + (i - 1) * (w + gap), 20.5, w, 2, col)
+  end
+end
+
 -- Level bar on the button: one piece per level, gold up to the default, orange
--- to red above it; all pieces dull gold on Automatic (L < 1).
-function ED.Pips(c, slot, L, n, d)
+-- to red above it; all pieces dull gold on Automatic (L < 1). A look with its
+-- own calm colours passes them as `own` = { off =, auto =, prime =, calm = }:
+-- prime while the default is picked, calm for the lit pips up to the default
+-- otherwise.
+function ED.Pips(c, slot, L, n, d, own)
   n = n or ctxN
   if n <= 0 then return end
   if d == nil then d = ctxD end
   L = L or 0
+  if own then return ownPips(c, slot, L, n, d, own) end
   c:rect(slot, 1, 18, 22, 5, "#000000", 0.86)
   local gap = n > 10 and 0.5 or 1
   local w = max(1, (20 - gap * (n - 1)) / n)

@@ -651,6 +651,69 @@ test('Shared drawing helpers (EffortDraw): Mood/Hot/Worse/Warn math, ColX/GAP, C
   assert.equal(out, 'true|true|true|true');
 });
 
+test('Button pips: the shared gold by default, a look\'s own flat colours when it gives them', () => {
+  const out = runUiLua(`
+    ns.db = { ui = { theme = "blizzard" }, prefs = {} }
+    ns.Theme:Init(true)
+    local ED = ns.EffortDraw
+    local host = CreateFrame("Frame", nil, UIParent)
+    local c = ED.NewCanvas(host, 24, 24, false)
+    local OWN = { off = "#101010", auto = "#202020", prime = "#303030", calm = "#404040" }
+    local function byte(v) return math.floor(v * 255 + 0.5) end
+    -- The back plate and every pip of one call: "x,y,w,h colour".
+    local function pips(L, colours)
+      ED.Pips(c, 30, L, 5, 2, colours)
+      c:done()
+      local parts = {}
+      for slot = 30, 36 do
+        for _, key in ipairs({ "white", "grad" }) do
+          local p = c.pools[slot] and c.pools[slot][key] and c.pools[slot][key][0]
+          local t = p and p.shown > 0 and p[1]
+          if t then
+            local colour
+            if key == "grad" then
+              colour = t._g1 .. ">" .. t._g2
+            else
+              local v = t.vertexColor
+              colour = string.format("#%02x%02x%02x/%.2f", byte(v[1]), byte(v[2]), byte(v[3]), v[4])
+            end
+            parts[#parts + 1] = string.format("%.2f,%.2f,%.2f,%.2f %s",
+              t._x - t._w / 2, t._y - t._h / 2, t._w, t._h, colour)
+          end
+        end
+      end
+      return table.concat(parts, "; ")
+    end
+    local out = {}
+    for _, L in ipairs({ 0, 2, 4 }) do out[#out + 1] = pips(L) end
+    for _, L in ipairs({ 0, 2, 1, 3, 5 }) do out[#out + 1] = pips(L, OWN) end
+    out[#out + 1] = pips(2)
+    RESULT = table.concat(out, "|")
+  `).split('|');
+
+  // Without colours: the shared gold, orange to red above the default.
+  const shared = (colours) => ['1.00,18.00,22.00,5.00 #000000/0.86',
+    ...colours.map((c, i) => `${(2 + i * 4.2).toFixed(2)},19.00,3.20,3.00 ${c}`)].join('; ');
+  const dull = '#b98a43>#b98a43';
+  const gold = '#ffe48a>#f39a2c';
+  const unlitPast = '#4c2b20>#4c2b20';
+  assert.equal(out[0], shared([dull, dull, dull, dull, dull]), 'Automatic');
+  assert.equal(out[1], shared([gold, gold, unlitPast, unlitPast, unlitPast]), 'default');
+  assert.equal(out[2], shared([gold, gold, '#ffad74>#f46419', '#ff9c6c>#ea4110', unlitPast]), 'past the default');
+
+  // With colours: the prototypes' drawButtonPips, flat colours on a thinner bar.
+  const own = (colours) => ['1.00,19.60,22.00,3.80 #000000/0.85',
+    ...colours.map((c, i) => `${(2 + i * 4.28).toFixed(2)},20.50,2.88,2.00 ${c}/1.00`)].join('; ');
+  const [off, auto, prime, calm] = ['#101010', '#202020', '#303030', '#404040'];
+  assert.equal(out[3], own([auto, auto, auto, auto, auto]), 'Automatic: all the Automatic colour');
+  assert.equal(out[4], own([prime, prime, off, off, off]), 'the default picked: lit pips are prime');
+  assert.equal(out[5], own([calm, off, off, off, off]), 'below the default: lit pips are calm');
+  assert.equal(out[6], own([calm, calm, '#ffa03c', off, off]), 'one past the default: the calm ones stay calm');
+  // Each pip past the default has the mix of its own level, orange to red.
+  assert.equal(out[7], own([calm, calm, '#ffa03c', '#ff7637', '#ff4c32']), 'top level');
+  assert.equal(out[8], out[1], 'the same canvas draws the shared pips again');
+});
+
 test('Seam seal: Effort.lua routes dual-theme chrome through Theme.lua', () => {
   const effortSrc = fs.readFileSync(path.join(ADDON_SRC, 'ui', 'Effort.lua'), 'utf8')
     .replace(/--\[\[[\s\S]*?\]\]/g, '')

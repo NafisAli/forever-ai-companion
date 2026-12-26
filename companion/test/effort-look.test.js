@@ -35,7 +35,6 @@ const NOT_BUILT_YET = [
   // #157
   'vespera',
   // #119
-  'torga',
 ];
 
 // The real look files, as the .toc lists them.

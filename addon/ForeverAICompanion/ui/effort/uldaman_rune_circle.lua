@@ -538,6 +538,8 @@ end
 
 -- ---- The button, 24 x 24 ---------------------------------------------------
 
+local PIPS = { off = "#3c3428", auto = "#e8b44c", prime = "#ffd75e", calm = "#f0b84c" }
+
 local function btn(c, o)
   local n, L, t, think = o.n, o.L, o.t, o.think
   local rset = RSET[n]
@@ -594,7 +596,7 @@ local function btn(c, o)
     end
   end
 
-  ED.Pips(c, 30, L, n, o.d)
+  ED.Pips(c, 30, L, n, o.d, PIPS)
   local boom = o.boom
   if boom > 0 and boom < 1 then
     local left = 1 - boom

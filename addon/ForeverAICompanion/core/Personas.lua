@@ -460,6 +460,7 @@ local BUILTINS = {
     fullName = L.TORGA_FULLNAME,
     role = L.TORGA_ROLE,
     palette = "beadwork",
+    effortLook = "azeroth_dawn",
     uplinkStyle = "azeroth",
     portraits = {
       { atlas = "raceicon128-tauren-male" },
