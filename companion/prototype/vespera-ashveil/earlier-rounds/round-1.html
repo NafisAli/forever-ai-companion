@@ -1,0 +1,2567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — Vespera Ashveil: Effort Look &amp; Visual Uplink Style (#134)</title>
+<style>
+  :root {
+    --bg: #0a070d;
+    --panel: #120d18;
+    --panel-2: #1b1323;
+    --border: rgba(176, 115, 236, 0.28);
+    --border-soft: rgba(216, 178, 250, 0.12);
+    --text: #f0e1fd;
+    --muted: #a58bc0;
+    --accent: #b073ec;
+    --accent-bright: #d7b0fa;
+    --silver: #ebd8fc;
+    --storm: #c088f7;
+    --ok: #52e2a4;
+    --warn: #ffa03c;
+    --danger: #ff5638;
+    --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-bz: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 24% 0%, #251634 0%, #130b1b 55%, #0a050e 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    padding-bottom: 92px;
+  }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(13, 8, 18, 0.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+  }
+  .topbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(176, 115, 236, 0.16); color: var(--accent-bright);
+    border: 1px solid rgba(176, 115, 236, 0.50);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; color: #f2e5fd; }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .tex-status {
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(82, 226, 164, 0.1); color: var(--ok);
+    border: 1px solid rgba(82, 226, 164, 0.3);
+  }
+  .tex-status.loading { color: #d7b0fa; background: rgba(176, 115, 236, 0.12); border-color: rgba(176, 115, 236, 0.35); }
+
+  .controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-group {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(216, 178, 250, 0.03);
+    border: 1px solid var(--border-soft);
+    padding: 4px 7px; border-radius: 7px;
+  }
+  .ctrl-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); margin-right: 3px; font-weight: 650;
+  }
+  .seg-btn, .act-btn {
+    appearance: none; border: 1px solid rgba(216, 178, 250, 0.15);
+    background: rgba(216, 178, 250, 0.04); color: #ddc4f2;
+    font-size: 11.5px; font-weight: 550; padding: 4px 8px; border-radius: 5px;
+    cursor: pointer; transition: 120ms ease; font-family: var(--font-ui);
+  }
+  .seg-btn:hover, .act-btn:hover { background: rgba(176, 115, 236, 0.20); border-color: rgba(176, 115, 236, 0.58); color: #fff; }
+  .seg-btn.active {
+    background: rgba(137, 58, 216, 0.34); border-color: var(--accent);
+    color: #fff; box-shadow: 0 0 10px rgba(176, 115, 236, 0.28);
+  }
+  .act-btn.primary { background: rgba(137, 58, 216, 0.28); border-color: rgba(193, 138, 247, 0.58); color: #f1e3fd; }
+  .act-btn.warn { background: rgba(182, 118, 246, 0.20); border-color: rgba(198, 149, 247, 0.55); color: #ecdafc; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.04fr) minmax(480px, 1fr);
+    gap: 16px;
+    padding: 16px 18px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.56);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, rgba(176, 115, 236, 0.12), rgba(176, 115, 236, 0.02));
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .card-title { font-size: 13.5px; font-weight: 650; color: #f2e5fd; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); color: #ddbbfa;
+    border: 1px solid rgba(176, 115, 236, 0.36);
+    white-space: nowrap;
+  }
+
+  .game-stage {
+    position: relative;
+    min-height: 500px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 24px 18px 26px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 18%, rgba(136, 60, 212, 0.34), transparent 62%),
+      radial-gradient(ellipse at 22% 84%, rgba(85, 41, 128, 0.28), transparent 56%),
+      linear-gradient(180deg, #120a19 0%, #1e1329 45%, #0e0814 100%);
+  }
+  .game-stage.bg-snow { background: linear-gradient(180deg, #c5b2d9 0%, #dbcce9 55%, #a08cb3 100%); }
+  .game-stage.bg-storm { background: radial-gradient(circle at 42% 24%, #2a1d37 0%, #1a1122 54%, #0c0711 100%); }
+  .game-stage.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(187, 127, 247,0.12) 0 12px, rgba(116, 68, 163,0.18) 12px 24px),
+      radial-gradient(circle at 60% 40%, #391a57 0%, #1e1427 60%, #110b17 100%);
+  }
+  .stage-watermark {
+    position: absolute; top: 10px; left: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    color: rgba(229, 203, 252, 0.64);
+    background: rgba(0, 0, 0, 0.54); padding: 3px 7px; border-radius: 4px;
+    pointer-events: none;
+  }
+  .rest-badge {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.64);
+    border: 1px solid rgba(82, 226, 164, 0.36);
+    color: var(--ok);
+  }
+  .rest-badge.ticking { border-color: rgba(192, 136, 247, 0.62); color: var(--accent-bright); }
+
+  .host-anchor { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+
+  .effort-flyout {
+    position: absolute; width: 350px; padding: 13px;
+    z-index: 25; user-select: none; transition: opacity 120ms ease;
+  }
+  .effort-flyout.hidden { display: none; }
+  .effort-flyout.theme-day {
+    background: rgba(15, 13, 17, 0.97);
+    border: 1px solid rgba(176, 115, 236, 0.28);
+    border-top: 2px solid #b073ec;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.82);
+    font-family: var(--font-ui);
+  }
+  .effort-flyout.theme-bz {
+    background: linear-gradient(180deg, rgba(16, 13, 10, 0.84), rgba(10, 8, 6, 0.92)), #1b1611;
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.32), 0 14px 36px rgba(0, 0, 0, 0.85);
+    font-family: var(--font-bz);
+  }
+  .ef-header { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 7px; }
+  .ef-header-left { display: flex; align-items: center; gap: 8px; }
+  .ef-title { font-size: 15px; font-weight: 650; text-shadow: 1px 1px 0 #000; }
+  .theme-day .ef-title { color: #ffffff; }
+  .theme-bz .ef-title { color: #ffd100; }
+  .ef-chip { font-size: 12px; font-weight: 650; text-shadow: 1px 1px 0 #000; padding: 1px 7px; }
+  .theme-day .ef-chip {
+    background: rgba(176, 115, 236, 0.15); border: 1px solid rgba(176, 115, 236, 0.48);
+    transform: skewX(-10deg);
+  }
+  .theme-day .ef-chip span { display: inline-block; transform: skewX(10deg); }
+  .theme-bz .ef-chip { background: transparent; border: none; padding: 0; }
+  .ef-reset { font-size: 12px; text-shadow: 1px 1px 0 #000; background: none; border: none; padding: 0; font-family: inherit; }
+  .ef-reset.clickable { cursor: pointer; }
+  .theme-day .ef-reset.clickable { color: #c18af7; }
+  .theme-bz .ef-reset.clickable { color: #ffd100; }
+  .ef-reset.clickable:hover { text-decoration: underline; filter: brightness(1.18); }
+  .theme-day .ef-reset.static { color: #ae96c5; cursor: default; }
+  .theme-bz .ef-reset.static { color: #d1ccbf; cursor: default; }
+
+  .ef-art-wrap {
+    position: relative; width: 324px; height: 116px;
+    border: 1px solid rgba(176, 115, 236, 0.28);
+    overflow: hidden; background: #0b060f; margin-bottom: 8px;
+  }
+  .theme-bz .ef-art-wrap { border: 1px solid #6b5632; box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.85); }
+  .ef-art-canvas { display: block; width: 324px; height: 116px; }
+  .ef-hit-layer { position: absolute; inset: 0; }
+  .ef-col-btn {
+    position: absolute; top: 0; height: 116px;
+    background: transparent; border: none; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 4px; font-family: inherit;
+  }
+  .ef-col-name {
+    font-size: 12.5px; font-weight: 600; line-height: 1.1;
+    text-shadow: 1px 1px 0 #000, 0 0 5px rgba(0, 0, 0,0.98); white-space: nowrap;
+  }
+  .ef-col-def { font-size: 10.5px; line-height: 1.05; height: 12px; text-shadow: 1px 1px 0 #000; }
+
+  .ef-sentence { font-size: 13px; line-height: 1.35; min-height: 36px; text-shadow: 1px 1px 0 #000; margin-bottom: 7px; }
+  .theme-day .ef-sentence { color: #eddcfc; }
+  .theme-bz .ef-sentence { color: #ffe9b0; }
+  .ef-help-list { margin: 0 0 8px; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.35; text-shadow: 1px 1px 0 #000; }
+  .ef-help-list li { position: relative; padding-left: 14px; margin-bottom: 4px; }
+  .ef-help-list li::before { content: '-'; position: absolute; left: 2px; top: 0; font-weight: 700; }
+  .theme-day .ef-help-list { color: #d4bde9; }
+  .theme-day .ef-help-list li::before { color: #b073ec; }
+  .theme-bz .ef-help-list { color: #f3e4c3; }
+  .theme-bz .ef-help-list li::before { color: #ffd100; }
+  .ef-help-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-family: inherit; text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-help-toggle { color: #c18af7; }
+  .theme-bz .ef-help-toggle { color: #ffd100; }
+  .ef-help-toggle:hover { filter: brightness(1.18); text-decoration: underline; }
+
+  .wow-surface { position: relative; transition: width 150ms ease, height 150ms ease; }
+  .wow-surface.hud { width: 400px; height: 118px; padding: 8px 10px 9px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.window { width: 480px; height: 224px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.theme-day {
+    background: rgba(15, 13, 17, 0.97);
+    border: 1px solid rgba(176, 115, 236, 0.28);
+    border-top: 2px solid #b073ec;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.80);
+    font-family: var(--font-ui);
+  }
+  .wow-surface.theme-bz {
+    background: linear-gradient(180deg, rgba(20, 16, 12, 0.94), rgba(12, 10, 8, 0.97));
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.3), 0 10px 28px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-bz);
+  }
+  .surf-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(176, 115, 236, 0.24); padding-bottom: 4px;
+  }
+  .surf-persona { display: flex; align-items: center; gap: 7px; }
+  .surf-avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid #c18af7; background: #20142c;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #ddbbfa;
+  }
+  .surf-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .surf-name { font-size: 12.5px; font-weight: 650; color: #c18af7; text-shadow: 1px 1px 0 #000; line-height: 1.1; }
+  .surf-cue { font-size: 10.5px; color: #b99ad8; font-style: italic; line-height: 1.1; }
+  .surf-msg {
+    font-size: 11.5px; line-height: 1.3; color: #efdefd;
+    background: rgba(32, 27, 37, 0.95); border: 1px solid rgba(176, 115, 236, 0.20);
+    border-radius: 4px; padding: 4px 8px; margin: 2px 0;
+  }
+  .wow-surface.hud .surf-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .surf-chips { display: flex; gap: 6px; margin-bottom: 5px; }
+  .surf-chip {
+    font-size: 10.5px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(33, 27, 38, 0.94); border: 1px solid rgba(176, 115, 236, 0.30);
+    color: #debffa;
+  }
+  .composer-row { display: flex; align-items: flex-end; gap: 6px; }
+  .mock-input {
+    flex: 1; height: 24px; line-height: 22px; padding: 0 8px;
+    font-size: 12px; color: #a58bc0;
+    background: rgba(24, 19, 28, 0.96); border: 1px solid rgba(216, 178, 250, 0.16);
+    border-radius: 3px;
+  }
+  .theme-bz .mock-input { background: rgba(10, 8, 6, 0.92); border: 1px solid #7d673d; color: #c7bba4; }
+  .effort-btn-host { position: relative; width: 24px; height: 24px; flex: 0 0 24px; cursor: pointer; overflow: visible; }
+  .effort-btn-canvas { position: absolute; left: -12px; top: -18px; width: 48px; height: 54px; pointer-events: none; }
+  .wow-tooltip {
+    position: absolute; bottom: 32px; right: -4px; width: 234px;
+    background: rgba(12, 9, 15, 0.97); border: 1px solid #9053cc; border-radius: 4px;
+    padding: 7px 9px; font-size: 11.5px; line-height: 1.35;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.85); pointer-events: none; display: none; z-index: 30;
+  }
+  .effort-btn-host:hover .wow-tooltip.armed { display: block; }
+  .wow-tooltip .tt-title { color: #ffffff; font-weight: 650; margin-bottom: 2px; }
+  .wow-tooltip .tt-desc { color: #e6cdfc; margin-bottom: 2px; }
+  .wow-tooltip .tt-hint { color: #ffd100; }
+
+  .mock-send {
+    width: 68px; height: 24px; flex: 0 0 68px;
+    border-radius: 3px; font-size: 12px; font-weight: 650;
+    border: 1px solid rgba(193, 138, 247, 0.58);
+    background: linear-gradient(180deg, #9f5de1, #6f34aa);
+    color: #120a1b; text-shadow: 0 1px 0 rgba(229, 203, 252, 0.48); cursor: pointer;
+  }
+  .theme-bz .mock-send { background: linear-gradient(180deg, #7e1912, #4d0d08); border-color: #b4924c; color: #ffd100; text-shadow: 1px 1px 0 rgba(0, 0, 0,0.7); }
+
+  .uplink-stage-wrap { display: grid; grid-template-columns: 1fr 164px; gap: 12px; padding: 14px; align-items: start; }
+  @media (max-width: 680px) { .uplink-stage-wrap { grid-template-columns: 1fr; } }
+  .uplink-viewport {
+    position: relative; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(176, 115, 236, 0.26);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 336px;
+    background: radial-gradient(circle at 50% 50%, #251634 0%, #120a19 72%, #08050b 100%);
+  }
+  .uplink-viewport.bg-snow { background: linear-gradient(180deg, #ccb9de 0%, #e2d5ed 55%, #ac98bf 100%); }
+  .uplink-viewport.bg-storm { background: radial-gradient(circle at 45% 30%, #341b4d 0%, #1a1122 58%, #0c0711 100%); }
+  .uplink-viewport.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(187, 127, 247,0.14) 0 10px, rgba(110, 63, 157,0.22) 10px 20px),
+      radial-gradient(circle at 50% 50%, #391a57 0%, #1e1427 62%, #100a17 100%);
+  }
+  #uplinkCanvas { display: block; image-rendering: pixelated; max-width: 100%; height: auto; }
+  .gate-pill {
+    position: absolute; top: 8px; left: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(10, 7, 13, 0.86);
+    border: 1px solid rgba(176, 115, 236, 0.46); color: var(--accent-bright);
+  }
+  .gate-pill.hold { border-color: var(--ok); color: var(--ok); }
+  .gate-pill.move { border-color: var(--storm); color: #e1c3fb; }
+
+  .loupe-card { background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 8px; padding: 9px; }
+  .loupe-title { font-size: 11px; font-weight: 650; color: #f0e1fd; margin-bottom: 4px; }
+  .loupe-sub { font-size: 10px; color: var(--muted); line-height: 1.3; margin-bottom: 7px; }
+  #capstoneLoupe {
+    display: block; width: 144px; height: 112px;
+    border-radius: 5px; border: 1px solid rgba(176, 115, 236, 0.30);
+    background: #0b080e; image-rendering: pixelated; margin-bottom: 7px;
+  }
+  .timeline-bar { height: 7px; border-radius: 999px; background: rgba(255, 255, 255,0.08); overflow: hidden; margin-top: 4px; }
+  .timeline-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #6c25b2, #d7b0fa); transition: width 35ms linear; }
+
+  .spec-strip {
+    padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    background: rgba(11, 8, 14, 0.68); display: flex; flex-direction: column; gap: 10px;
+  }
+  .variant-notes { font-size: 12px; line-height: 1.48; color: #dcc5f0; }
+  .variant-notes strong { color: #ffffff; }
+  .variant-notes code { background: rgba(255, 255, 255,0.07); padding: 1px 4px; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; color: #d7b0fa; }
+
+  .swatch-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .swatch-chip {
+    border-radius: 6px; padding: 5px 4px; text-align: center;
+    border: 1px solid rgba(255, 255, 255,0.12); background: rgba(255, 255, 255,0.03); transition: 140ms ease;
+  }
+  .swatch-chip.dimmed { opacity: 0.34; }
+  .swatch-color { height: 22px; border-radius: 4px; margin-bottom: 4px; border: 1px solid rgba(0, 0, 0,0.45); }
+  .swatch-idx { font-size: 9.5px; font-family: var(--font-mono); color: #e9d3fc; font-weight: 700; }
+  .swatch-hex { font-size: 9px; font-family: var(--font-mono); color: var(--muted); }
+
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 7px; }
+  .metric-box { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 8px; }
+  .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .metric-v { font-size: 12px; font-family: var(--font-mono); font-weight: 650; color: #f2e5fd; margin-top: 2px; }
+  .metric-v.pass { color: var(--ok); }
+  .metric-v.fail { color: var(--danger); }
+
+  .strain-gallery-wrap {
+    border-top: 1px solid var(--border-soft);
+    background: rgba(11, 6, 15, 0.78);
+    padding: 10px 14px 12px;
+  }
+  .strain-gallery-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .strain-gallery-title {
+    font-size: 11px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--accent-bright);
+  }
+  .strain-gallery-sub { font-size: 11px; color: var(--muted); }
+  .strain-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .strain-card {
+    background: rgba(22, 14, 29, 0.9);
+    border: 1px solid rgba(176, 115, 236, 0.22);
+    border-radius: 7px; padding: 6px;
+    cursor: pointer; transition: 120ms ease; text-align: left;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .strain-card:hover { border-color: rgba(193, 138, 247, 0.65); background: rgba(33, 22, 43, 0.95); }
+  .strain-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px rgba(176, 115, 236, 0.45), 0 4px 16px rgba(118, 42, 193, 0.28);
+    background: rgba(38, 24, 51, 0.96);
+  }
+  .strain-card canvas {
+    display: block; width: 100%; height: auto; aspect-ratio: 324 / 116;
+    border-radius: 4px; border: 1px solid rgba(176, 115, 236, 0.18); background: #0b060f;
+  }
+  .strain-card-name { font-size: 11.5px; font-weight: 650; color: #f0e1fd; }
+  .strain-card-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+
+  .proto-switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 80;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(15, 9, 20, 0.96);
+    border: 1.5px solid rgba(176, 115, 236, 0.70);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78), 0 0 24px rgba(176, 115, 236, 0.20);
+    backdrop-filter: blur(10px);
+  }
+  .sw-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid rgba(176, 115, 236, 0.50);
+    background: rgba(176, 115, 236, 0.16); color: #efdefd;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sw-arrow:hover { background: rgba(176, 115, 236, 0.36); }
+  .sw-label { min-width: 345px; text-align: center; font-size: 12.5px; font-weight: 650; color: #ffffff; }
+  .sw-label small { display: block; font-size: 10px; font-weight: 500; color: var(--accent-bright); }
+  .sw-mix {
+    display: flex; align-items: center; gap: 4px;
+    padding-left: 8px; border-left: 1px solid rgba(255, 255, 255,0.14);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .sw-mix select {
+    background: #1c1226; color: #efdefd; border: 1px solid rgba(176, 115, 236,0.44);
+    border-radius: 4px; font-size: 11px; padding: 2px 5px;
+  }
+  #effortGrid { grid-template-columns: repeat(2, 1fr); }
+  html { background: #09040e; } body { min-height: 100vh; background-attachment: fixed; }
+  .workspace { align-items: start; }
+  .game-stage { min-height: 560px; }
+  .surf-avatar { font-size: 0; }
+  #uplinkGrid canvas { aspect-ratio: 328 / 288; }
+  .metric-v { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-head">
+    <div class="brand">
+      <span class="brand-badge">PROTOTYPE · #134</span>
+      <div>
+        <h1>Vespera Ashveil — Apothecary Workbench</h1>
+        <div class="sub">Four Effort Looks and four Uplink Styles · ← / → for the suggested pairs · click any thumbnail to mix</div>
+      </div>
+    </div>
+    <div id="texStatus" class="tex-status loading">Loading Gethe/wow-ui-textures…</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <button class="seg-btn active" data-theme="day">daylight</button>
+      <button class="seg-btn" data-theme="bz">blizzard</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface</span>
+      <button class="seg-btn active" data-surface="hud">Compact HUD</button>
+      <button class="seg-btn" data-surface="window">Companion Window</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Levels</span>
+      <button class="seg-btn active" data-preset="5m">5 (def Med)</button>
+      <button class="seg-btn" data-preset="4h">4 (def High)</button>
+      <button class="seg-btn" data-preset="3m">3 (def Med)</button>
+      <button class="seg-btn" data-preset="4u">4 (unknown def)</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <button class="seg-btn active" data-think="0">At Rest</button>
+      <button class="seg-btn" data-think="1">Thinking</button>
+      <button class="act-btn warn" id="btnBurst">Answer Burst</button>
+      <button class="act-btn" id="btnTogglePanel">Panel: Open</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Uplink</span>
+      <button class="seg-btn" data-depth="4">4c (2-bit)</button>
+      <button class="seg-btn active" data-depth="8">8c (3-bit)</button>
+      <button class="seg-btn active" data-cellpx="2">2px</button>
+      <button class="seg-btn" data-cellpx="3">3px</button>
+      <button class="seg-btn" data-cellpx="4">4px</button>
+      <button class="act-btn primary" id="btnPlayManual">▶ Manual</button>
+      <button class="act-btn" id="btnPlayAmbient">▶ Ambient</button>
+      <button class="act-btn" id="btnStepBeat">Step Beat</button>
+      <button class="seg-btn" id="btnMoveMode">Move Mode</button>
+      <button class="seg-btn" id="btnGateOverlay">Gate Debug</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <button class="seg-btn active" data-bg="undercity">Undercity</button>
+      <button class="seg-btn" data-bg="snow">Winterspring</button>
+      <button class="seg-btn" data-bg="storm">Night</button>
+      <button class="seg-btn" data-bg="noisy">Noisy UI</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- LEFT COLUMN: EFFORT LOOK -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="effortCardTitle">Effort Look — Variant A</div>
+        <div class="card-sub" id="effortCardSub">324×116 art panel · 24×24 button · Real WoW textures</div>
+      </div>
+      <span class="pill" id="effortMoodPill">prime · p=1.00 · s=0.00</span>
+    </div>
+
+    <div class="game-stage" id="effortStage">
+      <div class="stage-watermark" id="stageWatermark">Compact HUD (400×118) · daylight · 324×116 art</div>
+      <div class="rest-badge" id="restBadge">Button Rest: 0 redraws/s</div>
+
+      <div class="host-anchor">
+        <div class="effort-flyout theme-day" id="effortFlyout">
+          <div class="ef-header">
+            <div class="ef-header-left">
+              <span class="ef-title">Effort</span>
+              <span class="ef-chip" id="efChip"><span>Medium</span></span>
+            </div>
+            <button class="ef-reset static" id="efReset">Default</button>
+          </div>
+
+          <div class="ef-art-wrap">
+            <canvas class="ef-art-canvas" id="effortArtCanvas" width="648" height="232"></canvas>
+            <div class="ef-hit-layer" id="effortHitLayer"></div>
+          </div>
+
+          <div class="ef-sentence" id="efSentence"></div>
+          <ul class="ef-help-list" id="efHelpList" style="display:none"></ul>
+          <button class="ef-help-toggle" id="efHelpToggle">▸ How effort works</button>
+        </div>
+
+        <div class="wow-surface hud theme-day" id="wowSurface">
+          <div class="surf-head">
+            <div class="surf-persona">
+              <div class="surf-avatar" id="surfAvatar">V</div>
+              <div>
+                <div class="surf-name">Vespera Ashveil</div>
+                <div class="surf-cue" id="surfCue">Phial at the ready</div>
+              </div>
+            </div>
+            <span class="pill" style="font-size:10px" id="surfModelPill">Claude Sonnet · Effort</span>
+          </div>
+
+          <div class="surf-msg" id="surfMsg">
+            "Two elixirs, one antidote. You will need the antidote. Do try to keep your blood on the inside."
+          </div>
+
+          <div class="surf-chips" id="surfChips" style="display:none">
+            <span class="surf-chip">⚗ Which elixirs?</span>
+            <span class="surf-chip">☠ What kills me here?</span>
+            <span class="surf-chip">✚ Survival margin</span>
+          </div>
+
+          <div class="composer-row">
+            <div class="mock-input">Ask Vespera something...</div>
+            <div class="effort-btn-host" id="effortBtnHost">
+              <canvas class="effort-btn-canvas" id="effortBtnCanvas" width="96" height="108"></canvas>
+              <div class="wow-tooltip" id="effortTooltip">
+                <div class="tt-title" id="ttTitle">Effort: Medium</div>
+                <div class="tt-desc">How hard Vespera thinks in this chat</div>
+                <div class="tt-hint">Click to change</div>
+              </div>
+            </div>
+            <button class="mock-send" id="mockSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="strain-gallery-wrap">
+      <div class="strain-gallery-head">
+        <span class="strain-gallery-title">All four Effort Looks · live at your current level</span>
+        <span class="strain-gallery-sub">Click one to load it above</span>
+      </div>
+      <div class="strain-grid" id="effortGrid"></div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="effortNotes"></div>
+      <div class="metrics-grid" id="effortMetrics"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: VISUAL UPLINK STYLE -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="uplinkCardTitle">Uplink Style — Variant A</div>
+        <div class="card-sub" id="uplinkCardSub">160×140 envelope · Borderless Equator-Belt Capstone · wireId = 6</div>
+      </div>
+      <span class="pill" id="uplinkBeatPill">Beat 1/2 · HOLD</span>
+    </div>
+
+    <div class="uplink-stage-wrap">
+      <div class="uplink-viewport" id="uplinkViewport">
+        <div class="gate-pill hold" id="gatePill">OPAQUE CORE GATE: HOLD (α=1.0)</div>
+        <canvas id="uplinkCanvas" width="380" height="336"></canvas>
+      </div>
+
+      <div class="loupe-card">
+        <div class="loupe-title" id="capstoneName">Transmutation Seal</div>
+        <div class="loupe-sub" id="capstoneSplitSub">Non-square equator-belt Capstone · Row 0..2 belt · Tight 1-cell dark contour</div>
+        <canvas id="capstoneLoupe" width="144" height="112"></canvas>
+        <div style="font-size:10.5px; font-family:var(--font-mono); color:#d9b8ff" id="timelinePhaseText">HOLD · 260ms</div>
+        <div class="timeline-bar"><div class="timeline-fill" id="timelineFill"></div></div>
+        <div style="font-size:10px; color:var(--muted); margin-top:7px; line-height:1.35" id="headerReadout"></div>
+      </div>
+    </div>
+
+    <div class="strain-gallery-wrap">
+      <div class="strain-gallery-head"><span class="strain-gallery-title">All four Uplink Styles</span><span class="strain-gallery-sub">Click one to load it above</span></div>
+      <div class="strain-grid" id="uplinkGrid"></div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:9px">
+        <div class="ctrl-group"><span class="ctrl-label">Palette</span><button class="seg-btn" data-palette="amethyst">Arcane Amethyst</button><button class="seg-btn" data-palette="nightshade">Nightshade Orchid</button></div>
+        <div class="ctrl-group"><span class="ctrl-label">Capstone</span><button class="seg-btn" data-cap="seal">Seal</button><button class="seg-btn" data-cap="phial">Phial</button><button class="seg-btn" data-cap="eye">Serpent's Eye</button><button class="seg-btn" data-cap="skull">Death's Head</button></div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="uplinkNotes"></div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:8px; flex-wrap:wrap;">
+          <span id="palHeading" style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:650">
+            Unified 8-Swatch Palette — Arcane Amethyst (0..3 = 4c anchors · 4..7 = 8c ext)
+          </span>
+          <span class="pill" id="palCheckPill" style="color:var(--ok); border-color:rgba(82,226,164,0.4)">PASS</span>
+        </div>
+        <div class="swatch-row" id="swatchRow"></div>
+      </div>
+
+      <div class="metrics-grid" id="uplinkMetrics"></div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING BOTTOM VARIANT SWITCHER -->
+<nav class="proto-switcher" aria-label="Prototype Variant Switcher">
+  <button class="sw-arrow" id="swPrev" title="Previous variant (←)">←</button>
+  <div class="sw-label" id="swLabel">
+    Variant A<small></small>
+  </div>
+  <button class="sw-arrow" id="swNext" title="Next variant (→)">→</button>
+  <div class="sw-mix" title="Mix &amp; match between variants">
+    <span>Effort</span>
+    <select id="mixEffort">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+    <span>Uplink</span>
+    <select id="mixUplink">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+  </div>
+</nav>
+
+<script>
+// PROTOTYPE (#134): Vespera Ashveil. Which Effort Look (A Phial Rack, B Specimen Shelf, C Cauldron Seance, D Nightshade Garden)
+// and which Visual Uplink (wireId 6: A Eldritch Mandala, B Etched Phial, C Ouroboros, D Death's-Head Moth) should she own?
+// Throwaway: never merge to next.
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = (u) => 1 - Math.pow(1 - u, 3);
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+  const jit = (t, k) => 0.5 * Math.sin(t * 3.1 + k * 1.7) + 0.32 * Math.sin(t * 5.3 + k * 4.1) + 0.18 * Math.sin(t * 8.9 + k * 2.9);
+
+  function hexToRgb(h) {
+    if (Array.isArray(h)) return h;
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixRgb(a, b, u) {
+    const ca = hexToRgb(a), cb = hexToRgb(b), t = clamp(u);
+    return [Math.round(lerp(ca[0], cb[0], t)), Math.round(lerp(ca[1], cb[1], t)), Math.round(lerp(ca[2], cb[2], t))];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  // ---- Shared Effort Mood / Strain Math (exact #102 & ui/EffortDraw.lua parity) ----
+  function Mood(l, n, d) {
+    if (l < 1) return { p: 1, s: 0, k: 'auto' };
+    if (!d) return { p: 0.45 + 0.3 * (n > 1 ? (l - 1) / (n - 1) : 1), s: 0, k: 'low' };
+    if (l < d) return { p: 0.35 + 0.4 * l / d, s: 0, k: 'low' };
+    if (l === d) return { p: 1, s: 0, k: 'prime' };
+    const a = l - d, b = n - d;
+    return { p: 1, s: b === 1 ? 0.8 : 0.35 + 0.65 * (a - 1) / (b - 1), k: 'over' };
+  }
+  const Past = (i, d) => d != null && i > d;
+  function Hot(i, L, n, d) {
+    if (i > L || !Past(i, d)) return 0;
+    if (i === L) return Mood(L, n, d).s;
+    return 0.9 * (0.6 * Mood(i, n, d).s + 0.4 * Mood(L, n, d).s);
+  }
+  function flick(t, s, seed) {
+    if (s <= 0) return 1;
+    const f = 0.5 + 0.5 * jit(t * (2.6 + 2.4 * s), seed);
+    return clamp(1 - s * 0.40 * (1 - f) + s * 0.14 * f, 0.40, 1.16);
+  }
+  function WarnHex(s) {
+    return s > 0 ? rgbHex(mixRgb('#ffa03c', '#ff5436', Math.max(0, (s - 0.35) / 0.65))) : '#d9c2f4';
+  }
+
+  // ---- Real WoW Textures from Gethe/wow-ui-textures (forever branch) ----
+  const TEX_BASE = 'https://raw.githubusercontent.com/Gethe/wow-ui-textures/forever/';
+  const GAME_TEX_SPECS = {
+    portrait:  { url: 'ICONS/Achievement_Character_Undead_Female.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    scholo:    { url: 'Glues/LOADINGSCREENS/LoadScreenScholomance2.PNG', uv: [0, 1, 0, 1] },
+    scholoOld: { url: 'Glues/LOADINGSCREENS/LoadScreenScholomance.PNG', uv: [0, 1, 0, 1] },
+    ruins:     { url: 'Glues/LOADINGSCREENS/Camelot160/Main/LoadScreen_Camelot_RuinsofLordaeron.PNG', uv: [0, 1, 0, 1] },
+    glade1:    { url: 'Glues/CREDITS/TirisfallGlades1.PNG', uv: [0, 1, 0, 1] },
+    glade2:    { url: 'Glues/CREDITS/TirisfallGlades2.PNG', uv: [0, 1, 0, 1] },
+    glade3:    { url: 'Glues/CREDITS/TirisfallGlades3.PNG', uv: [0, 1, 0, 1] },
+    glade4:    { url: 'Glues/CREDITS/TirisfallGlades4.PNG', uv: [0, 1, 0, 1] },
+    glade5:    { url: 'Glues/CREDITS/TirisfallGlades5.PNG', uv: [0, 1, 0, 1] },
+    glade6:    { url: 'Glues/CREDITS/TirisfallGlades6.PNG', uv: [0, 1, 0, 1] },
+    caustic:   { url: 'Glues/Models/UI_SCOURGE/caustic02.PNG', uv: [0, 1, 0, 1] },
+    smoke:     { url: 'Glues/Models/UI_OrcClan/Smoke_Puffy_Mask.PNG', uv: [0, 1, 0, 1] },
+    star4:     { url: 'Cooldown/star4.PNG', uv: [0, 1, 0, 1] },
+    rock:      { url: 'FrameGeneral/UI-Background-Rock.PNG', uv: [0, 0.68359, 0, 0.46875] },
+  };
+
+  const IMG = {};
+  let loadedTex = 0, failedTex = 0;
+  const totalTex = Object.keys(GAME_TEX_SPECS).length;
+  function updateTexBadge() {
+    const el = document.getElementById('texStatus');
+    if (loadedTex + failedTex < totalTex) {
+      el.className = 'tex-status loading';
+      el.textContent = `Loading WoW textures (${loadedTex}/${totalTex})…`;
+    } else if (failedTex === 0) {
+      el.className = 'tex-status';
+      el.textContent = `${loadedTex}/${totalTex} real WoW textures loaded`;
+    } else {
+      el.className = 'tex-status loading';
+      el.textContent = `${loadedTex}/${totalTex} WoW textures (${failedTex} fallback)`;
+    }
+  }
+  for (const [key, spec] of Object.entries(GAME_TEX_SPECS)) {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      IMG[key] = im; loadedTex++;
+      if (key === 'portrait') {
+        const av = document.getElementById('surfAvatar'); av.innerHTML = '';
+        const imgEl = document.createElement('img'); imgEl.src = im.src; av.appendChild(imgEl);
+      }
+      if (key === 'rock') applyBlizzardRockBg();
+      updateTexBadge(); requestFullRedraw();
+    };
+    im.onerror = () => { failedTex++; updateTexBadge(); requestFullRedraw(); };
+    im.src = TEX_BASE + spec.url;
+  }
+  function applyBlizzardRockBg() {
+    if (!IMG.rock) return;
+    const style = document.getElementById('bzRockStyle') || Object.assign(document.createElement('style'), { id: 'bzRockStyle' });
+    style.textContent = `.effort-flyout.theme-bz { background-image: linear-gradient(180deg, rgba(14,11,8,0.78), rgba(9,7,5,0.88)), url('${IMG.rock.src}'); background-size: cover; }`;
+    document.head.appendChild(style);
+  }
+
+  // ---- Procedural Shared Sprites & Offscreen Tinting ----
+  const PROC = {};
+  function makeOffscreen(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
+  // Soft radial glow
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    const d = g.createImageData(128, 128), p = d.data;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const r = Math.hypot(((x + 0.5) / 128) * 2 - 1, ((y + 0.5) / 128) * 2 - 1);
+      const a = r > 1 ? 0 : r < 0.42 ? lerp(1, 0.46, r / 0.42) : lerp(0.46, 0, (r - 0.42) / 0.58);
+      const o = (y * 128 + x) * 4;
+      p[o] = 255; p[o + 1] = 255; p[o + 2] = 255; p[o + 3] = Math.round(clamp(a) * 255);
+    }
+    g.putImageData(d, 0, 0);
+    PROC.glow = c;
+  }
+  const TINT_CACHE = new Map();
+  function getTintedCanvas(srcCanvas, hexOrRgb, cacheKeyPrefix) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = `${cacheKeyPrefix}:${rgb[0] >> 2},${rgb[1] >> 2},${rgb[2] >> 2}`;
+    let c = TINT_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(srcCanvas.width, srcCanvas.height);
+    const src = srcCanvas.getContext('2d').getImageData(0, 0, srcCanvas.width, srcCanvas.height);
+    const dst = og.createImageData(srcCanvas.width, srcCanvas.height);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2]; dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    if (TINT_CACHE.size > 420) TINT_CACHE.clear();
+    TINT_CACHE.set(key, oc);
+    return oc;
+  }
+
+  function drawGlow(ctx, x, y, w, h, alpha, col, add = true) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(getTintedCanvas(PROC.glow, col, 'glow'), x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  const SPRITE_TINT_CACHE = new Map();
+  function getTintedGameSprite(texKey, uv, tintRgb, desat = true) {
+    const im = IMG[texKey];
+    if (!im) return null;
+    const tr = Math.round(tintRgb[0] / 8) * 8, tg = Math.round(tintRgb[1] / 8) * 8, tb = Math.round(tintRgb[2] / 8) * 8;
+    const k = `${texKey}:${uv.join(',')}:${tr},${tg},${tb}:${desat ? 1 : 0}`;
+    let c = SPRITE_TINT_CACHE.get(k);
+    if (c) return c;
+    const sw = Math.max(1, Math.round((uv[1] - uv[0]) * im.width));
+    const sh = Math.max(1, Math.round((uv[3] - uv[2]) * im.height));
+    const ow = Math.min(768, sw), oh = Math.min(384, sh);
+    const [oc, og] = makeOffscreen(ow, oh);
+    og.drawImage(im, uv[0] * im.width, uv[2] * im.height, sw, sh, 0, 0, ow, oh);
+    try {
+      const imgd = og.getImageData(0, 0, ow, oh), d = imgd.data;
+      const rf = tr / 255, gf = tg / 255, bf = tb / 255;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        if (desat) {
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          d[i] = g * rf; d[i + 1] = g * gf; d[i + 2] = g * bf;
+        } else {
+          d[i] = d[i] * rf; d[i + 1] = d[i + 1] * gf; d[i + 2] = d[i + 2] * bf;
+        }
+      }
+      og.putImageData(imgd, 0, 0);
+    } catch {}
+    if (SPRITE_TINT_CACHE.size > 480) SPRITE_TINT_CACHE.clear();
+    SPRITE_TINT_CACHE.set(k, oc);
+    return oc;
+  }
+
+  function drawTintedTex(ctx, texKey, x, y, w, h, alpha, tintHex, add = false, rot = 0, desat = true, customUv = null) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return false;
+    const uv = customUv || GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function drawInnerVignette(ctx, w, h, d = 12, a = 0.68) {
+    const g1 = ctx.createLinearGradient(0, 0, 0, d); g1.addColorStop(0, `rgba(0,0,0,${a})`); g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, w, d);
+    const g2 = ctx.createLinearGradient(0, h - d, 0, h); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g2; ctx.fillRect(0, h - d, w, d);
+    const g3 = ctx.createLinearGradient(0, 0, d, 0); g3.addColorStop(0, `rgba(0,0,0,${a})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, d, h);
+    const g4 = ctx.createLinearGradient(w - d, 0, w, 0); g4.addColorStop(0, 'rgba(0,0,0,0)'); g4.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g4; ctx.fillRect(w - d, 0, d, h);
+  }
+
+  function drawButtonPlate(ctx, lightHex, isBlizzard) {
+    ctx.save();
+    if (lightHex) {
+      ctx.fillStyle = lightHex;
+      ctx.fillRect(-1.5, -1.5, 27, 27);
+    }
+    ctx.fillStyle = isBlizzard ? '#3f3422' : '#33264a';
+    ctx.fillRect(-0.5, -0.5, 25, 25);
+    ctx.fillStyle = '#0b0714';
+    ctx.fillRect(0, 0, 24, 24);
+    ctx.restore();
+  }
+
+  function drawButtonPips(ctx, L, n, d) {
+    const m = Mood(L, n, d);
+    const auto = L < 1;
+    const pipW = (20 - (n - 1) * 1.4) / n;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(1, 19.6, 22, 3.8);
+    for (let i = 1; i <= n; i++) {
+      const x = 2 + (i - 1) * (pipW + 1.4);
+      const on = auto || i <= L;
+      const past = Past(i, d);
+      // Calm pips are lavender; past the default they switch to the shared orange-to-red
+      let col = '#322844';
+      if (auto) col = '#b490e0';
+      else if (on) {
+        if (past) {
+          const hs = Mood(i, n, d).s;
+          col = rgbHex(mixRgb('#ffa03c', '#ff4c32', Math.max(0, (hs - 0.35) / 0.65)));
+        } else {
+          col = m.k === 'prime' ? '#f6ecff' : '#a884d8';
+        }
+      }
+      ctx.fillStyle = col;
+      ctx.fillRect(x, 20.5, pipW, 2.0);
+    }
+    ctx.restore();
+  }
+
+  function drawButtonBurst(ctx, boom) {
+    if (boom <= 0 || boom >= 1) return;
+    const b = 1 - boom;
+    drawGlow(ctx, 12, 12, 36 * (0.4 + 0.8 * boom), 36 * (0.4 + 0.8 * boom), b * 0.92, '#b464ff', true);
+    drawTintedTex(ctx, 'star4', 12, 12, 42 * b + 2, 42 * b + 2, b, '#f6ecff', true, boom * 0.6, false);
+  }
+
+  // ============================================================================
+  // VESPERA'S LABORATORY: deferred-shaded sprites + a lathe-glass baker. Every PROC canvas is a 1:1 buildable TGA.
+  // Solid parts bake to: cold (moonlit key light), Fire (light thrown by the elixir, tinted with SetVertexColor + ADD),
+  // Hot (heat mask) and Emit (eyes, runes, veins). Glass bakes to: Back, Liq, Front, Etch and Crack.
+  // ============================================================================
+  const INK = '#07050b';
+  const poly = (g, pts, fill, stroke, lw = 2) => {
+    g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.lineJoin = 'round'; g.stroke(); }
+  };
+  const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+  // Value noise; py > 0 makes it tile vertically (for seamless flipbooks)
+  const lat = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vnoise = (x, y, py = 0) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, w = (k) => py ? ((k % py) + py) % py : k;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    return lerp(lerp(lat(xi, w(yi)), lat(xi + 1, w(yi)), u), lerp(lat(xi, w(yi + 1)), lat(xi + 1, w(yi + 1)), u), v);
+  };
+  const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * 0.3 + vnoise(x * 4.3 + 1, y * 4.3 + 9) * 0.15;
+
+  // ---- Surface buffer ----
+  const surf = (W, H) => ({ W, H, n: new Float32Array(W * H * 3), c: new Float32Array(W * H * 3), a: new Uint8Array(W * H), g: new Float32Array(W * H), e: new Float32Array(W * H), h: new Float32Array(W * H) });
+  const put = (S, x, y, nx, ny, nz, m) => {
+    if (x < 0 || y < 0 || x >= S.W || y >= S.H || !m) return;
+    const i = y * S.W + x, b = m.bump || 0; if (m.n) { nx += m.n[0]; ny += m.n[1]; }
+    if (b) { const k = 0.32; nx += (fbm((x + 1) * k, y * k) - fbm((x - 1) * k, y * k)) * b; ny += (fbm(x * k, (y + 1) * k) - fbm(x * k, (y - 1) * k)) * b; }
+    const l = Math.hypot(nx, ny, nz) || 1;
+    S.n.set([nx / l, ny / l, nz / l], i * 3); S.c.set(m.c, i * 3); S.a[i] = 1; S.g[i] = m.g || 0; S.e[i] = m.e || 0; S.h[i] = m.h || 0;
+  };
+  const ellipsoid = (S, cx, cy, rx, ry, mat) => {
+    for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
+      const u = (x - cx) / rx, v = (y - cy) / ry, q = u * u + v * v; if (q < 1) put(S, x, y, u, v, Math.sqrt(1 - q), mat(u, v, x, y));
+    }
+  };
+  const lathe = (S, cx, y0, y1, r, mat) => {
+    for (let y = y0; y <= y1; y++) {
+      const R = r(y), dr = (r(y + 1) - r(y - 1)) / 2;
+      for (let x = Math.ceil(cx - R); x <= cx + R; x++) { const u = (x - cx) / R; put(S, x, y, u, -dr * 0.9, Math.sqrt(Math.max(0, 1 - u * u)), mat(u, (y - y0) / (y1 - y0), x, y)); }
+    }
+  };
+  const bez = (B) => (u) => { const v = 1 - u; return [0, 1].map((k) => v * v * v * B[0][k] + 3 * v * v * u * B[1][k] + 3 * v * u * u * B[2][k] + u * u * u * B[3][k]); };
+  const tube = (S, P, R, mat, N = 90, flat = false) => {
+    const pts = []; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, [x, y] = P(u), [a, b] = P(Math.min(1, u + 0.01)), [c, d] = P(Math.max(0, u - 0.01)), l = Math.hypot(a - c, b - d) || 1, r = R(u);
+      pts.push([x, y, r, (a - c) / l, (b - d) / l, u]); x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r);
+    }
+    for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) {
+      let best = 1, bp = null;
+      for (const p of pts) { const dx = x - p[0], dy = y - p[1], q = (dx * dx + dy * dy) / (p[2] * p[2]); if (q < best) { best = q; bp = p; } }
+      if (!bp || (flat && bp[5] === 1 && (x - bp[0]) * bp[3] + (y - bp[1]) * bp[4] > 0)) continue;
+      const v = ((x - bp[0]) * -bp[4] + (y - bp[1]) * bp[3]) / bp[2];
+      put(S, x, y, -bp[4] * v, bp[3] * v, Math.sqrt(Math.max(0.02, 1 - v * v)), mat(bp[5], v, x, y));
+    }
+  };
+  const bake = (S, key, fx, fy, fz, reach) => {
+    const { W, H } = S, names = ['', 'Fire', 'Hot', 'Emit'], out = names.map(() => { const [c, g] = makeOffscreen(W, H); return [c, g, g.createImageData(W, H)]; });
+    const nrm = (v) => { const l = Math.hypot(...v); return v.map((q) => q / l); };
+    const K = nrm([-0.5, -0.72, 0.6]), Hk = nrm([K[0], K[1], K[2] + 1]);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, o = i * 4;
+      if (!S.a[i]) { // soft contact outline
+        let near = 9; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const X = x + a, Y = y + b; if (X >= 0 && Y >= 0 && X < W && Y < H && S.a[Y * W + X]) near = Math.min(near, Math.hypot(a, b)); }
+        if (near < 3.4) out[0][2].data.set([8, 5, 12, 255 * clamp(3.6 - near) * 0.95], o);
+        continue;
+      }
+      const n = [S.n[i * 3], S.n[i * 3 + 1], S.n[i * 3 + 2]], c = [S.c[i * 3], S.c[i * 3 + 1], S.c[i * 3 + 2]], gl = S.g[i];
+      const dot = (v) => Math.max(0, n[0] * v[0] + n[1] * v[1] + n[2] * v[2]);
+      const df = dot(K), sp = Math.pow(dot(Hk), 26) * gl, rim = Math.pow(1 - n[2], 2.4) * 0.5 * clamp(0.5 + n[0]);
+      out[0][2].data.set([...[0, 1, 2].map((k) => c[k] * (0.26 + 0.98 * df) + sp * [232, 226, 255][k] + rim * [92, 74, 150][k]), 255], o);
+      const lv = [fx - x, fy - y, fz], ld = Math.hypot(...lv), Lf = lv.map((q) => q / ld), at = 1 / (1 + Math.pow(ld / reach, 2.2));
+      const fl = dot(Lf) * at * 1.5, fs = Math.pow(dot(nrm([Lf[0], Lf[1], Lf[2] + 1])), 14) * gl * at * 1.6;
+      out[1][2].data.set([...[0, 1, 2].map((k) => Math.min(255, (26 + c[k] * 1.35) * fl + fs * 210)), 255], o);
+      const sh = Math.min(255, 120 + 150 * df + 70 * n[2]); out[2][2].data.set([sh, sh, sh, 255 * S.h[i]], o);
+      out[3][2].data.set([255, 255, 255, 255 * S.e[i]], o);
+    }
+    names.forEach((s, k) => { out[k][1].putImageData(out[k][2], 0, 0); PROC[key + s] = out[k][0]; });
+  };
+  // ---- Materials ----
+  const mixc = (a, b, u) => a.map((v, k) => lerp(v, b[k], clamp(u)));
+  const iron = (x, y, o = {}) => {
+    const f = 0.62 + 0.8 * fbm(x * 0.11 + 5, y * 0.11), r = smooth(0.58, 0.78, fbm(x * 0.05 + 40, y * 0.06 + 9));
+    return { c: mixc([74 * f, 70 * f, 90 * f], [60, 96, 86], r * 0.55), g: 0.85 - r * 0.4, bump: 0.42, h: 0.75, ...o };
+  };
+  const bone = (x, y, d = 0, o = {}) => ({ c: mixc([222, 212, 196], [92, 70, 84], d + 0.35 * fbm(x * 0.16, y * 0.16)), g: 0.35, bump: 0.6, h: 0, ...o });
+  const brass = (x = 0, y = 0, o = {}) => ({ c: mixc([156, 128, 84], [66, 104, 90], 0.75 * smooth(0.5, 0.75, fbm(x * 0.09 + 3, y * 0.09))), g: 0.9, bump: 0.35, h: 0.5, ...o });
+  const z01 = (v) => clamp(0.5 + 0.5 * v);
+
+  // ---- Lathe glass ----
+  const VES = {};
+  // knots [[y, r], ...] with eased interpolation; `cap` rounds the bottom
+  const profile = (K, cap = 26) => {
+    const y1 = K[K.length - 1][0];
+    return (y) => {
+      if (y <= K[0][0]) return K[0][1];
+      if (y >= y1) return 0;
+      let i = 0; while (i < K.length - 2 && y > K[i + 1][0]) i++;
+      const u = (y - K[i][0]) / (K[i + 1][0] - K[i][0]), r = lerp(K[i][1], K[i + 1][1], u * u * (3 - 2 * u)), q = Math.max(0, (y - (y1 - cap)) / cap);
+      return r * Math.pow(Math.max(0, 1 - Math.pow(q, 2.6)), 0.42);
+    };
+  };
+  function glass(key, W, H, cx, K, o = {}) {
+    const r = profile(K, o.cap), y0 = K[0][0], y1 = K[K.length - 1][0], wall = o.wall || 5, etch = o.etch || (() => 0);
+    const names = ['Back', 'Liq', 'Front', 'Etch', 'Crack'], out = names.map(() => { const [c, g] = makeOffscreen(W, H); return [c, g, g.createImageData(W, H)]; });
+    // hairline fractures, forking out of one impact point
+    const [, cg] = makeOffscreen(W, H); cg.strokeStyle = '#fff'; cg.lineCap = 'round';
+    const sd = o.seed || 1;
+    const fork = (x, y, a, len, w, dep) => {
+      for (let i = 0; i < len; i++) {
+        const l = 7 + 9 * hash(sd * 31 + i * 7 + dep * 13 + x), nx = x + Math.cos(a) * l, ny = y + Math.sin(a) * l;
+        cg.lineWidth = w * (1 - i / len * 0.7); cg.beginPath(); cg.moveTo(x, y); cg.lineTo(nx, ny); cg.stroke();
+        x = nx; y = ny; a += (hash(sd * 17 + i * 3.3 + y) - 0.5) * 1.5;
+        if (dep < 2 && hash(sd + i * 9.1 + x) > 0.55) fork(x, y, a + (hash(x + y) > 0.5 ? 1 : -1) * 0.9, 3 + 3 * hash(x), w * 0.7, dep + 1);
+      }
+    };
+    for (const a of [-2.5, -1.2, -0.3, 0.8, 2.3]) fork(cx + (hash(sd) - 0.3) * 24, lerp(y0, y1, 0.66), a, 7, 3.4, 0);
+    const cd = cg.getImageData(0, 0, W, H).data, Kx = [-0.52, -0.62, 0.59], hl = Math.hypot(Kx[0], Kx[1], Kx[2] + 1);
+    for (let y = 0; y < H; y++) {
+      const R = y < y0 || y > y1 ? 0 : r(y), dr = R ? (r(Math.min(y1 - 1, y + 1)) - r(Math.max(y0, y - 1))) / 2 : 0;
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4, dx = x + 0.5 - cx, a = Math.abs(dx), cov = clamp(R - a + 0.5);
+        if (cov <= 0) { // soft contact outline
+          let d = 99; for (let q = -3; q <= 3; q++) { const Y = y + q; if (Y >= y0 && Y <= y1) d = Math.min(d, Math.hypot(Math.max(0, a - r(Y)), q)); }
+          if (d < 3.4) out[0][2].data.set([7, 5, 12, 255 * clamp(3.4 - d) * 0.85], i);
+          continue;
+        }
+        const u = clamp(dx / Math.max(1, R), -1, 1), nzz = Math.sqrt(Math.max(0, 1 - u * u)), l = Math.hypot(u, dr * 0.8, nzz) || 1, n = [u / l, -dr * 0.8 / l, nzz / l], fr = Math.pow(1 - n[2], 2.1), v = (y - y0) / (y1 - y0);
+        out[0][2].data.set([lerp(20, 96, fr), lerp(15, 82, fr), lerp(34, 148, fr), 255 * cov * clamp(0.40 + 0.5 * fr)], i);
+        const ci = clamp(R - wall - a + 0.5) * clamp(y1 - wall - y + 0.5);
+        if (ci > 0) {
+          const ui = clamp(dx / Math.max(1, R - wall), -1, 1), z = Math.sqrt(1 - ui * ui), s = 255 * clamp((0.30 + 0.72 * Math.pow(z, 0.85)) * (0.86 + 0.28 * fbm(x * 0.045, y * 0.045 + sd * 9)));
+          out[1][2].data.set([s, s, s, 255 * ci], i);
+        }
+        const ends = smooth(0.02, 0.12, v) * smooth(0.98, 0.84, v), wob = 0.55 + 0.65 * vnoise(y * 0.035 + sd * 5, sd);
+        const st = Math.exp(-Math.pow((u + 0.60) / 0.095, 2)) * ends * wob + 0.42 * Math.exp(-Math.pow((u + 0.36) / 0.03, 2)) * ends * smooth(0.45, 0.7, wob) + 0.5 * Math.exp(-Math.pow((u - 0.80) / 0.05, 2)) * ends;
+        const sp = Math.pow(Math.max(0, (n[0] * Kx[0] + n[1] * Kx[1] + n[2] * (Kx[2] + 1)) / hl), 70), rim = Math.pow(1 - n[2], 4.5) * 0.62, lip = y - y0 < 6 ? 0.4 * (0.4 + 0.6 * z01(-u)) : 0;
+        out[2][2].data.set([lerp(206, 255, st + sp), lerp(190, 250, st + sp), 255, 255 * cov * clamp(st * 0.72 + sp * 0.9 + rim + lip)], i);
+        const e = etch(Math.asin(u) / (Math.PI / 2), v, x - cx, y, R);
+        if (e > 0) out[3][2].data.set([255, 255, 255, 255 * cov * clamp(e) * (0.35 + 0.65 * nzz)], i);
+        if (cd[i + 3]) out[4][2].data.set([255, 255, 255, cd[i + 3] * cov * (0.4 + 0.6 * nzz)], i);
+      }
+    }
+    names.forEach((s, k) => { out[k][1].putImageData(out[k][2], 0, 0); PROC[key + s] = out[k][0]; });
+    const path = new Path2D();
+    for (let y = y0; y <= y1 - wall; y += 2) path.lineTo(cx + Math.max(0, r(y) - wall), y);
+    for (let y = y1 - wall; y >= y0; y -= 2) path.lineTo(cx - Math.max(0, r(y) - wall), y);
+    path.closePath();
+    VES[key] = { W, H, cx, y0, y1, r, wall, path, top: o.top ?? lerp(y0, y1, 0.36) };
+  }
+  // Etched ornament in wrapped coordinates: th -1..1 across the front, px down the glass
+  const ring = (y, at, w = 1.6) => smooth(w + 1.2, w - 0.6, Math.abs(y - at));
+  const sigil = (kind, X, Y, R) => { // alchemical signs, line-drawn
+    const L = 2.2, ln = (d) => smooth(L + 1.1, L - 0.7, Math.abs(d)), r = Math.hypot(X, Y), bar = (c) => c ? 1 : 0;
+    const tri = (s) => { const y = Y * s; return ln(Math.max(y - R * 0.5, Math.abs(X) * 0.866 - y * 0.5 - R * 0.5)); };
+    if (kind === 0) return Math.max(ln(r - R * 0.62), bar(r < R * 0.16)); // sol
+    if (kind === 1) return Math.max(tri(1), bar(Math.abs(X) < R * 0.42 && Math.abs(Y + 1) < L)); // air
+    if (kind === 2) return Math.max(ln(Math.hypot(X, Y + R * 0.2) - R * 0.4), Y > -R * 0.95 ? ln(Math.hypot(X, Y + R * 0.95) - R * 0.38) : 0, bar(Math.abs(X) < L && Y > R * 0.2 && Y < R), bar(Math.abs(Y - R * 0.62) < L && Math.abs(X) < R * 0.36)); // mercury
+    if (kind === 3) return Math.max(tri(-1), tri(1)); // hexagram
+    return Math.max(ln(r - R * 0.96), r < R ? Math.max(tri(-1), tri(1)) : 0, ln(r - R * 0.3)); // grand seal
+  };
+  const etchOf = (kind, cy, R, bands) => (th, v, X, y, rr) => Math.max(sigil(kind, th * rr * 1.2, y - cy, R), ...bands.map((b) => ring(y, b)), Math.abs(y - bands[0] - 7) < 3 && Math.abs(((th * 9 + 90) % 1) - 0.5) < 0.16 ? 0.9 : 0);
+
+  // 1. The five vessels of the phial rack (200x290), each with its own ironwork and stopper
+  const vesselDefs = [
+    { K: [[92, 40], [104, 33], [250, 34], [280, 34]], cap: 34, etch: etchOf(0, 196, 26, [128, 138]), top: 142 },
+    { K: [[78, 25], [90, 18], [146, 18], [214, 66], [280, 58]], cap: 40, etch: etchOf(1, 216, 34, [106, 116]), top: 178 },
+    { K: [[66, 26], [78, 18], [124, 19], [262, 78], [280, 78]], cap: 16, etch: etchOf(2, 216, 27, [96, 262]), top: 164 },
+    { K: [[52, 25], [64, 18], [84, 18], [122, 44], [160, 25], [218, 72], [280, 60]], cap: 36, etch: etchOf(3, 220, 38, [160, 78]), top: 104 },
+    { K: [[44, 26], [56, 19], [92, 20], [140, 84], [176, 82], [246, 34], [268, 62], [280, 64]], cap: 8, etch: etchOf(4, 158, 42, [214, 100]), top: 124 },
+  ];
+  vesselDefs.forEach((d, k) => {
+    const key = 'ves' + (k + 1); glass(key, 200, 290, 100, d.K, { ...d, seed: k + 1 });
+    const S = surf(200, 290), cx = 100, y0 = d.K[0][0], nr = d.K[1][1];
+    lathe(S, cx, y0 + 14, y0 + 24, () => nr + 7, (u, v, x, y) => iron(x, y, { g: 1 }));
+    lathe(S, cx, y0 + 18, y0 + 20, () => nr + 9, (u, v, x, y) => brass(x, y));
+    if (k === 0) lathe(S, cx, y0 - 26, y0 + 3, (y) => 27 + (y - y0) * -0.12, (u, v, x, y) => ({ c: mixc([134, 100, 78], [70, 46, 44], fbm(x * 0.3, y * 0.3)), g: 0.1, bump: 1.6 }));
+    if (k === 1) { lathe(S, cx, y0 - 12, y0 + 2, () => 22, (u, v, x, y) => iron(x, y)); ellipsoid(S, cx, y0 - 24, 14, 14, (u, v, x, y) => brass(x, y)); }
+    if (k === 2) {
+      lathe(S, cx, y0 - 10, y0 + 2, () => 24, (u, v, x, y) => brass(x, y));
+      lathe(S, cx, y0 - 42, y0 - 10, (y) => 4 + 13 * Math.pow((y - y0 + 42) / 32, 1.6), (u, v, x, y) => iron(x, y, { h: 1 }));
+      ellipsoid(S, cx, y0 - 46, 8, 9, () => ({ c: [150, 90, 210], g: 1, e: 1 }));
+    }
+    if (k === 3) { // horned stopper round a gem
+      lathe(S, cx, y0 - 12, y0 + 2, () => 23, (u, v, x, y) => iron(x, y));
+      for (const s of [-1, 1]) tube(S, bez([[cx + s * 14, y0 - 8], [cx + s * 40, y0 - 12], [cx + s * 38, y0 - 44], [cx + s * 14, y0 - 38]]), (u) => lerp(6, 1.4, u), (u, v, x, y) => iron(x, y, { g: 1 }));
+      ellipsoid(S, cx, y0 - 22, 13, 14, () => ({ c: [146, 84, 214], g: 1, e: 0.9 }));
+    }
+    if (k === 4) { // skull stopper
+      lathe(S, cx, y0 - 8, y0 + 2, () => 25, (u, v, x, y) => brass(x, y));
+      ellipsoid(S, cx, y0 - 24, 23, 19, (u, v, x, y) => bone(x, y, 0.1 + 0.4 * smooth(0.6, 1, Math.hypot(u, v))));
+      ellipsoid(S, cx, y0 - 11, 14, 11, (u, v, x, y) => (Math.abs(u) < 0.7 && v > 0.1 && Math.abs(((u * 3.4 + 9) % 1) - 0.5) < 0.12) ? { c: [44, 28, 44] } : bone(x, y, 0.2));
+      for (const s of [-1, 1]) ellipsoid(S, cx + s * 9.5, y0 - 21, 6.6, 6, (u, v) => ({ c: [20, 10, 26], e: smooth(1, 0.15, Math.hypot(u, v)) }));
+      ellipsoid(S, cx, y0 - 13, 2.4, 3.4, () => ({ c: [30, 16, 34] }));
+    }
+    if (k >= 2) for (const s of [-1, 1]) { // claw feet
+      const f = d.K[d.K.length - 2][1];
+      tube(S, bez([[cx + s * (f - 6), 250], [cx + s * (f + 14), 256], [cx + s * (f + 6), 270], [cx + s * (f + 13), 283]]), (u) => lerp(6, 4, u), (u, v, x, y) => iron(x, y));
+    }
+    bake(S, key + 'Iron', cx, 190, 60, 90);
+  });
+
+  // 2. Glass siphon (240x110): swan-neck tube, same layers as the vessels
+  {
+    const W = 240, H = 110, nm = ['Back', 'Liq', 'Front'], out = nm.map(() => { const [c, g] = makeOffscreen(W, H); return [c, g, g.createImageData(W, H)]; });
+    const P = (u) => [18 + 204 * u, 100 - 82 * Math.pow(Math.sin(Math.PI * clamp(u * 0.98 + 0.01)), 0.5)], pts = Array.from({ length: 261 }, (_, i) => P(i / 260));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let b = 1e9, bi = 0; for (let i = 0; i < pts.length; i++) { const q = (x - pts[i][0]) ** 2 + (y - pts[i][1]) ** 2; if (q < b) { b = q; bi = i; } }
+      const d = Math.sqrt(b), i = (y * W + x) * 4; if (d > 11) continue;
+      if (d > 8) { out[0][2].data.set([7, 5, 12, 255 * (11 - d) / 3 * 0.8], i); continue; }
+      const f = Math.pow(d / 8, 4), p = pts[bi], up = (p[1] - y) * 0.8 + (p[0] - x) * 0.6;
+      out[0][2].data.set([lerp(24, 120, f), lerp(18, 104, f), lerp(40, 176, f), 255 * (0.45 + 0.4 * f)], i);
+      if (d < 5.4) out[1][2].data.set([255, 255, 255, 255 * smooth(5.4, 3.6, d)], i);
+      out[2][2].data.set([238, 230, 255, 255 * clamp(Math.exp(-(((up - 4.4) / 1.5) ** 2)) * 0.9 + f * 0.45)], i);
+    }
+    nm.forEach((s, k) => { out[k][1].putImageData(out[k][2], 0, 0); PROC['siphon' + s] = out[k][0]; }); PROC.siphonP = P;
+  }
+
+  // 3. Wrought-iron rack (972x348 = 3x panel): shelf, back rail and scrolled end-posts
+  {
+    const S = surf(972, 348), T = (P, R, N = 70, o = {}) => tube(S, P, R, (u, v, x, y) => iron(x, y, o), N);
+    for (const s of [0, 1]) {
+      const X = (x) => s ? 971 - x : x;
+      T((u) => [X(17), lerp(66, 260, u)], () => 6.5, 90);
+      T(bez([[X(17), 74], [X(17), 20], [X(66), 14], [X(64), 52]]), (u) => lerp(6, 3.4, u)); T(bez([[X(64), 52], [X(62), 76], [X(38), 68], [X(46), 50]]), (u) => lerp(3.4, 2, u));
+      T(bez([[X(17), 180], [X(60), 172], [X(64), 128], [X(40), 130]]), (u) => lerp(5, 2.4, u)); ellipsoid(S, X(17), 62, 10, 13, (u, v, x, y) => brass(x, y));
+    }
+    for (let k = 0; k < 9; k++) { // gothic arcading
+      const x0 = 20 + k * 103.6;
+      T(bez([[x0, 206], [x0 + 20, 168], [x0 + 46, 176], [x0 + 51.8, 206]]), () => 2.7, 40); T(bez([[x0 + 103.6, 206], [x0 + 83.6, 168], [x0 + 57.6, 176], [x0 + 51.8, 206]]), () => 2.7, 40);
+      T((u) => [x0 + 51.8, lerp(206, 156, u)], (u) => lerp(3, 1, u), 24);
+    }
+    T((u) => [lerp(18, 954, u), 206], () => 4.4, 300);
+    for (let y = 249; y < 268; y++) for (let x = 0; x < 972; x++) { const v = (y - 258) / 10, rv = Math.hypot(((x + 20) % 54) - 27, y - 258) < 4.2; put(S, x, y, rv ? 0.2 : 0, v * 0.75, 0.7, rv ? brass(x, y) : iron(x, y, { g: 1 })); }
+    bake(S, 'rack', 486, 120, 90, 380);
+  }
+
+  // 4. Specimen jar (200x280) and its iron lid and base
+  glass('jar', 200, 280, 100, [[50, 62], [66, 74], [120, 76], [254, 76]], { cap: 12, top: 74, seed: 7, etch: (th, v, X, y) => Math.max(ring(y, 88), ring(y, 94, 1), (y > 214 && y < 224 && Math.abs(((th * 11 + 90) % 1) - 0.5) < 0.12) ? 0.8 : 0) });
+  {
+    const S = surf(200, 280), cx = 100;
+    lathe(S, cx, 30, 56, (y) => y < 38 ? 52 + (y - 30) : 66 + 3 * Math.sin((y - 38) / 18 * Math.PI), (u, v, x, y) => iron(x, y, { g: 1 })); lathe(S, cx, 44, 47, () => 71, (u, v, x, y) => brass(x, y));
+    for (let r = -3; r <= 3; r++) { const a = r * 0.42; ellipsoid(S, cx + Math.sin(a) * 66, 50, 4.4 * Math.cos(a) + 0.8, 4.4, (u, v, x, y) => brass(x, y)); }
+    tube(S, bez([[cx - 26, 32], [cx - 30, 2], [cx + 30, 2], [cx + 26, 32]]), () => 4.6, (u, v, x, y) => iron(x, y)); ellipsoid(S, cx, 9, 9, 8, (u, v, x, y) => brass(x, y));
+    lathe(S, cx, 246, 272, (y) => 78 + (y > 258 ? 5 : 0), (u, v, x, y) => iron(x, y, { g: 1 })); lathe(S, cx, 256, 258, () => 81, (u, v, x, y) => brass(x, y));
+    for (let y = 238; y < 268; y++) for (let x = 74; x < 126; x++) { // engraved name tag
+      const e = x < 77 || x > 122 || y < 241 || y > 264, m = !e && y > 247 && y < 259 && fbm(x * 0.5, y > 253 ? 3 : 8) > 0.46 && Math.abs(((y - 247) % 6) - 2) < 1.4;
+      put(S, x, y, 0, -0.1, 1, m ? { c: [40, 26, 40], g: 0 } : brass(x, y, { g: e ? 1 : 0.4 }));
+    }
+    bake(S, 'jarIron', cx, 150, 60, 100);
+  }
+  // 5. The specimens (180x200), afloat in preserving fluid
+  {
+    const flesh = (x, y, c = [168, 74, 92], d = 0) => ({ c: mixc(c, [70, 24, 52], d + 0.42 * fbm(x * 0.06, y * 0.06)), g: 0.9, bump: 0.22 });
+    const done = (S, key) => bake(S, key, 90, 190, 40, 120);
+    let S = surf(180, 200); // spider
+    for (const s of [-1, 1]) for (let k = 0; k < 4; k++) {
+      const a = [-0.95, -0.35, 0.3, 0.95][k], X = 90 + s * 20, Y = 88 + a * 12;
+      tube(S, bez([[X, Y], [X + s * 34, Y - 34 + a * 22], [X + s * (58 - Math.abs(a) * 6), Y - 10 + a * 44], [X + s * (50 - Math.abs(a) * 10), Y + 30 + a * 52]]), (u) => lerp(6.4, 1.6, u) * (1 + 0.35 * Math.max(0, 1 - Math.abs(u - 0.42) * 9)), (u) => ({ c: (u * 7) % 1 < 0.3 ? [122, 88, 132] : [60, 44, 72], g: 0.8, bump: 1 }), 60);
+    }
+    ellipsoid(S, 90, 132, 33, 40, (u, v) => { const m = smooth(0.34, 0.2, Math.min(Math.hypot(u * 1.2, v + 0.3), Math.hypot(u * 1.2, v - 0.25))); return { c: mixc([74, 52, 88], [196, 120, 236], m), g: 0.8, bump: 1.3, e: m * 0.9 }; });
+    ellipsoid(S, 90, 84, 24, 22, () => ({ c: [82, 60, 96], g: 0.9, bump: 1 }));
+    for (const s of [-1, 1]) {
+      ellipsoid(S, 90 + s * 7, 72, 4.6, 4.6, () => ({ c: [40, 10, 40], g: 1, e: 1 })); ellipsoid(S, 90 + s * 16, 75, 3, 3, () => ({ c: [40, 10, 40], g: 1, e: 1 }));
+      tube(S, bez([[90 + s * 6, 66], [90 + s * 12, 56], [90 + s * 9, 48], [90 + s * 3, 46]]), (u) => lerp(5, 1.4, u), () => ({ c: [120, 84, 110], g: 1 }), 30);
+    }
+    done(S, 'spec1');
+
+    S = surf(180, 200); // eye, with its nerve trailing
+    for (const [a, l] of [[-0.5, 40], [0.05, 58], [0.6, 36]]) tube(S, bez([[90 + a * 26, 128], [90 + a * 60, 150], [90 + a * 20, 168], [90 + a * 66, 136 + l]]), (u) => lerp(8, 1.6, u), (u, v, x, y) => flesh(x, y));
+    ellipsoid(S, 90, 84, 58, 57, (u, v, x, y) => {
+      const q = Math.hypot(u, v), n = Math.abs(fbm(x * 0.055 + 2, y * 0.055 + 7) - 0.5), ve = smooth(0.035, 0.0, n) * smooth(0.45, 0.95, q);
+      return { c: mixc(mixc([232, 226, 224], [196, 150, 176], smooth(0.5, 1, q)), [176, 40, 72], ve), g: 1, bump: 0.12 };
+    });
+    done(S, 'spec2');
+    S = surf(180, 200); // its closed lid
+    ellipsoid(S, 90, 84, 61, 60, (u, v, x, y) => { const s = Math.abs(v - 0.12 - 0.22 * (1 - u * u)); return s < 0.05 ? { c: [46, 16, 40] } : flesh(x, y, [176, 118, 150], 0.35 * smooth(0.16, 0.05, s)); });
+    done(S, 'lid');
+    { // iris, a separate sprite so the eye can look around
+      const [c, g] = makeOffscreen(80, 80), [e, ge] = makeOffscreen(80, 80), d = g.createImageData(80, 80), de = ge.createImageData(80, 80);
+      for (let y = 0; y < 80; y++) for (let x = 0; x < 80; x++) {
+        const X = x - 39.5, Y = y - 39.5, r = Math.hypot(X, Y), a = Math.atan2(Y, X), i = (y * 80 + x) * 4; if (r > 38) continue;
+        const slit = Math.abs(X) < 9 * Math.sqrt(Math.max(0, 1 - (Y / 26) ** 2)), f = 0.45 + 0.55 * vnoise(a * 9 + 30, r * 0.09), v = slit ? 6 : 255 * f * (r > 32 ? 0.35 : 0.65 + 0.35 * smooth(8, 26, r));
+        d.data.set([v, v, v, 255 * clamp(38 - r)], i); if (!slit && r < 33) de.data.set([255, 255, 255, 255 * f * smooth(33, 10, r)], i);
+        if (Math.hypot(X + 12, Y + 13) < 6) d.data.set([255, 255, 255, 255], i);
+      }
+      g.putImageData(d, 0, 0); ge.putImageData(de, 0, 0); PROC.iris = c; PROC.irisEmit = e;
+    }
+
+    S = surf(180, 200); // heart
+    const vein = (x, y) => smooth(0.03, 0.0, Math.abs(fbm(x * 0.04 + 11, y * 0.04) - 0.5));
+    tube(S, bez([[84, 74], [70, 24], [122, 10], [128, 46]]), () => 14, (u, v, x, y) => flesh(x, y, [186, 96, 112])); tube(S, bez([[104, 80], [104, 52], [132, 50], [150, 38]]), () => 9.5, (u, v, x, y) => flesh(x, y, [112, 86, 160]));
+    tube(S, bez([[68, 84], [52, 60], [56, 44], [50, 26]]), () => 9, (u, v, x, y) => flesh(x, y, [112, 86, 160]));
+    for (const [x, y, a, b] of [[66, 96, 34, 32], [116, 98, 34, 34], [90, 120, 47, 50], [99, 148, 32, 40]]) ellipsoid(S, x, y, a, b, (u, v, X, Y) => { const e = vein(X, Y), m = flesh(X, Y, [182, 58, 82]); return { ...m, c: mixc(m.c, [96, 60, 150], e * 0.8), e: e * 0.9 }; });
+    done(S, 'spec3');
+
+    S = surf(180, 200); // skull, jaw kept separate so it can chatter
+    ellipsoid(S, 90, 72, 57, 55, (u, v, x, y) => { const cr = smooth(0.02, 0, Math.abs(fbm(x * 0.06 + 3, y * 0.03) - 0.5)) * (v < -0.1 ? 1 : 0); return bone(x, y, 0.06 + 0.45 * smooth(0.65, 1, Math.hypot(u, v)) + cr * 0.6); });
+    ellipsoid(S, 90, 112, 35, 26, (u, v, x, y) => bone(x, y, 0.16));
+    for (const s of [-1, 1]) {
+      ellipsoid(S, 90 + s * 39, 98, 14, 15, (u, v, x, y) => bone(x, y, 0.2));
+      ellipsoid(S, 90 + s * 23, 86, 16.5, 15, (u, v) => ({ c: mixc([14, 8, 22], [80, 56, 78], smooth(0.75, 1, Math.hypot(u, v))), e: smooth(0.95, 0.1, Math.hypot(u, v)) }));
+    }
+    ellipsoid(S, 90, 107, 6.5, 9, () => ({ c: [28, 16, 34] }));
+    for (let k = -3; k <= 3; k++) ellipsoid(S, 90 + k * 8.4, 133 - Math.abs(k) * 0.8, 4.3, 7.5, (u, v, x, y) => bone(x, y, 0.02, { g: 0.7 }));
+    done(S, 'spec4');
+    S = surf(180, 200); tube(S, bez([[46, 108], [44, 164], [136, 164], [134, 108]]), (u) => 8 + 7 * Math.sin(u * Math.PI), (u, v, x, y) => bone(x, y, 0.22));
+    for (let k = -3; k <= 3; k++) ellipsoid(S, 90 + k * 8, 139 - Math.abs(k) * 1.8, 4, 6.5, (u, v, x, y) => bone(x, y, 0.05, { g: 0.7 }));
+    done(S, 'jaw');
+
+    S = surf(180, 200); // brain
+    tube(S, bez([[92, 118], [96, 148], [84, 160], [92, 192]]), (u) => lerp(14, 5, u), (u, v, x, y) => flesh(x, y, [186, 130, 150]));
+    ellipsoid(S, 90, 128, 36, 20, (u, v, x, y) => flesh(x, y, [170, 106, 134], Math.sin(y * 0.9 + Math.sin(x * 0.1) * 2) > 0.3 ? 0.35 : 0));
+    const gy = (x, y, s) => { const w = vnoise(x * 0.036 + s * 9 + 20, y * 0.044 + 4) * 5.2 + vnoise(x * 0.085 + 30, y * 0.085 + s * 5 + 9) * 1.1; return Math.pow(Math.abs((w % 1) - 0.5) * 2, 0.75); }; // folded cortex: 1 on a ridge, 0 in the fissure
+    for (const s of [1, -1]) ellipsoid(S, 90 + s * 20, 80, 47, 49, (u, v, x, y) => {
+      const m = (x - 90) * s + Math.sin(y * 0.16) * 1.4; if (m < 0) return null; if (m < 2) return { c: [60, 18, 54], e: 0.8, g: 0.2 };
+      const k = gy(x, y, s), dp = smooth(0.34, 0.0, k), G = 2.6;
+      return { c: mixc([222, 160, 186], [96, 30, 82], dp), g: 0.9, n: [(gy(x - 1.5, y, s) - gy(x + 1.5, y, s)) * G, (gy(x, y - 1.5, s) - gy(x, y + 1.5, s)) * G], e: dp };
+    });
+    done(S, 'spec5');
+  }
+
+  // 6. Witch-iron cauldron (360x300)
+  {
+    const S = surf(360, 300), cx = 180;
+    for (const s of [-1, 1]) { tube(S, bez([[cx + s * 82, 214], [cx + s * 126, 232], [cx + s * 92, 262], [cx + s * 124, 290]]), (u) => lerp(15, 7, u), (u, v, x, y) => iron(x, y)); tube(S, bez([[cx + s * 126, 92], [cx + s * 178, 78], [cx + s * 176, 150], [cx + s * 132, 142]]), () => 7, (u, v, x, y) => iron(x, y, { g: 1 })); }
+    tube(S, (u) => [cx, lerp(240, 291, u)], (u) => lerp(17, 9, u), (u, v, x, y) => iron(x, y));
+    lathe(S, cx, 84, 262, (y) => 138 * Math.pow(Math.max(0.01, 1 - Math.pow(Math.abs(y - 150) / (y < 150 ? 176 : 114), 2.5)), 0.5), (u, v, x, y) => {
+      const th = Math.asin(clamp(u, -1, 1)), r = Math.max(...[-2, -1, 0, 1, 2].map((k) => sigil([1, 2, 4, 2, 1][k + 2], (th - k * 0.62) * 118, y - 172, 26)), ring(y, 128, 1.5), ring(y, 215, 1.5));
+      return iron(x, y, r > 0.1 ? { c: [38, 26, 48], e: r } : {});
+    });
+    lathe(S, cx, 70, 96, (y) => 142 + 7 * Math.sqrt(Math.max(0, 1 - ((y - 83) / 13) ** 2)), (u, v, x, y) => iron(x, y, { g: 1.1, h: 1 })); lathe(S, cx, 81, 85, () => 151, (u, v, x, y) => brass(x, y));
+    for (const s of [-1, 0, 1]) { // skulls of office
+      const X = cx + s * 104, q = s ? 0.72 : 1, Y = 108;
+      ellipsoid(S, X, Y - 4 * q, 19 * q * (s ? 0.8 : 1), 17 * q, (u, v, x, y) => bone(x, y, 0.14)); ellipsoid(S, X, Y + 11 * q, 11 * q, 9 * q, (u, v, x, y) => bone(x, y, 0.26));
+      for (const z of [-1, 1]) ellipsoid(S, X + z * 7.6 * q, Y - 2 * q, 5.4 * q, 5 * q, () => ({ c: [18, 10, 26], e: 1 }));
+    }
+    for (let y = 58; y < 88; y++) for (let x = 40; x < 320; x++) { const q = Math.hypot((x - cx) / 138, (y - 73) / 13); if (q < 1) put(S, x, y, 0, q > 0.9 ? 1 : 0, 0.5, q > 0.9 ? iron(x, y) : { c: [18, 12, 26] }); }
+    bake(S, 'cauldron', cx, 60, 60, 130);
+  }
+
+  // 7. Banshees in the vapour: 6-frame seamless flipbooks (150x210 a frame), composed and screaming
+  const BW = 150, BH = 210, BF = 6;
+  for (const [key, sc] of [['ghost', 0], ['ghostCry', 1]]) {
+    const [c, g] = makeOffscreen(BW * BF, BH), d = g.createImageData(BW * BF, BH), bump2 = (a, wa, b, wb) => Math.exp(-((a / wa) ** 2) - ((b / wb) ** 2));
+    for (let f = 0; f < BF; f++) {
+      const T = f / BF * TAU;
+      for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) {
+        const v = y / BH, tail = smooth(0.42, 1, v), Y = (y - 78) / 58, X = (x - BW / 2) / 46 + Math.sin(v * 7 - T) * 0.32 * tail, ax = Math.abs(X);
+        const w = Y < 0 ? Math.sqrt(Math.max(0.001, 1 - Y * Y * 0.92)) * 0.80 : lerp(0.80, sc ? 0.36 : 0.30, smooth(0, sc ? 1.25 : 1.05, Y)), face = smooth(0.10, -0.10, ax - w) * smooth(sc ? 1.32 : 1.12, sc ? 1.16 : 0.94, Y) * smooth(-1.03, -0.93, Y);
+        // hair: long strands streaming down and out from the crown
+        const hw = (Y < 0 ? Math.sqrt(Math.max(0, 1 - (Y / 1.2) ** 2)) : 1.0 + 0.42 * smooth(0, 1.8, Y)) - 1.0 * smooth(1.3, 2.3, Y), st = vnoise(X * 5.2 + Math.sin(v * 5 - T) * 0.5 + 20, Y * 0.7 + 3) * 0.6 + vnoise(X * 13 + Math.sin(v * 9 - T) * 0.5 + 50, Y * 1.1) * 0.4;
+        const hair = smooth(0.12, -0.3, ax - hw) * smooth(-1.17, -0.92, Y) * smooth(0.34, 0.72, st + 0.12 + 0.25 * smooth(-0.5, -1, Y)) * smooth(2.25, 0.9, Y);
+        const ey = sc ? -0.02 : 0.05, ex = 0.34, sock = bump2(ax - ex, 0.20, Y - ey, sc ? 0.22 : 0.16), brow = bump2(ax - 0.36, 0.26, Y - ey + 0.27 - (sc ? 0.16 : -0.05) * (0.36 - ax) * 2, 0.07);
+        const nose = bump2(X, 0.075, Y - 0.32, 0.2), cheek = bump2(ax - 0.50, 0.13, Y - 0.40, 0.13), hollow = bump2(ax - 0.42, 0.12, Y - 0.70, 0.16);
+        const mouth = sc ? smooth(1.05, 0.8, Math.hypot(X / 0.23, (Y - 0.80) / 0.34)) : bump2(X, 0.17, Y - 0.70, 0.035), lash = sc ? 0 : bump2(ax - ex, 0.15, Y - ey - 0.05 + 0.4 * (ax - ex) ** 2, 0.03);
+        let I = face * (0.36 + 0.26 * Math.sqrt(Math.max(0, 1 - (ax / w) ** 2)) + 0.30 * brow + 0.30 * nose + 0.30 * cheek - 0.62 * sock - 0.30 * hollow - (sc ? 1 : 0.6) * mouth - 0.5 * lash);
+        const shroud = smooth(0.16, -0.5, ax - (0.42 + 0.35 * smooth(1, 1.9, Y))) * smooth(0.85, 1.2, Y) * smooth(2.28, 1.25, Y) * (0.25 + 0.75 * st);
+        I = Math.max(I, hair * (1 - face * 0.75) * 0.72, shroud * 0.6);
+        const pup = sc ? bump2(ax - ex, 0.075, Y - ey, 0.075) * 1.4 : 0, k = clamp(0.62 + I * 0.55 + pup);
+        d.data.set([255 * k, 255 * k, 255 * k, 255 * clamp(clamp(I * 1.15) + pup) * smooth(0, 0.05, v)], (y * BW * BF + f * BW + x) * 4);
+      }
+    }
+    g.putImageData(d, 0, 0); PROC[key] = c;
+  }
+
+  // 8. Nightshade: one veined petal (110x230), five thorned stems with leaves (150x300), one calyx (80x80)
+  {
+    const [c, g] = makeOffscreen(110, 230), [e, ge] = makeOffscreen(110, 230), d = g.createImageData(110, 230), de = ge.createImageData(110, 230), fr = (q) => ((q % 1) + 1) % 1;
+    for (let y = 0; y < 230; y++) for (let x = 0; x < 110; x++) {
+      const v = 1 - y / 229, w = 50 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(v, 0.72))), 0.75) * (1 - 0.35 * smooth(0.8, 1, v)) + 2, X = x - 55 - 5 * Math.sin(v * 5), u = X / w, au = Math.abs(u), q = clamp((w - Math.abs(X)) * 0.8 + 0.3), i = (y * 110 + x) * 4;
+      if (q <= 0) continue;
+      const vm = smooth(0.06, 0.0, au), vs = smooth(0.12, 0.02, Math.abs(fr(v * 6.5 - au * 1.5) - 0.5)) * smooth(0, 0.2, au) * smooth(1, 0.6, au), curl = smooth(0.72, 1, au);
+      const lit = clamp(0.62 - 0.38 * u * (u < 0 ? 1.2 : 1) - 0.25 * vm + 0.2 * curl * (u < 0 ? 1 : -1) + 0.16 * (fbm(x * 0.05, y * 0.03) - 0.5)), s = 255 * clamp(lit * lerp(0.42, 1.08, Math.pow(v, 0.8)));
+      d.data.set([s, s, s, 255 * q], i); de.data.set([255, 255, 255, 255 * q * clamp(Math.max(vm * 0.9, vs * 0.75) * smooth(1, 0.7, v) + 0.5 * smooth(0.35, 0, v))], i);
+    }
+    g.putImageData(d, 0, 0); ge.putImageData(de, 0, 0); PROC.petal = c; PROC.petalEmit = e;
+    const leaf = (S, x0, y0, a, len, w) => {
+      for (let k = 0; k <= len * 2; k++) {
+        const u = k / (len * 2), b = a + u * 0.55 * Math.sign(Math.cos(a)), px = x0 + Math.cos(b) * len * u, py = y0 + Math.sin(b) * len * u + 14 * u * u, W = w * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.8) + 0.5;
+        for (let o = -W; o <= W; o += 0.5) { const q = o / W, m = Math.abs(q) < 0.09 || Math.abs(fr(u * 7 - Math.abs(q)) - 0.5) < 0.09; put(S, Math.round(px - Math.sin(b) * o), Math.round(py + Math.cos(b) * o), -Math.sin(b) * q * 0.5 - (q < 0 ? 0.3 : -0.2), Math.cos(b) * q * 0.5 - 0.2, 0.7, { c: m ? [72, 96, 92] : [44, 62, 66], g: 0.6, bump: 0.6, e: m ? 1 : 0 }); }
+      }
+    };
+    for (let k = 1; k <= 5; k++) {
+      const S = surf(150, 300), top = lerp(150, 34, (k - 1) / 4), s = k % 2 ? 1 : -1, P = bez([[75, 296], [75 + s * 26, lerp(296, top, 0.35)], [75 - s * 24, lerp(296, top, 0.7)], [75, top]]);
+      for (let j = 0; j < 1 + k; j++) { const u = 0.14 + 0.62 * j / (k + 0.4), [x, y] = P(u); leaf(S, x, y, j % 2 ? -0.42 : Math.PI + 0.42, 46 - j * 3, 13 - j * 0.6); }
+      tube(S, P, (u) => lerp(6.5, 4, u), (u, v) => ({ c: mixc([58, 74, 74], [92, 58, 112], u), g: 0.5, bump: 0.8, e: Math.abs(v) < 0.16 ? 0.8 : 0 }), 160);
+      for (let j = 1; j < 3 + k * 1.6; j++) { const u = j / (3.4 + k * 1.6), [x, y] = P(u), z = j % 2 ? 1 : -1; tube(S, bez([[x, y], [x + z * 7, y - 1], [x + z * 12, y - 4], [x + z * 15, y - 10]]), (q) => lerp(3.6, 0.7, q), () => ({ c: [120, 84, 128], g: 1 }), 18); }
+      bake(S, 'stem' + k, 75, top, 40, 110);
+    }
+    const S = surf(80, 80);
+    for (const a of [-0.95, 0.95, -0.45, 0.45, 0]) tube(S, bez([[40, 66], [40 + a * 22, 56], [40 + a * 40, 40], [40 + a * 38, 16 + Math.abs(a) * 8]]), (u) => lerp(9, 1, Math.pow(u, 1.4)), (u, v) => ({ c: mixc([54, 74, 72], [100, 64, 122], u), g: 0.5, bump: 0.7, e: Math.abs(v) < 0.14 ? 0.7 : 0 }), 40);
+    ellipsoid(S, 40, 62, 13, 12, () => ({ c: [52, 70, 72], g: 0.5, bump: 1 })); bake(S, 'calyx', 40, 6, 30, 60);
+  }
+
+  // 9. Meniscus (128x40), froth bead (32x32) and three tufts of dead grass (240x70)
+  {
+    const [c, g] = makeOffscreen(128, 40), d = g.createImageData(128, 40);
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 128; x++) { const q = Math.hypot((x - 63.5) / 63, (y - 19.5) / 19); if (q < 1) { const e = smooth(0.72, 0.97, q) * (y > 19 ? 1 : 0.65), s = 255 * clamp(0.5 + 0.5 * e + 0.25 * smooth(0.6, 0, Math.hypot((x - 44) / 40, (y - 13) / 9))); d.data.set([s, s, s, 255 * clamp((1 - q) * 14)], (y * 128 + x) * 4); } }
+    g.putImageData(d, 0, 0); PROC.menis = c;
+    const [b, gb] = makeOffscreen(32, 32), db = gb.createImageData(32, 32);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const X = (x - 15.5) / 15, Y = (y - 15.5) / 15, q = Math.hypot(X, Y); if (q < 1) db.data.set([255, 255, 255, 255 * clamp(0.22 + 0.7 * Math.pow(q, 5) + smooth(0.3, 0.1, Math.hypot(X + 0.38, Y + 0.4))) * clamp((1 - q) * 9)], (y * 32 + x) * 4); }
+    gb.putImageData(db, 0, 0); PROC.bead = b;
+    for (let k = 0; k < 3; k++) {
+      const [t, gt] = makeOffscreen(240, 70); gt.strokeStyle = '#fff'; gt.lineCap = 'round';
+      for (let i = 0; i < 90; i++) { const x = 8 + 224 * hash(i * 3.7 + k * 40), h = 14 + 46 * hash(i * 1.9 + k * 11), l = (hash(i * 5.3 + k) - 0.5) * 30; gt.lineWidth = 0.8 + 1.8 * hash(i); gt.beginPath(); gt.moveTo(x, 71); gt.quadraticCurveTo(x + l * 0.2, 70 - h * 0.6, x + l, 70 - h); gt.stroke(); }
+      PROC['grass' + k] = t;
+    }
+  }
+
+  // ---- Draw helpers ----
+  const MUL_CACHE = new Map();
+  function getMulCanvas(key, hex) { // multiply tint = exactly what SetVertexColor does in game
+    const c = hexToRgb(hex).map((v) => Math.min(255, Math.round(v / 6) * 6)), k = `${key}:${c}`;
+    let o = MUL_CACHE.get(k); if (o) return o;
+    const src = PROC[key], [oc, og] = makeOffscreen(src.width, src.height);
+    og.drawImage(src, 0, 0); og.globalCompositeOperation = 'multiply'; og.fillStyle = rgbCss(c); og.fillRect(0, 0, src.width, src.height);
+    og.globalCompositeOperation = 'destination-in'; og.drawImage(src, 0, 0);
+    if (MUL_CACHE.size > 300) MUL_CACHE.clear();
+    MUL_CACHE.set(k, oc); return oc;
+  }
+  const mixHex = (a, b, u) => rgbHex(mixRgb(a, b, u));
+  function drawProc(ctx, key, x, y, w, h, { tint = null, alpha = 1, add = false, rot = 0, px = 0.5, py = 0.5, src = null, flip = false } = {}) {
+    if (alpha <= 0.004) return;
+    ctx.save(); ctx.imageSmoothingQuality = 'high'; ctx.translate(x, y); if (rot) ctx.rotate(rot); if (flip) ctx.scale(-1, 1);
+    ctx.globalAlpha *= clamp(alpha); if (add) ctx.globalCompositeOperation = 'lighter';
+    const im = tint ? getMulCanvas(key, tint) : PROC[key];
+    if (src) ctx.drawImage(im, ...src, -w * px, -h * py, w, h); else ctx.drawImage(im, -w * px, -h * py, w, h);
+    ctx.restore();
+  }
+  // The elixir's two tempers. It never blends through grey: past the default it turns.
+  const brew = (h) => h > 0
+    ? { deep: mixHex('#1c6a18', '#1f8010', h), mid: mixHex('#54c82c', '#5cf020', h), glow: mixHex('#48d028', '#4cff1e', h), pale: '#e2ffb8', froth: '#cc84ff' }
+    : { deep: '#5a1cb4', mid: '#9a48ff', glow: '#8c34ff', pale: '#ecd4ff', froth: '#e4c8ff' };
+
+  // One glass vessel. x = centre, yb = foot. `inside` draws in sprite space, between the back glass and the front highlights.
+  function drawVessel(ctx, key, x, yb, w, o) {
+    const V = VES[key], k = w / V.W, { fill = 0, h = 0, t = 0, seed = 0, on = 0, hov = false, think = false, murk = false, inside = null, iron = key + 'Iron', crack = h } = o, B = brew(h);
+    if (on > 0) drawGlow(ctx, x, yb - V.H * k * 0.38, w * 2, V.H * k * 1.25, (0.34 + 0.2 * h) * on, B.glow);
+    ctx.save(); ctx.translate(x - V.cx * k, yb - V.y1 * k); ctx.scale(k, k); ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(PROC[key + 'Back'], 0, 0);
+    if (fill > 0.01) {
+      const roll = h > 0 ? Math.sin(t * 9 + seed) * 3 * h : Math.sin(t * 1.6 + seed) * 1.2, ly = lerp(V.y1 - V.wall - 4, V.top, fill) + roll, rl = Math.max(3, V.r(ly) - V.wall), dim = murk ? 0.32 : 1;
+      ctx.save(); ctx.clip(V.path); ctx.save(); ctx.beginPath(); ctx.rect(0, ly, V.W, V.H); ctx.clip();
+      ctx.globalAlpha = murk ? 0.85 : 1; ctx.drawImage(getMulCanvas(key + 'Liq', murk ? '#3a2a56' : B.deep), 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createLinearGradient(0, ly, 0, V.y1); g.addColorStop(0, rgbCss(hexToRgb(B.mid), 0.75 * dim)); g.addColorStop(0.5, rgbCss(hexToRgb(B.mid), 0.30 * dim)); g.addColorStop(1, rgbCss(hexToRgb(B.glow), 0.12 * dim));
+      ctx.globalAlpha = 0.30 * dim; ctx.drawImage(getMulCanvas(key + 'Liq', B.mid), 0, 0); ctx.globalAlpha = 0.72; ctx.fillStyle = g; ctx.fillRect(0, ly, V.W, V.H);
+      const sw = getTintedGameSprite('caustic', [0, 1, 0, 1], hexToRgb(B.pale), true); // slow currents (real caustic texture, masked to the glass)
+      if (sw && !murk) for (const [sz, vx, vy, a] of [[230, 9, 14, 0.24], [150, -13, 24, 0.15]]) { const ox = (((t * vx * (1 + 2 * h) + seed * 60) % sz) + sz) % sz, oy = sz - (((t * vy * (1 + 3 * h) + seed * 37) % sz) + sz) % sz; ctx.globalAlpha = a * (1 + 0.6 * h); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) ctx.drawImage(sw, i * sz + ox, V.y1 - sz + j * sz + oy - sz * 0.5, sz, sz); }
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      if (inside) inside(ctx, B, ly);
+      const nb = murk ? 0 : h > 0 ? 11 + Math.round(10 * h) : think ? 9 : 5; // bubbles
+      for (let i = 0; i < nb; i++) {
+        const sp = (0.16 + 0.16 * hash(i + seed * 7)) * (1 + 2.6 * h + (think ? 0.8 : 0)), u = (t * sp + hash(i * 3.3 + seed)) % 1, y = lerp(V.y1 - V.wall - 6, ly + 4, u), R = Math.max(2, V.r(y) - V.wall - 8), z = (4 + 8 * hash(i * 1.7 + seed)) * (0.6 + 0.6 * u) * (1 + 0.6 * h);
+        ctx.globalAlpha = 0.85 * smooth(0, 0.1, u); ctx.drawImage(getMulCanvas('bead', i % 4 === 0 && h > 0 ? B.froth : B.pale), V.cx + (hash(i * 5.1 + seed) * 2 - 1) * R * 0.86 + Math.sin(u * 9 + i) * 3 - z / 2, y - z / 2, z, z);
+      }
+      ctx.restore(); // surface
+      ctx.globalAlpha = murk ? 0.5 : 1; ctx.drawImage(getMulCanvas('menis', murk ? '#6a5490' : mixHex(B.mid, B.pale, 0.45)), V.cx - rl, ly - rl * 0.17, rl * 2, rl * 0.34);
+      if (h > 0) for (let i = 0; i < 13; i++) { const u = (t * (1.1 + hash(i)) + hash(i * 7.7 + seed)) % 1, z = rl * (0.2 + 0.3 * hash(i * 2.9)) * (0.5 + Math.sin(u * Math.PI) * 0.9), a = (i / 12) * 2 - 1; ctx.globalAlpha = 0.95; ctx.drawImage(getMulCanvas('bead', i % 3 ? B.froth : B.pale), V.cx + a * rl * 0.86 - z / 2, ly - z * (0.45 + 0.35 * h * (1 - a * a)) - 2, z, z); }
+      ctx.restore();
+    } else if (inside) { ctx.save(); ctx.clip(V.path); inside(ctx, B, V.top); ctx.restore(); }
+    const lay = (k2, tint, a, add) => { if (a <= 0.01) return; ctx.globalAlpha = clamp(a); ctx.globalCompositeOperation = add ? 'lighter' : 'source-over'; ctx.drawImage(tint ? getMulCanvas(k2, tint) : PROC[k2], 0, 0); };
+    lay(key + 'Etch', on > 0 ? B.pale : hov ? '#d8c4f0' : '#8a7ca4', on > 0 ? 0.62 + 0.22 * on + 0.16 * Math.sin(t * 2 + seed) * on : hov ? 0.6 : 0.34, on > 0);
+    if (crack > 0) { lay(key + 'Crack', '#081004', 0.6 * clamp(crack * 1.4)); lay(key + 'Crack', B.pale, clamp(crack * 1.5) * (0.7 + 0.3 * Math.sin(t * 13 + seed)) * on, true); }
+    lay(key + 'Front', null, on > 0 ? 1 : hov ? 0.95 : 0.7);
+    if (iron) { lay(iron, on > 0 ? '#ffffff' : hov ? '#c8bcd8' : '#8c8298', 1); lay(iron + 'Fire', B.mid, 0.85 * on, true); lay(iron + 'Emit', on > 0 ? B.pale : '#6a4c98', on > 0 ? 1 : hov ? 0.7 : 0.35); if (h > 0) lay(iron + 'Emit', B.glow, 0.8 * h, true); }
+    ctx.restore();
+  }
+  // Drifting vapour out of real WoW smoke puffs
+  function drawVapour(ctx, x, yb, t, seed, alpha, { rise = 40, tint = '#8a5cc8', size = 1, add = true, n = 4, drift = 6, speed = 0.2 } = {}) {
+    for (let k = 0; k < n; k++) {
+      const u = (t * speed + k / n + hash(seed)) % 1, q = (k + Math.floor(seed)) % 4, z = (10 + 30 * u) * size;
+      drawTintedTex(ctx, 'smoke', x + Math.sin(u * 5 + seed * 2 + k) * 4 * size + u * drift, yb - u * rise, z, z, Math.pow(Math.sin(u * Math.PI), 0.8) * alpha, tint, add, u * 1.6 + k, true, [(q % 2) * 0.5, (q % 2) * 0.5 + 0.5, (q >> 1) * 0.5, (q >> 1) * 0.5 + 0.5]);
+    }
+  }
+  // Slow motes: dust in calm air, spores and spittle once it turns
+  function drawMotes(ctx, x0, x1, yb, yt, count, t, hex, pale, seed = 0, speed = 1) {
+    for (let i = 0; i < count; i++) {
+      const u = (t * (0.05 + 0.09 * hash(i + seed)) * speed + hash(i * 3.1 + seed)) % 1, z = hash(i * 1.7 + seed), a = Math.pow(Math.sin(u * Math.PI), 0.8);
+      const x = lerp(x0, x1, hash(i * 7.7 + seed)) + Math.sin(u * 7 + i * 2) * 7, y = lerp(yb, yt, u);
+      drawGlow(ctx, x, y, 5 + 5 * z, 5 + 5 * z, 0.55 * a, hex); drawGlow(ctx, x, y, 1.6 + z, 1.6 + z, a, pale);
+    }
+  }
+  function drawSplash(ctx, x, y, u, count, reach, seed, hex, pale) {
+    if (u <= 0 || u >= 1) return;
+    for (let i = 0; i < count; i++) {
+      const a = -Math.PI * (0.08 + 0.84 * hash(i * 2.3 + seed)), v = reach * (0.4 + 0.6 * hash(i * 4.1 + seed)), z = (1.6 + 2.6 * hash(i * 1.3)) * (1 - u * 0.6);
+      drawProc(ctx, 'bead', x + Math.cos(a) * v * u, y + Math.sin(a) * v * u + 34 * u * u, z, z, { tint: i % 2 ? hex : pale, alpha: (1 - u) * 1.3 });
+    }
+  }
+  function drawLabelShade(ctx, y0, a) {
+    const b = ctx.createLinearGradient(0, y0, 0, 116); b.addColorStop(0, 'rgba(7,4,12,0)'); b.addColorStop(0.45, `rgba(7,4,12,${a * 0.86})`); b.addColorStop(1, `rgba(7,4,12,${a})`);
+    ctx.fillStyle = b; ctx.fillRect(0, y0, 324, 116 - y0);
+  }
+  function drawPick(ctx, x, y, s) { drawGlow(ctx, x, y + 1, 40, 11, 0.7, brew(s).glow); poly(ctx, [[x - 4.5, y + 3.8], [x, y - 0.6], [x + 4.5, y + 3.8]], s > 0 ? '#eaffc0' : '#dcb4ff', INK, 0.8); }
+  // Full-bleed painted backdrop
+  function drawScene(ctx, key, uv, tint, desat, sx = 0, sy = 0, alpha = 1) { drawTintedTex(ctx, key, 162 + sx * 0.4, 58 + sy * 0.4, 328, 118, alpha, tint, false, 0, desat, uv); }
+
+  // ============================================================================
+  // THE 4 EFFORT LOOKS (324x116 Art + 24x24 Button)
+  // ============================================================================
+  const GAP = { 5: 60, 4: 74, 3: 96 };
+  const colX = (i, n) => 162 + (i - (n + 1) / 2) * GAP[n];
+  const FLOW_GAP = { 5: 45.5, 4: 58, 3: 77 }, FLOW_X0 = { 5: 117, 4: 125, 3: 141 };
+  const flowColX = (i, n) => FLOW_X0[n] + (i - 1) * FLOW_GAP[n];
+  const tierOf = (i, n) => n < 2 ? 5 : Math.round(lerp(1, 5, (i - 1) / (n - 1)));
+  const shakeOf = (t, s) => s > 0.5 ? [jit(t * 9, 1) * (s - 0.5) * 1.3, jit(t * 9, 7) * (s - 0.5)] : [0, 0];
+  // 0..1 progress of a level being switched on (staggered left to right) or off
+  const wake = (i, L, F, dt, auto, gap = 0.1, dur = 0.5) => {
+    const on = auto || i <= L, was = F < 1 || i <= F;
+    if (on) return was ? 1 : clamp((dt - (i - F - 1) * gap) / dur);
+    return was ? 1 - clamp(dt / 0.3) : 0;
+  };
+
+  const EFFORT_VARIANTS = {
+    A: {
+      name: 'Apothecary Phial Rack',
+      short: 'Phial Rack',
+      sub: 'Five etched vessels on a wrought-iron rack, joined by glass siphons, in the hall of Scholomance',
+      notes: '<strong>Effort A — Apothecary Phial Rack</strong> (the soft-locked direction). Each level is <strong>a grander piece of glassware</strong>: corked vial, Florence flask, conical, horned alembic, then the skull-stoppered decanter. Each one is etched with its own alchemical sign. Picking a level <strong>siphons the elixir down the line</strong> and fills them in order. Up to the default it is calm, luminous violet. Past it the brew <strong>turns blight-green</strong>, froths violet, vents vapour, and hairline cracks spread through the glass.',
+      metrics: [
+        { k: 'Game Textures', v: 'LoadScreenScholomance2, caustic02, Smoke_Puffy' },
+        { k: 'Procedural TGAs', v: '5 vessels, siphon, rack, bead, meniscus' },
+        { k: 'Strain Language', v: 'Violet → blight-green boil · cracks · vapour' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, dt, F } = o, auto = L < 1, s = auto ? 0 : Mood(L, n, d).s, [sx, sy] = shakeOf(t, s), lit = auto ? 0.7 : L / n, last = auto ? n : L;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, 116); ctx.clip(); ctx.fillStyle = '#0c0714'; ctx.fillRect(0, 0, 324, 116);
+        drawScene(ctx, 'scholo', [0.09, 1, 0.245, 0.69], mixHex(mixHex('#8c80b4', '#b4a0e0', lit), '#8cb488', s * 0.8), false, sx, sy);
+        ctx.fillStyle = 'rgba(12,6,24,0.30)'; ctx.fillRect(0, 0, 324, 116);
+        drawGlow(ctx, 162, 30, 340, 130, 0.16 + 0.1 * lit, '#6a2cc8'); if (s > 0) { drawGlow(ctx, 240, 40, 300, 150, 0.34 * s, '#2c9a14'); drawGlow(ctx, 90, 20, 240, 110, 0.16 * s, '#8a2cff'); }
+        const g0 = 83.5, W = (i) => lerp(47, 55, (tierOf(i, n) - 1) / 4) * (i === L ? 1.05 : 1), lv = {}; for (let i = 1; i <= n; i++) lv[i] = wake(i, L, F, dt, auto, 0.14, 0.6);
+        drawProc(ctx, 'rack', 162 + sx * 0.5, 58, 324, 116, { tint: '#c4b8d8' }); drawProc(ctx, 'rackFire', 162 + sx * 0.5, 58, 324, 116, { tint: brew(s).mid, alpha: 0.3 + 0.45 * lit, add: true });
+        const neck = (i) => { const V = VES['ves' + tierOf(i, n)]; return g0 - (V.y1 - V.y0 - 8) * W(i) / 200; };
+        for (let i = 1; i < n; i++) { // siphons run neck to neck, behind the glass
+          const x0 = colX(i, n), x1 = colX(i + 1, n), w = (x1 - x0) * 240 / 204, y = Math.max(neck(i), neck(i + 1)) + 1, hh = Math.min(24, y - 4), u = lv[i + 1], h = Hot(i + 1, L, n, d), op = { py: 100 / 110 }, B = brew(h);
+          drawProc(ctx, 'siphonBack', (x0 + x1) / 2 + sx, y + sy, w, hh, op);
+          if (u > 0) { drawProc(ctx, 'siphonLiq', (x0 + x1) / 2 + sx, y + sy, w, hh, { ...op, tint: B.deep, alpha: u }); drawProc(ctx, 'siphonLiq', (x0 + x1) / 2 + sx, y + sy, w, hh, { ...op, tint: B.mid, alpha: 0.55 * u, add: true }); }
+          drawProc(ctx, 'siphonFront', (x0 + x1) / 2 + sx, y + sy, w, hh, { ...op, alpha: u > 0 ? 1 : 0.6 });
+          if (u > 0) for (let k = 0; k < 3; k++) { const q = (t * (0.28 + 0.5 * h + (think ? 0.25 : 0)) + k / 3 + i * 0.21) % 1, [px, py] = PROC.siphonP(q); drawGlow(ctx, x0 + (px - 18) / 204 * (x1 - x0) + sx, y + (py - 100) / 110 * hh + sy, 10, 10, 0.7 * u * Math.sin(q * Math.PI), B.pale); }
+        }
+        for (let i = 1; i <= n; i++) if (lv[i] > 0) drawGlow(ctx, colX(i, n), g0 + 4, W(i) * 1.7, 20, 0.5 * lv[i], brew(Hot(i, L, n, d)).glow);
+        for (let i = 1; i <= n; i++) {
+          const u = lv[i], h = Hot(i, L, n, d), x = colX(i, n) + sx + (h > 0.5 ? jit(t * 10, i * 3) * 0.6 * h : 0), T = tierOf(i, n), V = VES['ves' + T], top = g0 - (V.y1 - V.y0 + 22) * W(i) / 200;
+          if (h > 0) drawVapour(ctx, x, top + 10, t, i * 3.1, 0.62 * h * u, { rise: 26 + 18 * h, tint: '#7ee048', size: 0.9 });
+          else if (u >= 1 && (think || i === L)) drawVapour(ctx, x, top + 8, t, i * 3.1, think ? 0.4 : 0.22, { rise: 22, tint: '#9a68e8', size: 0.6, n: 3 });
+          drawVessel(ctx, 'ves' + T, x, g0 + sy, W(i), { fill: u > 0 ? 0.1 + 0.9 * ease(u) : 0.0, h, t: t * (think ? 1.4 : 1), seed: i, on: Math.min(1, u * 2) * (think ? 0.9 + 0.1 * Math.sin(t * 6 + i) : 1), hov: hv === i, think });
+          if (u > 0 && u < 1 && F > 0 && i > F) drawSplash(ctx, x, top + 14, u, 12, 26, i * 9, brew(h).mid, brew(h).pale);
+        }
+        drawLabelShade(ctx, 86, 0.9); if (L > 0) drawPick(ctx, colX(L, n), g0 + 2.6, s);
+        drawMotes(ctx, 0, 324, 90, 0, s > 0 ? 16 : 9, t, brew(s).glow, brew(s).pale, 3, 1 + 2 * s); drawInnerVignette(ctx, 324, 116, 14, 0.62); ctx.restore();
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o, s = L < 1 ? 0 : Mood(L, n, d).s, x = 12 + (think && s > 0.5 ? jit(t * 9, 2) * 0.5 : 0);
+        drawButtonPlate(ctx, light, isBlizzard); if (s > 0 || think) drawVapour(ctx, x, 0, t, 2, s > 0 ? 0.35 + 0.35 * s : 0.35, { rise: 13, tint: s > 0 ? '#7ee048' : '#a878f0', size: 0.42, n: 3, drift: 2 });
+        drawVessel(ctx, 'ves2', x, 19.8, 25, { fill: 0.95, h: s, t: think ? t * 1.5 : t, seed: 2, on: 1, think }); drawButtonPips(ctx, L, n, d); drawButtonBurst(ctx, boom);
+      },
+    },
+
+    B: {
+      name: 'The Specimen Shelf',
+      short: 'Specimen Shelf',
+      sub: 'Five things in jars. Up to the default they sleep. Past it, they wake up and look at you',
+      notes: '<strong>Effort B — The Specimen Shelf:</strong> taken from her voice, which treats you as a field specimen. Five iron-lidded jars hold <strong>a spider, an eye, a heart, a skull and a brain</strong>, in order of how much thinking they do. Choosing a level <strong>lights the preserving fluid</strong>. Up to the default they float asleep: lid shut, heart still. <strong>Past the default they wake</strong>: the eye opens and follows your cursor, the heart pounds, the jaw chatters, and the brain arcs.',
+      metrics: [
+        { k: 'Game Textures', v: 'LoadScreenScholomance, caustic02, Smoke_Puffy' },
+        { k: 'Procedural TGAs', v: 'jar, 5 specimens, eyelid, iris, jaw' },
+        { k: 'Strain Language', v: 'Specimens wake · green fluid · cracked jars' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      specimen(ctx, T, o) { // sprite space of the jar: 200x280
+        const { t, h, on, seed, think, look, B } = o, awake = h > 0 || think, dark = on ? '#ffffff' : '#4c4068', cx = 100, cy = 168 + Math.sin(t * (awake ? 2.4 : 1.1) + seed) * 5, w = 142, hh = w * 200 / 180, rot = Math.sin(t * 0.8 + seed * 2) * 0.05;
+        const put = (key, dx, dy, op = {}) => { for (const [sfx, tint, a, add] of [['', dark, 1, false], ['Fire', B.mid, 0.6 * on, true], ['Emit', B.pale, (op.emit ?? 0) * on, true]]) if (a > 0.01) drawProc(ctx, key + sfx, cx + dx, cy + dy, w * (op.sx || 1), hh * (op.sy || 1), { tint, alpha: a, add, rot }); };
+        if (T === 1) put('spec1', 0, 0, { sx: 1 + (awake ? 0.05 * Math.sin(t * 11) : 0), emit: h > 0 ? 1 : 0.45 });
+        if (T === 2) {
+          put('spec2', 0, 6); const blink = (t * 0.37 + seed) % 1 > 0.965, open = awake && !blink, [lx, ly] = look || [Math.sin(t * 1.3 + seed), Math.cos(t * 0.9) * 0.6];
+          if (open) { const ix = cx + lx * 15, iy = cy - 5 + ly * 11, z = 52; drawProc(ctx, 'iris', ix, iy, z * (1 - 0.12 * Math.abs(lx)), z, { tint: h > 0 ? '#9cff3c' : '#c07cff' }); drawProc(ctx, 'irisEmit', ix, iy, z, z, { tint: B.glow, alpha: 0.4 + 0.6 * h, add: true }); }
+          else put('lid', 0, 6);
+        }
+        if (T === 3) { const q = (t * (h > 0 ? 1.5 + 1.2 * h : 0.8)) % 1, b = awake ? 0.13 * (Math.exp(-(((q - 0.1) / 0.07) ** 2)) + 0.6 * Math.exp(-(((q - 0.32) / 0.08) ** 2))) : 0; put('spec3', 0, 4, { sx: 1 + b, sy: 1 + b * 0.8, emit: 0.25 + 5 * b }); }
+        if (T === 4) { const c = awake ? Math.abs(Math.sin(t * (9 + 7 * h))) * 9 : 0; put('jaw', 0, 2 + c); put('spec4', 0, 0, { emit: h > 0 ? 1 : 0.35 }); if (h > 0) for (const z of [-1, 1]) drawGlow(ctx, cx + z * 18, cy - 11, 46, 46, 0.9 * h, B.glow); }
+        if (T === 5) {
+          const p = 0.5 + 0.5 * Math.sin(t * (awake ? 7 : 1.6)); put('spec5', 0, 4, { sx: 1 + 0.02 * p, emit: (h > 0 ? 0.6 : 0.2) + 0.35 * p });
+          if (awake) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; const k0 = Math.floor(t * 14); for (let a = 0; a < 3 + 3 * h; a++) { let x = cx + (hash(k0 + a * 7) - 0.5) * 90, y = cy - 20 + (hash(k0 * 1.3 + a * 3) - 0.5) * 60; ctx.beginPath(); ctx.moveTo(x, y); for (let j = 0; j < 5; j++) { x += (hash(k0 + a * 11 + j) - 0.5) * 40; y += (hash(k0 * 1.7 + a * 5 + j) - 0.5) * 34; ctx.lineTo(x, y); } ctx.strokeStyle = rgbCss(hexToRgb(B.glow), 0.6); ctx.lineWidth = 7; ctx.stroke(); ctx.strokeStyle = B.pale; ctx.lineWidth = 2.2; ctx.stroke(); } ctx.restore(); }
+        }
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, dt, F, mouse } = o, auto = L < 1, s = auto ? 0 : Mood(L, n, d).s, [sx, sy] = shakeOf(t, s), lit = auto ? 0.7 : L / n;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, 116); ctx.clip(); ctx.fillStyle = '#0c0714'; ctx.fillRect(0, 0, 324, 116);
+        drawScene(ctx, 'scholoOld', [0, 1, 0.205, 0.682], mixHex(mixHex('#a880e8', '#d0a4ff', lit), '#9cf078', s * 0.85), true, sx, sy);
+        const fl = 0.8 + 0.12 * Math.sin(t * 9) + 0.08 * Math.sin(t * 23); for (const x of [54, 262]) { drawGlow(ctx, x, 50, 110, 90, 0.36 * fl, s > 0 ? '#58c828' : '#a050f0'); }
+        ctx.fillStyle = 'rgba(12,6,24,0.22)'; ctx.fillRect(0, 0, 324, 116); if (s > 0) drawGlow(ctx, 200, 50, 380, 160, 0.26 * s, '#2c9a14');
+        const g0 = 84.5, W = (i) => lerp(46, 55, (tierOf(i, n) - 1) / 4) * (i === L ? 1.05 : 1);
+        drawProc(ctx, 'rack', 162, g0 + 2.4, 324, 8, { src: [0, 246, 972, 24], tint: '#c4b8d8' }); drawProc(ctx, 'rackFire', 162, g0 + 2.4, 324, 8, { src: [0, 246, 972, 24], tint: brew(s).mid, alpha: 0.6, add: true });
+        for (let i = 1; i <= n; i++) {
+          const u = wake(i, L, F, dt, auto, 0.12, 0.5), h = Hot(i, L, n, d), x = colX(i, n) + sx + (h > 0.4 ? jit(t * 10, i * 3) * 0.7 * h : 0), fk = u < 1 && u > 0 ? (hash(Math.floor(t * 30) + i) > 0.35 ? 1 : 0.35) : 1, on = u * fk, T = tierOf(i, n), hov = hv === i;
+          const look = mouse ? [clamp((mouse[0] - x) / 70, -1, 1), clamp((mouse[1] - 45) / 45, -1, 1)] : null;
+          if (on > 0) drawGlow(ctx, x, g0 + 3, W(i) * 1.7, 18, 0.55 * on, brew(h).glow);
+          drawVessel(ctx, 'jar', x, g0 + sy - 1.2 * W(i) / 200 * 14, W(i), { fill: 1, murk: on < 0.3, h, t, seed: i, on, hov, think, crack: Math.max(0, h - 0.25), inside: (c, B) => this.specimen(c, T, { t, h, on: on > 0.3 ? on : hov ? 0.35 : 0, seed: i, think: think && u > 0, look, B }) });
+          if (h > 0) drawVapour(ctx, x, 20, t, i * 2.7, 0.42 * h, { rise: 20, tint: '#7ee048', size: 0.7, n: 3 });
+        }
+        drawLabelShade(ctx, 86.5, 0.9); if (L > 0) drawPick(ctx, colX(L, n), g0 + 2, s);
+        drawMotes(ctx, 0, 324, 90, 0, 9, t, brew(s).glow, brew(s).pale, 5, 1 + s); drawInnerVignette(ctx, 324, 116, 14, 0.62); ctx.restore();
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o, s = L < 1 ? 0 : Mood(L, n, d).s, B = brew(s);
+        drawButtonPlate(ctx, light, isBlizzard); drawGlow(ctx, 12, 10, 34, 30, 0.45 + 0.3 * s, B.glow);
+        const w = 26, hh = w * 143 / 180, y = 9.2, eye = { src: [0, 0, 180, 143] }, lx = think ? Math.sin(t * 1.9) : 0.12, ly = think ? Math.cos(t * 1.3) * 0.5 : 0;
+        drawProc(ctx, 'spec2', 12, y, w, hh, eye); drawProc(ctx, 'spec2Fire', 12, y, w, hh, { ...eye, tint: B.mid, alpha: 0.55, add: true });
+        const z = 9.6 + 1.4 * s; drawProc(ctx, 'iris', 12 + lx * 2.6, y + 1.2 + ly * 2, z, z, { tint: s > 0 ? '#9cff3c' : '#c07cff' }); drawProc(ctx, 'irisEmit', 12 + lx * 2.6, y + 1.2 + ly * 2, z, z, { tint: B.glow, alpha: 0.4 + 0.6 * s, add: true });
+        drawButtonPips(ctx, L, n, d); drawButtonBurst(ctx, boom);
+      },
+    },
+
+    C: {
+      name: 'Cauldron Séance',
+      short: 'Cauldron Séance',
+      sub: "A witch-iron cauldron outside the ruins of Lordaeron, and one more banshee in the vapour for every level",
+      notes: '<strong>Effort C — Cauldron Séance:</strong> her cauldron simmers before <strong>Blizzard\'s painted ruins of Lordaeron</strong> (a loading screen from the <code>Camelot160</code> set in the Forever files). The vapour drifts right, and every level <strong>coaxes one more spirit out of it</strong>, each larger than the last. Up to the default they hang there composed, eyes closed. <strong>Past the default they open their mouths and scream</strong>, the brew turns green and boils over.',
+      metrics: [
+        { k: 'Game Textures', v: 'LoadScreen_Camelot_RuinsofLordaeron, Smoke_Puffy' },
+        { k: 'Procedural TGAs', v: 'cauldron, banshee flipbooks ×2' },
+        { k: 'Strain Language', v: 'Spirits scream · green boil-over' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: flowColX(k + 1, n), w: FLOW_GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, dt, F } = o, auto = L < 1, s = auto ? 0 : Mood(L, n, d).s, [sx, sy] = shakeOf(t, s), lit = auto ? 0.7 : L / n, B = brew(s), cx = 48 + sx, last = auto ? n : L;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, 116); ctx.clip(); ctx.fillStyle = '#0c0714'; ctx.fillRect(0, 0, 324, 116);
+        drawScene(ctx, 'ruins', [0.10, 0.92, 0.26, 0.78], mixHex('#b890f4', '#94dc80', s * 0.85), true, sx, sy);
+        ctx.fillStyle = 'rgba(10,5,22,0.16)'; ctx.fillRect(0, 0, 324, 116); drawGlow(ctx, cx, 30, 200, 150, 0.36 + 0.2 * s, B.glow);
+        const g0 = 87, band = ctx.createLinearGradient(0, 60, 0, 100); band.addColorStop(0, 'rgba(8,4,14,0)'); band.addColorStop(1, 'rgba(8,4,14,0.9)'); ctx.fillStyle = band; ctx.fillRect(0, 60, 324, 56);
+        // the vapour trail the spirits are made of
+        const end = last > 0 ? flowColX(last, n) + 18 : cx + 20, trail = bez([[cx, 27], [cx + 26, -6], [lerp(cx, end, 0.6), 62], [end, 46]]);
+        for (let k = 0; k < 20; k++) { const u = (t * (0.055 + 0.05 * s + (think ? 0.03 : 0)) + k / 20) % 1, [x, y] = trail(u), q = k % 4, z = 22 + 26 * u; drawTintedTex(ctx, 'smoke', x, y + Math.sin(u * 9 + k) * 4, z, z, 0.42 * Math.pow(Math.sin(u * Math.PI), 0.6), s > 0 ? mixHex('#7a4cc0', '#6ad83c', s * 0.8 + 0.2) : '#8a5ad8', true, u * 3 + k, true, [(q % 2) * 0.5, (q % 2) * 0.5 + 0.5, (q >> 1) * 0.5, (q >> 1) * 0.5 + 0.5]); }
+        for (let i = 1; i <= n; i++) {
+          const u = wake(i, L, F, dt, auto, 0.16, 0.7), h = Hot(i, L, n, d), T = tierOf(i, n), hov = hv === i, picked = i === L, cry = h > 0, C = brew(h), e = ease(u);
+          const w = lerp(43, 58, (T - 1) / 4) * (picked ? 1.06 : 1) * (0.55 + 0.45 * e), hh = w * BH / BW, x = lerp(cx + 6, flowColX(i, n), u > 0 ? 0.55 + 0.45 * e : 1) + sx * 0.6 + Math.sin(t * 0.9 + i * 2) * 1.4 + (cry ? jit(t * 11, i * 5) * 1.1 * h : 0), y = 48 + Math.sin(t * 1.2 + i * 1.7) * 2 + (1 - e) * 10;
+          const fr = (((t * (cry ? 9 : 4) + i * 1.7) % BF) + BF) % BF, f0 = Math.floor(fr), key = cry ? 'ghostCry' : 'ghost';
+          const lay = (a, tint, add, z = 1) => { for (const [f, q] of [[f0, 1 - (fr - f0)], [(f0 + 1) % BF, fr - f0]]) drawProc(ctx, key, x, y, w * z, hh * z, { src: [f * BW, 0, BW, BH], tint, alpha: a * Math.pow(q, 0.7), add, py: 0.42, flip: i % 2 === 0 }); };
+          if (u <= 0) { lay(hov ? 0.34 : 0.15, '#8478b0', true); continue; }
+          drawGlow(ctx, x, y, w * 1.8, hh * 1.3, (0.36 + 0.26 * h) * e, C.glow);
+          lay(0.78 * e, cry ? '#143c10' : '#2a1254', false, 1.02); lay(0.9 * e, C.mid, true); lay((picked ? 0.42 : 0.22) * e * (think ? 0.8 + 0.3 * Math.sin(t * 6 + i) : 1), C.pale, true);
+          if (cry) lay(0.22 * h, C.glow, true, 1.08 + 0.05 * Math.sin(t * 17 + i));
+        }
+        drawLabelShade(ctx, 78, 0.92);
+        // cauldron over its fire
+        const w = 96, hh = w * 300 / 360, y = g0 + sy + (s > 0.5 ? jit(t * 10, 4) * 0.5 : 0), op = { py: 0.975 }, rimY = y - hh * 0.975 + hh * 73 / 300;
+        for (let k = 0; k < 9; k++) { const q = (t * (0.9 + hash(k)) + hash(k * 3)) % 1; drawGlow(ctx, cx + (hash(k * 5) - 0.5) * 48, y - 1 - q * 15, 15 * (1 - q) + 5, 20 * (1 - q) + 5, 0.85 * Math.min(1, q * 5) * (1 - q), k % 3 ? B.glow : B.mid); }
+        drawProc(ctx, 'cauldron', cx, y, w, hh, { ...op, tint: '#d8d0e8' }); drawProc(ctx, 'cauldronFire', cx, y, w, hh, { ...op, tint: B.mid, alpha: 0.8, add: true });
+        drawProc(ctx, 'cauldronEmit', cx, y, w, hh, { ...op, tint: B.pale, alpha: 0.65 + 0.25 * Math.sin(t * 2.2) }); drawProc(ctx, 'cauldronEmit', cx, y, w, hh, { ...op, tint: B.glow, alpha: 0.7, add: true });
+        const rw = w * 252 / 360; drawProc(ctx, 'menis', cx, rimY, rw, 6.2, { tint: mixHex(B.mid, B.deep, 0.35) }); drawGlow(ctx, cx, rimY, rw * 1.05, 14, 0.75, B.mid);
+        for (let k = 0; k < (s > 0 ? 18 : think ? 12 : 8); k++) { const q = (t * (0.7 + 0.7 * hash(k) + s) + hash(k * 2.7)) % 1, z = (3 + 5 * hash(k * 1.9)) * Math.sin(q * Math.PI) * (1 + 0.7 * s); drawProc(ctx, 'bead', cx + (hash(k * 4.3) - 0.5) * rw * 0.84, rimY - z * 0.35, z, z, { tint: k % 3 === 0 && s > 0 ? B.froth : B.pale }); }
+        if (s > 0) for (let k = 0; k < 5; k++) { const x = cx + (k - 2) * 15 + (hash(k) - 0.5) * 6, len = (10 + 20 * hash(k * 3)) * (0.5 + 0.5 * s); const g = ctx.createLinearGradient(0, rimY, 0, rimY + len); g.addColorStop(0, B.mid); g.addColorStop(1, rgbCss(hexToRgb(B.glow), 0)); ctx.fillStyle = g; ctx.fillRect(x, rimY + 2, 1.8, len); const q = (t * (0.6 + hash(k)) + hash(k * 7)) % 1; drawGlow(ctx, x + 0.9, rimY + 3 + q * len, 6, 7, 0.9 * (1 - q), B.pale); }
+        drawVapour(ctx, cx, rimY, t, 4, 0.55, { rise: 34, tint: s > 0 ? '#74e040' : '#9860e8', size: 1.2, drift: 14 });
+        if (L > 0) drawPick(ctx, flowColX(L, n), 88, s);
+        drawMotes(ctx, 90, 324, 90, 0, 8, t, B.glow, B.pale, 9, 1 + s); drawInnerVignette(ctx, 324, 116, 14, 0.62); ctx.restore();
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o, s = L < 1 ? 0 : Mood(L, n, d).s, B = brew(s);
+        drawButtonPlate(ctx, light, isBlizzard); drawGlow(ctx, 12, 4, 30, 24, 0.5 + 0.3 * s, B.glow);
+        const f = think ? Math.floor(t * 8) % BF : 1; drawProc(ctx, s > 0 ? 'ghostCry' : 'ghost', 12, 0.5 + (think ? Math.sin(t * 3) : 0), 19, 26.6, { src: [f * BW, 0, BW, BH], tint: B.mid, add: true }); drawProc(ctx, s > 0 ? 'ghostCry' : 'ghost', 12, 0.5 + (think ? Math.sin(t * 3) : 0), 19, 26.6, { src: [f * BW, 0, BW, BH], tint: B.pale, add: true, alpha: 0.5 });
+        const w = 22, hh = w * 300 / 360, op = { py: 0.975 }; drawProc(ctx, 'cauldron', 12, 20.6, w, hh, op); drawProc(ctx, 'cauldronFire', 12, 20.6, w, hh, { ...op, tint: B.mid, add: true }); drawProc(ctx, 'cauldronEmit', 12, 20.6, w, hh, { ...op, tint: B.pale, alpha: 0.9 });
+        drawProc(ctx, 'menis', 12, 7.2, 15.4, 2.2, { tint: B.mid }); drawButtonPips(ctx, L, n, d); drawButtonBurst(ctx, boom);
+      },
+    },
+
+    D: {
+      name: 'Nightshade Garden',
+      short: 'Nightshade Garden',
+      sub: 'Five nightshades open under a violet Tirisfal sky. Past the default the blight gets into the roots',
+      notes: '<strong>Effort D — Nightshade Garden:</strong> no glassware at all. Her reagent garden stands under <strong>Blizzard\'s painted Tirisfal Glades</strong> (<code>CREDITS\\TirisfallGlades</code>), dead trees and windmill included. Each level is <strong>a taller, thornier nightshade</strong> that <strong>unfurls petal by petal</strong> when chosen. The calm sky is graded violet. Past the default <strong>the painting\'s own plague-green comes through</strong>, the flowers gape, their veins burn, and they drip venom and shed spores.',
+      metrics: [
+        { k: 'Game Textures', v: 'CREDITS/TirisfallGlades ×6, Smoke_Puffy' },
+        { k: 'Procedural TGAs', v: 'petal, 5 stems, calyx, grass' },
+        { k: 'Strain Language', v: 'Sky turns plague-green · venom · spores' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      bloom(ctx, x, y, len, open, rot, o) {
+        const { h, on, hov, t, seed, N = 7 } = o, B = brew(h), idle = hov ? '#a890c8' : '#6c6084';
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+        if (on > 0) drawGlow(ctx, 0, -len * 0.55, len * 2.6, len * 2.3, (0.42 + 0.2 * h) * on, h > 0 ? '#7a34e0' : '#9438f0');
+        const petals = (cnt, spread, L, base, veins, va) => { const order = Array.from({ length: cnt }, (_, k) => k).sort((a, b) => Math.abs(b - (cnt - 1) / 2) - Math.abs(a - (cnt - 1) / 2)); for (const k of order) { const q = cnt > 1 ? k / (cnt - 1) * 2 - 1 : 0, a = q * spread * (0.12 + 0.88 * open) + Math.sin(t * 1.4 + k * 1.3 + seed) * 0.025 * (1 + 2 * h), l = L * (1 - 0.10 * Math.abs(q)) * (0.86 + 0.14 * open), pw = l * 0.50 * (0.62 + 0.38 * open), op = { py: 0.99, rot: a }; drawProc(ctx, 'petal', 0, 0, pw, l, { ...op, tint: base(q) }); if (va > 0) drawProc(ctx, 'petalEmit', 0, 0, pw, l, { ...op, tint: veins, alpha: va, add: true }); } };
+        petals(N, 1.42, len, (q) => on > 0 ? mixHex(h > 0 ? mixHex('#8a48d0', '#6a34a8', h) : '#a452f4', h > 0 ? '#34145c' : '#4a1c8c', Math.abs(q) * 0.7) : idle, h > 0 ? B.glow : '#c884ff', on * (0.42 + 0.58 * h));
+        if (on > 0) drawGlow(ctx, 0, -len * 0.34, len * 0.95, len * 0.95, (0.75 + 0.2 * h) * on * open, h > 0 ? B.mid : '#ff9cf0');
+        if (open > 0.4) { ctx.lineCap = 'round'; for (let k = 0; k < 5; k++) { const a = (k / 4 * 2 - 1) * 0.62 * open + Math.sin(t * 1.7 + k + seed) * 0.05, l = len * (0.66 + 0.1 * (k % 2)), ex = Math.sin(a) * l, ey = -Math.cos(a) * l; ctx.strokeStyle = h > 0 ? '#c8ff70' : '#ffd8b0'; ctx.lineWidth = 0.7; ctx.globalAlpha = on; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(ex * 0.3, ey * 0.7, ex, ey); ctx.stroke(); ctx.globalAlpha = 1; drawGlow(ctx, ex, ey, 6, 6, on, h > 0 ? '#d8ff80' : '#ffe0a0'); } }
+        petals(5, 1.12, len * 0.70, (q) => on > 0 ? mixHex(h > 0 ? '#a4e84c' : '#ca80ff', h > 0 ? '#3f8a24' : '#7436c4', Math.abs(q) * 0.6) : idle, h > 0 ? B.pale : '#f0c4ff', on * (0.45 + 0.55 * h) * (open > 0.3 ? 1 : 0.5));
+        const cz = len * 0.62; drawProc(ctx, 'calyx', 0, 1.5, cz, cz, { py: 0.82, tint: on > 0 ? '#ffffff' : '#9890a8' }); if (on > 0) { drawProc(ctx, 'calyxFire', 0, 1.5, cz, cz, { py: 0.82, tint: B.mid, alpha: 0.7 * on, add: true }); if (h > 0) drawProc(ctx, 'calyxEmit', 0, 1.5, cz, cz, { py: 0.82, tint: B.glow, alpha: h, add: true }); }
+        ctx.restore();
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, dt, F } = o, auto = L < 1, s = auto ? 0 : Mood(L, n, d).s, [sx, sy] = shakeOf(t, s), lit = auto ? 0.7 : L / n, B = brew(s);
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, 116); ctx.clip(); ctx.fillStyle = '#0a0612'; ctx.fillRect(0, 0, 324, 116);
+        const T = 118, sky = ctx.createLinearGradient(0, 0, 0, 90); sky.addColorStop(0, s > 0 ? '#0e1c10' : '#1a0c30'); sky.addColorStop(1, s > 0 ? '#1c3a18' : '#4a2280'); ctx.fillStyle = sky; ctx.fillRect(0, 0, 324, 90);
+        [1, 2, 3, 4, 5, 6].forEach((k, i) => { const x = -10 + Math.round(sx) / 2 + (i % 3) * T + T / 2, y = -26 + Math.round(sy) / 2 + (i / 3 | 0) * T + T / 2; drawTintedTex(ctx, 'glade' + k, x, y, T, T, 1, mixHex('#b478ff', '#d8a4ff', lit), false, 0, true); if (s > 0) drawTintedTex(ctx, 'glade' + k, x, y, T, T, 0.35 + 0.65 * s, '#ffffff', false, 0, false); });
+        drawGlow(ctx, 230, 26, 260, 100, 0.22 + 0.14 * lit, s > 0 ? '#3ca838' : '#a044f0');
+        const g0 = 86, gr = ctx.createLinearGradient(0, 60, 0, 116); gr.addColorStop(0, 'rgba(9,5,16,0)'); gr.addColorStop(0.45, 'rgba(9,5,16,0.72)'); gr.addColorStop(1, 'rgba(9,5,16,0.95)');
+        for (let k = 0; k < 5; k++) drawProc(ctx, 'grass' + (k % 3), 30 + k * 68, g0 + 8, 92, 25, { py: 1, tint: s > 0 ? '#2c5a2a' : '#4c3474', alpha: 0.7 });
+        ctx.fillStyle = gr; ctx.fillRect(0, 60, 324, 56);
+        for (let i = 1; i <= n; i++) {
+          const u = wake(i, L, F, dt, auto, 0.13, 0.75), h = Hot(i, L, n, d), k = tierOf(i, n), hov = hv === i, picked = i === L, x = colX(i, n) + sx * 0.6, on = Math.min(1, u * 1.6), sc = 0.186 * (picked ? 1.05 : 1), top = lerp(150, 34, (k - 1) / 4), dir = i % 2 ? 1 : -1;
+          const sway = Math.sin(t * 1.1 + i * 1.9) * 0.02 + (h > 0 ? jit(t * 3, i) * 0.05 * h : 0), Bi = brew(h); ctx.save(); ctx.translate(x, g0 + 2); ctx.rotate(sway);
+          if (on > 0) drawGlow(ctx, 0, 2, 60, 18, 0.45 * on, Bi.glow);
+          const op = { py: 296 / 300 }; drawProc(ctx, 'stem' + k, 0, 0, 150 * sc, 300 * sc, { ...op, tint: on > 0 ? '#ffffff' : hov ? '#c0b4d0' : '#8a8098' }); drawProc(ctx, 'stem' + k + 'Fire', 0, 0, 150 * sc, 300 * sc, { ...op, tint: Bi.mid, alpha: 0.5 * on, add: true }); drawProc(ctx, 'stem' + k + 'Emit', 0, 0, 150 * sc, 300 * sc, { ...op, tint: Bi.glow, alpha: (h > 0 ? 0.5 + 0.5 * h : 0.3) * on, add: true });
+          const by = -(296 - top) * sc, len = lerp(23, 32, (k - 1) / 4) * (picked ? 1.05 : 1), over = u > 0 && u < 1 ? 0.14 * Math.sin(u * Math.PI) : 0, open = u > 0 ? lerp(0.06, h > 0 ? 0.86 + 0.18 * h : picked ? 0.80 : 0.66, ease(u)) + over + (think ? 0.05 * Math.sin(t * 5 + i) : 0) + 0.02 * Math.sin(t * 1.3 + i) : hov ? 0.16 : 0.05;
+          this.bloom(ctx, 0, by, len, open, lerp(0.42, 0.10, on) * dir, { h, on, hov, t, seed: i, N: k > 2 ? 7 : 6 });
+          if (h > 0) for (let q = 0; q < 3; q++) { const v = (t * (0.5 + 0.3 * hash(q + i)) + hash(q * 3 + i)) % 1, vx = (q - 1) * len * 0.7, vy = by - len * 0.12 + v * v * (-by + len * 0.12); drawProc(ctx, 'bead', vx, vy, 2.4, 3.6 - v, { tint: '#b8ff50', alpha: 1.2 - v }); drawGlow(ctx, vx, vy, 7, 7, 0.6 * (1 - v), '#6cff20'); }
+          ctx.restore();
+          if (h > 0) drawVapour(ctx, x, g0 + by - len * 0.2, t, i * 2.9, 0.38 * h, { rise: 30, tint: '#6cd03c', size: 0.9, drift: 10, n: 3 });
+          if (u > 0 && u < 1 && F > 0 && i > F) drawSplash(ctx, x, g0 + by - len * 0.4, u, 12, 30, i * 9, Bi.mid, Bi.pale);
+        }
+        for (let k = 0; k < 6; k++) drawProc(ctx, 'grass' + ((k + 1) % 3), 6 + k * 62, g0 + 6, 86, 15, { py: 1, tint: '#0c0716', flip: k % 2 === 1 });
+        drawLabelShade(ctx, 84, 0.92); if (L > 0) drawPick(ctx, colX(L, n), g0 + 1.5, s);
+        drawMotes(ctx, 0, 324, 92, -4, Math.round(s > 0 ? 16 + 22 * s : think ? 18 : 12), t, B.glow, B.pale, 2, 1 + 2.4 * s); drawInnerVignette(ctx, 324, 116, 14, 0.62); ctx.restore();
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o, s = L < 1 ? 0 : Mood(L, n, d).s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        this.bloom(ctx, 12, 18.6, 16.5 + 1.2 * s, (s > 0 ? 0.88 + 0.12 * s : 0.72) + (think ? 0.08 * Math.sin(t * 5) : 0), 0, { h: s, on: 1, t: think ? t : 0, seed: 1, N: 7 });
+        if (s > 0 && think) drawVapour(ctx, 12, 4, t, 3, 0.4, { rise: 14, tint: '#6cd03c', size: 0.4, n: 3, drift: 2 });
+        drawButtonPips(ctx, L, n, d); drawButtonBurst(ctx, boom);
+      },
+    },
+  };
+
+  // ============================================================================
+  // VISUAL UPLINK ENGINE (wireId = 6 · Equator-Belt Capstones)
+  // ============================================================================
+  /*GEOM-BEGIN*/
+  const ENV_X0 = -75, ENV_X1 = 85, ENV_Y0 = -66, ENV_Y1 = 74;
+  const RUNE_DARK = [8, 9, 11];
+  const TIMINGS = { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 };
+
+  // Two verified 8-swatch violet palettes (both PASS #126 4c & 8c, and clear Veyra's sapphire + Rizzik's crimson)
+  const VESPERA_PALETTES = {
+    amethyst: {
+      id: 'amethyst', name: 'Arcane Amethyst', glow: [168, 72, 255], moteHex: '#dcb8ff',
+      swatches: [
+        { rgb: [112, 32, 196],  name: 'Deep Amethyst' },
+        { rgb: [211, 67, 255],  name: 'Arcane Violet' },
+        { rgb: [213, 159, 255], name: 'Lilac Vapour' },
+        { rgb: [248, 244, 255], name: 'Bone-White Frost (W)' },
+        { rgb: [93, 55, 134],   name: 'Undercity Shadow' },
+        { rgb: [187, 22, 210],  name: 'Volatile Orchid' },
+        { rgb: [137, 91, 244],  name: 'Dalaran Indigo' },
+        { rgb: [164, 134, 197], name: 'Ash-Veil Mauve' },
+      ],
+    },
+    nightshade: {
+      id: 'nightshade', name: 'Nightshade Orchid', glow: [210, 70, 250], moteHex: '#f0c0ff',
+      swatches: [
+        { rgb: [138, 24, 170],  name: 'Nightshade Berry' },
+        { rgb: [216, 65, 253],  name: 'Orchid Flare' },
+        { rgb: [227, 157, 254], name: 'Petal Pink-Violet' },
+        { rgb: [254, 245, 254], name: 'Shroud White (W)' },
+        { rgb: [107, 66, 122],  name: 'Grave Plum' },
+        { rgb: [208, 38, 191],  name: 'Venom Magenta' },
+        { rgb: [152, 73, 231],  name: 'Hex Violet' },
+        { rgb: [186, 140, 192], name: 'Dried Heather' },
+      ],
+    },
+  };
+
+  // Non-square Equator-Belt Capstones (Row 0..2 = belt; (0,-1) strictly dark '.'; < 8 flips/row; >= 17 extra cells)
+  const CUSTOM_CAP_SHAPES = {
+    seal: { name: 'Transmutation Seal (✡)', yMin: -5, yMax: 7, // interlocked triangles
+      above: ['.....#.....', '....###....', '.#########.', '..#######..', '..#######..'],
+      below: ['..#######..', '..#######..', '.#########.', '....###....', '.....#.....'] },
+    phial: { name: 'Stoppered Phial (⚗)', yMin: -5, yMax: 7, // lip, neck, round belly
+      above: ['...#####...', '....###....', '....###....', '...#####...', '..#######..'],
+      below: ['.#########.', '.#########.', '.#########.', '..#######..', '....###....'] },
+    eye: { name: "Serpent's Eye (◈)", yMin: -5, yMax: 7, // lidless, slit pupil
+      above: ['.....#.....', '....#.#....', '...##.##...', '..###.###..', '.####.####.'],
+      below: ['.####.####.', '..###.###..', '...##.##...', '....#.#....', '.....#.....'] },
+    skull: { name: "Death's Head (☠)", yMin: -5, yMax: 7, // the mark on the moth's back
+      above: ['...#####...', '..#######..', '.#########.', '.##..#..##.', '.##..#..##.'],
+      below: ['.####.####.', '..#######..', '..##.#.##..', '..##.#.##..', '...#####...'] },
+  };
+
+  const distRgb = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lumRgb = (c) => (c[0] + c[1] + c[2]) / 3;
+  const hueRgb = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    let h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  function circularHueSpan(hues) {
+    const s = [...hues].sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < s.length; i++) {
+      const nxt = i + 1 < s.length ? s[i + 1] : s[0] + 360;
+      maxGap = Math.max(maxGap, nxt - s[i]);
+    }
+    return 360 - maxGap;
+  }
+  function evaluatePalette(swatches) {
+    let calD = Infinity, min8 = Infinity;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) calD = Math.min(calD, distRgb(swatches[i].rgb, swatches[j].rgb));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) min8 = Math.min(min8, distRgb(swatches[i].rgb, swatches[j].rgb));
+    const minLum4 = Math.min(...swatches.slice(0, 4).map((s) => lumRgb(s.rgb)));
+    const minLum8 = Math.min(...swatches.map((s) => lumRgb(s.rgb)));
+    const wl = Math.max(...swatches.map((s) => lumRgb(s.rgb)));
+    const hueSpan = circularHueSpan(swatches.map((s) => hueRgb(s.rgb)));
+    const pass4 = calD >= 70 && minLum4 >= 80 && wl >= 180;
+    const pass8 = calD >= 60 && min8 >= 56 && minLum8 >= 75 && wl >= 180 && hueSpan <= 40;
+    return { calD, min8, minLum4, minLum8, wl, hueSpan, pass4, pass8 };
+  }
+  const PAL_EVALS = {
+    amethyst: evaluatePalette(VESPERA_PALETTES.amethyst.swatches),
+    nightshade: evaluatePalette(VESPERA_PALETTES.nightshade.swatches),
+  };
+
+  function makeGrid() {
+    const seen = new Set(), cells = [];
+    // Strict Capstone exclusion box covering all 4 borderless equator-belt shapes + 1-cell contour + 1-cell clear margin:
+    const CAP_X0 = -2, CAP_X1 = 12, CAP_Y0 = -7, CAP_Y1 = 9;
+    return {
+      put(x, y) {
+        x = Math.round(x); y = Math.round(y);
+        if (x >= CAP_X0 && x <= CAP_X1 && y >= CAP_Y0 && y <= CAP_Y1) return false;
+        if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) return false;
+        const k = `${x},${y}`;
+        if (seen.has(k)) return false;
+        seen.add(k); cells.push([x, y]); return true;
+      },
+      disc(cx, cy, r) {
+        const rr = r * r;
+        for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++)
+          for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++)
+            if (dx * dx + dy * dy <= rr) this.put(cx + dx, cy + dy);
+      },
+      seg(x0, y0, x1, y1, thick = 2) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.6));
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps, x = Math.round(x0 + (x1 - x0) * u), y = Math.round(y0 + (y1 - y0) * u);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      arc(cx, cy, rx, ry, a0, a1, thick = 2) {
+        const steps = Math.max(20, Math.ceil(Math.max(rx, ry) * Math.abs(a1 - a0) * 2.5));
+        for (let i = 0; i <= steps; i++) {
+          const a = a0 + (a1 - a0) * (i / steps);
+          const x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      diamond(cx, cy, rx, ry, thick = 2) {
+        this.seg(cx, cy - ry, cx + rx, cy, thick);
+        this.seg(cx + rx, cy, cx, cy + ry, thick);
+        this.seg(cx, cy + ry, cx - rx, cy, thick);
+        this.seg(cx - rx, cy, cx, cy - ry, thick);
+      },
+      cells,
+    };
+  }
+
+  const smoothstep = (a, b, x) => { const u = clamp((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+  // ---- Symmetric drawing: every shape is put on both sides of the Capstone axis (x = 5) ----
+  const inPoly = (pts, x, y) => {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const edgeDist = (pts, x, y) => {
+    let m = Infinity;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [ax, ay] = pts[j], [bx, by] = pts[i], dx = bx - ax, dy = by - ay;
+      const u = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
+      m = Math.min(m, Math.hypot(x - ax - u * dx, y - ay - u * dy));
+    }
+    return m;
+  };
+  function lab() {
+    const g = makeGrid(), AX = 5;
+    const put = (x, y) => { x = Math.round(x); g.put(AX + x, y); g.put(AX - x, y); };
+    const mirror = (half) => [...half, ...half.slice().reverse().filter(([x]) => x !== 0).map(([x, y]) => [-x, y])];
+    // thick = null -> solid plate; otherwise a hollow bevelled plate with that wall thickness
+    const plate = (pts, thick = null, skip = null) => {
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) {
+        if (!inPoly(pts, x + 0.01, y + 0.01) || (thick != null && edgeDist(pts, x, y) > thick) || (skip && skip(x, y))) continue;
+        put(x, y);
+      }
+    };
+    // Tapered curve; `cut(s)` leaves dark iron-band gaps along its length
+    const sweep = (at, thick, cut = null) => {
+      let s = 0, [px, py] = at(0);
+      for (let i = 0; i <= 420; i++) {
+        const u = i / 420, [x, y] = at(u); s += Math.hypot(x - px, y - py);
+        const [x2, y2] = at(Math.min(1, u + 0.004)), [x1, y1] = at(Math.max(0, u - 0.004)), l = Math.hypot(x2 - x1, y2 - y1) || 1;
+        px = x; py = y;
+        if (cut && cut(s)) continue;
+        const h = thick(u) / 2;
+        for (let o = -h; o <= h; o += 0.5) put(x - ((y2 - y1) / l) * o, y + ((x2 - x1) / l) * o);
+      }
+    };
+    const bez = (p0, p1, p2, p3) => (u) => { const v = 1 - u, a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u; return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]; };
+    const line = (p0, p1) => (u) => [lerp(p0[0], p1[0], u), lerp(p0[1], p1[1], u)];
+    return { g, put, mirror, plate, sweep, bez, line };
+  }
+  const memoCells = (period, fn) => { const m = new Map(); return (phase) => { const p = phase % period; if (!m.has(p)) m.set(p, fn(p)); return m.get(p); }; };
+  const near = (x, y, pts, r) => pts.some(([a, b]) => Math.hypot(x - a, y - b) < r);
+
+  const UPLINK_VARIANTS = {
+    A: {
+      styleId: 6, name: 'Eldritch Mandala (Soft-Locked Anchor)', short: 'Eldritch Mandala',
+      sub: 'wireId=6 · Concentric Dalaran spell-rings around a turning hexagram',
+      notes: '<strong>Uplink A — Eldritch Mandala</strong> (the soft-locked direction). A crisp double spell-ring with an inscribed <strong>hexagram that turns 15° each Beat</strong> while the rune-ticks between the rings step the other way. The six points carry sockets that sit on the inner ring. Four Beats turn it exactly one point, so the loop never jumps.',
+      atlasPlan: '1× 256×256 TGA (4 rotation frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const g = makeGrid(), cx = 5, cy = 1, rot = p * TAU / 24, V = Array.from({ length: 6 }, (_, k) => [Math.cos(rot + k * TAU / 6 - TAU / 4) * 50, Math.sin(rot + k * TAU / 6 - TAU / 4) * 50]);
+        const T = [[V[0], V[2], V[4]], [V[1], V[3], V[5]]];
+        for (let y = -65; y <= 65; y++) for (let x = -65; x <= 65; x++) {
+          const r = Math.hypot(x, y), a = Math.atan2(y, x), sec = (k, off) => { const s = TAU / k, q = (((a + off) % s) + s) % s; return Math.min(q, s - q) * r; }, sock = Math.min(...V.map(([a, b]) => Math.hypot(x - a, y - b)));
+          let on = (r >= 62.6 && r < 64.4) || (r >= 53.4 && r < 54.6 && sock > 6);
+          if (r >= 55.8 && r < 61.4) { const q = sec(24, rot * 2), big = sec(12, rot * 2) < 1.2; on = q < 0.8 || (big && r > 56.4) || (Math.abs(r - 58.6) < 0.8 && sec(12, rot * 2 + TAU / 24) < 3.4); }
+          if (r < 53) on = T.some((t) => edgeDist(t, x, y) < 0.9) && sock > 4.6;
+          if (r >= 21.2 && r < 22.8) on = true;
+          if (r >= 23 && r < 27.5 && sec(12, rot) < 0.8) on = true;
+          if (sock < 4.4 && sock > 2.2) on = true;
+          if (sock < 1.2) on = true;
+          if (on) g.put(cx + x, cy + y);
+        }
+        return g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        const cx = ox + 5.5 * s, cy = oy + 1.5 * s; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = Math.max(1.2, s * 0.7);
+        for (const [r, sp, k] of [[36, 0.7, 3], [58, -0.5, 6]]) { ctx.strokeStyle = rgbCss(glow, 0.34 * a); for (let i = 0; i < k; i++) { const b = t * sp + i * TAU / k; ctx.beginPath(); ctx.arc(cx, cy, r * s, b, b + TAU / k * 0.45); ctx.stroke(); } }
+        ctx.restore();
+      },
+    },
+    B: {
+      styleId: 6, name: 'Etched Alchemical Phial', short: 'Etched Phial',
+      sub: 'wireId=6 · Her own device: a round-bellied phial with vapour curling off both sides',
+      notes: '<strong>Uplink B — Etched Alchemical Phial:</strong> her device, drawn large. The Capstone <strong>hangs inside the glass</strong> above a rolling tide, bubbles climb past it, and <strong>two plumes of vapour</strong> curl out of the neck. Each Beat the <strong>tide rolls a quarter-wave and the bubbles rise a step</strong> (<code>phase % 4</code>). It says "apothecary" before anything else does.',
+      atlasPlan: '1× 256×256 TGA (4 tide frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const f = lab(), C = 16, R = 51, inside = (x, y, m) => Math.hypot(x, y - C) < R - m;
+        for (let y = -40; y <= 70; y++) for (let x = 0; x <= 60; x++) { // belly, open where the neck joins
+          const r = Math.hypot(x, y - C); let on = r < R && r > R - 2.5 && !(y < -28 && x < 10);
+          if (!on && x > 26 && x < 41 && y > -8 && y < 18) on = Math.abs(r - (R - 8)) < 1 && y < 10; // glint
+          if (!on && y > 18 && inside(x, y, 5.2)) { const w = Math.sin(x / 9.5 - p * TAU / 4) * 2.6 * smoothstep(4, 22, x), b = y - 24 - w; on = b >= 0 && (b < 2.2 || ((b - 6) % 8 >= 0 && (b - 6) % 8 < 1.6 && b > 5 && Math.abs((x + Math.floor(b / 8) * 9 + p * 3) % 22 - 11) > 3)); }
+          if (on) f.put(x, y);
+        }
+        f.plate([[8.6, -31], [8.6, -52], [11.4, -52], [11.4, -31]]); f.plate(f.mirror([[0, -56.5], [14, -56.5], [14, -52], [0, -52]])); f.plate(f.mirror([[0, -65], [7, -65], [9, -58.5], [0, -58.5]]), 2); // neck, lip, stopper
+        for (const [x, y, r] of [[19, 14 - p * 3, 3.4], [28, 9 - ((p + 2) % 4) * 4, 2.6], [15, -16 - p * 2, 2.4]]) for (let a = 0; a < 40; a++) { const q = a / 40 * TAU; f.put(x + Math.cos(q) * r, y + Math.sin(q) * r); }
+        for (const [q, w, cut] of [[[[17, -59], [46, -72], [70, -52], [56, -37]], 4, 2.3], [[[56, -37], [47, -28], [40, -41], [51, -43]], 2.6, 0.8], [[[57, -31], [82, -22], [81, 8], [65, 14]], 0.8, 3.4], [[[65, 14], [53, 17], [54, 2], [64, 4]], 3.4, 0.8]]) f.sweep(f.bez(...q), (u) => lerp(w, cut, u) * (1 + 0.16 * Math.sin(u * 7 - p * TAU / 4)));
+        for (const [x, y] of [[70, 28], [64, 38]]) for (let a = 0; a < 40; a++) { const q = a / 40 * TAU, r = 2.6 + ((p + x) % 2) * 0.8; f.put(x + Math.cos(q) * r, y - p + Math.sin(q) * r); } // stray bubbles
+        return f.g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        drawGlow(ctx, ox + 5.5 * s, oy + 38 * s, 110 * s, 70 * s, (0.42 + 0.1 * Math.sin(t * 3)) * a, glow);
+        for (const z of [-1, 1]) for (let k = 0; k < 4; k++) { const u = (t * 0.3 + k / 4) % 1; drawGlow(ctx, ox + (5.5 + z * (12 + u * 56)) * s, oy + (-56 + 40 * u * u) * s, 26 * s * (0.5 + u), 22 * s * (0.5 + u), 0.3 * Math.sin(u * Math.PI) * a, glow); }
+      },
+    },
+    C: {
+      styleId: 6, name: 'Ouroboros', short: 'Ouroboros',
+      sub: "wireId=6 · The alchemist's serpent swallowing its tail around the philosopher's triangle",
+      notes: '<strong>Uplink C — Ouroboros:</strong> the oldest sign in alchemy, and a dry joke from someone who already died once. A <strong>scaled serpent bites its own tail</strong> around a warding triangle. Each Beat the <strong>scales march a quarter-step</strong> towards the tail (<code>phase % 4</code>), so the snake seems to swallow for as long as she is casting.',
+      atlasPlan: '1× 256×256 TGA (4 scale-march frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const g = makeGrid(), cx = 5, cy = 5, R = 51, a0 = 0.20, a1 = TAU - 0.24;
+        for (let y = -68; y <= 71; y++) for (let x = -70; x <= 70; x++) {
+          const r = Math.hypot(x, y), a = ((-Math.atan2(y, x) - TAU / 4) % TAU + TAU * 2) % TAU; // 0 at the crown, running anticlockwise down the body
+          if (a < a0 || a > a1) continue;
+          const u = (a - a0) / (a1 - a0), hw = 8.4 * Math.pow(1 - u, 0.42) * smoothstep(-0.05, 0.05, u) + 1.2 + 1.2 * Math.sin(Math.PI * clamp(u * 2.2)), d = r - R, e = Math.abs(d) / hw;
+          if (e > 1) continue;
+          const row = u * 34 - p / 4 + e * 0.55, k = ((row % 1) + 1) % 1;
+          if (Math.abs(d) > hw - 1.7 || k < 0.25) g.put(cx + x, cy + y);
+        }
+        const H = (pts, thick, skip) => { const P = pts.map(([a, b]) => [a * 1.32 + 1, -R + b * 1.28]), xs = P.map((q) => q[0]), ys = P.map((q) => q[1]); for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) if (inPoly(P, x + 0.01, y + 0.01) && (thick == null || edgeDist(P, x, y) < thick) && !(skip && Math.hypot((x - 5) / 1.5, y + R + 6.4 - (x - 5) * 0.25) < 1.7)) g.put(cx + x, cy + y); };
+        H([[-13, -8], [-7, -11], [2, -10.5], [12, -7], [19, -3.2], [17, -0.8], [6, -1.4], [-3, 0.5], [-13, 1]], null, true); H([[-13, 0], [-5, 0.4], [3, 4], [16, 4.8], [14, 7.4], [3, 9], [-8, 9.5]]);
+        H([[-14, -8.5], [-10, -10], [-19, -13.5]]); H([[13, -1], [15, -0.6], [13.6, 2.6]]); // crest and fang
+        const T = [0, 1, 2].map((k) => [Math.sin(k * TAU / 3) * 33, -Math.cos(k * TAU / 3) * 33 + 4]);
+        for (let y = -40; y <= 40; y++) for (let x = -40; x <= 40; x++) { const q = edgeDist(T, x, y), n = Math.min(...T.map(([a, b]) => Math.hypot(x - a, y - b))); if ((q < 1.1 && n > 5) || (n < 4 && n > 2.1)) g.put(cx + x, cy + y); }
+        return g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        const cx = ox + 5.5 * s, cy = oy + 5.5 * s; for (let k = 0; k < 7; k++) { const b = -t * 0.9 + k * 0.2; drawGlow(ctx, cx + Math.cos(b) * 52 * s, cy + Math.sin(b) * 52 * s, 34 * s, 34 * s, 0.34 * (1 - k / 7) * a, glow); }
+      },
+    },
+    D: {
+      styleId: 6, name: "Death's-Head Moth", short: "Death's-Head Moth",
+      sub: 'wireId=6 · Ash-veiled wings spread from a skull-marked body',
+      notes: "<strong>Uplink D — Death's-Head Moth:</strong> a specimen pinned open on the air. The Capstone is <strong>the skull on its back</strong>. Broad, tattered wings carry scalloped bands and eye-spots, and feathered antennae sweep up from the head. Each Beat the <strong>wings beat</strong> and the eye-spots dilate (<code>phase % 4</code>). \"Vespera\" means evening, which is when moths fly.",
+      atlasPlan: '1× 256×256 TGA (4 wing-beat frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const f = lab(), k = [1, 0.955, 0.905, 0.955][p], lift = [0, 1, 3, 1][p], W = (x, y) => [x * k, y - lift * x / 60];
+        const curve = (segs) => segs.flatMap((q) => Array.from({ length: 12 }, (_, i) => f.bez(...q)(i / 12))).map(([x, y]) => W(x, y));
+        const fore = curve([[[10, -13], [26, -42], [54, -58], [77, -58]], [[77, -58], [80, -46], [70, -42], [71, -32]], [[71, -32], [70, -24], [59, -24], [58, -14]], [[58, -14], [55, -5], [36, -6], [11, 2]]]);
+        const hind = curve([[[12, 6], [34, -2], [58, -2], [66, 8]], [[66, 8], [68, 18], [57, 20], [57, 28]], [[57, 28], [56, 37], [45, 36], [43, 44]], [[43, 44], [40, 54], [31, 50], [27, 60]], [[27, 60], [19, 50], [13, 26], [12, 6]]]);
+        const spot = (x, y, r) => { const [X, Y] = W(x, y); return [X, Y, r]; }, S = [spot(47, -33, 5.6 + [0, 0.7, 1.4, 0.7][p]), spot(38, 20, 6.6 + [0, 0.7, 1.4, 0.7][p])];
+        for (const [P, s, ax, ay] of [[fore, S[0], 6, -2], [hind, S[1], 6, 8]]) for (let y = -66; y <= 66; y++) for (let x = 8; x <= 80; x++) {
+          if (!inPoly(P, x + 0.01, y + 0.01)) continue;
+          const e = edgeDist(P, x, y), q = Math.hypot(x - s[0], y - s[1]), ang = Math.atan2(y - ay, x - ax), dist = Math.hypot(x - ax, y - ay), vein = Math.abs((((ang * 4.2) % 1) + 1) % 1 - 0.5) * dist / 4.2;
+          if (e < 1.75 || (e > 5.4 && e < 6.3 && dist > 38) || (q < s[2] && (q > s[2] - 1.7 || q < 1.7)) || (q > s[2] + 1.8 && e > 9 && vein < 0.5)) f.put(x, y);
+        }
+        for (let y = 12; y <= 64; y++) { const w = 7.6 * Math.pow(Math.max(0, 1 - ((y - 12) / 54) ** 2), 0.6) * (y < 14 ? 0.8 : 1); for (let x = 0; x <= w; x++) if (x > w - 1.4 || (y + 60 - p) % 6 < 2) f.put(x, y); } // banded abdomen
+        for (let y = -21; y <= -10; y++) for (let x = 0; x <= 8; x++) { const q = Math.hypot(x / 7.4, (y + 14.5) / 6.4); if (q < 1 && !(Math.hypot(x - 4, y + 15.5) < 1.7)) f.put(x, y); } // head
+        f.sweep(f.bez([3, -21], [6, -42], [20, -56], [30, -64]), () => 1.5); for (let i = 3; i < 17; i++) { const [x, y] = f.bez([3, -21], [6, -42], [20, -56], [30, -64])(i / 17); f.sweep(f.line([x, y], [x - 5 * (1 - i / 26), y - 2.6]), () => 0.7); } // feathered antennae
+        return f.g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        for (const z of [-1, 1]) { const k = 0.5 + 0.5 * Math.sin(t * 6); drawGlow(ctx, ox + (5.5 + z * 44) * s, oy - 28 * s, (70 + 12 * k) * s, 60 * s, 0.34 * a, glow); drawGlow(ctx, ox + (5.5 + z * 34) * s, oy + 24 * s, 50 * s, 50 * s, 0.26 * a, glow); }
+      },
+    },
+  };
+  // Ash and spell-dust drift behind every style (BACKGROUND layer only)
+  for (const v of Object.values(UPLINK_VARIANTS)) v.freeMotes = (t) => Array.from({ length: 12 }, (_, i) => {
+    const u = (t * (0.16 + 0.14 * hash(i)) + hash(i * 3.3)) % 1;
+    return [5 + (hash(i * 7.1) - 0.5) * 140 + Math.sin(u * 7 + i) * 6, 70 - u * 130, Math.sin(u * Math.PI) * 0.8];
+  });
+
+  // Exhaustive geometry verification cache across all 64 phases × 12 seeds
+  const VERIFY_CACHE = {};
+  function getUplinkVerification(key) {
+    if (VERIFY_CACHE[key]) return VERIFY_CACHE[key];
+    const uv = UPLINK_VARIANTS[key];
+    let minC = Infinity, maxC = 0, badBounds = 0, badCap = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let ph = 0; ph < 64; ph++) {
+      for (let sd = 0; sd < 12; sd++) {
+        const cells = uv.buildCells(ph, sd);
+        if (cells.length < minC) minC = cells.length;
+        if (cells.length > maxC) maxC = cells.length;
+        for (let i = 0; i < cells.length; i++) {
+          const x = cells[i][0], y = cells[i][1];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) badBounds++;
+          if (x >= -1 && x <= 11 && y >= -6 && y <= 8) badCap++;
+        }
+      }
+    }
+    const res = {
+      minC, maxC, badBounds, badCap,
+      w: maxX - minX + 1, h: maxY - minY + 1,
+      b4: Math.floor((minC * 2) / 8),
+      b8: Math.floor((minC * 3) / 8),
+      ok: minC >= 1280 && badBounds === 0 && badCap === 0,
+    };
+    VERIFY_CACHE[key] = res;
+    return res;
+  }
+
+  function digits4(n, k) {
+    const out = new Array(k);
+    for (let i = k - 1; i >= 0; i--) { out[i] = n % 4; n = Math.floor(n / 4); }
+    return out;
+  }
+  function buildV2CapstoneCells(depth, styleId, phase, seed, moveMode = false, capKey = 'seal') {
+    const bitsCode = depth === 8 ? 2 : 1;
+    const hdr = [
+      bitsCode, 3,
+      ...digits4(styleId, 3), 0,
+      ...digits4(phase % 64, 3),
+      ...digits4(seed % 64, 3),
+      ...digits4(0, 4), ...digits4(0, 4),
+      0, 0, 0, 0, 0, 0,
+    ];
+    const key = [];
+    for (let c = 0; c < 11; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
+    key.push([0, 1, 'D'], [0, 2, 'W']);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % depth]);
+    if (moveMode) key.push([9, 1, 'D'], [10, 1, 'D'], [10, 2, 'D']);
+    else key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]);
+
+    const def = CUSTOM_CAP_SHAPES[capKey] || CUSTOM_CAP_SHAPES.seal;
+    // Row 2: 9 Beat-identifying v2 digits (d[1]=3 at (9,2) for rune_locator.h CapstoneSignature!)
+    const row2Digits = [hdr[0], hdr[2], hdr[3], hdr[4], hdr[6], hdr[7], hdr[8], hdr[9], hdr[1]];
+    for (let i = 0; i < 9; i++) key.push([1 + i, 2, row2Digits[i]]);
+
+    const remDigits = [hdr[5], hdr[10], hdr[11], ...hdr.slice(12)];
+    let di = 0;
+    const emit = (c, r) => {
+      const val = di < remDigits.length ? remDigits[di] : ((c === 5 || Math.abs(r) >= 4) ? 2 : 1);
+      key.push([c, r, val]); di++;
+    };
+    def.above.forEach((row, idx) => {
+      const r = def.yMin + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    def.below.forEach((row, idx) => {
+      const r = 3 + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    return { key, hdr, tightOutline: true, yMin: def.yMin, yMax: def.yMax };
+  }
+
+  const ATLAS_CACHE = new Map();
+  function getPrebakedAtlas(uKey, palKey, phase, seed, cells) {
+    const k = `${uKey}:${palKey}:${phase % 64}:${seed % 12}`;
+    let hit = ATLAS_CACHE.get(k);
+    if (hit) return hit;
+    const W = ENV_X1 - ENV_X0 + 3, H = ENV_Y1 - ENV_Y0 + 3;
+    const [outC, outG] = makeOffscreen(W, H);
+    const [ghC, ghG] = makeOffscreen(W, H);
+    const outImg = outG.createImageData(W, H), ghImg = ghG.createImageData(W, H);
+    const od = outImg.data, gd = ghImg.data;
+    const gCol = VESPERA_PALETTES[palKey].glow;
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i][0] - ENV_X0 + 1, cy = cells[i][1] - ENV_Y0 + 1;
+      const gi = (cy * W + cx) * 4;
+      gd[gi] = gCol[0]; gd[gi + 1] = gCol[1]; gd[gi + 2] = gCol[2]; gd[gi + 3] = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const ox = cx + dx, oy = cy + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        const oi = (oy * W + ox) * 4;
+        od[oi] = RUNE_DARK[0]; od[oi + 1] = RUNE_DARK[1]; od[oi + 2] = RUNE_DARK[2]; od[oi + 3] = 255;
+      }
+    }
+    outG.putImageData(outImg, 0, 0);
+    ghG.putImageData(ghImg, 0, 0);
+    if (ATLAS_CACHE.size > 160) ATLAS_CACHE.clear();
+    hit = { outC, ghC, W, H };
+    ATLAS_CACHE.set(k, hit);
+    return hit;
+  }
+
+  /*GEOM-END*/
+
+  // ============================================================================
+  // APPLICATION STATE & PRESETS
+  // ============================================================================
+  const PRESETS = {
+    '5m': { levels: ['Low', 'Medium', 'High', 'Xhigh', 'Max'], d: 2, startL: 2 },
+    '4h': { levels: ['Low', 'Medium', 'High', 'Extra'], d: 3, startL: 3 },
+    '3m': { levels: ['Low', 'Medium', 'High'], d: 2, startL: 2 },
+    '4u': { levels: ['Low', 'Medium', 'High', 'Extra'], d: null, startL: 0 },
+  };
+  const PAIR_META = {
+    A: { title: 'A · Phial Rack + Eldritch Mandala', sub: 'The soft-locked pair · Scholomance hall · turning hexagram' },
+    B: { title: 'B · Specimen Shelf + Etched Phial', sub: 'Things in jars that wake up · her own device, writ large' },
+    C: { title: 'C · Cauldron Séance + Ouroboros', sub: 'Ruins of Lordaeron · screaming banshees · tail-eating serpent' },
+    D: { title: "D · Nightshade Garden + Death's-Head Moth", sub: 'Tirisfal under a violet sky · blooms that go bad · pinned moth' },
+  };
+  const DEFAULT_CAP_FOR_VAR = { A: 'seal', B: 'phial', C: 'eye', D: 'skull' };
+
+  const VALID_VARS = ['A', 'B', 'C', 'D'];
+  const urlParams = new URLSearchParams(window.location.search);
+  const initVar = VALID_VARS.includes((urlParams.get('variant') || '').toUpperCase()) ? urlParams.get('variant').toUpperCase() : 'A';
+  const initEff = VALID_VARS.includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
+  const initUp = VALID_VARS.includes((urlParams.get('uplink') || '').toUpperCase()) ? urlParams.get('uplink').toUpperCase() : initVar;
+  const initPal = ['amethyst', 'nightshade'].includes((urlParams.get('palette') || '').toLowerCase()) ? urlParams.get('palette').toLowerCase() : 'amethyst';
+  const initCap = ['seal', 'phial', 'eye', 'skull'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : DEFAULT_CAP_FOR_VAR[initUp];
+
+  const S = {
+    variant: initVar, effortKey: initEff, uplinkKey: initUp, paletteKey: initPal, capKey: initCap,
+    theme: 'day', surface: 'hud', preset: '5m',
+    L: 4, F: 4, changedAt: 0, hovered: null, panelOpen: true, helpOpen: false,
+    think: false, burstAt: -10,
+ lastFrameMs: performance.now(),
+    btnDrawWindowStart: performance.now(), btnDrawCountWindow: 0, btnNeedsDraw: true,
+    depth: 8, cellPx: 2, moveMode: false, gateOverlay: false, bg: 'undercity',
+    burstBeats: 2, burstStartMs: performance.now() - 260, paused: false, manualBeatIdx: 0,
+  };
+
+  function syncUrl() {
+    const p = new URLSearchParams(window.location.search);
+    p.set('variant', S.variant);
+    if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) { p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey); }
+    else { p.delete('effort'); p.delete('uplink'); }
+    if (S.paletteKey !== 'amethyst') p.set('palette', S.paletteKey); else p.delete('palette');
+    if (S.capKey !== DEFAULT_CAP_FOR_VAR[S.uplinkKey]) p.set('cap', S.capKey); else p.delete('cap');
+    try { history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`); } catch {}
+  }
+
+  function sentenceFor(L, n, d) {
+    if (L < 1) return 'The AI picks how hard to think for each question. Pick a level to set it yourself.';
+    if (!d) return 'Vespera thinks harder at higher levels. Answers then take longer and use up your AI subscription faster.';
+    if (L < d) return 'Less thinking and quicker answers. This also uses less of your AI subscription.';
+    if (L === d) return 'The normal amount of thinking for this AI model. New chats start here.';
+    const m = Mood(L, n, d);
+    if (m.s >= 0.999) return 'Far more than most questions need. Slowest, and uses the most of your AI subscription.';
+    if (L - d === 1) return 'A bit more thinking than most questions need. Slower, and uses more of your AI subscription.';
+    return 'Much more thinking than most questions need. Slow, and uses a lot of your AI subscription.';
+  }
+  function helpBullets(d) {
+    return d ? [
+      'New chats start at the default level.', 'Each chat keeps its own level.',
+      'Past the default you still get a normal answer. It just takes longer and uses more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ] : [
+      'New chats start on Automatic.', 'Each chat keeps its own level.',
+      'Higher levels take longer and use more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ];
+  }
+
+  function refreshDOM() {
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+    const ef = EFFORT_VARIANTS[S.effortKey];
+    const up = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = VESPERA_PALETTES[S.paletteKey];
+    const palEval = PAL_EVALS[S.paletteKey];
+    const ver = getUplinkVerification(S.uplinkKey);
+
+    const isBz = S.theme === 'bz';
+    const fly = document.getElementById('effortFlyout');
+    fly.className = `effort-flyout theme-${S.theme}${S.panelOpen ? '' : ' hidden'}`;
+    if (S.surface === 'hud') { fly.style.right = isBz ? '4px' : '0px'; fly.style.bottom = isBz ? '129px' : '123px'; }
+    else { fly.style.right = '10px'; fly.style.bottom = '39px'; }
+
+    document.getElementById('wowSurface').className = `wow-surface ${S.surface} theme-${S.theme}`;
+    document.getElementById('surfChips').style.display = S.surface === 'window' ? 'flex' : 'none';
+    document.getElementById('surfCue').textContent = S.think ? 'Titrating…' : 'Phial at the ready';
+    document.getElementById('mockSendBtn').textContent = S.think ? 'Stop' : 'Send';
+    document.getElementById('btnTogglePanel').textContent = `Panel: ${S.panelOpen ? 'Open' : 'Closed'}`;
+
+    document.getElementById('effortStage').className = `game-stage${S.bg !== 'undercity' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('uplinkViewport').className = `uplink-viewport${S.bg !== 'undercity' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('stageWatermark').textContent = `${S.surface === 'hud' ? 'Compact HUD (400×118)' : 'Companion Window'} · ${isBz ? 'blizzard' : 'daylight'} · 324×116 art`;
+
+    const lvlName = L > 0 ? pr.levels[L - 1] : 'Automatic';
+    const chipEl = document.getElementById('efChip');
+    chipEl.innerHTML = `<span>${lvlName}</span>`;
+    chipEl.style.color = m.s > 0 ? WarnHex(m.s) : (m.k === 'prime' ? '#f6ecff' : (isBz ? '#ffffff' : '#d9c2f4'));
+    if (!isBz) {
+      chipEl.style.borderColor = m.s > 0 ? WarnHex(m.s) : 'rgba(217,194,244,0.52)';
+      chipEl.style.background = m.s > 0 ? 'rgba(255,96,64,0.16)' : 'rgba(217,194,244,0.12)';
+    } else { chipEl.style.borderColor = 'transparent'; chipEl.style.background = 'transparent'; }
+
+    const resetBtn = document.getElementById('efReset');
+    if (d && L === d) { resetBtn.textContent = 'Default'; resetBtn.className = 'ef-reset static'; resetBtn.style.visibility = 'visible'; }
+    else if (d) { resetBtn.textContent = `Reset to ${pr.levels[d - 1]}`; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else if (L > 0) { resetBtn.textContent = 'Reset to Automatic'; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else { resetBtn.style.visibility = 'hidden'; }
+
+    const sentEl = document.getElementById('efSentence'), helpEl = document.getElementById('efHelpList'), helpBtn = document.getElementById('efHelpToggle');
+    if (S.helpOpen) { sentEl.style.display = 'none'; helpEl.style.display = 'block'; helpEl.innerHTML = helpBullets(d).map((b) => `<li>${b}</li>`).join(''); helpBtn.textContent = '▾ Hide help'; }
+    else { sentEl.style.display = 'block'; helpEl.style.display = 'none'; sentEl.textContent = sentenceFor(L, n, d); helpBtn.textContent = '▸ How effort works'; }
+
+    document.getElementById('ttTitle').textContent = `Effort: ${lvlName}`;
+    document.getElementById('effortTooltip').className = `wow-tooltip${S.panelOpen ? '' : ' armed'}`;
+
+    const hitLayer = document.getElementById('effortHitLayer');
+    hitLayer.innerHTML = '';
+    ef.cols(n).forEach((col, idx) => {
+      const i = idx + 1;
+      const btn = document.createElement('button');
+      btn.className = 'ef-col-btn';
+      btn.style.left = `${Math.round(col.x - col.w / 2)}px`;
+      btn.style.width = `${Math.round(col.w)}px`;
+      const picked = i === L, isDef = d === i;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ef-col-name'; nameSpan.textContent = pr.levels[idx];
+      nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#b8a8cc');
+      const defSpan = document.createElement('span');
+      defSpan.className = 'ef-col-def'; defSpan.textContent = isDef ? 'default' : '';
+      defSpan.style.color = isBz ? '#ffd100' : '#c48cff';
+      btn.append(nameSpan, defSpan);
+      btn.onmouseenter = () => { S.hovered = i; nameSpan.style.color = '#ffffff'; };
+      btn.onmouseleave = () => { if (S.hovered === i) S.hovered = null; nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#b8a8cc'); };
+      btn.onclick = () => pickLevel(i);
+      hitLayer.appendChild(btn);
+    });
+
+    document.getElementById('effortCardTitle').textContent = `Effort Look ${S.effortKey}: ${ef.name}`;
+    document.getElementById('effortCardSub').textContent = ef.sub;
+    document.getElementById('effortMoodPill').textContent = `${m.k} · p=${m.p.toFixed(2)} · s=${m.s.toFixed(2)}`;
+    document.getElementById('effortNotes').innerHTML = ef.notes;
+    document.getElementById('effortMetrics').innerHTML = ef.metrics.map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v">${x.v}</div></div>`).join('');
+    document.querySelectorAll('[data-ecard]').forEach((x) => x.classList.toggle('active', x.dataset.ecard === S.effortKey));
+    document.querySelectorAll('[data-ucard]').forEach((x) => x.classList.toggle('active', x.dataset.ucard === S.uplinkKey));
+
+    document.getElementById('uplinkCardTitle').textContent = `Uplink Style ${S.uplinkKey}: ${up.name}`;
+    document.getElementById('uplinkCardSub').textContent = up.sub;
+    document.getElementById('capstoneName').textContent = CUSTOM_CAP_SHAPES[S.capKey].name;
+    document.getElementById('uplinkNotes').innerHTML = up.notes;
+
+    document.getElementById('palHeading').textContent = `Unified 8-Swatch Palette — ${pal.name} (0..3 = 4c anchors · 4..7 = 8c ext)`;
+    document.getElementById('swatchRow').innerHTML = pal.swatches.map((sw, idx) => {
+      const dim = S.depth === 4 && idx >= 4;
+      return `<div class="swatch-chip${dim ? ' dimmed' : ''}" title="${sw.name} rgb(${sw.rgb.join(',')})">
+        <div class="swatch-color" style="background:${rgbHex(sw.rgb)}"></div>
+        <div class="swatch-idx">${idx}${idx === 3 ? ' W' : ''}</div>
+        <div class="swatch-hex">${rgbHex(sw.rgb)}</div>
+      </div>`;
+    }).join('');
+
+    const palOk = palEval.pass4 && palEval.pass8;
+    const palPill = document.getElementById('palCheckPill');
+    palPill.textContent = `${palOk ? 'PASS' : 'CHECK'} · 4c calD=${palEval.calD.toFixed(1)} · 8c minD=${palEval.min8.toFixed(1)} · ${palEval.hueSpan.toFixed(1)}° wedge`;
+    palPill.style.color = palOk ? 'var(--ok)' : 'var(--danger)';
+
+    const bPerBeat = S.depth === 8 ? ver.b8 : ver.b4;
+    const manBeats = Math.max(1, Math.ceil(1100 / Math.max(1, bPerBeat - 18)));
+    const ambBeats = Math.max(1, Math.ceil(4700 / Math.max(1, bPerBeat - 18)));
+    const manSec = ((TIMINGS.preMs + manBeats * TIMINGS.holdMs + (manBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+    const ambSec = ((TIMINGS.preMs + ambBeats * TIMINGS.holdMs + (ambBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+
+    document.getElementById('uplinkMetrics').innerHTML = [
+      { k: 'Data Cells (min–max)', v: `${ver.minC}–${ver.maxC}`, cls: ver.minC >= 1280 ? 'pass' : 'fail' },
+      { k: `Payload (${S.depth}c)`, v: `${bPerBeat} B/Beat`, cls: 'pass' },
+      { k: 'Manual 1.1KB / Amb 4.7KB', v: `${manBeats}B (${manSec}s) / ${ambBeats}B (${ambSec}s)` },
+      { k: 'Clips / Cap Touches', v: `${ver.badBounds} / ${ver.badCap}`, cls: (ver.badBounds === 0 && ver.badCap === 0) ? 'pass' : 'fail' },
+      { k: 'Footprint (≤160×140)', v: `${ver.w}×${ver.h} cells`, cls: (ver.w <= 160 && ver.h <= 140) ? 'pass' : 'fail' },
+      { k: 'Phase 1 Atlas Rig', v: up.atlasPlan.split(' · ')[0] },
+    ].map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v ${x.cls || ''}">${x.v}</div></div>`).join('');
+
+    const swLbl = document.getElementById('swLabel');
+    if (S.effortKey === S.uplinkKey) S.variant = S.effortKey;
+    if (S.effortKey === S.uplinkKey) {
+      const meta = PAIR_META[S.variant];
+      swLbl.innerHTML = `${meta.title}<small>${meta.sub}</small>`;
+    } else {
+      swLbl.innerHTML = `Mixed · Effort ${S.effortKey} (${ef.short}) + Uplink ${S.uplinkKey} (${up.short})<small>Custom mix-and-match preview</small>`;
+    }
+    document.getElementById('mixEffort').value = S.effortKey;
+    document.getElementById('mixUplink').value = S.uplinkKey;
+    document.querySelectorAll('[data-palette]').forEach((x) => x.classList.toggle('active', x.dataset.palette === S.paletteKey));
+    document.querySelectorAll('[data-cap]').forEach((x) => x.classList.toggle('active', x.dataset.cap === S.capKey));
+
+    S.btnNeedsDraw = true;
+    syncUrl();
+  }
+
+  function pickLevel(i) { S.F = S.L; S.L = i; S.changedAt = performance.now() / 1000; refreshDOM(); }
+  function setVariant(v) {
+    S.variant = v; S.effortKey = v; S.uplinkKey = v; S.capKey = DEFAULT_CAP_FOR_VAR[v]; S.F = S.L; S.changedAt = performance.now() / 1000 - 9;
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  }
+  function requestFullRedraw() { S.btnNeedsDraw = true; }
+
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { S.theme = b.dataset.theme; document.querySelectorAll('[data-theme]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-surface]').forEach((b) => b.onclick = () => { S.surface = b.dataset.surface; document.querySelectorAll('[data-surface]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { S.preset = b.dataset.preset; const pr = PRESETS[S.preset]; S.F = pr.startL; S.L = pr.startL; S.changedAt = performance.now() / 1000; document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-think]').forEach((b) => b.onclick = () => { S.think = b.dataset.think === '1'; document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-palette]').forEach((b) => b.onclick = () => { S.paletteKey = b.dataset.palette; refreshDOM(); });
+  document.querySelectorAll('[data-cap]').forEach((b) => b.onclick = () => { S.capKey = b.dataset.cap; S.burstStartMs = performance.now(); refreshDOM(); });
+  // Side-by-side galleries: live Effort Looks, static hold-frame Uplink Styles
+  const pickUplink = (k) => { S.uplinkKey = k; S.capKey = DEFAULT_CAP_FOR_VAR[k]; S.burstStartMs = performance.now(); refreshDOM(); };
+  for (const k of VALID_VARS) {
+    const mk = (attr, cv, w, h, name, fn, host) => {
+      const b = document.createElement('button'); b.className = 'strain-card'; b.dataset[attr] = k;
+      b.innerHTML = `<canvas id="${cv}_${k}" width="${w}" height="${h}"></canvas><div class="strain-card-name">${k} · ${name}</div>`;
+      b.onclick = fn; document.getElementById(host).appendChild(b);
+    };
+    mk('ecard', 'eThumb', 486, 174, EFFORT_VARIANTS[k].short, () => { S.effortKey = k; refreshDOM(); }, 'effortGrid');
+    mk('ucard', 'uThumb', 328, 288, UPLINK_VARIANTS[k].short, () => pickUplink(k), 'uplinkGrid');
+  }
+  window.addEventListener('mousemove', (e) => { const r = document.getElementById('effortArtCanvas').getBoundingClientRect(); S.mouse = r.width ? [(e.clientX - r.left) / r.width * 324, (e.clientY - r.top) / r.height * 116] : null; });
+  document.getElementById('btnBurst').onclick = () => { S.burstAt = performance.now() / 1000; S.btnNeedsDraw = true; };
+  document.getElementById('btnTogglePanel').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('effortBtnHost').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('mockSendBtn').onclick = () => {
+    S.think = !S.think;
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', (x.dataset.think === '1') === S.think));
+    if (!S.think) S.burstAt = performance.now() / 1000;
+    refreshDOM();
+  };
+  document.getElementById('efReset').onclick = () => { const pr = PRESETS[S.preset]; if (pr.d && S.L !== pr.d) pickLevel(pr.d); else if (!pr.d && S.L !== 0) pickLevel(0); };
+  document.getElementById('efHelpToggle').onclick = () => { S.helpOpen = !S.helpOpen; refreshDOM(); };
+
+  document.querySelectorAll('[data-depth]').forEach((b) => b.onclick = () => { S.depth = Number(b.dataset.depth); document.querySelectorAll('[data-depth]').forEach((x) => x.classList.toggle('active', x === b)); S.burstStartMs = performance.now(); refreshDOM(); });
+  document.querySelectorAll('[data-cellpx]').forEach((b) => b.onclick = () => { S.cellPx = Number(b.dataset.cellpx); document.querySelectorAll('[data-cellpx]').forEach((x) => x.classList.toggle('active', x === b)); });
+  document.getElementById('btnPlayManual').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 2 : 3; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnPlayAmbient').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 6 : 9; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnStepBeat').onclick = () => { S.paused = true; S.moveMode = false; S.manualBeatIdx = (S.manualBeatIdx + 1) % 16; document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnMoveMode').onclick = (e) => { S.moveMode = !S.moveMode; e.target.classList.toggle('active', S.moveMode); };
+  document.getElementById('btnGateOverlay').onclick = (e) => { S.gateOverlay = !S.gateOverlay; e.target.classList.toggle('active', S.gateOverlay); };
+  document.querySelectorAll('[data-bg]').forEach((b) => b.onclick = () => { S.bg = b.dataset.bg; document.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+
+  const cycleVar = (dir) => { const idx = (VALID_VARS.indexOf(S.variant) + dir + VALID_VARS.length) % VALID_VARS.length; setVariant(VALID_VARS[idx]); };
+  document.getElementById('swPrev').onclick = () => cycleVar(-1);
+  document.getElementById('swNext').onclick = () => cycleVar(1);
+  document.getElementById('mixEffort').onchange = (e) => { S.effortKey = e.target.value; refreshDOM(); };
+  document.getElementById('mixUplink').onchange = (e) => { pickUplink(e.target.value); };
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVar(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVar(1); }
+  });
+
+  // ============================================================================
+  // VISUAL UPLINK RENDERER (Opaque Core Gate + 8x Capstone Loupe)
+  // ============================================================================
+  let thumbSig = '';
+  const upCanvas = document.getElementById('uplinkCanvas');
+  const upCtx = upCanvas.getContext('2d');
+  const loupeCanvas = document.getElementById('capstoneLoupe');
+  const loupeCtx = loupeCanvas.getContext('2d');
+
+  function burstTimelineAt(nowMs) {
+    if (S.moveMode) return { phase: 'move', beat: 0, k: 1, local: 0, dur: 260, total: 1000, pct: 1 };
+    if (S.paused) return { phase: 'hold', beat: S.manualBeatIdx, k: 0.5, local: 130, dur: 260, total: 1000, pct: 0.5 };
+    const { preMs, holdMs, gapMs, postMs } = TIMINGS;
+    const idleMs = 280;
+    const total = preMs + S.burstBeats * holdMs + (S.burstBeats - 1) * gapMs + postMs + idleMs;
+    let t = ((nowMs - S.burstStartMs) % total + total) % total;
+    if (t < preMs) return { phase: 'pre', beat: 0, k: t / preMs, local: t, dur: preMs, pct: t / (total - idleMs) };
+    let cur = preMs;
+    for (let b = 0; b < S.burstBeats; b++) {
+      if (t < cur + holdMs) return { phase: 'hold', beat: b, k: (t - cur) / holdMs, local: t - cur, dur: holdMs, pct: t / (total - idleMs) };
+      cur += holdMs;
+      if (b < S.burstBeats - 1) {
+        if (t < cur + gapMs) return { phase: 'gap', beat: b + 1, k: (t - cur) / gapMs, local: t - cur, dur: gapMs, pct: t / (total - idleMs) };
+        cur += gapMs;
+      }
+    }
+    if (t < cur + postMs) return { phase: 'post', beat: S.burstBeats - 1, k: (t - cur) / postMs, local: t - cur, dur: postMs, pct: t / (total - idleMs) };
+    return { phase: 'idle', beat: S.burstBeats - 1, k: 1, local: t - cur - postMs, dur: idleMs, pct: 1 };
+  }
+
+  function drawUplinkThumbs() {
+    const pal = VESPERA_PALETTES[S.paletteKey], px = 2;
+    for (const k of VALID_VARS) {
+      const g = document.getElementById(`uThumb_${k}`).getContext('2d'), v = UPLINK_VARIANTS[k];
+      const ox = (1 - ENV_X0) * px, oy = (1 - ENV_Y0) * px, cells = v.buildCells(0, 11), cap = buildV2CapstoneCells(S.depth, v.styleId, 0, 11, false, DEFAULT_CAP_FOR_VAR[k]);
+      g.clearRect(0, 0, 328, 288); g.imageSmoothingEnabled = false;
+      drawGlow(g, ox + 11, oy + 4, 330, 300, 0.4, pal.glow);
+      const atlas = getPrebakedAtlas(k, S.paletteKey, 0, 11, cells);
+      g.drawImage(atlas.outC, ox + (ENV_X0 - 1) * px, oy + (ENV_Y0 - 1) * px, atlas.W * px, atlas.H * px);
+      g.fillStyle = rgbCss(RUNE_DARK); for (const [c, r] of cap.key) g.fillRect(ox + (c - 1) * px, oy + (r - 1) * px, 3 * px, 3 * px);
+      for (const [c, r, q] of cap.key) { g.fillStyle = rgbCss(q === 'W' ? pal.swatches[3].rgb : q === 'D' ? RUNE_DARK : pal.swatches[q].rgb); g.fillRect(ox + c * px, oy + r * px, px, px); }
+      cells.forEach(([x, y], i) => { g.fillStyle = rgbCss(pal.swatches[Math.floor(hash(i * 1.37) * S.depth)].rgb); g.fillRect(ox + x * px, oy + y * px, px, px); });
+    }
+  }
+
+  function renderUplink(nowMs) {
+    const t = nowMs / 1000;
+    const tl = burstTimelineAt(nowMs);
+    const uv = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = VESPERA_PALETTES[S.paletteKey];
+    const s = S.cellPx;
+
+    const cw = Math.min(680, Math.max(380, 176 * s));
+    const ch = Math.min(580, Math.max(336, 156 * s));
+    if (upCanvas.width !== cw || upCanvas.height !== ch) { upCanvas.width = cw; upCanvas.height = ch; }
+    upCtx.clearRect(0, 0, cw, ch);
+    upCtx.imageSmoothingEnabled = false;
+
+    const ox = Math.floor(cw / 2 - 5.5 * s);
+    const oy = Math.floor(ch / 2 - 4 * s);
+
+    const beatIdx = tl.beat;
+    const phase = beatIdx % 64;
+    const seed = (11 + 7 * beatIdx) % 64;
+    const cells = uv.buildCells(phase, seed);
+    const atlas = getPrebakedAtlas(S.uplinkKey, S.paletteKey, phase, seed, cells);
+    const cap = buildV2CapstoneCells(S.depth, uv.styleId, phase, seed, S.moveMode, S.capKey);
+
+    const activeAlpha = tl.phase === 'pre' ? ease(tl.k)
+      : tl.phase === 'post' ? 1 - ease(tl.k)
+      : tl.phase === 'idle' ? 0.14
+      : 1;
+
+    // 1. BACKGROUND LAYER (strictly beneath Opaque Core Gate!)
+    if (activeAlpha > 0.01) {
+      drawGlow(upCtx, ox + 5.5 * s, oy + 2 * s, 148 * s, 128 * s, 0.25 * activeAlpha, pal.glow, true);
+      if (uv.drawBackdropRings) uv.drawBackdropRings(upCtx, ox, oy, s, t, activeAlpha, pal.glow);
+      if (uv.freeMotes) {
+        for (const [mx, my, ma] of uv.freeMotes(t)) {
+          const a = ma * 0.85 * activeAlpha;
+          drawGlow(upCtx, ox + (mx + 0.5) * s, oy + (my + 0.5) * s, 10 * s, 10 * s, a * 0.72, pal.moteHex, true);
+          upCtx.fillStyle = `rgba(240,226,255,${a})`;
+          upCtx.fillRect(ox + mx * s, oy + my * s, s, s);
+        }
+      }
+      drawGlow(upCtx, ox + 5.5 * s, oy + 1.5 * s, 32 * s, 32 * s, 0.48 * (0.6 + 0.35 * Math.sin(t * 3.4)), pal.glow, true);
+    }
+
+    // 2. BORDER LAYER (Single-quad baked 1-cell RUNE_DARK contour + transition ghost)
+    const atlasX = ox + (ENV_X0 - 1) * s, atlasY = oy + (ENV_Y0 - 1) * s;
+    const atlasW = atlas.W * s, atlasH = atlas.H * s;
+    const isHold = tl.phase === 'hold' || tl.phase === 'move';
+
+    if (isHold) {
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+      for (const [c, r] of cap.key) upCtx.fillRect(ox + (c - 1) * s, oy + (r - 1) * s, 3 * s, 3 * s);
+    } else if (activeAlpha > 0.02) {
+      upCtx.save();
+      upCtx.globalAlpha = 0.55 * activeAlpha;
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.globalAlpha = (tl.phase === 'gap' ? 0.52 : 0.78) * activeAlpha;
+      upCtx.drawImage(atlas.ghC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.restore();
+    }
+
+    // 3. OVERLAY LAYER (OPAQUE CORE GATE: alpha === 1.0, HOLD ONLY!)
+    if (isHold) {
+      const sw = pal.swatches;
+      const whiteRgb = sw[3].rgb;
+      const keyColor = (v) => v === 'W' ? whiteRgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+      for (const [c, r, v] of cap.key) {
+        const rgb = keyColor(v);
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+      let rnd = ((beatIdx + 1) * 2654435761 ^ (seed * 97)) >>> 0 || 1;
+      for (let i = 0; i < cells.length; i++) {
+        rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5;
+        const sym = (rnd >>> 0) % S.depth;
+        const rgb = sw[sym].rgb;
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + cells[i][0] * s, oy + cells[i][1] * s, s, s);
+      }
+    }
+
+    if (S.gateOverlay) {
+      upCtx.save();
+      upCtx.strokeStyle = 'rgba(82, 226, 164, 0.72)'; upCtx.lineWidth = 1; upCtx.setLineDash([4, 3]);
+      upCtx.strokeRect(ox + ENV_X0 * s + 0.5, oy + ENV_Y0 * s + 0.5, 161 * s, 141 * s);
+      upCtx.strokeStyle = 'rgba(255, 190, 120, 0.95)'; upCtx.setLineDash([]);
+      upCtx.strokeRect(ox - 2 * s + 0.5, oy + (cap.yMin - 2) * s + 0.5, 15 * s, (cap.yMax - cap.yMin + 5) * s);
+      upCtx.restore();
+    }
+
+    // 8x Magnified Capstone Loupe
+    loupeCtx.clearRect(0, 0, 144, 112);
+    loupeCtx.imageSmoothingEnabled = false;
+    const capH = cap.yMax - cap.yMin + 1;
+    const ls = capH > 11 ? 6 : capH > 9 ? 7 : 8;
+    const lox = Math.floor((144 - 11 * ls) / 2);
+    const loy = Math.floor((112 - capH * ls) / 2 - cap.yMin * ls);
+    drawGlow(loupeCtx, lox + 5.5 * ls, loy + 1.5 * ls, 30 * ls, 30 * ls, 0.52, pal.glow, true);
+    loupeCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+    for (const [c, r] of cap.key) loupeCtx.fillRect(lox + (c - 1) * ls, loy + (r - 1) * ls, 3 * ls, 3 * ls);
+    const sw = pal.swatches;
+    const keyColor = (v) => v === 'W' ? sw[3].rgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+    for (const [c, r, v] of cap.key) {
+      const rgb = keyColor(v);
+      loupeCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      loupeCtx.fillRect(lox + c * ls, loy + r * ls, ls, ls);
+    }
+
+    const gPill = document.getElementById('gatePill');
+    if (S.moveMode) { gPill.className = 'gate-pill move'; gPill.textContent = 'MOVE MODE: sig broken → D'; }
+    else if (isHold) { gPill.className = 'gate-pill hold'; gPill.textContent = 'OPAQUE CORE GATE: HOLD (α=1.0)'; }
+    else { gPill.className = 'gate-pill'; gPill.textContent = `OPAQUE CORE GATE: ${tl.phase.toUpperCase()} (GHOST ONLY)`; }
+
+    document.getElementById('uplinkBeatPill').textContent = S.moveMode ? 'Move Mode Preview' : `Beat ${beatIdx + 1}/${S.burstBeats} · ${tl.phase.toUpperCase()}`;
+    document.getElementById('timelinePhaseText').textContent = `${tl.phase.toUpperCase()} · ${Math.round(tl.local)}/${tl.dur}ms`;
+    document.getElementById('timelineFill').style.width = `${Math.round(clamp(tl.pct) * 100)}%`;
+    document.getElementById('headerReadout').innerHTML =
+      `v2 hdr: <code>d[0]=${S.depth === 8 ? 2 : 1} (${S.depth}c)</code> · <code>d[1]=3</code><br>` +
+      `<code>styleId=${uv.styleId}</code> · <code>ph=${phase}</code> · <code>sd=${seed}</code><br>` +
+      `swatches: <code>(1..${S.depth},1)</code> · equator belt (${cap.key.length} cells)`;
+  }
+
+  // ============================================================================
+  // MAIN ANIMATION LOOP (Proves 0 button redraws at rest!)
+  // ============================================================================
+  const artCanvas = document.getElementById('effortArtCanvas');
+  const artCtx = artCanvas.getContext('2d');
+  const btnCanvas = document.getElementById('effortBtnCanvas');
+  const btnCtx = btnCanvas.getContext('2d');
+
+  function frame(nowMs) {
+    const dtFrame = Math.min(0.05, Math.max(0, (nowMs - S.lastFrameMs) / 1000));
+    S.lastFrameMs = nowMs;
+    const t = nowMs / 1000;
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const burstU = (t - S.burstAt) / 0.65;
+    const burstActive = burstU > 0 && burstU < 1;
+    const ef = EFFORT_VARIANTS[S.effortKey];
+
+    const scene = { n, L, d, F: S.F, dt: Math.max(0, t - S.changedAt), t, think: S.think, hv: S.hovered, mouse: S.mouse };
+
+    if (S.panelOpen) {
+      artCtx.save();
+      artCtx.setTransform(2, 0, 0, 2, 0, 0);
+      artCtx.clearRect(0, 0, 324, 116);
+      ef.drawArt(artCtx, scene);
+      artCtx.restore();
+    }
+
+    const sig = S.paletteKey + S.depth; if (sig !== thumbSig) { thumbSig = sig; drawUplinkThumbs(); }
+    // Side-by-side Effort gallery at ~20 fps
+    if (nowMs - (S.thumbAt || 0) > 48) {
+      S.thumbAt = nowMs;
+      for (const k of VALID_VARS) {
+        const g = document.getElementById(`eThumb_${k}`).getContext('2d');
+        g.save(); g.setTransform(1.5, 0, 0, 1.5, 0, 0); g.clearRect(0, 0, 324, 116);
+        if (k === S.effortKey && S.panelOpen) g.drawImage(artCanvas, 0, 0, 324, 116); else EFFORT_VARIANTS[k].drawArt(g, { ...scene, hv: null, mouse: null });
+        g.restore();
+      }
+    }
+
+    const btnActive = S.think || burstActive;
+    if (btnActive || S.btnNeedsDraw) {
+      btnCtx.save();
+      btnCtx.setTransform(2, 0, 0, 2, 24, 36);
+      btnCtx.clearRect(-12, -18, 48, 54);
+      ef.drawBtn(btnCtx, {
+        n, L, d, t, think: S.think, boom: burstActive ? burstU : 0,
+        light: S.panelOpen ? (S.theme === 'bz' ? '#ffd100' : '#c48cff') : null,
+        isBlizzard: S.theme === 'bz',
+      });
+      btnCtx.restore();
+      S.btnNeedsDraw = false;
+      S.btnDrawCountWindow++;
+    }
+
+    if (nowMs - S.btnDrawWindowStart >= 500) {
+      const rate = Math.round((S.btnDrawCountWindow * 1000) / (nowMs - S.btnDrawWindowStart));
+      const rb = document.getElementById('restBadge');
+      if (btnActive) { rb.className = 'rest-badge ticking'; rb.textContent = `Button Active: ${rate} redraws/s`; }
+      else { rb.className = 'rest-badge'; rb.textContent = `Button Rest: ${rate} redraws/s (0 OnUpdate)`; }
+      S.btnDrawWindowStart = nowMs;
+      S.btnDrawCountWindow = 0;
+    }
+
+    renderUplink(nowMs);
+    requestAnimationFrame(frame);
+  }
+
+  refreshDOM();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
