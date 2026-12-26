@@ -94,6 +94,7 @@ Cell colours: `W` = the palette's brightest swatch (always one of `0..3`), `D` =
 | 0 | `titan_halo` | 0 |
 | 1 | `gnomish_conduits` | 0 |
 | 2 | `royal_hand` | 0 |
+| 3 | `moonglaive_star` | 0 |
 | 7 | `azeroth` | 0 |
 
 ### 2.3 Data cells

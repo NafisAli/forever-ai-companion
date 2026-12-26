@@ -7,6 +7,7 @@ export { default as gnomish_conduits } from './gnomish_conduits.js';
 // #148
 export { default as royal_hand } from './royal_hand.js';
 // #149
+export { default as moonglaive_star } from './moonglaive_star.js';
 // #150
 // #151
 // #152

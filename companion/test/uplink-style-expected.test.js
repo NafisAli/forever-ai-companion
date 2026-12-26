@@ -54,6 +54,17 @@ const EXPECTED = {
     moving: ['royal_hand_mote'],
   },
   // #149
+  moonglaive_star: {
+    cells: [2027, 2041],
+    size: [126, 125],
+    bytes: { 8: 760, 4: 506 },
+    capstone: 75,
+    // The leading blade near its tip, 58 cells from (5, 2): 20 degrees further each Beat.
+    poses: [[46, 44], [29, 55], [9, 60], [-11, 58], [-29, 49], [-43, 35]],
+    // The wide glow and the Capstone's; the three slash arcs on one picture and the star motes.
+    pictures: { glow: 2, moonglaive_star_arcs: 1, moonglaive_star_mote: 6 },
+    moving: ['moonglaive_star_arcs', 'moonglaive_star_mote'],
+  },
   // #150
   // #151
   // #152

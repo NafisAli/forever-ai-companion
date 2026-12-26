@@ -27,6 +27,7 @@ transport\styles\gnomish_conduits.lua
 # #148
 transport\styles\royal_hand.lua
 # #149
+transport\styles\moonglaive_star.lua
 # #150
 # #151
 # #152
