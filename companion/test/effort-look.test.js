@@ -26,7 +26,6 @@ const NOT_BUILT_YET = [
   // #153
   // #118
   // #154
-  'sylvara',
   // #155
   'veyra',
   // #156

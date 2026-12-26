@@ -72,6 +72,7 @@ export const PERSONAS = Object.freeze({
   sylvara: Object.freeze({
     id: 'sylvara',
     palette: 'emerald',
+    effortLook: 'sentinel_moonglaive',
     uplinkStyle: 'moonglaive_star',
     names: Object.freeze({
       en: 'Sylvara Starwhisper',

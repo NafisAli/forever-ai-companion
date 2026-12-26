@@ -297,6 +297,7 @@ local BUILTINS = {
     fullName = L.SYLVARA_FULLNAME,
     role = L.SYLVARA_ROLE,
     palette = "emerald",
+    effortLook = "sentinel_moonglaive",
     uplinkStyle = "moonglaive_star",
     portraits = {
       { atlas = "raceicon128-nightelf-female" },
