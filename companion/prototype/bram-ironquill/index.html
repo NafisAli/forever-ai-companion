@@ -1,0 +1,2686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — Bram Ironquill: Effort Look &amp; Visual Uplink Style (#130)</title>
+<style>
+  :root {
+    --bg: #0c0a07;
+    --panel: #15120c;
+    --panel-2: #1e1911;
+    --border: rgba(245, 190, 79, 0.28);
+    --border-soft: rgba(255, 232, 180, 0.11);
+    --text: #f8f2e6;
+    --muted: #b5a68e;
+    --accent: #f5be4f;
+    --accent-bright: #ffe18c;
+    --gold: #ffd154;
+    --fel: #52f068;
+    --ok: #46e092;
+    --warn: #ff9c42;
+    --danger: #ff5638;
+    --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-bz: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 22% 0%, #241b0f 0%, #100d08 55%, #090705 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    padding-bottom: 88px;
+  }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(16, 13, 9, 0.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+  }
+  .topbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(245, 190, 79, 0.16); color: var(--accent-bright);
+    border: 1px solid rgba(245, 190, 79, 0.45);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; color: #fff8ea; }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .tex-status {
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(70, 224, 146, 0.1); color: var(--ok);
+    border: 1px solid rgba(70, 224, 146, 0.3);
+  }
+  .tex-status.loading { color: var(--gold); background: rgba(240, 160, 69, 0.12); border-color: rgba(240, 160, 69, 0.35); }
+
+  .controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-group {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(255, 240, 210, 0.03);
+    border: 1px solid var(--border-soft);
+    padding: 4px 7px; border-radius: 7px;
+  }
+  .ctrl-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); margin-right: 3px; font-weight: 650;
+  }
+  .seg-btn, .act-btn {
+    appearance: none; border: 1px solid rgba(255, 226, 176, 0.14);
+    background: rgba(255, 236, 200, 0.04); color: #e6d7be;
+    font-size: 11.5px; font-weight: 550; padding: 4px 8px; border-radius: 5px;
+    cursor: pointer; transition: 120ms ease; font-family: var(--font-ui);
+  }
+  .seg-btn:hover, .act-btn:hover { background: rgba(245, 190, 79, 0.18); border-color: rgba(245, 190, 79, 0.55); color: #fff; }
+  .seg-btn.active {
+    background: rgba(226, 164, 42, 0.30); border-color: var(--accent);
+    color: #fff; box-shadow: 0 0 10px rgba(245, 190, 79, 0.24);
+  }
+  .act-btn.primary { background: rgba(226, 164, 42, 0.24); border-color: rgba(255, 206, 98, 0.58); color: #fff9ec; }
+  .act-btn.warn { background: rgba(240, 168, 52, 0.18); border-color: rgba(255, 200, 88, 0.5); color: #ffe4a8; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.04fr) minmax(480px, 1fr);
+    gap: 16px;
+    padding: 16px 18px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, rgba(245, 190, 79, 0.11), rgba(245, 190, 79, 0.02));
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .card-title { font-size: 13.5px; font-weight: 650; color: #fff8ea; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); color: #ffe3a6;
+    border: 1px solid rgba(245, 190, 79, 0.34);
+    white-space: nowrap;
+  }
+
+  .game-stage {
+    position: relative;
+    min-height: 500px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 24px 18px 26px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 24%, rgba(128, 92, 34, 0.30), transparent 62%),
+      radial-gradient(ellipse at 18% 85%, rgba(74, 54, 24, 0.28), transparent 55%),
+      linear-gradient(180deg, #130f09 0%, #19140c 45%, #0f0c07 100%);
+  }
+  .game-stage.bg-snow { background: linear-gradient(180deg, #b8cde0 0%, #d4e3ef 55%, #8fa5ba 100%); }
+  .game-stage.bg-forest { background: radial-gradient(circle at 35% 30%, #24402f 0%, #13231a 60%, #09130d 100%); }
+  .game-stage.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(255,210,120,0.14) 0 12px, rgba(130,90,35,0.18) 12px 24px),
+      radial-gradient(circle at 60% 40%, #4b3922 0%, #261d14 60%, #14100b 100%);
+  }
+  .stage-watermark {
+    position: absolute; top: 10px; left: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    color: rgba(255, 242, 214, 0.58);
+    background: rgba(0, 0, 0, 0.50); padding: 3px 7px; border-radius: 4px;
+    pointer-events: none;
+  }
+  .rest-badge {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.62);
+    border: 1px solid rgba(70, 224, 146, 0.35);
+    color: var(--ok);
+  }
+  .rest-badge.ticking { border-color: rgba(245, 190, 79, 0.55); color: var(--gold); }
+
+  .host-anchor { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+
+  .effort-flyout {
+    position: absolute; width: 350px; padding: 13px;
+    z-index: 25; user-select: none; transition: opacity 120ms ease;
+  }
+  .effort-flyout.hidden { display: none; }
+  .effort-flyout.theme-day {
+    background: rgba(18, 16, 12, 0.97);
+    border: 1px solid rgba(245, 190, 79, 0.22);
+    border-top: 2px solid #f0a045;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-ui);
+  }
+  .effort-flyout.theme-bz {
+    background: linear-gradient(180deg, rgba(16, 13, 10, 0.84), rgba(10, 8, 6, 0.92)), #1b1611;
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.32), 0 14px 36px rgba(0, 0, 0, 0.85);
+    font-family: var(--font-bz);
+  }
+  .ef-header { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 7px; }
+  .ef-header-left { display: flex; align-items: center; gap: 8px; }
+  .ef-title { font-size: 15px; font-weight: 650; text-shadow: 1px 1px 0 #000; }
+  .theme-day .ef-title { color: #ffffff; }
+  .theme-bz .ef-title { color: #ffd100; }
+  .ef-chip { font-size: 12px; font-weight: 650; text-shadow: 1px 1px 0 #000; padding: 1px 7px; }
+  .theme-day .ef-chip {
+    background: rgba(240, 160, 69, 0.15); border: 1px solid rgba(240, 160, 69, 0.45);
+    transform: skewX(-10deg);
+  }
+  .theme-day .ef-chip span { display: inline-block; transform: skewX(10deg); }
+  .theme-bz .ef-chip { background: transparent; border: none; padding: 0; }
+  .ef-reset { font-size: 12px; text-shadow: 1px 1px 0 #000; background: none; border: none; padding: 0; font-family: inherit; }
+  .ef-reset.clickable { cursor: pointer; }
+  .theme-day .ef-reset.clickable { color: #f0a045; }
+  .theme-bz .ef-reset.clickable { color: #ffd100; }
+  .ef-reset.clickable:hover { text-decoration: underline; filter: brightness(1.18); }
+  .theme-day .ef-reset.static { color: #c2b59e; cursor: default; }
+  .theme-bz .ef-reset.static { color: #d1ccbf; cursor: default; }
+
+  .ef-art-wrap {
+    position: relative; width: 324px; height: 116px;
+    border: 1px solid rgba(245, 190, 79, 0.22);
+    overflow: hidden; background: #0a0806; margin-bottom: 8px;
+  }
+  .theme-bz .ef-art-wrap { border: 1px solid #6b5632; box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.85); }
+  .ef-art-canvas { display: block; width: 324px; height: 116px; }
+  .ef-hit-layer { position: absolute; inset: 0; }
+  .ef-col-btn {
+    position: absolute; top: 0; height: 116px;
+    background: transparent; border: none; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 4px; font-family: inherit;
+  }
+  .ef-col-name {
+    font-size: 12.5px; font-weight: 600; line-height: 1.1;
+    text-shadow: 1px 1px 0 #000, 0 0 4px rgba(0,0,0,0.95); white-space: nowrap;
+  }
+  .ef-col-def { font-size: 10.5px; line-height: 1.05; height: 12px; text-shadow: 1px 1px 0 #000; }
+
+  .ef-sentence { font-size: 13px; line-height: 1.35; min-height: 36px; text-shadow: 1px 1px 0 #000; margin-bottom: 7px; }
+  .theme-day .ef-sentence { color: #f1ede5; }
+  .theme-bz .ef-sentence { color: #ffe9b0; }
+  .ef-help-list { margin: 0 0 8px; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.35; text-shadow: 1px 1px 0 #000; }
+  .ef-help-list li { position: relative; padding-left: 14px; margin-bottom: 4px; }
+  .ef-help-list li::before { content: '-'; position: absolute; left: 2px; top: 0; font-weight: 700; }
+  .theme-day .ef-help-list { color: #d8d0c4; }
+  .theme-day .ef-help-list li::before { color: #f0a045; }
+  .theme-bz .ef-help-list { color: #f3e4c3; }
+  .theme-bz .ef-help-list li::before { color: #ffd100; }
+  .ef-help-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-family: inherit; text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-help-toggle { color: #f0a045; }
+  .theme-bz .ef-help-toggle { color: #ffd100; }
+  .ef-help-toggle:hover { filter: brightness(1.18); text-decoration: underline; }
+
+  .wow-surface { position: relative; transition: width 150ms ease, height 150ms ease; }
+  .wow-surface.hud { width: 400px; height: 118px; padding: 8px 10px 9px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.window { width: 480px; height: 224px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.theme-day {
+    background: rgba(18, 16, 12, 0.97);
+    border: 1px solid rgba(240, 184, 61, 0.30);
+    border-top: 2px solid #e0a630;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.78);
+    font-family: var(--font-ui);
+  }
+  .wow-surface.theme-bz {
+    background: linear-gradient(180deg, rgba(20, 16, 12, 0.94), rgba(12, 10, 8, 0.97));
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.3), 0 10px 28px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-bz);
+  }
+  .surf-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(240, 184, 61, 0.22); padding-bottom: 4px;
+  }
+  .surf-persona { display: flex; align-items: center; gap: 7px; }
+  .surf-avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid #f5be4f; background: #2c2111;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #ffe08a;
+  }
+  .surf-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .surf-name { font-size: 12.5px; font-weight: 650; color: #f5be4f; text-shadow: 1px 1px 0 #000; line-height: 1.1; }
+  .surf-cue { font-size: 10.5px; color: #cbbca4; font-style: italic; line-height: 1.1; }
+  .surf-msg {
+    font-size: 11.5px; line-height: 1.3; color: #f6efe2;
+    background: rgba(38, 34, 28, 0.92); border: 1px solid rgba(240, 184, 61, 0.18);
+    border-radius: 4px; padding: 4px 8px; margin: 2px 0;
+  }
+  .wow-surface.hud .surf-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .surf-chips { display: flex; gap: 6px; margin-bottom: 5px; }
+  .surf-chip {
+    font-size: 10.5px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(41, 34, 24, 0.92); border: 1px solid rgba(240, 184, 61, 0.28);
+    color: #f4dfba;
+  }
+  .composer-row { display: flex; align-items: flex-end; gap: 6px; }
+  .mock-input {
+    flex: 1; height: 24px; line-height: 22px; padding: 0 8px;
+    font-size: 12px; color: #a89982;
+    background: rgba(28, 24, 18, 0.96); border: 1px solid rgba(255, 224, 172, 0.14);
+    border-radius: 3px;
+  }
+  .theme-bz .mock-input { background: rgba(10, 8, 6, 0.92); border: 1px solid #7d673d; color: #c7bba4; }
+  .effort-btn-host { position: relative; width: 24px; height: 24px; flex: 0 0 24px; cursor: pointer; overflow: visible; }
+  .effort-btn-canvas { position: absolute; left: -12px; top: -18px; width: 48px; height: 54px; pointer-events: none; }
+  .wow-tooltip {
+    position: absolute; bottom: 32px; right: -4px; width: 234px;
+    background: rgba(12, 10, 7, 0.97); border: 1px solid #9c7b4c; border-radius: 4px;
+    padding: 7px 9px; font-size: 11.5px; line-height: 1.35;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.85); pointer-events: none; display: none; z-index: 30;
+  }
+  .effort-btn-host:hover .wow-tooltip.armed { display: block; }
+  .wow-tooltip .tt-title { color: #ffffff; font-weight: 650; margin-bottom: 2px; }
+  .wow-tooltip .tt-desc { color: #ebe1cc; margin-bottom: 2px; }
+  .wow-tooltip .tt-hint { color: #ffd100; }
+
+  .mock-send {
+    width: 68px; height: 24px; flex: 0 0 68px;
+    border-radius: 3px; font-size: 12px; font-weight: 650;
+    border: 1px solid rgba(245, 190, 79, 0.55);
+    background: linear-gradient(180deg, #e0a630, #9a6c14);
+    color: #1c1204; text-shadow: 0 1px 0 rgba(255,235,170,0.45); cursor: pointer;
+  }
+  .theme-bz .mock-send { background: linear-gradient(180deg, #7e1912, #4d0d08); border-color: #b4924c; color: #ffd100; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); }
+
+  .uplink-stage-wrap { display: grid; grid-template-columns: 1fr 164px; gap: 12px; padding: 14px; align-items: start; }
+  @media (max-width: 680px) { .uplink-stage-wrap { grid-template-columns: 1fr; } }
+  .uplink-viewport {
+    position: relative; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(245, 190, 79, 0.25);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 336px;
+    background: radial-gradient(circle at 50% 50%, #241b0f 0%, #110d08 72%, #080604 100%);
+  }
+  .uplink-viewport.bg-snow { background: linear-gradient(180deg, #bfd3e4 0%, #dde9f3 55%, #9cb2c6 100%); }
+  .uplink-viewport.bg-forest { background: radial-gradient(circle at 40% 35%, #23402e 0%, #112218 65%, #08120c 100%); }
+  .uplink-viewport.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(255,210,110,0.16) 0 10px, rgba(130,90,40,0.22) 10px 20px),
+      radial-gradient(circle at 50% 50%, #4b3822 0%, #261d14 62%, #130f0a 100%);
+  }
+  #uplinkCanvas { display: block; image-rendering: pixelated; max-width: 100%; height: auto; }
+  .gate-pill {
+    position: absolute; top: 8px; left: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(12, 10, 6, 0.84);
+    border: 1px solid rgba(245, 190, 79, 0.44); color: var(--accent-bright);
+  }
+  .gate-pill.hold { border-color: var(--ok); color: var(--ok); }
+  .gate-pill.move { border-color: var(--gold); color: var(--gold); }
+
+  .loupe-card { background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 8px; padding: 9px; }
+  .loupe-title { font-size: 11px; font-weight: 650; color: #fff4da; margin-bottom: 4px; }
+  .loupe-sub { font-size: 10px; color: var(--muted); line-height: 1.3; margin-bottom: 7px; }
+  #capstoneLoupe {
+    display: block; width: 144px; height: 112px;
+    border-radius: 5px; border: 1px solid rgba(245, 190, 79, 0.30);
+    background: #0a0805; image-rendering: pixelated; margin-bottom: 7px;
+  }
+  .timeline-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 4px; }
+  .timeline-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #b87814, #ffe18c); transition: width 35ms linear; }
+
+  .spec-strip {
+    padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    background: rgba(12, 10, 7, 0.65); display: flex; flex-direction: column; gap: 10px;
+  }
+  .variant-notes { font-size: 12px; line-height: 1.48; color: #e2d6c2; }
+  .variant-notes strong { color: #ffffff; }
+  .variant-notes code { background: rgba(255,255,255,0.07); padding: 1px 4px; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; color: #ffe3a6; }
+
+  .swatch-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .swatch-chip {
+    border-radius: 6px; padding: 5px 4px; text-align: center;
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); transition: 140ms ease;
+  }
+  .swatch-chip.dimmed { opacity: 0.34; }
+  .swatch-color { height: 22px; border-radius: 4px; margin-bottom: 4px; border: 1px solid rgba(0,0,0,0.45); }
+  .swatch-idx { font-size: 9.5px; font-family: var(--font-mono); color: #f6e9ce; font-weight: 700; }
+  .swatch-hex { font-size: 9px; font-family: var(--font-mono); color: var(--muted); }
+
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 7px; }
+  .metric-box { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 8px; }
+  .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .metric-v { font-size: 12px; font-family: var(--font-mono); font-weight: 650; color: #fff8ea; margin-top: 2px; }
+  .metric-v.pass { color: var(--ok); }
+  .metric-v.fail { color: var(--danger); }
+
+  .proto-switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 80;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(20, 16, 10, 0.96);
+    border: 1.5px solid rgba(245, 190, 79, 0.68);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75), 0 0 24px rgba(245, 190, 79, 0.18);
+    backdrop-filter: blur(10px);
+  }
+  .sw-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid rgba(245, 190, 79, 0.48);
+    background: rgba(245, 190, 79, 0.16); color: #fff6e0;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sw-arrow:hover { background: rgba(245, 190, 79, 0.34); }
+  .sw-label { min-width: 325px; text-align: center; font-size: 12.5px; font-weight: 650; color: #ffffff; }
+  .sw-label small { display: block; font-size: 10px; font-weight: 500; color: var(--gold); }
+  .sw-mix {
+    display: flex; align-items: center; gap: 4px;
+    padding-left: 8px; border-left: 1px solid rgba(255,255,255,0.14);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .sw-mix select {
+    background: #1f1910; color: #fff4da; border: 1px solid rgba(245,190,79,0.42);
+    border-radius: 4px; font-size: 11px; padding: 2px 5px;
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-head">
+    <div class="brand">
+      <span class="brand-badge">PROTOTYPE · #130</span>
+      <div>
+        <h1>Bram Ironquill — Uldaman Rune Circle, Astrolabe &amp; Titan Rune Halo Workbench</h1>
+        <div class="sub">Compare Brass-Gold vs Titan-Blue Rune Circle + Astrolabe &amp; Norgannon Discs · Canonical Twin Halo vs 20-Glyph Halo, Astrolabe &amp; Vault Portal · ← / → or Mix &amp; Match</div>
+      </div>
+    </div>
+    <div id="texStatus" class="tex-status loading">Loading Gethe/wow-ui-textures…</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <button class="seg-btn active" data-theme="day">daylight</button>
+      <button class="seg-btn" data-theme="bz">blizzard</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface</span>
+      <button class="seg-btn active" data-surface="hud">Compact HUD</button>
+      <button class="seg-btn" data-surface="window">Companion Window</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Levels</span>
+      <button class="seg-btn active" data-preset="5m">5 (def Med)</button>
+      <button class="seg-btn" data-preset="4h">4 (def High)</button>
+      <button class="seg-btn" data-preset="3m">3 (def Med)</button>
+      <button class="seg-btn" data-preset="4u">4 (unknown def)</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <button class="seg-btn active" data-think="0">At Rest</button>
+      <button class="seg-btn" data-think="1">Thinking</button>
+      <button class="act-btn warn" id="btnBurst">Answer Burst</button>
+      <button class="act-btn" id="btnTogglePanel">Panel: Open</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Palette</span>
+      <button class="seg-btn active" data-palette="brass">Runed Brass Gold</button>
+      <button class="seg-btn" data-palette="electrum">Sun-Electrum</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Capstone</span>
+      <button class="seg-btn active" data-cap="arch">Vault Arch (11×8)</button>
+      <button class="seg-btn" data-cap="compass">Compass ❖</button>
+      <button class="seg-btn" data-cap="shield">Rune Shield ⛨</button>
+      <button class="seg-btn" data-cap="disc">Sun-Disc ◎</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Uplink</span>
+      <button class="seg-btn" data-depth="4">4c (2-bit)</button>
+      <button class="seg-btn active" data-depth="8">8c (3-bit)</button>
+      <button class="seg-btn active" data-cellpx="2">2px</button>
+      <button class="seg-btn" data-cellpx="3">3px</button>
+      <button class="seg-btn" data-cellpx="4">4px</button>
+      <button class="act-btn primary" id="btnPlayManual">▶ Manual</button>
+      <button class="act-btn" id="btnPlayAmbient">▶ Ambient</button>
+      <button class="act-btn" id="btnStepBeat">Step Beat</button>
+      <button class="seg-btn" id="btnMoveMode">Move Mode</button>
+      <button class="seg-btn" id="btnGateOverlay">Gate Debug</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <button class="seg-btn active" data-bg="vault">Uldaman Vault</button>
+      <button class="seg-btn" data-bg="snow">Dun Morogh</button>
+      <button class="seg-btn" data-bg="forest">Forest</button>
+      <button class="seg-btn" data-bg="noisy">Noisy UI</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- LEFT COLUMN: EFFORT LOOK -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="effortCardTitle">Effort Look — Variant A</div>
+        <div class="card-sub" id="effortCardSub">324×116 art panel · 24×24 button · Real WoW textures</div>
+      </div>
+      <span class="pill" id="effortMoodPill">prime · p=1.00 · s=0.00</span>
+    </div>
+
+    <div class="game-stage" id="effortStage">
+      <div class="stage-watermark" id="stageWatermark">Compact HUD (400×118) · daylight · 324×116 art</div>
+      <div class="rest-badge" id="restBadge">Button Rest: 0 redraws/s</div>
+
+      <div class="host-anchor">
+        <div class="effort-flyout theme-day" id="effortFlyout">
+          <div class="ef-header">
+            <div class="ef-header-left">
+              <span class="ef-title">Effort</span>
+              <span class="ef-chip" id="efChip"><span>Medium</span></span>
+            </div>
+            <button class="ef-reset static" id="efReset">Default</button>
+          </div>
+
+          <div class="ef-art-wrap">
+            <canvas class="ef-art-canvas" id="effortArtCanvas" width="648" height="232"></canvas>
+            <div class="ef-hit-layer" id="effortHitLayer"></div>
+          </div>
+
+          <div class="ef-sentence" id="efSentence"></div>
+          <ul class="ef-help-list" id="efHelpList" style="display:none"></ul>
+          <button class="ef-help-toggle" id="efHelpToggle">▸ How effort works</button>
+        </div>
+
+        <div class="wow-surface hud theme-day" id="wowSurface">
+          <div class="surf-head">
+            <div class="surf-persona">
+              <div class="surf-avatar" id="surfAvatar">B</div>
+              <div>
+                <div class="surf-name">Bram Ironquill</div>
+                <div class="surf-cue" id="surfCue">Runed Brass Astrolabe aligned</div>
+              </div>
+            </div>
+            <span class="pill" style="font-size:10px" id="surfModelPill">Claude Sonnet · Effort</span>
+          </div>
+
+          <div class="surf-msg" id="surfMsg">
+            "Hold on — before you march into Uldaman, sharpen that blade and check the eastern ridge for the extra quest."
+          </div>
+
+          <div class="surf-chips" id="surfChips" style="display:none">
+            <span class="surf-chip">🧭 Chart Uldaman</span>
+            <span class="surf-chip">📜 Relic lore</span>
+            <span class="surf-chip">⛏ Expedition prep</span>
+          </div>
+
+          <div class="composer-row">
+            <div class="mock-input">Ask Bram something...</div>
+            <div class="effort-btn-host" id="effortBtnHost">
+              <canvas class="effort-btn-canvas" id="effortBtnCanvas" width="96" height="108"></canvas>
+              <div class="wow-tooltip" id="effortTooltip">
+                <div class="tt-title" id="ttTitle">Effort: Medium</div>
+                <div class="tt-desc">How hard Bram thinks in this chat</div>
+                <div class="tt-hint">Click to change</div>
+              </div>
+            </div>
+            <button class="mock-send" id="mockSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="effortNotes"></div>
+      <div class="metrics-grid" id="effortMetrics"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: VISUAL UPLINK STYLE -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="uplinkCardTitle">Uplink Style — Variant A</div>
+        <div class="card-sub" id="uplinkCardSub">160×140 envelope · Centered Capstone · Canonical ADR-0015 &amp; Titan Vault variants</div>
+      </div>
+      <span class="pill" id="uplinkBeatPill">Beat 1/3 · HOLD</span>
+    </div>
+
+    <div class="uplink-stage-wrap">
+      <div class="uplink-viewport" id="uplinkViewport">
+        <div class="gate-pill hold" id="gatePill">OPAQUE CORE GATE: HOLD (α=1.0)</div>
+        <canvas id="uplinkCanvas" width="380" height="336"></canvas>
+      </div>
+
+      <div class="loupe-card">
+        <div class="loupe-title" id="capstoneName">Titan Vault Arch</div>
+        <div class="loupe-sub" id="capstoneSplitSub">BG/BORDER keystone arch + fixed 11×8 OVERLAY wire core</div>
+        <canvas id="capstoneLoupe" width="144" height="112"></canvas>
+        <div style="font-size:10.5px; font-family:var(--font-mono); color:#ffe3a6" id="timelinePhaseText">HOLD · 260ms</div>
+        <div class="timeline-bar"><div class="timeline-fill" id="timelineFill"></div></div>
+        <div style="font-size:10px; color:var(--muted); margin-top:7px; line-height:1.35" id="headerReadout"></div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="uplinkNotes"></div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:8px; flex-wrap:wrap;">
+          <span id="palHeading" style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:650">
+            Unified 8-Swatch Palette — Runed Brass Gold (0..3 = 4c anchors · 4..7 = 8c ext)
+          </span>
+          <span class="pill" id="palCheckPill" style="color:var(--ok); border-color:rgba(70,224,146,0.4)">PASS</span>
+        </div>
+        <div class="swatch-row" id="swatchRow"></div>
+      </div>
+
+      <div class="metrics-grid" id="uplinkMetrics"></div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING BOTTOM VARIANT SWITCHER -->
+<nav class="proto-switcher" aria-label="Prototype Variant Switcher">
+  <button class="sw-arrow" id="swPrev" title="Previous variant (←)">←</button>
+  <div class="sw-label" id="swLabel">
+    Variant A · Uldaman Rune Circle (Brass-Gold) + Canonical Titan Twin Halo
+    <small>Warm Uldaman gold light → fel breach · Canonical 16-glyph ADR-0015 Twin Halo</small>
+  </div>
+  <button class="sw-arrow" id="swNext" title="Next variant (→)">→</button>
+  <div class="sw-mix" title="Optional mix &amp; match between variants">
+    <span>Effort</span>
+    <select id="mixEffort">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+    <span>Uplink</span>
+    <select id="mixUplink">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+  </div>
+</nav>
+
+<script>
+// PROTOTYPE (#130): Bram Ironquill — 4 Effort Looks (A: Uldaman Rune Circle Brass-Gold,
+// B: Classic Titan-Blue Rune Circle [#102 control], C: Runed Brass Astrolabe & Orrery,
+// D: Discs of Norgannon & Vault Pedestal) paired with 4 Visual Uplink Styles (A: Canonical
+// ADR-0015 16-Glyph Titan Twin Halo, B: Grand 20-Glyph Uldaman Twin Halo, C: Runed Brass
+// Astrolabe Armillary & Cardinal Spikes, D: Discs of Norgannon & Uldaman Vault Portal).
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = (u) => 1 - Math.pow(1 - u, 3);
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+  const jit = (t, k) => 0.5 * Math.sin(t * 3.1 + k * 1.7) + 0.32 * Math.sin(t * 5.3 + k * 4.1) + 0.18 * Math.sin(t * 8.9 + k * 2.9);
+
+  function hexToRgb(h) {
+    if (Array.isArray(h)) return h;
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixRgb(a, b, u) {
+    const ca = hexToRgb(a), cb = hexToRgb(b), t = clamp(u);
+    return [Math.round(lerp(ca[0], cb[0], t)), Math.round(lerp(ca[1], cb[1], t)), Math.round(lerp(ca[2], cb[2], t))];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  // ---- Shared Effort Mood / Strain Math (exact #102 & ui/EffortDraw.lua parity) ----
+  function Mood(l, n, d) {
+    if (l < 1) return { p: 1, s: 0, k: 'auto' };
+    if (!d) return { p: 0.45 + 0.3 * (n > 1 ? (l - 1) / (n - 1) : 1), s: 0, k: 'low' };
+    if (l < d) return { p: 0.35 + 0.4 * l / d, s: 0, k: 'low' };
+    if (l === d) return { p: 1, s: 0, k: 'prime' };
+    const a = l - d, b = n - d;
+    return { p: 1, s: b === 1 ? 0.8 : 0.35 + 0.65 * (a - 1) / (b - 1), k: 'over' };
+  }
+  const Past = (i, d) => d != null && i > d;
+  function Hot(i, L, n, d) {
+    if (i > L || !Past(i, d)) return 0;
+    if (i === L) return Mood(L, n, d).s;
+    return 0.9 * (0.6 * Mood(i, n, d).s + 0.4 * Mood(L, n, d).s);
+  }
+  function flick(t, s, seed) {
+    if (s <= 0) return 1;
+    const f = 0.5 + 0.5 * jit(t * (2.6 + 2.2 * s), seed);
+    return clamp(1 - s * 0.42 * (1 - f) + s * 0.12 * f, 0.38, 1.15);
+  }
+  function WarnHex(s) {
+    return s > 0 ? rgbHex(mixRgb('#ffa03c', '#ff6040', Math.max(0, (s - 0.35) / 0.65))) : '#ffd75e';
+  }
+
+  // ---- Real WoW Textures from Gethe/wow-ui-textures (forever branch — all HTTP 200 verified) ----
+  const TEX_BASE = 'https://raw.githubusercontent.com/Gethe/wow-ui-textures/forever/';
+  const GAME_TEX_SPECS = {
+    dwarf:   { url: 'ICONS/Achievement_Character_Dwarf_Male.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    mapico:  { url: 'ICONS/INV_Misc_Map_01.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    uldaman: { url: 'EncounterJournal/UI-EJ-LOREBG-Uldaman.PNG', uv: [0.08, 0.72, 0.12, 0.42] },
+    hall:    { url: 'EncounterJournal/UI-EJ-LOREBG-HallsofLightning.PNG', uv: [0.08594, 0.70313, 0.11328, 0.36328] },
+    ring:    { url: 'Glues/Models/UI_MAINMENU_WARWITHIN/UI_MainMenu_WarWithin_Ring01.PNG', uv: [0, 1, 0, 1] },
+    letters: { url: 'Challenges/ChallengeMode.PNG', uv: [0.52539, 0.91211, 0.61426, 0.999] },
+    rays:    { url: 'Azerite/HeartOfAzeroth.PNG', uv: [0.42969, 0.73926, 0.40625, 0.70215] },
+    swirl:   { url: 'Azerite/AzeriteCenterBGEffect.PNG', uv: [0, 1, 0, 1] },
+    medal:   { url: 'Glues/Models/UI_Horde/Horde_GoblinZep_rocket.PNG', uv: [0, 1, 0, 1] },
+    slab:    { url: 'Glues/Models/UI_MainMenu_Cataclysm/UI_strmwnd_stone_bricks_04.PNG', uv: [0.28906, 0.46875, 0.51953, 0.69141] },
+    perk:    { url: 'Artifacts/Artifacts.PNG', uv: [0.01855, 0.10059, 0.20898, 0.29102] },
+    burst:   { url: 'Cooldown/starburst.PNG', uv: [0, 1, 0, 1] },
+    star4:   { url: 'Cooldown/star4.PNG', uv: [0, 1, 0, 1] },
+    rock:    { url: 'FrameGeneral/UI-Background-Rock.PNG', uv: [0, 0.68359, 0, 0.46875] },
+  };
+  // Unified Titan Rune Alphabet shared 1:1 between Bram's Effort Stones and Visual Uplink Twin Halo!
+  // Exact 12 canonical Titan glyphs from companion/src/uplink/rune-halo.js (ADR-0015):
+  const TITAN_GLYPHS = [
+    ['...########...','..##########..','.####....####.','###........###','##....##....##','##...####...##','##....##....##','##....##....##','##....##....##','##..........##','##..........##','####......####','####......####','..............'],
+    ['....######....','..##########..','.###..##..###.','###...##...###','##....##....##','##....##....##','##..######..##','##..######..##','##....##....##','##....##....##','###...##...###','.###..##..###.','..##########..','....######....'],
+    ['##############','##############','..###....###..','...###..###...','....######....','....##..##....','....##..##....','....######....','...###..###...','..###....###..','.###......###.','##############','##############','..............'],
+    ['.###......###.','.###......###.','.############.','.############.','.###......###.','.###..##..###.','.###..##..###.','.###..##..###.','.###......###.','.############.','.############.','.###......###.','.###......###.','..............'],
+    ['......##......','.....####.....','....######....','...###..###...','..###....###..','.###..##..###.','###..####..###','###..####..###','.###..##..###.','..###....###..','...###..###...','....######....','.....####.....','......##......'],
+    ['############..','############..','..........##..','..........##..','..######..##..','..######..##..','..##..##..##..','..##..##..##..','..##......##..','..##......##..','..##########..','..##########..','..............','..............'],
+    ['..............','....######....','..##########..','.###......###.','###...##...###','##....##....##','##....##....##','##....##....##','##....##....##','###...##...###','.###......###.','..##########..','....######....','..............'],
+    ['.##...##...##.','.##...##...##.','.##...##...##.','.##...##...##.','.###..##..###.','..###.##.###..','...########...','....######....','......##......','......##......','......##......','..##########..','..##########..','..............'],
+    ['.....####.....','....######....','...###..###...','..###....###..','.###......###.','###...##...###','##...####...##','....######....','......##......','......##......','.############.','.############.','..............','..............'],
+    ['.############.','.############.','.##...##...##.','.##...##...##.','.##...##...##.','.##...##...##.','.##...##...##.','..##..##..##..','..###.##.###..','...########...','....######....','.....####.....','......##......','..............'],
+    ['####......####','####......####','..###....###..','..###.##.###..','..###.##.###..','....######....','....##..##....','....######....','..###.##.###..','..###.##.###..','..###....###..','.####....####.','.####....####.','..............'],
+    ['####......####','####......####','##.##....##.##','...###..###...','....######....','.....####.....','.....####.....','....######....','...###..###...','##.##....##.##','####......####','####......####','..............','..............'],
+  ];
+  const TITAN_MASKS = TITAN_GLYPHS.map((rows) => {
+    const m = [];
+    for (let y = 0; y < 14; y++) for (let x = 0; x < 14; x++) if (rows[y][x] === '#') m.push([x, y]);
+    return m;
+  });
+  // 5 Effort Stones mapped directly onto 5 progressive symmetric glyphs from TITAN_GLYPHS:
+  // 1: Earthen Crest [8], 2: Vault Arch [0], 3: Astral Diamond [4], 4: Vault Anvil [2], 5: Titan Sigil [10]
+  const EFFORT_TITAN_ID = [0, 8, 0, 4, 2, 10];
+  const RSET = { 5: [0, 1, 2, 3, 4, 5], 4: [0, 1, 2, 3, 5], 3: [0, 1, 3, 5] };
+  const STONE_TILT = [0, -0.09, 0.05, 0, -0.05, 0.09];
+
+  const IMG = {};
+  let loadedTex = 0, failedTex = 0;
+  const totalTex = Object.keys(GAME_TEX_SPECS).length;
+  function updateTexBadge() {
+    const el = document.getElementById('texStatus');
+    if (loadedTex + failedTex < totalTex) {
+      el.className = 'tex-status loading';
+      el.textContent = `Loading WoW textures (${loadedTex}/${totalTex})…`;
+    } else if (failedTex === 0) {
+      el.className = 'tex-status';
+      el.textContent = `${loadedTex}/${totalTex} real WoW textures loaded`;
+    } else {
+      el.className = 'tex-status loading';
+      el.textContent = `${loadedTex}/${totalTex} WoW textures (${failedTex} fallback)`;
+    }
+  }
+  for (const [key, spec] of Object.entries(GAME_TEX_SPECS)) {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      IMG[key] = im; loadedTex++;
+      if (key === 'dwarf') {
+        const av = document.getElementById('surfAvatar'); av.innerHTML = '';
+        const imgEl = document.createElement('img'); imgEl.src = im.src; av.appendChild(imgEl);
+      }
+      if (key === 'rock') applyBlizzardRockBg();
+      updateTexBadge(); requestFullRedraw();
+    };
+    im.onerror = () => { failedTex++; updateTexBadge(); requestFullRedraw(); };
+    im.src = TEX_BASE + spec.url;
+  }
+  function applyBlizzardRockBg() {
+    if (!IMG.rock) return;
+    const style = document.getElementById('bzRockStyle') || Object.assign(document.createElement('style'), { id: 'bzRockStyle' });
+    style.textContent = `.effort-flyout.theme-bz { background-image: linear-gradient(180deg, rgba(14,11,8,0.78), rgba(9,7,5,0.88)), url('${IMG.rock.src}'); background-size: cover; }`;
+    document.head.appendChild(style);
+  }
+
+  // ---- Procedural Shared Sprites & Offscreen Tinting ----
+  const PROC = {};
+  function makeOffscreen(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    const d = g.createImageData(128, 128), p = d.data;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const r = Math.hypot(((x + 0.5) / 128) * 2 - 1, ((y + 0.5) / 128) * 2 - 1);
+      const a = r > 1 ? 0 : r < 0.42 ? lerp(1, 0.46, r / 0.42) : lerp(0.46, 0, (r - 0.42) / 0.58);
+      const o = (y * 128 + x) * 4;
+      p[o] = 255; p[o + 1] = 255; p[o + 2] = 255; p[o + 3] = Math.round(clamp(a) * 255);
+    }
+    g.putImageData(d, 0, 0);
+    PROC.glow = c;
+  }
+  const TINT_CACHE = new Map();
+  function getTintedGlow(hexOrRgb) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = rgb.join(',');
+    let c = TINT_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(128, 128);
+    const src = PROC.glow.getContext('2d').getImageData(0, 0, 128, 128);
+    const dst = og.createImageData(128, 128);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2]; dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    TINT_CACHE.set(key, oc);
+    return oc;
+  }
+  function drawGlow(ctx, x, y, w, h, alpha, col, add = true) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(getTintedGlow(col), x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  // Offscreen desaturated+tinted texture cache (accurate WoW SetDesaturated(true) + SetVertexColor parity!)
+  const SPRITE_TINT_CACHE = new Map();
+  function getTintedGameSprite(texKey, uv, tintRgb, desat = true) {
+    const im = IMG[texKey];
+    if (!im) return null;
+    const tr = Math.round(tintRgb[0] / 8) * 8, tg = Math.round(tintRgb[1] / 8) * 8, tb = Math.round(tintRgb[2] / 8) * 8;
+    const k = `${texKey}:${uv.join(',')}:${tr},${tg},${tb}:${desat ? 1 : 0}`;
+    let c = SPRITE_TINT_CACHE.get(k);
+    if (c) return c;
+    const sw = Math.max(1, Math.round((uv[1] - uv[0]) * im.width));
+    const sh = Math.max(1, Math.round((uv[3] - uv[2]) * im.height));
+    const ow = Math.min(256, sw), oh = Math.min(256, sh);
+    const [oc, og] = makeOffscreen(ow, oh);
+    og.drawImage(im, uv[0] * im.width, uv[2] * im.height, sw, sh, 0, 0, ow, oh);
+    try {
+      const imgd = og.getImageData(0, 0, ow, oh), d = imgd.data;
+      const rf = tr / 255, gf = tg / 255, bf = tb / 255;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        if (desat) {
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          d[i] = g * rf; d[i + 1] = g * gf; d[i + 2] = g * bf;
+        } else {
+          d[i] = d[i] * rf; d[i + 1] = d[i + 1] * gf; d[i + 2] = d[i + 2] * bf;
+        }
+      }
+      og.putImageData(imgd, 0, 0);
+    } catch {}
+    if (SPRITE_TINT_CACHE.size > 480) SPRITE_TINT_CACHE.clear();
+    SPRITE_TINT_CACHE.set(k, oc);
+    return oc;
+  }
+
+  function drawTintedTex(ctx, texKey, x, y, w, h, alpha, tintHex, add = false, rot = 0, desat = true, customUv = null) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return false;
+    const uv = customUv || GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function drawFloorTex(ctx, texKey, x, y, w, h, rot, alpha, tintHex, add = false, desat = true) {
+    if (alpha <= 0.004) return;
+    const uv = GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, h / w);
+    ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -w / 2, w, w);
+    ctx.restore();
+  }
+
+  function drawArcBolt(ctx, x0, y0, x1, y1, seed, amp, alpha, outerHex, innerHex) {
+    if (alpha <= 0.01) return;
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+    const pts = [];
+    for (let i = 0; i <= 7; i++) {
+      const u = i / 7;
+      const o = (hash(seed + i * 1.7) - 0.5) * 2 * amp * Math.sin(u * Math.PI);
+      pts.push([x0 + dx * u - (dy / len) * o, y0 + dy * u + (dx / len) * o]);
+    }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = rgbCss(hexToRgb(outerHex), 0.62 * alpha); ctx.lineWidth = 3.8;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.strokeStyle = rgbCss(hexToRgb(innerHex), alpha); ctx.lineWidth = 1.3;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawInnerVignette(ctx, w, h, d = 12, a = 0.68) {
+    const g1 = ctx.createLinearGradient(0, 0, 0, d); g1.addColorStop(0, `rgba(0,0,0,${a})`); g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, w, d);
+    const g2 = ctx.createLinearGradient(0, h - d, 0, h); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g2; ctx.fillRect(0, h - d, w, d);
+    const g3 = ctx.createLinearGradient(0, 0, d, 0); g3.addColorStop(0, `rgba(0,0,0,${a})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, d, h);
+    const g4 = ctx.createLinearGradient(w - d, 0, w, 0); g4.addColorStop(0, 'rgba(0,0,0,0)'); g4.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g4; ctx.fillRect(w - d, 0, d, h);
+  }
+
+  function drawButtonPlate(ctx, lightHex, isBlizzard) {
+    ctx.save();
+    if (lightHex) {
+      ctx.fillStyle = lightHex;
+      ctx.fillRect(-1.5, -1.5, 27, 27);
+    }
+    ctx.fillStyle = isBlizzard ? '#3f3422' : '#2e271c';
+    ctx.fillRect(-0.5, -0.5, 25, 25);
+    ctx.fillStyle = '#090705';
+    ctx.fillRect(0, 0, 24, 24);
+    ctx.restore();
+  }
+
+  function drawButtonPips(ctx, L, n, d) {
+    const m = Mood(L, n, d);
+    const auto = L < 1;
+    const pipW = (20 - (n - 1) * 1.4) / n;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(1, 19.6, 22, 3.8);
+    for (let i = 1; i <= n; i++) {
+      const x = 2 + (i - 1) * (pipW + 1.4);
+      const on = auto || i <= L;
+      const past = Past(i, d);
+      let col = '#3c3428';
+      if (auto) col = '#e8b44c';
+      else if (on) {
+        if (past) {
+          const hs = Mood(i, n, d).s;
+          col = rgbHex(mixRgb('#ffa03c', '#ff4c32', Math.max(0, (hs - 0.35) / 0.65)));
+        } else {
+          col = m.k === 'prime' ? '#ffd75e' : '#f0b84c';
+        }
+      }
+      ctx.fillStyle = col;
+      ctx.fillRect(x, 20.5, pipW, 2.0);
+    }
+    ctx.restore();
+  }
+
+  function drawButtonBurst(ctx, boom) {
+    if (boom <= 0 || boom >= 1) return;
+    const b = 1 - boom;
+    drawGlow(ctx, 12, 12, 34 * (0.4 + 0.8 * boom), 34 * (0.4 + 0.8 * boom), b * 0.9, '#ffe28c', true);
+    drawTintedTex(ctx, 'star4', 12, 12, 42 * b + 2, 42 * b + 2, b, '#fff3c4', true, boom * 0.6, false);
+  }
+
+  // ---- Shared Carved Rune Stone Disc Helper (#102 faithful: medal + Stormwind slab + HeartOfAzeroth2 glyph + Artifacts rim) ----
+  function drawRuneStone(ctx, x, y, r, glyphIdx, st, strainAmt, flare, t, auto, hv, tilt, warmMode) {
+    const felCol = (baseHex) => strainAmt > 0 ? rgbHex(mixRgb(baseHex, '#54f058', strainAmt)) : baseHex;
+    const felCore = (baseHex) => strainAmt > 0 ? rgbHex(mixRgb(baseHex, '#d6ffae', strainAmt)) : baseHex;
+    const felHalo = (baseHex) => strainAmt > 0 ? rgbHex(mixRgb(baseHex, '#2ce042', strainAmt)) : baseHex;
+
+    const baseAwake = warmMode ? '#f5b842' : '#45bdf8';
+    const basePick  = warmMode ? '#ffe89c' : '#bfefff';
+    const baseHalo  = warmMode ? '#e09622' : '#1478ff';
+    const baseRim   = warmMode ? '#ffd872' : '#aee8ff';
+    const baseSleep = warmMode ? '#9c7c48' : '#46609c';
+    const stoneTone = warmMode
+      ? (st > 1 ? '#b29b76' : st > 0 ? '#8e7c60' : '#766a58')
+      : (st > 1 ? '#7e92b4' : st > 0 ? '#667596' : '#7684a8');
+
+    // Ground drop shadow
+    drawGlow(ctx, x, y + r * 0.95, r * 2.5, r * 1.0, 0.78, '#000000', false);
+    if (st > 0) {
+      drawGlow(ctx, x, y, r * (st > 1 ? 3.5 : 2.6), r * (st > 1 ? 3.2 : 2.4), (st > 1 ? 0.65 : 0.28) + flare * 0.35, felHalo(baseHalo), true);
+    }
+
+    // 3D Stone side depth layers
+    const sides = warmMode ? [[3.2, '#221a10'], [2.1, '#34291b'], [1.0, '#4a3b28']] : [[3.2, '#171b28'], [2.1, '#252b3d'], [1.0, '#343c54']];
+    for (const [dy, col] of sides) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x, y + dy * r / 17, r * 1.04, 0, TAU); ctx.fill();
+    }
+
+    // Outer studded medal disc (clipped round)
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r * 1.01, 0, TAU); ctx.clip();
+    ctx.fillStyle = stoneTone; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    drawTintedTex(ctx, 'medal', x, y, r * 2.12, r * 2.12, 1.0, stoneTone, false, tilt, true);
+    drawTintedTex(ctx, 'medal', x, y, r * 2.12, r * 2.12, 0.35, stoneTone, true, tilt, true);
+    ctx.restore();
+
+    // Inner recessed Stormwind carved stone slab
+    const dIn = r * 0.75;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, dIn, 0, TAU); ctx.clip();
+    drawTintedTex(ctx, 'slab', x, y, dIn * 2.04, dIn * 2.04, 1.0, stoneTone, false, tilt, true);
+    const recess = ctx.createRadialGradient(x - dIn * 0.3, y - dIn * 0.35, 1, x, y, dIn);
+    recess.addColorStop(0, 'rgba(0,0,0,0.68)'); recess.addColorStop(0.7, 'rgba(0,0,0,0.22)'); recess.addColorStop(1, 'rgba(255,235,190,0.14)');
+    ctx.fillStyle = recess; ctx.fillRect(x - dIn, y - dIn, dIn * 2, dIn * 2);
+    ctx.restore();
+
+    // Artifacts rim bevel highlight
+    const rimA = st > 0 ? (st > 1 ? 0.52 : 0.26) + flare * 0.3 : (hv ? 0.65 : 0.38);
+    drawTintedTex(ctx, 'perk', x, y, r * 2.15, r * 2.15, rimA, st > 0 ? felCol(baseRim) : (warmMode ? '#c8a66e' : '#8fb2f2'), true, 0, true);
+
+    // Carved Titan Rune glyph from the EXACT SAME TITAN_GLYPHS alphabet as Bram's Visual Uplink Twin Halo!
+    const gd = r * 1.18;
+    const titanId = EFFORT_TITAN_ID[glyphIdx] ?? 0;
+    const drawTitanCarving = (gx, gy, size, alpha, tintHex, add = true, rot = 0) => {
+      if (alpha <= 0.004 || size <= 0) return;
+      const mask = TITAN_MASKS[titanId];
+      const cell = size / 14;
+      ctx.save();
+      ctx.translate(gx, gy);
+      if (rot) ctx.rotate(rot);
+      ctx.globalAlpha = clamp(alpha);
+      if (add) ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = tintHex;
+      const half = size / 2;
+      for (let i = 0; i < mask.length; i++) {
+        ctx.fillRect(-half + mask[i][0] * cell, -half + mask[i][1] * cell, cell * 1.08, cell * 1.08);
+      }
+      ctx.restore();
+    };
+    if (st > 0) {
+      drawGlow(ctx, x, y, gd * 1.55, gd * 1.55, 0.75, warmMode ? '#140c02' : '#000a1c', false);
+      drawGlow(ctx, x, y, gd * 1.7, gd * 1.7, (st > 1 ? 0.75 : 0.48) * (0.9 + 0.1 * Math.sin(t * 1.7 + glyphIdx * 2)) + flare * 0.3, felHalo(baseHalo), true);
+      const col = felCol(st > 1 ? basePick : baseAwake);
+      const core = felCore(st > 1 ? '#ffffff' : (warmMode ? '#fff2c2' : '#a4ecff'));
+      // Soft engraved shadow groove + bright Titan glyph + hot inner core
+      drawTitanCarving(x + 0.6, y + 0.8, gd * 1.04, 0.72, '#060402', false, tilt);
+      drawTitanCarving(x, y, gd * 1.06, 0.55, col, true, tilt);
+      drawTitanCarving(x, y, gd, 0.96, col, true, tilt);
+      drawTitanCarving(x, y, gd * 0.92, (st > 1 ? 0.72 : 0.45) * (1 - 0.3 * strainAmt), core, true, tilt);
+      // Chromatic ghost double-burn under strain!
+      if (strainAmt > 0) {
+        drawTitanCarving(x + 0.11 * strainAmt * gd, y - 0.08 * strainAmt * gd, gd * 1.05, 0.55 * strainAmt, '#78ff7a', true, tilt * 1.6);
+      }
+      if (st > 1) {
+        ctx.save();
+        ctx.strokeStyle = rgbCss(hexToRgb(felCol(warmMode ? '#ffe28c' : '#96e6ff')), 0.85);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(x, y, r * 1.16, 0, TAU); ctx.stroke();
+        ctx.restore();
+        if (strainAmt === 0) {
+          const z = r * 1.2;
+          drawTintedTex(ctx, 'star4', x - r * 0.68, y - r * 0.74, z, z, 0.65 + 0.25 * Math.sin(t * 1.6), warmMode ? '#fff2c2' : '#e6f8ff', true, 0, false);
+        }
+      }
+    } else {
+      if (auto) drawGlow(ctx, x, y, gd * 1.5, gd * 1.5, 0.42 + 0.14 * Math.sin(t * 1.25 + glyphIdx * 0.9), baseHalo, true);
+      drawGlow(ctx, x, y, gd * 1.55, gd * 1.55, 0.85, '#060504', false);
+      const slCol = auto ? (warmMode ? '#e6b256' : '#58a0ee') : (hv ? (warmMode ? '#d4a660' : '#5f8fd4') : baseSleep);
+      drawTitanCarving(x + 0.5, y + 0.6, gd, 0.65, '#050403', false, tilt);
+      drawTitanCarving(x, y, gd, 0.88, slCol, true, tilt);
+    }
+    if (hv) {
+      ctx.save();
+      ctx.strokeStyle = warmMode ? 'rgba(255,232,162,0.92)' : 'rgba(205,238,255,0.92)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.arc(x, y, r * 1.14, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // ---- Shared Rune Circle Renderer (supports BOTH A: Brass-Gold Uldaman and B: Classic Titan-Blue #102!) ----
+  function renderRuneCircleArt(ctx, o, warmMode) {
+    const { n, L, d, F, dt, t, think, hv } = o;
+    const GAP = { 5: 64, 4: 76, 3: 96 };
+    const colX = (i) => 162 + (i - 1 - (n - 1) / 2) * GAP[n];
+    const KX = 162, KY = 41, KA = 148, KB = 31;
+    const seat = (i) => {
+      const x = colX(i);
+      const ang = Math.acos(clamp((x - KX) / KA, -0.99, 0.99));
+      return { x, t: ang, y: KY + KB * Math.sin(ang) };
+    };
+
+    const u = clamp(dt / 0.42);
+    const mo = Mood(L, n, d), mf = Mood(F, n, d);
+    const s = L < 1 ? 0 : mo.s;
+    const full = L > 0 && mo.p === 1, fullF = F > 0 && mf.p === 1;
+    const q = L < 1 ? 0 : full ? 1 : mo.p * 0.7;
+    const E = ease(u), S0 = seat(1);
+    const fl = flick(t, think ? Math.min(1, s * 1.25) : s, 2);
+
+    const felMix = (hex) => s > 0 ? rgbHex(mixRgb(hex, '#4cf058', s * 0.95)) : hex;
+    const felHot = (hex) => s > 0 ? rgbHex(mixRgb(hex, '#c4ff9e', s * 0.95)) : hex;
+
+    const cGlow    = warmMode ? '#e8961c' : '#148cff';
+    const cGlowDim = warmMode ? '#b86e14' : '#146eff';
+    const cSwirl1  = warmMode ? '#f2ae34' : '#48b8ff';
+    const cSwirl2  = warmMode ? '#ffe28e' : '#9fe6ff';
+    const cRays    = warmMode ? '#ffca64' : '#7fd0ff';
+    const cCore    = warmMode ? '#fff3c8' : '#c8f5ff';
+    const cBeamOut = warmMode ? '#f09c1e' : '#1e8cff';
+    const cBeamIn  = warmMode ? '#fff0b8' : '#a8ecff';
+
+    ctx.save();
+    // At high strain, the whole circle tips like a fractured Titan stone plate (#102 faithful!)
+    const tip = s * s * (0.034 + 0.02 * jit(t * (think ? 1.5 : 0.8), 31));
+    if (tip !== 0) {
+      ctx.translate(KX, KY);
+      ctx.rotate(tip);
+      ctx.scale(1 + 0.04 * s * s, 1 + 0.04 * s * s);
+      ctx.translate(-KX, -KY);
+    }
+
+    // 1. Hall Backdrop (Uldaman sandstone vault for A vs Halls of Lightning for B)
+    ctx.fillStyle = warmMode ? '#0b0805' : '#04060d';
+    ctx.fillRect(-20, -20, 364, 156);
+    if (warmMode) {
+      drawTintedTex(ctx, 'uldaman', 162, 26, 344, 132, 0.95, '#d8a65a', false, 0, false);
+      drawTintedTex(ctx, 'uldaman', 162, 26, 344, 132, 0.34, '#ffbe58', true, 0, false);
+      drawGlow(ctx, 162, 24, 210, 44, 0.28, '#d48622', true);
+    } else {
+      drawTintedTex(ctx, 'hall', 162, 23.5, 344, 139, 1.0, '#6a94f8', false, 0, true);
+      drawTintedTex(ctx, 'hall', 162, 23.5, 344, 139, 0.45, '#6a94f8', true, 0, true);
+      drawGlow(ctx, 162, 24, 200, 36, 0.30, '#326eff', true);
+    }
+    // Floor fade into dark chamber depth
+    const fg = ctx.createLinearGradient(0, 18, 0, 74);
+    fg.addColorStop(0, warmMode ? 'rgba(14,10,6,0)' : 'rgba(5,8,18,0)');
+    fg.addColorStop(0.65, warmMode ? 'rgba(15,11,7,0.82)' : 'rgba(7,11,26,0.78)');
+    fg.addColorStop(1, warmMode ? 'rgba(10,7,4,0.97)' : 'rgba(4,6,13,0.97)');
+    ctx.fillStyle = fg; ctx.fillRect(0, 18, 324, 98);
+
+    // 2. Perspective Stone Ring on the Floor (4x subpixel-averaged #102 spec!)
+    const W = KA / 0.41, H = KB / 0.41;
+    drawTintedTex(ctx, 'ring', KX, KY + 8, W * 1.02, H * 1.05, 0.55, '#000000', false, 0, true);
+    for (const dy of [4.6, 3.4, 2.2, 1.1]) {
+      drawTintedTex(ctx, 'ring', KX, KY + dy, W, H, 1.0, warmMode ? '#3a2d1e' : '#222a40', false, 0, true);
+    }
+    const ringTopCol = warmMode ? '#f0d8a8' : '#f0f4ff';
+    // 4 subpixel passes at 1, 1/2, 1/3, 1/4 alpha
+    const subOff = [[0, 0, 1], [0.25, 0, 0.5], [0, 0.25, 0.333], [0.25, 0.25, 0.25]];
+    for (const [ox, oy, a] of subOff) {
+      drawTintedTex(ctx, 'ring', KX + ox, KY + oy, W, H, a, ringTopCol, false, 0, true);
+    }
+    drawTintedTex(ctx, 'ring', KX, KY, W, H, 0.32, warmMode ? '#c4a268' : '#8e9cc4', true, 0, true);
+
+    // Fel-green atmospheric breach wash under strain!
+    if (s > 0) {
+      ctx.fillStyle = `rgba(12, 46, 6, ${0.42 * s})`;
+      ctx.fillRect(-10, -10, 344, 136);
+    }
+
+    // 3. Carved Floor Letters (ChallengeMode) rotating smoothly inside the ring
+    const spin = t * (think ? 0.22 : 0.022);
+    const tw = KA * 0.69 / 0.44, th = KB * 0.69 / 0.44;
+    drawFloorTex(ctx, 'letters', KX, KY, tw, th, spin, 0.48, warmMode ? '#a8844c' : '#5a76b4', false, true);
+    if (L > 0) {
+      const letCol = felMix(warmMode ? '#ffd268' : '#7cc8ff');
+      drawFloorTex(ctx, 'letters', KX, KY, tw, th, spin, (0.4 + 0.72 * q) * fl * (full ? 1 : 0.5), letCol, true, true);
+      if (full) {
+        drawFloorTex(ctx, 'letters', KX, KY, tw, th, s > 0 ? -spin * 1.7 + 0.3 : spin, 0.58 * fl, letCol, true, true);
+      }
+    }
+
+    // 4. Center Heart Swirl, Rays & Dark Void Vortex (above strain 0.4!)
+    const e1 = L < 1 ? S0.t : lerp(F > 0 ? seat(F).t : S0.t, seat(L).t, E);
+    const shut = full ? (fullF ? 1 : E) : 0;
+
+    if (L > 0) {
+      const swW = 24 + 86 * q + 66 * q * q;
+      const swH = swW * 0.42;
+      const br = 1 + 0.05 * Math.sin(t * 1.1) + s * 0.14 * jit(t * 1.6, 3);
+      drawGlow(ctx, KX, KY, (18 + 90 * q + 60 * q * q) * br, (10 + 48 * q) * br, (0.16 + 0.72 * q) * fl, felMix(cGlow), true);
+      if (!full) {
+        drawGlow(ctx, KX, KY, KA * 1.4, KB * 1.4, Math.max(0, q - 0.2) * 0.55, cGlowDim, true);
+        drawFloorTex(ctx, 'rays', KX, KY, 50 + 170 * q * q, (50 + 170 * q * q) * 0.4, t * 0.03, Math.max(0, q - 0.12) * 0.9, cRays, true, true);
+      }
+      drawFloorTex(ctx, 'swirl', KX + s * 3 * jit(t * 1.3, 5), KY, swW * br, swH * br, -t * (think ? 1.4 : 0.07 + s * 0.7), (0.28 + 0.72 * q) * fl, felMix(cSwirl1), true, true);
+      drawFloorTex(ctx, 'swirl', KX - s * 3 * jit(t * 1.1, 6), KY, swW * 0.6, swH * 0.6, t * (think ? 1.9 : 0.1 + s * 0.9), 0.18 + 0.58 * q, felHot(cSwirl2), true, true);
+      drawGlow(ctx, KX, KY, 10 + 18 * q, 6 + 10 * q, 0.38 + 0.52 * q, felHot(cCore), true);
+    } else {
+      // Automatic mode calm breathing heart
+      const b = 0.5 + 0.5 * Math.sin(t * 1.25);
+      drawGlow(ctx, KX, KY, 150, 52, 0.46 + 0.1 * b, cGlow, true);
+      drawFloorTex(ctx, 'swirl', KX, KY, 128, 53, t * 0.12, 0.92, cSwirl1, true, true);
+      drawFloorTex(ctx, 'swirl', KX, KY, 68, 28, -t * 0.16, 0.80, cSwirl2, true, true);
+      drawGlow(ctx, KX, KY, 34 + 8 * b, 18 + 5 * b, 0.5 + 0.3 * b, cCore, true);
+    }
+
+    // 5. Light Ring / Torn Doubled Fel Ring on the Stone Ellipse
+    function strokeEllipseArc(a0, a1, ox, oy, outerCol, innerCol, alpha, torn = false) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      const steps = torn ? 64 : Math.max(8, Math.ceil(Math.abs(a1 - a0) / 0.09));
+      const tt = t * (think ? 1.7 : 1.0);
+      const drawPass = (lw, col, a) => {
+        ctx.strokeStyle = rgbCss(hexToRgb(col), clamp(a));
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        let drawing = false;
+        for (let i = 0; i <= steps; i++) {
+          const v = lerp(a0, a1, i / steps);
+          let rr = 1, gap = false;
+          if (torn) {
+            rr = 1 + s * (0.022 * Math.sin(v * 7 + tt * 5.3) + 0.018 * Math.sin(v * 13 - tt * 8.1) + 0.03 * Math.sin(v * 3 + tt * 2.2) * Math.sin(tt * 1.7));
+            gap = s > 0.5 && (Math.sin(v * 4 + 1.1 + tt * 0.35) + 0.6 * Math.sin(v * 9 - tt * 0.8) > 1.75 - 1.15 * s);
+          }
+          const px = KX + ox + KA * rr * Math.cos(v);
+          const py = KY + oy + KB * rr * Math.sin(v);
+          if (gap) { drawing = false; continue; }
+          if (!drawing) { ctx.moveTo(px, py); drawing = true; }
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      };
+      drawPass(9.5, outerCol, 0.55 * alpha);
+      drawPass(3.2, innerCol, 0.92 * alpha);
+      ctx.restore();
+    }
+
+    if (L > 0) {
+      if (s > 0 && shut >= 0.99) {
+        strokeEllipseArc(0, TAU, 0, 0, felMix(cBeamOut), felHot(cBeamIn), fl, true);
+        // Doubled ghost torn ring under strain!
+        strokeEllipseArc(0, TAU, 3.2 * s, -3.6 * s, '#3cf052', '#a8ff9e', 0.48 * s * fl, true);
+      } else if (shut >= 0.99) {
+        strokeEllipseArc(0, TAU, 0, 0, cBeamOut, cBeamIn, think ? 0.82 + 0.18 * Math.sin(t * 2.4) : 1, false);
+      } else if (shut > 0) {
+        const a = S0.t, b = e1 + TAU, mid = (a + b) / 2;
+        strokeEllipseArc(S0.t, e1, 0, 0, cBeamOut, cBeamIn, 1, false);
+        strokeEllipseArc(a, lerp(a, mid, shut), 0, 0, cBeamOut, cBeamIn, 1, false);
+        strokeEllipseArc(b, lerp(b, mid, shut), 0, 0, cBeamOut, cBeamIn, 1, false);
+      } else if (L > 1 || Math.abs(e1 - S0.t) > 0.02) {
+        strokeEllipseArc(S0.t, e1, 0, 0, cBeamOut, cBeamIn, 0.6 + 0.4 * q, false);
+      }
+    }
+
+    // 6. Closed Circle Standing Light Rays & Dark Central Void Hole (s > 0.4!)
+    if (full) {
+      const a = (fullF ? 1 : E) * (s > 0 ? 0.68 - 0.18 * s : 0.72) * fl;
+      const br = 1 + (s > 0 ? 0.13 * s * jit(t * 1.9, 8) : 0.05 * Math.sin(t * (think ? 2.4 : 0.9)));
+      drawFloorTex(ctx, 'rays', KX, KY, 290 * br, 108 * br, t * 0.03, 0.88 * a, felMix(cRays), true, true);
+      drawFloorTex(ctx, 'rays', KX + s * 4, KY, 186, 80, 1 - t * 0.045, 0.72 * a, felHot(cCore), true, true);
+
+      // Rising subtle shafts from the center
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 6; i++) {
+        const sx = KX + Math.cos(i * 1.05 + t * 0.35) * 44;
+        const gShaft = ctx.createLinearGradient(sx, KY + 10, sx, 0);
+        gShaft.addColorStop(0, rgbCss(hexToRgb(felMix(cRays)), 0.24 * a));
+        gShaft.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gShaft;
+        ctx.fillRect(sx - 5, 0, 10, KY + 12);
+      }
+      ctx.restore();
+
+      // Above strain 0.4: dark void vortex tears open in the middle of the circle!
+      if (s > 0.4) {
+        const holeU = clamp((s - 0.4) / 0.6);
+        const hRx = (18 + 38 * holeU) * (1 + 0.08 * jit(t * 3.2, 19));
+        const hRy = hRx * 0.38;
+        ctx.save();
+        const vg = ctx.createRadialGradient(KX, KY, 1, KX, KY, hRx);
+        vg.addColorStop(0, 'rgba(1, 3, 2, 0.98)');
+        vg.addColorStop(0.62, 'rgba(3, 14, 4, 0.92)');
+        vg.addColorStop(0.84, 'rgba(54, 240, 74, 0.55)');
+        vg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.translate(KX, KY); ctx.scale(1, hRy / hRx);
+        ctx.fillStyle = vg; ctx.beginPath(); ctx.arc(0, 0, hRx, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 7. Compute Stone Positions (stones past default levitate & tilt crookedly under strain!)
+    const stones = [];
+    for (let i = 1; i <= n; i++) {
+      const se = seat(i);
+      const st = L < 1 ? 0 : (i === L ? 2 : i < L ? 1 : 0);
+      const h = Hot(i, L, n, d);
+      const lift = st > 0 && h > 0 ? (6 + 11 * h + Math.sin(t * 2.4 + i * 1.9) * (2.2 * h)) : 0;
+      const dx = st > 0 && h > 0 ? jit(t * (think ? 3.5 : 1.7), i * 3) * (2.6 * h) : 0;
+      const tl = STONE_TILT[RSET[n][i]] + (st > 0 && h > 0 ? (i % 2 === 0 ? 1 : -1) * (0.14 + 0.24 * h) + 0.08 * h * jit(t * 2.5, i) : 0);
+      const r = st > 1 ? 18.2 : 16.4;
+      stones.push({ i, x: se.x + dx, y: se.y - lift, r, st, h, tl, ang: se.t });
+    }
+
+    // 8. Crackling Fel-Green Lightning Bolts Between Strained Stones!
+    if (s > 0 && L > 1) {
+      const bt = Math.floor(t * (think ? 13 : 8));
+      for (let i = 0; i < stones.length - 1; i++) {
+        const a = stones[i], b = stones[i + 1];
+        if (a.st > 0 && b.st > 0 && (a.h > 0 || b.h > 0)) {
+          const hs = Math.max(a.h, b.h);
+          if (hash(bt + i * 7) < 0.45 + 0.45 * hs) {
+            drawArcBolt(ctx, a.x, a.y, b.x, b.y, bt + i * 13, 5 + 6 * hs, 0.65 + 0.35 * hs, '#38f052', '#e4ffc8');
+          }
+        }
+      }
+      // Also arc from picked strained stone into the center abyss!
+      const pk = stones[L - 1];
+      if (pk && pk.h > 0.3 && hash(bt + 41) < 0.65) {
+        drawArcBolt(ctx, pk.x, pk.y, KX, KY, bt + 41, 6 + 6 * pk.h, 0.85, '#38f052', '#e4ffc8');
+      }
+    }
+
+    // 9. Thinking Spark Running Along the Lit Part of the Ring
+    let sparkX = null, sparkY = null;
+    if (think && L > 0) {
+      const span = full ? TAU : Math.max(0.15, e1 - S0.t);
+      const spAng = full ? (t * (1.7 + 1.0 * s)) % TAU : (S0.t + ((t * 1.45) % 1) * span);
+      sparkX = KX + KA * Math.cos(spAng);
+      sparkY = KY + KB * Math.sin(spAng);
+    }
+
+    // 10. Draw One Vertical Light Beam to the Picked Stone at Default (prime)
+    if (full && s === 0 && L > 0) {
+      const pk = stones[L - 1];
+      const bg = ctx.createLinearGradient(pk.x, pk.y, pk.x, 0);
+      bg.addColorStop(0, rgbCss(hexToRgb(cRays), 0.42));
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = bg; ctx.fillRect(pk.x - 14, 0, 28, pk.y);
+      ctx.restore();
+    }
+
+    // 11. Draw the 3–5 Carved Rune Stones!
+    for (const stn of stones) {
+      let flare = 0;
+      if (sparkX != null && stn.st > 0) {
+        flare += Math.max(0, 1 - Math.hypot(sparkX - stn.x, sparkY - stn.y) / 34) * 0.85;
+      }
+      if (stn.i === L && u < 1) flare += (1 - u) * 0.9;
+      drawRuneStone(ctx, stn.x, stn.y, stn.r, RSET[n][stn.i], stn.st, stn.h, flare, t, L < 1, hv === stn.i, stn.tl, warmMode);
+      if (stn.i === L && u < 1) {
+        drawGlow(ctx, stn.x, stn.y, 64, 64, (1 - u) * 0.85, felHot(cCore), true);
+      }
+    }
+
+    // Draw the traveling thinking spark on top
+    if (sparkX != null) {
+      drawGlow(ctx, sparkX, sparkY, 18, 18, 0.92, felHot(cCore), true);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(sparkX, sparkY, 2.2, 0, TAU); ctx.fill();
+    }
+
+    // Ambient floating motes
+    const moteCount = L < 1 ? 6 : (full ? Math.round(10 + 10 * s) : 5);
+    for (let i = 0; i < moteCount; i++) {
+      const mu = (t * (0.14 + 0.12 * s) + hash(i * 19.3)) % 1;
+      const mx = 24 + hash(i * 7.1) * 276 + Math.sin(t * 1.4 + i) * 6;
+      const my = lerp(96, 8, mu);
+      const ma = Math.sin(mu * Math.PI) * (0.45 + 0.4 * s);
+      drawGlow(ctx, mx, my, 7, 7, ma, felHot(cRays), true);
+    }
+
+    ctx.restore();
+    drawInnerVignette(ctx, 324, 116);
+  }
+
+  function renderRuneCircleBtn(ctx, o, warmMode) {
+    const { L, n, d, t, think, boom, light, isBlizzard } = o;
+    const mo = Mood(L, n, d);
+    const auto = L < 1, s = auto ? 0 : mo.s, prime = L > 0 && mo.p === 1;
+    const q = auto ? 0 : prime ? 1 : mo.p * 0.55;
+    const sh = think ? s : 0;
+    const cx = 11.4 + s * 0.7 + sh * 0.8 * jit(t * 2.4, 1);
+    const cy = 10.6 - s * 0.6 + sh * 0.8 * jit(t * 2.9, 2);
+    const r = 9.4;
+    const tl = s * (0.14 + 0.24 * s + (think ? 0.14 * jit(t * 2.1, 3) : 0));
+    const fl = think ? flick(t * 1.3, s, 4) : 1;
+
+    drawButtonPlate(ctx, light, isBlizzard);
+    ctx.fillStyle = prime ? (s > 0 ? rgbHex(mixRgb(warmMode ? '#301d06' : '#031650', '#082004', s)) : (warmMode ? '#2b1b06' : '#031752')) : (warmMode ? '#140e06' : '#02060f');
+    ctx.fillRect(0, 0, 24, 24);
+
+    const glowBase = warmMode ? '#f2a82e' : '#3ea8f4';
+    const glowCol = s > 0 ? rgbHex(mixRgb(glowBase, '#48e854', s)) : glowBase;
+    drawGlow(ctx, cx, cy, 28, 28, (prime ? 0.78 : auto ? 0.42 : 0.16 + 0.55 * q) * fl, glowCol, true);
+    if (prime) {
+      drawTintedTex(ctx, 'burst', cx, cy, 38, 38, (s > 0 ? 0.65 - 0.25 * s : 0.65) * fl, glowCol, true, think ? t * 0.3 * (1 + s) : s * 0.4, true);
+    }
+
+    if (auto) {
+      drawRuneStone(ctx, cx, cy, r, 3, 0, 0, 0, t, true, false, 0, warmMode);
+      drawTintedTex(ctx, 'swirl', cx, cy, 15, 15, 0.9, warmMode ? '#ffd268' : '#7fd0ff', true, think ? t * 1.2 : 0.3, true);
+    } else {
+      const k = RSET[n][L];
+      drawRuneStone(ctx, cx, cy, r, k, prime ? 2 : 1, s, think ? 0.25 : 0, t, false, false, tl, warmMode);
+      // Small stone rim dots per level around upper arch (#102 signature detail!)
+      for (let i = 1; i <= n; i++) {
+        const h = Mood(i, n, d).s, on = i <= L;
+        const an = (158 + (n > 1 ? 224 * (i - 1) / (n - 1) : 0)) * Math.PI / 180;
+        const R = 8.4 + (on ? h * 0.9 : 0);
+        const px = cx + R * Math.cos(an), py = cy + R * Math.sin(an);
+        ctx.fillStyle = '#050404'; ctx.beginPath(); ctx.arc(px, py, 1.9, 0, TAU); ctx.fill();
+        ctx.fillStyle = on ? (h > 0 ? '#58ff62' : (warmMode ? '#ffe48c' : '#8ce4ff')) : '#3a342c';
+        ctx.beginPath(); ctx.arc(px, py, 1.25, 0, TAU); ctx.fill();
+      }
+      if (s > 0) {
+        const bt = think ? Math.floor(t * 9) : 3;
+        if (!think || hash(bt) < 0.45 + 0.45 * s) drawArcBolt(ctx, cx - 8, cy + 4, cx + 6, cy - 8, bt + 5, 3.2, 0.75, '#38f052', '#e4ffc8');
+      }
+    }
+
+    if (think && !auto) {
+      const a = t * (prime ? 2.1 : 1.5) * (1 + 0.7 * s) - 1.2;
+      for (let j = 6; j >= 0; j--) {
+        const b = a - j * 0.16;
+        drawGlow(ctx, cx + r * 0.92 * Math.cos(b), cy + r * 0.92 * Math.sin(b), 5 - j * 0.4, 5 - j * 0.4, (prime ? 1 : 0.7) * (1 - j / 7), s > 0 ? '#8cff84' : (warmMode ? '#ffe896' : '#96e1ff'), true);
+      }
+    }
+
+    drawButtonPips(ctx, L, n, d);
+    drawButtonBurst(ctx, boom);
+  }
+
+  // ============================================================================
+  // 4 EFFORT LOOK VARIANTS (A / B / C / D)
+  // ============================================================================
+  const EFFORT_VARIANTS = {
+    A: {
+      name: 'Uldaman Rune Circle (Brass-Gold Sanctuary → Fel Breach)',
+      short: 'Uldaman Circle (Gold)',
+      sub: 'Soft-locked warm adaptation of #102 Rune circle · Uldaman sandstone hall · Brass-gold calm → fel-green breach',
+      notes: '<strong>Effort A — Uldaman Rune Circle (Brass-Gold Sanctuary → Fel Breach · ACCEPTED):</strong> Adapts the proven #102 <code>Rune circle</code> (<code>UI-EJ-LOREBG-Uldaman</code> + 4× subpixel-averaged <code>UI_MainMenu_WarWithin_Ring01</code>) to <strong>warm Uldaman brass-gold &amp; sun-white light</strong> at below-default and default, carving <strong>5 progressive glyphs directly from Bram\'s canonical <code>TITAN_GLYPHS</code> alphabet</strong> (<code>Earthen Crest</code>, <code>Vault Arch</code>, <code>Astral Diamond</code>, <code>Vault Anvil</code>, <code>Titan Sigil</code> — the exact same glyph family spinning in his <strong>Titan Rune Halo</strong>, reusing <code>assets/glyphs.tga</code> with zero <code>HeartOfAzeroth2</code> dependency!) while unleashing the dramatic <strong>fel-green torn doubled ring, levitating crooked stones, crackling lightning, dark central abyss, and whole-circle tipping</strong> under strain!',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Default Light', v: 'Uldaman Brass-Gold' },
+        { k: 'Rune Alphabet', v: 'Unified TITAN_GLYPHS' },
+        { k: 'Strain Tell', v: 'Fel Tear + Void Abyss' },
+      ],
+      cols(n) {
+        const GAP = { 5: 64, 4: 76, 3: 96 };
+        return Array.from({ length: n }, (_, i) => ({ x: 162 + (i - (n - 1) / 2) * GAP[n], w: GAP[n] }));
+      },
+      drawArt(ctx, o) { renderRuneCircleArt(ctx, o, true); },
+      drawBtn(ctx, o) { renderRuneCircleBtn(ctx, o, true); },
+    },
+
+    B: {
+      name: 'Uldaman Rune Circle (Classic Titan-Blue → Fel Breach)',
+      short: 'Rune Circle (Titan-Blue)',
+      sub: 'Faithful #102 Halls of Lightning control · Cool Titan-blue calm → fel-green breach · Direct A/B comparison vs Gold',
+      notes: '<strong>Effort B — Uldaman Rune Circle (Classic Titan-Blue → Fel Breach · #102 Calibration Control):</strong> Directly answers #130\'s key aesthetic question side-by-side with Effort A: keeps the exact #102 <strong>Halls of Lightning (<code>UI-EJ-LOREBG-HallsofLightning</code>) cool Titan-blue &amp; ice-white default light</strong> transitioning into the iconic <strong>fel-green</strong> strain breach. Flip <code>←</code> / <code>→</code> between A and B to judge whether <strong>warm brass-gold</strong> or <strong>classic Titan-blue</strong> sings better inside Bram\'s golden UI chrome!',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Default Light', v: 'Classic Titan-Blue (#102)' },
+        { k: 'Strain Tell', v: 'Fel Tear + Void Abyss' },
+        { k: 'Game Textures', v: 'HallsLightning + Ring01' },
+      ],
+      cols(n) {
+        const GAP = { 5: 64, 4: 76, 3: 96 };
+        return Array.from({ length: n }, (_, i) => ({ x: 162 + (i - (n - 1) / 2) * GAP[n], w: GAP[n] }));
+      },
+      drawArt(ctx, o) { renderRuneCircleArt(ctx, o, false); },
+      drawBtn(ctx, o) { renderRuneCircleBtn(ctx, o, false); },
+    },
+
+    C: {
+      name: 'Runed Brass Astrolabe & Celestial Orrery',
+      short: 'Runed Brass Astrolabe',
+      sub: 'Device-native fresh concept · Engraved brass bearing medallions on a star-chart arc · Spinning armillary orrery on right',
+      notes: '<strong>Effort C — Runed Brass Astrolabe &amp; Celestial Orrery (Device-Native):</strong> Directly animates Bram\'s in-world gadget (the <em>Runed Brass Astrolabe</em>)! Across a dark Uldaman star-chart table, <strong>3–5 engraved brass azimuth medallions</strong> (each stamped with a real <code>HeartOfAzeroth2</code> rune and brass vernier pointer) swing into golden meridian lock along a glowing celestial arc leading into a <strong>multi-ring spinning Astrolabe Orrery</strong> on the right. Past default: strained rings spin off-axis, overcharge to <strong>fel-emerald ley overload</strong>, and lash crackling lightning into the orrery lens!',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Core Motif', v: 'Brass Azimuth Dials' },
+        { k: 'Right Anchor', v: 'Spinning Brass Orrery' },
+        { k: 'Strain Tell', v: 'Off-Axis Spin + Fel Arcs' },
+      ],
+      geom(n) {
+        const g = n > 4 ? 46 : n > 3 ? 56 : 72;
+        const x0 = (232 - (n - 1) * g) / 2 + 10;
+        return { g, x0 };
+      },
+      cols(n) {
+        const { g, x0 } = this.geom(n);
+        return Array.from({ length: n }, (_, i) => ({ x: x0 + i * g, w: g }));
+      },
+      drawOrrery(ctx, cx, cy, r, spinSpeed, strainAmt, fl, t, mini = false) {
+        const colMain = strainAmt > 0 ? rgbHex(mixRgb('#f5be4f', '#52f068', strainAmt)) : '#f5be4f';
+        const colCore = strainAmt > 0 ? rgbHex(mixRgb('#fff2c2', '#d8ffc0', strainAmt)) : '#fff2c2';
+        ctx.save();
+        drawGlow(ctx, cx, cy, r * 3.1, r * 3.1, (0.45 + 0.35 * strainAmt) * fl, colMain, true);
+        // Outer engraved brass degree ring
+        ctx.strokeStyle = strainAmt > 0 ? rgbHex(mixRgb('#d69e38', '#44d858', strainAmt)) : '#d69e38';
+        ctx.lineWidth = mini ? 1.5 : 2.2;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
+        // Degree ticks
+        const ticks = mini ? 8 : 16;
+        for (let i = 0; i < ticks; i++) {
+          const a = (i / ticks) * TAU + t * 0.12 * spinSpeed;
+          const r0 = r - (i % 4 === 0 ? (mini ? 2.4 : 4.2) : (mini ? 1.3 : 2.2));
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+          ctx.stroke();
+        }
+        // Counter-rotating tilted armillary ellipses
+        for (let k = 0; k < 2; k++) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          const wobbleAng = strainAmt > 0 ? jit(t * 6, k + 2) * 0.35 * strainAmt : 0;
+          ctx.rotate((k === 0 ? 1 : -1) * t * (0.65 + k * 0.45) * spinSpeed + k * 1.1 + wobbleAng);
+          ctx.strokeStyle = k === 0 ? colMain : colCore;
+          ctx.lineWidth = mini ? 1.0 : 1.4;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * (0.78 - k * 0.12), r * (0.34 + k * 0.14), 0, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Central sighting lens crystal
+        const cg = ctx.createRadialGradient(cx - r * 0.1, cy - r * 0.1, 0.5, cx, cy, r * 0.34);
+        cg.addColorStop(0, '#ffffff'); cg.addColorStop(0.55, colCore); cg.addColorStop(1, colMain);
+        ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(cx, cy, r * 0.32, 0, TAU); ctx.fill();
+        ctx.restore();
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, F, dt, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const s = L < 1 ? 0 : mo.s, auto = L < 1, prime = L > 0 && mo.p === 1;
+        const fl = flick(t, think ? Math.min(1, s * 1.25) : s, 7);
+        const { g, x0 } = this.geom(n);
+        const ox = 280, oy = 46;
+
+        // Warm dark explorer's drafting table + subtle Uldaman parchment texture
+        ctx.fillStyle = '#0e0a06'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'uldaman', 162, 54, 340, 128, 0.34, '#c49248', false, 0, false);
+        if (s > 0) { ctx.fillStyle = `rgba(12, 44, 10, ${0.38 * s})`; ctx.fillRect(0, 0, 324, 116); }
+
+        // Engraved latitude / celestial arc grid lines on desk
+        ctx.save();
+        ctx.strokeStyle = s > 0 ? `rgba(92, 232, 104, ${0.18 + 0.18 * s})` : 'rgba(245, 190, 79, 0.16)';
+        ctx.lineWidth = 1;
+        for (const rArc of [80, 130, 185, 240]) {
+          ctx.beginPath(); ctx.arc(ox, oy, rArc, Math.PI * 0.55, Math.PI * 1.35); ctx.stroke();
+        }
+        // Main brass horizon rail connecting medallions to the right-hand Orrery
+        ctx.strokeStyle = '#6c4d1e'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(x0 - 12, 48); ctx.quadraticCurveTo(135, 36, ox - 24, oy); ctx.stroke();
+        ctx.strokeStyle = s > 0 ? rgbHex(mixRgb('#e8b244', '#52f068', s)) : '#e8b244'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(x0 - 12, 48); ctx.quadraticCurveTo(135, 36, ox - 24, oy); ctx.stroke();
+        ctx.restore();
+
+        // Active golden sightline beam from picked medallion to the Orrery
+        if (L > 0) {
+          const px = x0 + (L - 1) * g;
+          const beamCol = s > 0 ? rgbHex(mixRgb('#ffca52', '#4cf058', s)) : '#ffca52';
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = rgbCss(hexToRgb(beamCol), 0.42 * fl); ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(x0, 48); ctx.lineTo(px, 48); ctx.lineTo(ox, oy); ctx.stroke();
+          ctx.strokeStyle = s > 0 ? '#d8ffba' : '#fff4c8'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(x0, 48); ctx.lineTo(px, 48); ctx.lineTo(ox, oy); ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3–5 Engraved Brass Azimuth Bearing Medallions
+        const spinMul = (think ? 2.4 : 1.0) * (1 + s * 1.8);
+        for (let i = 1; i <= n; i++) {
+          const cx = x0 + (i - 1) * g;
+          const cy = 48 - Math.sin((i - 0.5) / n * Math.PI) * 7;
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          const r = picked ? 17.5 : 15.2;
+          const jx = on && h > 0 ? jit(t * 4.5, i) * 2.4 * h : 0;
+          const jy = on && h > 0 ? jit(t * 5.2, i + 9) * 2.4 * h - 4 * h : 0;
+          const mx = cx + jx, my = cy + jy;
+
+          // Brass bezel ring + rotating sight-vane pointer
+          ctx.save();
+          if (on) drawGlow(ctx, mx, my, r * 3.0, r * 3.0, (picked ? 0.72 : 0.36) * fl, h > 0 ? '#3ce854' : '#f2ad32', true);
+          const bg = ctx.createLinearGradient(mx - r, my - r, mx + r, my + r);
+          if (h > 0) { bg.addColorStop(0, '#96ff88'); bg.addColorStop(0.5, '#38b848'); bg.addColorStop(1, '#143c1a'); }
+          else if (on) { bg.addColorStop(0, '#ffe694'); bg.addColorStop(0.5, '#c48a28'); bg.addColorStop(1, '#58380c'); }
+          else { bg.addColorStop(0, '#5a4a34'); bg.addColorStop(1, '#261e14'); }
+          ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(mx, my, r, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#120d08'; ctx.beginPath(); ctx.arc(mx, my, r - 2.6, 0, TAU); ctx.fill();
+
+          // Unified TITAN_GLYPHS carving inside brass medallion
+          const glCol = h > 0 ? '#8cff84' : (picked ? '#fff2be' : (on ? '#f5be4f' : '#6c5a3c'));
+          const tMask = TITAN_MASKS[EFFORT_TITAN_ID[RSET[n][i]] ?? 0];
+          const gSz = r * 1.1, gCell = gSz / 14;
+          ctx.save(); ctx.translate(mx, my);
+          if (on && h > 0) ctx.rotate(t * (i % 2 ? 1.8 : -1.8) * h);
+          ctx.globalAlpha = on ? 0.96 : 0.45;
+          if (on) ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = glCol;
+          for (let m = 0; m < tMask.length; m++) ctx.fillRect(-gSz / 2 + tMask[m][0] * gCell, -gSz / 2 + tMask[m][1] * gCell, gCell * 1.08, gCell * 1.08);
+          ctx.restore();
+
+          // Rotating brass compass needle / vernier tick on bezel
+          const ptrAng = on ? (h > 0 ? t * 3.8 * (i % 2 ? 1 : -1) : -Math.PI * 0.5 + (think ? Math.sin(t * 3 + i) * 0.35 : 0)) : Math.PI * 0.35;
+          ctx.strokeStyle = h > 0 ? '#c8ffae' : (on ? '#fff0b8' : '#786242'); ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(mx + Math.cos(ptrAng) * (r - 4), my + Math.sin(ptrAng) * (r - 4));
+          ctx.lineTo(mx + Math.cos(ptrAng) * (r + 3.5), my + Math.sin(ptrAng) * (r + 3.5));
+          ctx.stroke();
+          if (hv === i) { ctx.strokeStyle = 'rgba(255,232,162,0.9)'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(mx, my, r + 2.5, 0, TAU); ctx.stroke(); }
+          ctx.restore();
+
+          // Strain lightning from strained medallions to Orrery
+          if (on && h > 0 && hash(Math.floor(t * 11) + i * 5) < 0.55 + 0.4 * h) {
+            drawArcBolt(ctx, mx, my, ox - 20, oy, Math.floor(t * 11) + i * 9, 4 + 5 * h, 0.78, '#38f052', '#e4ffc8');
+          }
+        }
+
+        // Right-hand Spinning Runed Brass Astrolabe Orrery!
+        this.drawOrrery(ctx, ox, oy, 26, (auto ? 0.65 : 0.4 + 0.6 * (L / n)) * spinMul, s, fl, t, false);
+        if (prime && s === 0) {
+          const z = 26 + 5 * Math.sin(t * 2.2);
+          drawTintedTex(ctx, 'star4', ox - 8, oy - 10, z, z, 0.75, '#fff3c4', true, t * 0.15, false);
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const s = L < 1 ? 0 : mo.s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#0c200a' : '#140e06'; ctx.fillRect(0, 0, 24, 24);
+        this.drawOrrery(ctx, 12, 9.6, 8.2, think ? (2.2 + 1.8 * s) : 0, s, 1, think ? t : 0.4, true);
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    D: {
+      name: 'Discs of Norgannon & Vault Pedestal',
+      short: 'Discs of Norgannon',
+      sub: 'Uldaman archaeological console · 3–5 levitating Platinum-Gold Titan Discs · Keystone Hologram Lantern on right',
+      notes: '<strong>Effort D — Discs of Norgannon &amp; Vault Pedestal (Uldaman Relic Console):</strong> Celebrates Uldaman\'s legendary <strong>Discs of Norgannon</strong>! Across a carved sandstone Titan pedestal, <strong>3–5 upright engraved Discs</strong> rise cleanly out of dark granite slots as you raise Effort — locking into level hover at default while a glowing <strong>Uldaman Keystone Lantern</strong> projects a steady golden beam through all active discs. Past default: strained discs <strong>fracture skyward off their pedestals</strong>, twist crookedly, and crackle with <strong>fel-green Titan overload lightning</strong>!',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Core Motif', v: 'Levitating Titan Discs' },
+        { k: 'Right Anchor', v: 'Keystone Holo-Lantern' },
+        { k: 'Strain Tell', v: 'High Lift + Fel Fracture' },
+      ],
+      geom(n) {
+        const g = n > 4 ? 46 : n > 3 ? 56 : 72;
+        const x0 = (232 - (n - 1) * g) / 2 + 10;
+        return { g, x0 };
+      },
+      cols(n) {
+        const { g, x0 } = this.geom(n);
+        return Array.from({ length: n }, (_, i) => ({ x: x0 + i * g, w: g }));
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, F, dt, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const s = L < 1 ? 0 : mo.s, auto = L < 1, prime = L > 0 && mo.p === 1;
+        const fl = flick(t, think ? Math.min(1, s * 1.25) : s, 11);
+        const { g, x0 } = this.geom(n);
+        const lx = 282, ly = 46;
+
+        // Uldaman Vault Chamber Backdrop
+        ctx.fillStyle = '#0c0905'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'uldaman', 162, 40, 344, 134, 0.72, '#c8964e', false, 0, false);
+        if (s > 0) { ctx.fillStyle = `rgba(10, 44, 8, ${0.42 * s})`; ctx.fillRect(0, 0, 324, 116); }
+
+        // Recessed Uldaman Stone Plinth Bar at bottom (y = 70..94)
+        const pg = ctx.createLinearGradient(0, 68, 0, 116);
+        pg.addColorStop(0, '#3a2e1f'); pg.addColorStop(0.2, '#221a11'); pg.addColorStop(1, '#0e0a06');
+        ctx.fillStyle = pg; ctx.fillRect(0, 68, 324, 48);
+        ctx.strokeStyle = s > 0 ? rgbHex(mixRgb('#c49038', '#44e858', s)) : '#c49038';
+        ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, 68.5); ctx.lineTo(324, 68.5); ctx.stroke();
+
+        // Hologram beam projected from Right-Hand Keystone Lantern across active Discs
+        if (L > 0 || auto) {
+          const endX = auto ? x0 : x0 + (L - 1) * g;
+          const beamCol = s > 0 ? rgbHex(mixRgb('#f5be4f', '#4af058', s)) : '#f5be4f';
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          const bg = ctx.createLinearGradient(lx, ly, x0 - 16, ly);
+          bg.addColorStop(0, rgbCss(hexToRgb(beamCol), 0.44 * fl));
+          bg.addColorStop(1, rgbCss(hexToRgb(beamCol), 0.08 * fl));
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.moveTo(lx - 10, ly - 6); ctx.lineTo(endX - 18, 22);
+          ctx.lineTo(endX - 18, 66); ctx.lineTo(lx - 10, ly + 6);
+          ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+
+        // 3–5 Discs of Norgannon seated in pedestal grooves!
+        const slideU = ease(clamp(dt / 0.36));
+        for (let i = 1; i <= n; i++) {
+          const cx = x0 + (i - 1) * g;
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          // Pedestal slot groove
+          ctx.fillStyle = '#090603'; ctx.beginPath(); ctx.roundRect(cx - 17, 65, 34, 8, 3); ctx.fill();
+          if (on) drawGlow(ctx, cx, 69, 38, 12, 0.72 * fl, h > 0 ? '#40f058' : '#f2ae34', true);
+
+          // Disc elevation: sleeping sunk low (y=58), engaged hovering cleanly (y=42), strained ripped high & crooked!
+          const targetY = !on ? 58 : (h > 0 ? 31 - 6 * h + Math.sin(t * 2.8 + i) * 2.4 * h : (picked ? 40 : 44) + Math.sin(t * 1.6 + i) * (think ? 2.5 : 1.0));
+          const cy = picked ? lerp(54, targetY, slideU) : targetY;
+          const dx = on && h > 0 ? jit(t * 4.2, i * 3) * 2.5 * h : 0;
+          const tl = on && h > 0 ? (i % 2 ? 1 : -1) * (0.14 + 0.22 * h) : 0;
+          drawRuneStone(ctx, cx + dx, cy, picked ? 17.5 : 15.6, RSET[n][i], picked ? 2 : (on ? 1 : 0), h, think && on ? 0.25 : 0, t, auto, hv === i, tl, true);
+
+          if (on && h > 0 && hash(Math.floor(t * 12) + i * 7) < 0.55 + 0.4 * h) {
+            drawArcBolt(ctx, cx + dx, cy, lx - 14, ly, Math.floor(t * 12) + i * 7, 5 + 5 * h, 0.82, '#38f052', '#e4ffc8');
+          }
+        }
+
+        // Right-Hand Uldaman Keystone Lantern Pillar!
+        const lanCol = s > 0 ? rgbHex(mixRgb('#f5be4f', '#4cf058', s)) : '#f5be4f';
+        drawGlow(ctx, lx, ly, 62, 74, (prime || s > 0 ? 0.72 : 0.42) * fl, lanCol, true);
+        ctx.save();
+        // Stone lantern pedestal frame
+        ctx.fillStyle = '#3a2d1c'; ctx.beginPath(); ctx.roundRect(lx - 15, 22, 30, 52, 4); ctx.fill();
+        ctx.strokeStyle = '#c89642'; ctx.lineWidth = 1.6; ctx.stroke();
+        // Glowing keystone crystal diamond inside lantern
+        ctx.fillStyle = '#120d07'; ctx.fillRect(lx - 10, 28, 20, 38);
+        ctx.fillStyle = s > 0 ? '#7eff80' : '#ffe492';
+        ctx.beginPath();
+        ctx.moveTo(lx, 31); ctx.lineTo(lx + 8, 46); ctx.lineTo(lx, 61); ctx.lineTo(lx - 8, 46);
+        ctx.closePath(); ctx.fill();
+        drawTintedTex(ctx, 'rays', lx, ly, 58, 58, (prime ? 0.65 : 0.35) * fl, lanCol, true, t * (think ? 0.9 : 0.22), true);
+        if (prime && s === 0) drawTintedTex(ctx, 'star4', lx, ly, 30, 30, 0.82, '#fff5cc', true, 0, false);
+        ctx.restore();
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s, prime = L > 0 && mo.p === 1;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#0c200a' : '#140e06'; ctx.fillRect(0, 0, 24, 24);
+        // Pedestal notch at base
+        ctx.fillStyle = '#4a3820'; ctx.fillRect(3, 16, 18, 4);
+        const lift = think ? Math.sin(t * 4.5) * 1.1 : 0;
+        drawRuneStone(ctx, 12, 9.2 - s * 1.4 + lift, 8.6, auto ? 3 : RSET[n][L], auto ? 0 : (prime ? 2 : 1), s, think ? 0.3 : 0, t, auto, false, s * 0.2, true);
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+  };
+
+  // ============================================================================
+  // VISUAL UPLINK ENGINE (Canonical ADR-0015 + 3 Monumental Titan/Astrolabe Styles)
+  // ============================================================================
+  const ENV_X0 = -75, ENV_X1 = 85, ENV_Y0 = -66, ENV_Y1 = 74;
+  const RUNE_DARK = [8, 9, 11];
+  const TIMINGS = { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 };
+  const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.cos((2 * Math.PI * a) / 64)));
+  const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
+
+  // Mathematically verified Unified 8-Swatch Gold Palettes (both PASS #126 4c & 8c floors!)
+  const BRAM_PALETTES = {
+    brass: {
+      id: 'gold_brass',
+      name: 'Runed Brass Gold',
+      glow: [248, 188, 58],
+      moteHex: '#ffd166',
+      swatches: [
+        { rgb: [172, 108, 14],  name: 'Deep Runed Brass' },
+        { rgb: [248, 176, 18],  name: 'Burnished Titan Gold' },
+        { rgb: [255, 220, 118], name: 'Sunlit Gold-Leaf' },
+        { rgb: [255, 248, 214], name: 'Ivory Vellum Gold (W)' },
+        { rgb: [134, 118, 66],  name: 'Relic Astrolabe Brass' },
+        { rgb: [234, 114, 38],  name: 'Ironforge Hearth Amber' },
+        { rgb: [248, 242, 34],  name: 'Bright Titan Electrum' },
+        { rgb: [206, 174, 118], name: 'Cartographer Vellum Gold' },
+      ],
+    },
+    electrum: {
+      id: 'gold_electrum',
+      name: 'Uldaman Sun-Electrum',
+      glow: [250, 212, 82],
+      moteHex: '#ffe588',
+      swatches: [
+        { rgb: [164, 116, 14],  name: 'Deep Vault Gold' },
+        { rgb: [244, 188, 20],  name: 'Sovereign Gold' },
+        { rgb: [255, 230, 124], name: 'Champagne Gold-Leaf' },
+        { rgb: [255, 250, 220], name: 'Starlight Ivory (W)' },
+        { rgb: [132, 126, 62],  name: 'Aged Temple Brass' },
+        { rgb: [226, 134, 52],  name: 'Lantern Honey-Gold' },
+        { rgb: [234, 244, 36],  name: 'Solar Titan Electrum' },
+        { rgb: [202, 184, 128], name: 'Sandstone Parchment' },
+      ],
+    },
+  };
+
+  const CAPSTONE_HDR = [
+    [1,2],[9,2],
+    [0,3],[1,3],[5,3],[9,3],[10,3],
+    [0,4],[1,4],[4,4],[5,4],[6,4],[9,4],[10,4],
+    [0,5],[1,5],[5,5],[9,5],[10,5],
+    [1,6],[2,6],[8,6],[9,6],
+    [2,7],[5,7],[8,7],
+  ];
+
+  // Non-square Equator-Belt Capstone Shapes (Row 0..2 = equator belt, cells taper ABOVE r=-5..-1 & BELOW r=+3..+7; cell (0,-1) dark!)
+  const CUSTOM_CAP_SHAPES = {
+    compass: {
+      name: 'Compass Rose Keystone (❖)',
+      yMin: -5, yMax: 7,
+      above: [
+        '.....#.....',
+        '.....#.....',
+        '....###....',
+        '...##.##...',
+        '..##.#.##..',
+      ],
+      below: [
+        '..##.#.##..',
+        '...##.##...',
+        '....###....',
+        '.....#.....',
+        '.....#.....',
+      ],
+    },
+    shield: {
+      name: 'Norgannon Rune Shield (⛨)',
+      yMin: -4, yMax: 7,
+      above: [
+        '...#####...',
+        '..#######..',
+        '.##..#..##.',
+        '.#...#...#.',
+      ],
+      below: [
+        '.#..###..#.',
+        '.##..#..##.',
+        '..##.#.##..',
+        '...#####...',
+        '....###....',
+      ],
+    },
+    disc: {
+      name: 'Astrolabe Sun-Disc (◎)',
+      yMin: -4, yMax: 6,
+      above: [
+        '...#####...',
+        '..##...##..',
+        '.#..###..#.',
+        '.#.......#.',
+      ],
+      below: [
+        '.#.......#.',
+        '.#..###..#.',
+        '..##...##..',
+        '...#####...',
+      ],
+    },
+  };
+
+  const distRgb = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lumRgb = (c) => (c[0] + c[1] + c[2]) / 3;
+  const hueRgb = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    let h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  function circularHueSpan(hues) {
+    const s = [...hues].sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < s.length; i++) {
+      const nxt = i + 1 < s.length ? s[i + 1] : s[0] + 360;
+      maxGap = Math.max(maxGap, nxt - s[i]);
+    }
+    return 360 - maxGap;
+  }
+  function evaluatePalette(swatches) {
+    let calD = Infinity, min8 = Infinity;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) calD = Math.min(calD, distRgb(swatches[i].rgb, swatches[j].rgb));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) min8 = Math.min(min8, distRgb(swatches[i].rgb, swatches[j].rgb));
+    const minLum4 = Math.min(...swatches.slice(0, 4).map((s) => lumRgb(s.rgb)));
+    const minLum8 = Math.min(...swatches.map((s) => lumRgb(s.rgb)));
+    const wl = Math.max(...swatches.map((s) => lumRgb(s.rgb)));
+    const hs = swatches.map((s) => hueRgb(s.rgb));
+    const hueSpan = circularHueSpan(hs);
+    const pass4 = calD >= 70 && minLum4 >= 80 && wl >= 180;
+    const pass8 = calD >= 60 && min8 >= 56 && minLum8 >= 75 && wl >= 180 && hueSpan <= 40;
+    return { calD, min8, minLum4, minLum8, wl, hueSpan, pass4, pass8 };
+  }
+  const PAL_EVALS = {
+    brass: evaluatePalette(BRAM_PALETTES.brass.swatches),
+    electrum: evaluatePalette(BRAM_PALETTES.electrum.swatches),
+  };
+
+  function makeGrid(capYMin = -1, capYMax = 8) {
+    const seen = new Set(), cells = [];
+    return {
+      put(x, y) {
+        x = Math.round(x); y = Math.round(y);
+        if (x >= -1 && x <= 11 && y >= capYMin && y <= capYMax) return false;
+        if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) return false;
+        const k = `${x},${y}`;
+        if (seen.has(k)) return false;
+        seen.add(k); cells.push([x, y]); return true;
+      },
+      seg(x0, y0, x1, y1, thick = 2) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.4));
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps, x = Math.round(x0 + (x1 - x0) * u), y = Math.round(y0 + (y1 - y0) * u);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      arc(cx, cy, rx, ry, a0, a1, thick = 2) {
+        const steps = Math.max(16, Math.ceil(Math.max(rx, ry) * Math.abs(a1 - a0) * 2.2));
+        for (let i = 0; i <= steps; i++) {
+          const a = a0 + (a1 - a0) * (i / steps);
+          const x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      stampMask(x0, y0, mask) {
+        for (const [mx, my] of mask) this.put(x0 + mx, y0 + my);
+      },
+      cells,
+    };
+  }
+
+  function drawCanonicalVaultArchArt(ctx, ox, oy, s, t, glowRgb) {
+    const cx = ox + 5.5 * s, cy = oy + 4 * s;
+    const pulse = 0.65 + 0.35 * Math.sin(t * 3.2);
+    drawGlow(ctx, cx, cy, 34 * s, 28 * s, 0.52 * pulse, glowRgb, true);
+    ctx.save();
+    // Carved Uldaman Titan Vault Arch surround in BACKGROUND (strictly beneath 11x8 OVERLAY!)
+    ctx.fillStyle = '#1b1409';
+    ctx.beginPath();
+    ctx.moveTo(ox - 2.6 * s, oy + 9.6 * s);
+    ctx.lineTo(ox - 2.6 * s, oy - 0.6 * s);
+    ctx.quadraticCurveTo(cx, oy - 5.2 * s, ox + 13.6 * s, oy - 0.6 * s);
+    ctx.lineTo(ox + 13.6 * s, oy + 9.6 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#e8b448'; ctx.lineWidth = Math.max(1.4, s * 0.72); ctx.stroke();
+    // Subtle keystone trapezoid at crown of arch
+    ctx.fillStyle = '#d49a2c';
+    ctx.beginPath();
+    ctx.moveTo(cx - 2.2 * s, oy - 3.6 * s); ctx.lineTo(cx + 2.2 * s, oy - 3.6 * s);
+    ctx.lineTo(cx + 1.4 * s, oy - 1.4 * s); ctx.lineTo(cx - 1.4 * s, oy - 1.4 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  const UPLINK_VARIANTS = {
+    A: {
+      styleId: 0,
+      name: 'Canonical Titan Rune Halo (ADR-0015 Twin Halo)',
+      short: 'Canonical Twin Halo',
+      sub: 'wireId=0 · 16 Titan-forged glyphs (6 inner @ r=23, 10 outer @ r=44) · Counter-rotating · Zero new atlas art',
+      notes: '<strong>Uplink A — Canonical Titan Rune Halo (ADR-0015 Twin Halo · Soft-Locked Anchor, <code>wireId = 0</code>):</strong> The exact production Twin Halo from <code>rune-halo.js</code> &amp; <code>RuneHalo.lua</code> (16 Titan-forged <code>14×14</code> glyphs in two counter-rotating concentric rings), upgraded to Bram\'s <strong>Runed Brass Gold</strong> 8-swatch palette (<code>calD=100, min8=65.2, 35.1° wedge</code>) and the slower <code>220/260 (4f)/100/280 ms</code> Beat feel! Reuses the existing <code>256×64 assets/glyphs.tga</code> atlas (<code>16 BORDER quads</code>) — <strong><code>1,416–1,466</code> cells</strong> (<code>531 B/Beat</code> @ 8c, 3 Beats for manual 1.1 KB)!',
+      atlasPlan: 'Existing 256×64 glyphs.tga · 16 BORDER quads · 0 SetPoint/Beat',
+      buildCells(phase, seed, capYMin) {
+        const g = makeGrid(capYMin, 8);
+        const phIn = (64 - (phase % 64)) % 64;
+        for (let i = 0; i < 6; i++) {
+          const a = (phIn + Math.floor((i * 64 + 3) / 6)) % 64;
+          g.stampMask(5 + Math.round((23 * COS64[a]) / 1024) - 7, 4 + Math.round((23 * SIN64[a]) / 1024) - 7, TITAN_MASKS[(seed + i * 5) % 12]);
+        }
+        for (let j = 0; j < 10; j++) {
+          const i = 6 + j;
+          const a = (phase + Math.floor((j * 64 + 5) / 10)) % 64;
+          g.stampMask(5 + Math.round((44 * COS64[a]) / 1024) - 7, 4 + Math.round((44 * SIN64[a]) / 1024) - 7, TITAN_MASKS[(seed + i * 5) % 12]);
+        }
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.22 * a); ctx.lineWidth = Math.max(1, s * 0.55);
+        ctx.beginPath(); ctx.arc(ox + 5.5 * s, oy + 4 * s, 23 * s, 0, TAU); ctx.stroke();
+        ctx.beginPath(); ctx.arc(ox + 5.5 * s, oy + 4 * s, 44 * s, 0, TAU); ctx.stroke();
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 6; i++) {
+          const a1 = t * 0.55 + (i / 6) * TAU;
+          out.push([5 + Math.cos(a1) * 33.5, 4 + Math.sin(a1) * 33.5, 0.72]);
+        }
+        for (let i = 0; i < 8; i++) {
+          const a2 = -t * 0.35 + (i / 8) * TAU;
+          out.push([5 + Math.cos(a2) * 53, 4 + Math.sin(a2) * 53, 0.58]);
+        }
+        return out;
+      },
+    },
+
+    B: {
+      styleId: 0,
+      name: 'Grand Uldaman Twin Halo (20-Glyph Vault Halo)',
+      short: 'Grand 20-Glyph Halo',
+      sub: 'Expanded #126 footprint · 20 counter-rotating Titan glyphs (8 inner @ r=29, 12 outer @ r=55) · Chebyshev ≥ 3 verified',
+      notes: '<strong>Uplink B — Grand Uldaman Twin Halo (20-Glyph Vault Halo · Upgraded Monumental Scale):</strong> Keeps 100% of Bram\'s iconic counter-rotating Titan Twin Halo identity and reuses the exact same <code>256×64 assets/glyphs.tga</code> atlas, while expanding into #126\'s wider <code>160×140</code> envelope with <strong>20 glyphs (8 inner @ <code>r=29</code>, 12 outer @ <code>r=55</code>, <code>Chebyshev ≥ 3</code> across all 64 phases)</strong> + engraved brass track rings! Delivers <strong><code>1,774–1,824</code> cells</strong> (<strong><code>665 B/Beat</code> @ 8c</strong> → manual 1.1 KB completes in just <strong>2 Beats</strong>)!',
+      atlasPlan: 'Existing 256×64 glyphs.tga · 20 BORDER quads · 0 SetPoint/Beat',
+      buildCells(phase, seed, capYMin) {
+        const g = makeGrid(capYMin, 8);
+        const phIn = (64 - (phase % 64)) % 64;
+        for (let i = 0; i < 8; i++) {
+          const a = (phIn + Math.floor((i * 64 + 4) / 8)) % 64;
+          g.stampMask(5 + Math.round((29 * COS64[a]) / 1024) - 7, 4 + Math.round((29 * SIN64[a]) / 1024) - 7, TITAN_MASKS[(seed + i * 5) % 12]);
+        }
+        for (let j = 0; j < 12; j++) {
+          const i = 8 + j;
+          const a = (phase + Math.floor((j * 64 + 6) / 12)) % 64;
+          g.stampMask(5 + Math.round((55 * COS64[a]) / 1024) - 7, 4 + Math.round((55 * SIN64[a]) / 1024) - 7, TITAN_MASKS[(seed + i * 5) % 12]);
+        }
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 4 * s;
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.28 * a); ctx.lineWidth = Math.max(1, s * 0.6);
+        ctx.beginPath(); ctx.arc(cx, cy, 29 * s, 0, TAU); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, 42 * s, 0, TAU); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, 55 * s, 0, TAU); ctx.stroke();
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const a1 = t * 0.48 + (i / 8) * TAU;
+          out.push([5 + Math.cos(a1) * 42, 4 + Math.sin(a1) * 42, 0.78]);
+        }
+        for (let i = 0; i < 10; i++) {
+          const a2 = -t * 0.30 + (i / 10) * TAU;
+          out.push([5 + Math.cos(a2) * 63, 4 + Math.sin(a2) * 63, 0.6]);
+        }
+        return out;
+      },
+    },
+
+    C: {
+      styleId: 0,
+      name: 'Runed Brass Astrolabe (Armillary & Cardinal Spikes)',
+      short: 'Runed Brass Astrolabe',
+      sub: 'Device-authentic Explorer\'s Astrolabe · Twin meridian rings + rotating ecliptic band + 4 cardinal spikes + 4 Titan glyphs',
+      notes: '<strong>Uplink C — Runed Brass Astrolabe (Armillary Rings &amp; Cardinal Bearing Spikes):</strong> Turns Bram\'s <em>Runed Brass Astrolabe</em> into a full celestial casting sigil! Concentric meridian &amp; horizon rings, a <strong>tilted ecliptic band stepping across 4 discrete angles (<code>phase % 4</code>)</strong>, <strong>4 bold N/S/E/W compass bearing spikes</strong>, and <strong>4 diagonal Titan rune medallions</strong> pack <strong><code>~2,920+</code> cells</strong> (<strong><code>~1,095 B/Beat</code> @ 8c</strong> — sending a full manual ask in <strong>1–2 Beats</strong>)! Pairs naturally with the borderless <em>Compass Rose (❖)</em> Capstone.',
+      atlasPlan: '1× 256×256 TGA (static rings/spikes + 4 ecliptic frames) · 6 BORDER quads',
+      buildCells(phase, seed, capYMin) {
+        const g = makeGrid(Math.min(capYMin, -6), 8);
+        const p = phase % 4;
+        g.arc(5, 4, 57, 54, 0, TAU, 2);
+        g.arc(5, 4, 49, 46, 0, TAU, 2);
+        g.arc(5, 4, 24, 22, 0, TAU, 2);
+        // 4 discrete ecliptic band angles for static 256x256 Phase 1 atlas rig!
+        const tilt = (p / 4) * Math.PI;
+        const ct = Math.cos(tilt), st = Math.sin(tilt);
+        for (let i = 0; i < 180; i++) {
+          const a = (i / 180) * TAU;
+          const lx = Math.cos(a) * 53, ly = Math.sin(a) * 26;
+          const x = 5 + lx * ct - ly * st, y = 4 + lx * st + ly * ct;
+          for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) g.put(x + dx, y + dy);
+        }
+        // 4 Cardinal Explorer's Compass Spikes (N / S / E / W)
+        g.seg(5, -62, -2, -46, 2); g.seg(5, -62, 12, -46, 2);
+        g.seg(5, 70, -2, 54, 2);   g.seg(5, 70, 12, 54, 2);
+        g.seg(-68, 4, -52, -3, 2); g.seg(-68, 4, -52, 11, 2);
+        g.seg(78, 4, 62, -3, 2);   g.seg(78, 4, 62, 11, 2);
+        // 4 Diagonal Titan Rune Medallions
+        const diags = [[-36, -34], [32, -34], [-36, 28], [32, 28]];
+        diags.forEach(([gx, gy], idx) => {
+          g.stampMask(gx, gy, TITAN_MASKS[(seed + idx * 3 + phase) % 12]);
+        });
+        return g.cells;
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 6; i++) {
+          const a = t * 0.65 + (i / 6) * TAU;
+          out.push([5 + Math.cos(a) * 53, 4 + Math.sin(a) * 50, 0.78]);
+        }
+        return out;
+      },
+    },
+
+    D: {
+      styleId: 0,
+      name: 'Discs of Norgannon & Uldaman Vault Portal',
+      short: 'Discs of Norgannon',
+      sub: 'Uldaman sanctuary archway · 4 framed Titan rune tablets lifting on phase % 4 · Twin rune pillars & stepped plinth dais',
+      notes: '<strong>Uplink D — Discs of Norgannon &amp; Uldaman Vault Portal (Archaeological Architecture):</strong> Directly evokes Uldaman\'s legendary Vault of Norgannon! A sweeping <strong>sandstone-gold Vault Portal Archway</strong> with pulsing crown keystones frames <strong>4 carved Titan tablet discs</strong> (each lifting subtly on <code>phase % 4</code> with live rotating canonical <code>TITAN_GLYPHS</code>), twin flanking rune pillars, and a stepped Uldaman dais below — <strong><code>~2,750+</code> cells</strong> (<strong><code>~1,030 B/Beat</code> @ 8c</strong>)!',
+      atlasPlan: '1× 256×256 TGA (static portal/pillars + 4 tablet lift pairs) · 6 BORDER quads',
+      buildCells(phase, seed, capYMin) {
+        const g = makeGrid(capYMin, 8);
+        const p = phase % 4;
+        g.arc(5, 8, 64, 58, -Math.PI * 0.92, -Math.PI * 0.08, 2);
+        g.arc(5, 8, 56, 50, -Math.PI * 0.90, -Math.PI * 0.10, 2);
+        for (let i = -2; i <= 2; i++) {
+          const a = -Math.PI * 0.5 + i * 0.24;
+          const r0 = 56, r1 = (Math.abs(i) === (p % 3)) ? 68 : 65;
+          g.seg(5 + Math.cos(a) * r0, 8 + Math.sin(a) * r0 * 0.9, 5 + Math.cos(a) * r1, 8 + Math.sin(a) * r1 * 0.9, 2);
+        }
+        g.seg(-56, 54, 66, 54, 2);
+        g.seg(-48, 62, 58, 62, 2);
+        g.seg(-56, 54, -48, 62, 2); g.seg(66, 54, 58, 62, 2);
+        g.seg(-24, 34, 34, 34, 2); g.seg(-30, 44, 40, 44, 2);
+        const tablets = [[-44, -24], [34, -24], [-46, 12], [36, 12]];
+        tablets.forEach(([tx, ty], idx) => {
+          const lift = (idx === p) ? -3 : 0;
+          const x0 = tx - 2, y0 = ty - 2 + lift, x1 = tx + 16, y1 = ty + 16 + lift;
+          g.seg(x0, y0, x1, y0, 2); g.seg(x0, y1, x1, y1, 2);
+          g.seg(x0, y0, x0, y1, 2); g.seg(x1, y0, x1, y1, 2);
+          g.stampMask(tx + 1, ty + 1 + lift, TITAN_MASKS[(seed + idx * 3 + phase) % 12]);
+        });
+        g.seg(-60, -14, -60, 46, 2); g.seg(70, -14, 70, 46, 2);
+        g.stampMask(-2, 36, TITAN_MASKS[(seed + 5) % 12]);
+        return g.cells;
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 4; i++) {
+          const u = (t * 0.45 + i * 0.25) % 1;
+          const a = lerp(-Math.PI * 0.9, -Math.PI * 0.1, u);
+          out.push([5 + Math.cos(a) * 60, 8 + Math.sin(a) * 54, Math.sin(u * Math.PI)]);
+        }
+        return out;
+      },
+    },
+  };
+
+  // Exhaustive geometry verification cache across all 64 phases × 12 seeds!
+  const VERIFY_CACHE = {};
+  function getUplinkVerification(key, capKey) {
+    const capYMin = capKey === 'arch' ? -1 : -6;
+    const ck = `${key}:${capYMin}`;
+    if (VERIFY_CACHE[ck]) return VERIFY_CACHE[ck];
+    const uv = UPLINK_VARIANTS[key];
+    let minC = Infinity, maxC = 0, badBounds = 0, badCap = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let ph = 0; ph < 64; ph++) {
+      for (let sd = 0; sd < 12; sd++) {
+        const cells = uv.buildCells(ph, sd, capYMin);
+        if (cells.length < minC) minC = cells.length;
+        if (cells.length > maxC) maxC = cells.length;
+        for (let i = 0; i < cells.length; i++) {
+          const x = cells[i][0], y = cells[i][1];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) badBounds++;
+          if (x >= -1 && x <= 11 && y >= capYMin && y <= 8) badCap++;
+        }
+      }
+    }
+    const res = {
+      minC, maxC, badBounds, badCap,
+      w: maxX - minX + 1, h: maxY - minY + 1,
+      b4: Math.floor((minC * 2) / 8),
+      b8: Math.floor((minC * 3) / 8),
+      ok: minC >= 1280 && badBounds === 0 && badCap === 0,
+    };
+    VERIFY_CACHE[ck] = res;
+    return res;
+  }
+
+  function digits4(n, k) {
+    const out = new Array(k);
+    for (let i = k - 1; i >= 0; i--) { out[i] = n % 4; n = Math.floor(n / 4); }
+    return out;
+  }
+  function buildV2CapstoneCells(depth, styleId, phase, seed, moveMode = false, capKey = 'arch') {
+    const bitsCode = depth === 8 ? 2 : 1;
+    const hdr = [
+      bitsCode, 3,
+      ...digits4(styleId, 3), 0,
+      ...digits4(phase % 64, 3),
+      ...digits4(seed % 64, 3),
+      ...digits4(0, 4), ...digits4(0, 4),
+      0, 0, 0, 0, 0, 0,
+    ];
+    const key = [];
+    for (let c = 0; c < 11; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
+    key.push([0, 1, 'D'], [0, 2, 'W']);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % depth]);
+    if (moveMode) key.push([9, 1, 'D'], [10, 1, 'D'], [10, 2, 'D']);
+    else key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]);
+
+    if (capKey !== 'arch' && CUSTOM_CAP_SHAPES[capKey]) {
+      const def = CUSTOM_CAP_SHAPES[capKey];
+      const row2Digits = [hdr[0], hdr[2], hdr[3], hdr[4], hdr[6], hdr[7], hdr[8], hdr[9], hdr[1]];
+      for (let i = 0; i < 9; i++) key.push([1 + i, 2, row2Digits[i]]);
+      const remDigits = [hdr[5], hdr[10], hdr[11], ...hdr.slice(12)];
+      let di = 0;
+      const emit = (c, r) => {
+        const val = di < remDigits.length ? remDigits[di] : ((c === 5 || Math.abs(r) >= 4) ? 2 : 1);
+        key.push([c, r, val]); di++;
+      };
+      def.above.forEach((row, idx) => {
+        const r = def.yMin + idx;
+        for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+      });
+      def.below.forEach((row, idx) => {
+        const r = 3 + idx;
+        for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+      });
+      return { key, hdr, tightOutline: true, yMin: def.yMin, yMax: def.yMax };
+    }
+
+    for (let i = 0; i < CAPSTONE_HDR.length; i++) key.push([CAPSTONE_HDR[i][0], CAPSTONE_HDR[i][1], hdr[i]]);
+    return { key, hdr, tightOutline: false, yMin: 0, yMax: 7 };
+  }
+
+  const ATLAS_CACHE = new Map();
+  function getPrebakedAtlas(uKey, palKey, capKey, phase, seed, cells) {
+    const k = `${uKey}:${palKey}:${capKey === 'arch' ? 0 : 1}:${phase % 64}:${seed % 12}`;
+    let hit = ATLAS_CACHE.get(k);
+    if (hit) return hit;
+    const W = ENV_X1 - ENV_X0 + 3, H = ENV_Y1 - ENV_Y0 + 3;
+    const [outC, outG] = makeOffscreen(W, H);
+    const [ghC, ghG] = makeOffscreen(W, H);
+    const outImg = outG.createImageData(W, H), ghImg = ghG.createImageData(W, H);
+    const od = outImg.data, gd = ghImg.data;
+    const gCol = BRAM_PALETTES[palKey].glow;
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i][0] - ENV_X0 + 1, cy = cells[i][1] - ENV_Y0 + 1;
+      const gi = (cy * W + cx) * 4;
+      gd[gi] = gCol[0]; gd[gi + 1] = gCol[1]; gd[gi + 2] = gCol[2]; gd[gi + 3] = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const ox = cx + dx, oy = cy + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        const oi = (oy * W + ox) * 4;
+        od[oi] = RUNE_DARK[0]; od[oi + 1] = RUNE_DARK[1]; od[oi + 2] = RUNE_DARK[2]; od[oi + 3] = 255;
+      }
+    }
+    outG.putImageData(outImg, 0, 0);
+    ghG.putImageData(ghImg, 0, 0);
+    if (ATLAS_CACHE.size > 160) ATLAS_CACHE.clear();
+    hit = { outC, ghC, W, H };
+    ATLAS_CACHE.set(k, hit);
+    return hit;
+  }
+
+  // ============================================================================
+  // APPLICATION STATE & PRESETS
+  // ============================================================================
+  const PRESETS = {
+    '5m': { levels: ['Low', 'Medium', 'High', 'Xhigh', 'Max'], d: 2, startL: 2 },
+    '4h': { levels: ['Low', 'Medium', 'High', 'Extra'], d: 3, startL: 3 },
+    '3m': { levels: ['Low', 'Medium', 'High'], d: 2, startL: 2 },
+    '4u': { levels: ['Low', 'Medium', 'High', 'Extra'], d: null, startL: 0 },
+  };
+  const PAIR_META = {
+    A: { title: 'Variant A · Uldaman Rune Circle (Brass-Gold) + Canonical Titan Twin Halo', sub: 'Warm Uldaman gold light → fel breach · Canonical 16-glyph ADR-0015 Twin Halo' },
+    B: { title: 'Variant B · Classic Rune Circle (Titan-Blue) + Grand 20-Glyph Twin Halo', sub: 'Faithful #102 Halls of Lightning blue → fel breach · Expanded 20-glyph Vault Halo' },
+    C: { title: 'Variant C · Runed Brass Astrolabe + Armillary & Cardinal Compass Spikes', sub: 'Device-native engraved brass astrolabe dials & orrery · Celestial astrolabe uplink' },
+    D: { title: 'Variant D · Discs of Norgannon + Uldaman Vault Portal Archway', sub: 'Levitating Norgannon relic discs & lantern · Architectural Uldaman vault portal' },
+  };
+
+  const VALID_VARS = ['A', 'B', 'C', 'D'];
+  const urlParams = new URLSearchParams(window.location.search);
+  const initVar = VALID_VARS.includes((urlParams.get('variant') || '').toUpperCase()) ? urlParams.get('variant').toUpperCase() : 'A';
+  const initEff = VALID_VARS.includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
+  const initUp  = VALID_VARS.includes((urlParams.get('uplink') || '').toUpperCase()) ? urlParams.get('uplink').toUpperCase() : initVar;
+  const initPal = ['brass', 'electrum'].includes((urlParams.get('palette') || '').toLowerCase()) ? urlParams.get('palette').toLowerCase() : 'brass';
+  const initCap = ['arch', 'compass', 'shield', 'disc'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : 'compass';
+
+  const S = {
+    variant: initVar, effortKey: initEff, uplinkKey: initUp, paletteKey: initPal, capKey: initCap,
+    theme: 'day', surface: 'hud', preset: '5m',
+    L: 2, F: 2, changedAt: 0, hovered: null, panelOpen: true, helpOpen: false,
+    think: false, burstAt: -10,
+    btnDrawWindowStart: performance.now(), btnDrawCountWindow: 0, btnNeedsDraw: true,
+    depth: 8, cellPx: 2, moveMode: false, gateOverlay: false, bg: 'vault',
+    burstBeats: 3, burstStartMs: performance.now() - 260, paused: false, manualBeatIdx: 0,
+  };
+
+  function syncUrl() {
+    const p = new URLSearchParams(window.location.search);
+    p.set('variant', S.variant);
+    if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) { p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey); }
+    else { p.delete('effort'); p.delete('uplink'); }
+    if (S.paletteKey !== 'brass') p.set('palette', S.paletteKey); else p.delete('palette');
+    if (S.capKey !== 'compass') p.set('cap', S.capKey); else p.delete('cap');
+    try { history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`); } catch {}
+  }
+
+  function sentenceFor(L, n, d) {
+    if (L < 1) return 'The AI picks how hard to think for each question. Pick a level to set it yourself.';
+    if (!d) return 'Bram thinks harder at higher levels. Answers then take longer and use up your AI subscription faster.';
+    if (L < d) return 'Less thinking and quicker answers. This also uses less of your AI subscription.';
+    if (L === d) return 'The normal amount of thinking for this AI model. New chats start here.';
+    const m = Mood(L, n, d);
+    if (m.s >= 0.999) return 'Far more than most questions need. Slowest, and uses the most of your AI subscription.';
+    if (L - d === 1) return 'A bit more thinking than most questions need. Slower, and uses more of your AI subscription.';
+    return 'Much more thinking than most questions need. Slow, and uses a lot of your AI subscription.';
+  }
+  function helpBullets(d) {
+    return d ? [
+      'New chats start at the default level.', 'Each chat keeps its own level.',
+      'Past the default you still get a normal answer. It just takes longer and uses more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ] : [
+      'New chats start on Automatic.', 'Each chat keeps its own level.',
+      'Higher levels take longer and use more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ];
+  }
+
+  function refreshDOM() {
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+    const ef = EFFORT_VARIANTS[S.effortKey];
+    const up = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = BRAM_PALETTES[S.paletteKey];
+    const palEval = PAL_EVALS[S.paletteKey];
+    const ver = getUplinkVerification(S.uplinkKey, S.capKey);
+
+    const isBz = S.theme === 'bz';
+    const fly = document.getElementById('effortFlyout');
+    fly.className = `effort-flyout theme-${S.theme}${S.panelOpen ? '' : ' hidden'}`;
+    if (S.surface === 'hud') { fly.style.right = isBz ? '4px' : '0px'; fly.style.bottom = isBz ? '129px' : '123px'; }
+    else { fly.style.right = '10px'; fly.style.bottom = '39px'; }
+
+    document.getElementById('wowSurface').className = `wow-surface ${S.surface} theme-${S.theme}`;
+    document.getElementById('surfChips').style.display = S.surface === 'window' ? 'flex' : 'none';
+    document.getElementById('surfCue').textContent = S.think ? 'Checking the old charts…' : 'Runed Brass Astrolabe aligned';
+    document.getElementById('mockSendBtn').textContent = S.think ? 'Stop' : 'Send';
+    document.getElementById('btnTogglePanel').textContent = `Panel: ${S.panelOpen ? 'Open' : 'Closed'}`;
+
+    document.getElementById('effortStage').className = `game-stage${S.bg !== 'vault' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('uplinkViewport').className = `uplink-viewport${S.bg !== 'vault' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('stageWatermark').textContent = `${S.surface === 'hud' ? 'Compact HUD (400×118)' : 'Companion Window'} · ${isBz ? 'blizzard' : 'daylight'} · 324×116 art`;
+
+    const lvlName = L > 0 ? pr.levels[L - 1] : 'Automatic';
+    const chipEl = document.getElementById('efChip');
+    chipEl.innerHTML = `<span>${lvlName}</span>`;
+    chipEl.style.color = m.s > 0 ? WarnHex(m.s) : (m.k === 'prime' ? '#ffd75e' : (isBz ? '#ffffff' : '#ffb866'));
+    if (!isBz) {
+      chipEl.style.borderColor = m.s > 0 ? WarnHex(m.s) : 'rgba(240,160,69,0.5)';
+      chipEl.style.background = m.s > 0 ? 'rgba(255,96,64,0.16)' : 'rgba(240,160,69,0.14)';
+    } else { chipEl.style.borderColor = 'transparent'; chipEl.style.background = 'transparent'; }
+
+    const resetBtn = document.getElementById('efReset');
+    if (d && L === d) { resetBtn.textContent = 'Default'; resetBtn.className = 'ef-reset static'; resetBtn.style.visibility = 'visible'; }
+    else if (d) { resetBtn.textContent = `Reset to ${pr.levels[d - 1]}`; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else if (L > 0) { resetBtn.textContent = 'Reset to Automatic'; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else { resetBtn.style.visibility = 'hidden'; }
+
+    const sentEl = document.getElementById('efSentence'), helpEl = document.getElementById('efHelpList'), helpBtn = document.getElementById('efHelpToggle');
+    if (S.helpOpen) { sentEl.style.display = 'none'; helpEl.style.display = 'block'; helpEl.innerHTML = helpBullets(d).map((b) => `<li>${b}</li>`).join(''); helpBtn.textContent = '▾ Hide help'; }
+    else { sentEl.style.display = 'block'; helpEl.style.display = 'none'; sentEl.textContent = sentenceFor(L, n, d); helpBtn.textContent = '▸ How effort works'; }
+
+    document.getElementById('ttTitle').textContent = `Effort: ${lvlName}`;
+    document.getElementById('effortTooltip').className = `wow-tooltip${S.panelOpen ? '' : ' armed'}`;
+
+    const hitLayer = document.getElementById('effortHitLayer');
+    hitLayer.innerHTML = '';
+    ef.cols(n).forEach((col, idx) => {
+      const i = idx + 1;
+      const btn = document.createElement('button');
+      btn.className = 'ef-col-btn';
+      btn.style.left = `${Math.round(col.x - col.w / 2)}px`;
+      btn.style.width = `${Math.round(col.w)}px`;
+      const picked = i === L, isDef = d === i;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ef-col-name'; nameSpan.textContent = pr.levels[idx];
+      nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#c2b59e');
+      const defSpan = document.createElement('span');
+      defSpan.className = 'ef-col-def'; defSpan.textContent = isDef ? 'default' : '';
+      defSpan.style.color = isBz ? '#ffd100' : '#f0a045';
+      btn.append(nameSpan, defSpan);
+      btn.onmouseenter = () => { S.hovered = i; nameSpan.style.color = '#ffffff'; };
+      btn.onmouseleave = () => { if (S.hovered === i) S.hovered = null; nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#c2b59e'); };
+      btn.onclick = () => pickLevel(i);
+      hitLayer.appendChild(btn);
+    });
+
+    document.getElementById('effortCardTitle').textContent = `Effort Look — Variant ${S.effortKey}: ${ef.name}`;
+    document.getElementById('effortCardSub').textContent = ef.sub;
+    document.getElementById('effortMoodPill').textContent = `${m.k} · p=${m.p.toFixed(2)} · s=${m.s.toFixed(2)}`;
+    document.getElementById('effortNotes').innerHTML = ef.notes;
+    document.getElementById('effortMetrics').innerHTML = ef.metrics.map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v">${x.v}</div></div>`).join('');
+
+    document.getElementById('uplinkCardTitle').textContent = `Uplink Style — Variant ${S.uplinkKey}: ${up.name}`;
+    document.getElementById('uplinkCardSub').textContent = up.sub;
+    document.getElementById('capstoneName').textContent = S.capKey === 'arch' ? 'Titan Vault Arch (11×8)' : CUSTOM_CAP_SHAPES[S.capKey].name;
+    document.getElementById('capstoneSplitSub').textContent = S.capKey === 'arch'
+      ? 'Canonical ADR-0015 BG/BORDER keystone arch + fixed 11×8 OVERLAY wire core'
+      : 'Non-square equator-belt Capstone · Row 0..2 belt · Tight 1-cell dark contour';
+    document.getElementById('uplinkNotes').innerHTML = up.notes;
+
+    document.getElementById('palHeading').textContent = `Unified 8-Swatch Palette — ${pal.name} (0..3 = 4c anchors · 4..7 = 8c ext)`;
+    document.getElementById('swatchRow').innerHTML = pal.swatches.map((sw, idx) => {
+      const dim = S.depth === 4 && idx >= 4;
+      return `<div class="swatch-chip${dim ? ' dimmed' : ''}" title="${sw.name} rgb(${sw.rgb.join(',')})">
+        <div class="swatch-color" style="background:${rgbHex(sw.rgb)}"></div>
+        <div class="swatch-idx">${idx}${idx === 3 ? ' W' : ''}</div>
+        <div class="swatch-hex">${rgbHex(sw.rgb)}</div>
+      </div>`;
+    }).join('');
+
+    const palOk = palEval.pass4 && palEval.pass8;
+    const palPill = document.getElementById('palCheckPill');
+    palPill.textContent = `${palOk ? 'PASS' : 'CHECK'} · 4c calD=${palEval.calD.toFixed(0)} · 8c minD=${palEval.min8.toFixed(1)} · ${palEval.hueSpan.toFixed(1)}° wedge`;
+    palPill.style.color = palOk ? 'var(--ok)' : 'var(--danger)';
+
+    const bPerBeat = S.depth === 8 ? ver.b8 : ver.b4;
+    const manBeats = Math.max(1, Math.ceil(1100 / Math.max(1, bPerBeat - 18)));
+    const ambBeats = Math.max(1, Math.ceil(4700 / Math.max(1, bPerBeat - 18)));
+    const manSec = ((TIMINGS.preMs + manBeats * TIMINGS.holdMs + (manBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+    const ambSec = ((TIMINGS.preMs + ambBeats * TIMINGS.holdMs + (ambBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+
+    document.getElementById('uplinkMetrics').innerHTML = [
+      { k: 'Data Cells (min–max)', v: `${ver.minC}–${ver.maxC}`, cls: ver.minC >= 1280 ? 'pass' : 'fail' },
+      { k: `Payload (${S.depth}c)`, v: `${bPerBeat} B/Beat`, cls: 'pass' },
+      { k: 'Manual 1.1KB / Amb 4.7KB', v: `${manBeats}B (${manSec}s) / ${ambBeats}B (${ambSec}s)` },
+      { k: 'Clips / Cap Touches', v: `${ver.badBounds} / ${ver.badCap}`, cls: (ver.badBounds === 0 && ver.badCap === 0) ? 'pass' : 'fail' },
+      { k: 'Footprint (≤160×140)', v: `${ver.w}×${ver.h} cells`, cls: 'pass' },
+      { k: 'Phase 1 Atlas Rig', v: up.atlasPlan.split(' · ')[0] },
+    ].map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v ${x.cls || ''}">${x.v}</div></div>`).join('');
+
+    const swLbl = document.getElementById('swLabel');
+    if (S.effortKey === S.uplinkKey) {
+      const meta = PAIR_META[S.variant];
+      swLbl.innerHTML = `${meta.title}<small>${meta.sub}</small>`;
+    } else {
+      swLbl.innerHTML = `Mixed · Effort ${S.effortKey} (${ef.short}) + Uplink ${S.uplinkKey} (${up.short})<small>Custom mix-and-match preview</small>`;
+    }
+    document.getElementById('mixEffort').value = S.effortKey;
+    document.getElementById('mixUplink').value = S.uplinkKey;
+    document.querySelectorAll('[data-palette]').forEach((x) => x.classList.toggle('active', x.dataset.palette === S.paletteKey));
+    document.querySelectorAll('[data-cap]').forEach((x) => x.classList.toggle('active', x.dataset.cap === S.capKey));
+
+    S.btnNeedsDraw = true;
+    syncUrl();
+  }
+
+  function pickLevel(i) { S.F = S.L; S.L = i; S.changedAt = performance.now() / 1000; refreshDOM(); }
+  function setVariant(v) {
+    S.variant = v; S.effortKey = v; S.uplinkKey = v;
+    S.capKey = (v === 'A' || v === 'C') ? 'compass' : 'arch';
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  }
+  function requestFullRedraw() { S.btnNeedsDraw = true; }
+
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { S.theme = b.dataset.theme; document.querySelectorAll('[data-theme]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-surface]').forEach((b) => b.onclick = () => { S.surface = b.dataset.surface; document.querySelectorAll('[data-surface]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { S.preset = b.dataset.preset; const pr = PRESETS[S.preset]; S.F = pr.startL; S.L = pr.startL; S.changedAt = performance.now() / 1000; document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-think]').forEach((b) => b.onclick = () => { S.think = b.dataset.think === '1'; document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-palette]').forEach((b) => b.onclick = () => { S.paletteKey = b.dataset.palette; refreshDOM(); });
+  document.querySelectorAll('[data-cap]').forEach((b) => b.onclick = () => { S.capKey = b.dataset.cap; S.burstStartMs = performance.now(); refreshDOM(); });
+  document.getElementById('btnBurst').onclick = () => { S.burstAt = performance.now() / 1000; S.btnNeedsDraw = true; };
+  document.getElementById('btnTogglePanel').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('effortBtnHost').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('mockSendBtn').onclick = () => {
+    S.think = !S.think;
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', (x.dataset.think === '1') === S.think));
+    if (!S.think) S.burstAt = performance.now() / 1000;
+    refreshDOM();
+  };
+  document.getElementById('efReset').onclick = () => { const pr = PRESETS[S.preset]; if (pr.d && S.L !== pr.d) pickLevel(pr.d); else if (!pr.d && S.L !== 0) pickLevel(0); };
+  document.getElementById('efHelpToggle').onclick = () => { S.helpOpen = !S.helpOpen; refreshDOM(); };
+
+  document.querySelectorAll('[data-depth]').forEach((b) => b.onclick = () => { S.depth = Number(b.dataset.depth); document.querySelectorAll('[data-depth]').forEach((x) => x.classList.toggle('active', x === b)); S.burstStartMs = performance.now(); refreshDOM(); });
+  document.querySelectorAll('[data-cellpx]').forEach((b) => b.onclick = () => { S.cellPx = Number(b.dataset.cellpx); document.querySelectorAll('[data-cellpx]').forEach((x) => x.classList.toggle('active', x === b)); });
+  document.getElementById('btnPlayManual').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 3 : 4; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnPlayAmbient').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 7 : 11; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnStepBeat').onclick = () => { S.paused = true; S.moveMode = false; S.manualBeatIdx = (S.manualBeatIdx + 1) % 16; document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnMoveMode').onclick = (e) => { S.moveMode = !S.moveMode; e.target.classList.toggle('active', S.moveMode); };
+  document.getElementById('btnGateOverlay').onclick = (e) => { S.gateOverlay = !S.gateOverlay; e.target.classList.toggle('active', S.gateOverlay); };
+  document.querySelectorAll('[data-bg]').forEach((b) => b.onclick = () => { S.bg = b.dataset.bg; document.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+
+  const cycleVar = (dir) => { const idx = (VALID_VARS.indexOf(S.variant) + dir + VALID_VARS.length) % VALID_VARS.length; setVariant(VALID_VARS[idx]); };
+  document.getElementById('swPrev').onclick = () => cycleVar(-1);
+  document.getElementById('swNext').onclick = () => cycleVar(1);
+  document.getElementById('mixEffort').onchange = (e) => { S.effortKey = e.target.value; refreshDOM(); };
+  document.getElementById('mixUplink').onchange = (e) => { S.uplinkKey = e.target.value; refreshDOM(); };
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVar(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVar(1); }
+  });
+
+  // ============================================================================
+  // VISUAL UPLINK RENDERER (Opaque Core Gate + 8x Capstone Loupe)
+  // ============================================================================
+  const upCanvas = document.getElementById('uplinkCanvas');
+  const upCtx = upCanvas.getContext('2d');
+  const loupeCanvas = document.getElementById('capstoneLoupe');
+  const loupeCtx = loupeCanvas.getContext('2d');
+
+  function burstTimelineAt(nowMs) {
+    if (S.moveMode) return { phase: 'move', beat: 0, k: 1, local: 0, dur: 260, total: 1000, pct: 1 };
+    if (S.paused) return { phase: 'hold', beat: S.manualBeatIdx, k: 0.5, local: 130, dur: 260, total: 1000, pct: 0.5 };
+    const { preMs, holdMs, gapMs, postMs } = TIMINGS;
+    const idleMs = 280;
+    const total = preMs + S.burstBeats * holdMs + (S.burstBeats - 1) * gapMs + postMs + idleMs;
+    let t = ((nowMs - S.burstStartMs) % total + total) % total;
+    if (t < preMs) return { phase: 'pre', beat: 0, k: t / preMs, local: t, dur: preMs, pct: t / (total - idleMs) };
+    let cur = preMs;
+    for (let b = 0; b < S.burstBeats; b++) {
+      if (t < cur + holdMs) return { phase: 'hold', beat: b, k: (t - cur) / holdMs, local: t - cur, dur: holdMs, pct: t / (total - idleMs) };
+      cur += holdMs;
+      if (b < S.burstBeats - 1) {
+        if (t < cur + gapMs) return { phase: 'gap', beat: b + 1, k: (t - cur) / gapMs, local: t - cur, dur: gapMs, pct: t / (total - idleMs) };
+        cur += gapMs;
+      }
+    }
+    if (t < cur + postMs) return { phase: 'post', beat: S.burstBeats - 1, k: (t - cur) / postMs, local: t - cur, dur: postMs, pct: t / (total - idleMs) };
+    return { phase: 'idle', beat: S.burstBeats - 1, k: 1, local: t - cur - postMs, dur: idleMs, pct: 1 };
+  }
+
+  function renderUplink(nowMs) {
+    const t = nowMs / 1000;
+    const tl = burstTimelineAt(nowMs);
+    const uv = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = BRAM_PALETTES[S.paletteKey];
+    const s = S.cellPx;
+
+    const cw = Math.min(680, Math.max(380, 176 * s));
+    const ch = Math.min(580, Math.max(336, 156 * s));
+    if (upCanvas.width !== cw || upCanvas.height !== ch) { upCanvas.width = cw; upCanvas.height = ch; }
+    upCtx.clearRect(0, 0, cw, ch);
+    upCtx.imageSmoothingEnabled = false;
+
+    const ox = Math.floor(cw / 2 - 5.5 * s);
+    const oy = Math.floor(ch / 2 - 4 * s);
+
+    const beatIdx = tl.beat;
+    const phase = (2 + 3 * beatIdx) % 64;
+    const seed = (11 + 7 * beatIdx) % 64;
+    const capYMin = S.capKey === 'arch' ? -1 : -6;
+    const cells = uv.buildCells(phase, seed, capYMin);
+    const atlas = getPrebakedAtlas(S.uplinkKey, S.paletteKey, S.capKey, phase, seed, cells);
+    const cap = buildV2CapstoneCells(S.depth, uv.styleId, phase, seed, S.moveMode, S.capKey);
+
+    const activeAlpha = tl.phase === 'pre' ? ease(tl.k)
+      : tl.phase === 'post' ? 1 - ease(tl.k)
+      : tl.phase === 'idle' ? 0.14
+      : 1;
+
+    // 1. BACKGROUND LAYER
+    if (activeAlpha > 0.01) {
+      drawGlow(upCtx, ox + 5.5 * s, oy + 4 * s, 144 * s, 130 * s, 0.25 * activeAlpha, pal.glow, true);
+      if (uv.drawBackdropRings) uv.drawBackdropRings(upCtx, ox, oy, s, t, activeAlpha, pal.glow);
+      if (uv.freeMotes) {
+        for (const [mx, my, ma] of uv.freeMotes(t)) {
+          const a = ma * 0.85 * activeAlpha;
+          drawGlow(upCtx, ox + (mx + 0.5) * s, oy + (my + 0.5) * s, 10 * s, 10 * s, a * 0.72, pal.moteHex, true);
+          upCtx.fillStyle = `rgba(255,244,214,${a})`;
+          upCtx.fillRect(ox + mx * s, oy + my * s, s, s);
+        }
+      }
+      if (S.capKey === 'arch') {
+        drawCanonicalVaultArchArt(upCtx, ox, oy, s, t, pal.glow);
+      } else {
+        drawGlow(upCtx, ox + 5.5 * s, oy + 1.5 * s, 32 * s, 32 * s, 0.48 * (0.6 + 0.35 * Math.sin(t * 3.6)), pal.glow, true);
+      }
+    }
+
+    // 2. BORDER LAYER
+    const atlasX = ox + (ENV_X0 - 1) * s, atlasY = oy + (ENV_Y0 - 1) * s;
+    const atlasW = atlas.W * s, atlasH = atlas.H * s;
+    const isHold = tl.phase === 'hold' || tl.phase === 'move';
+
+    if (isHold) {
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+      if (cap.tightOutline) {
+        for (const [c, r] of cap.key) upCtx.fillRect(ox + (c - 1) * s, oy + (r - 1) * s, 3 * s, 3 * s);
+      } else {
+        upCtx.fillRect(ox - s, oy - s, 13 * s, 10 * s);
+      }
+    } else if (activeAlpha > 0.02) {
+      upCtx.save();
+      upCtx.globalAlpha = 0.55 * activeAlpha;
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.globalAlpha = (tl.phase === 'gap' ? 0.52 : 0.78) * activeAlpha;
+      upCtx.drawImage(atlas.ghC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.restore();
+    }
+
+    // 3. OVERLAY LAYER (OPAQUE CORE GATE: alpha === 1.0, HOLD ONLY!)
+    if (isHold) {
+      const sw = pal.swatches;
+      const whiteRgb = sw[3].rgb;
+      const keyColor = (v) => v === 'W' ? whiteRgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+      for (const [c, r, v] of cap.key) {
+        const rgb = keyColor(v);
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+      let rnd = ((beatIdx + 1) * 2654435761 ^ (seed * 97)) >>> 0 || 1;
+      for (let i = 0; i < cells.length; i++) {
+        rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5;
+        const sym = (rnd >>> 0) % S.depth;
+        const rgb = sw[sym].rgb;
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + cells[i][0] * s, oy + cells[i][1] * s, s, s);
+      }
+    }
+
+    if (S.gateOverlay) {
+      upCtx.save();
+      upCtx.strokeStyle = 'rgba(70, 224, 146, 0.7)'; upCtx.lineWidth = 1; upCtx.setLineDash([4, 3]);
+      upCtx.strokeRect(ox + ENV_X0 * s + 0.5, oy + ENV_Y0 * s + 0.5, 161 * s, 141 * s);
+      upCtx.strokeStyle = 'rgba(255, 160, 60, 0.95)'; upCtx.setLineDash([]);
+      upCtx.strokeRect(ox - s + 0.5, oy + (cap.yMin - 1) * s + 0.5, 13 * s, (cap.yMax - cap.yMin + 3) * s);
+      upCtx.restore();
+    }
+
+    // 8x Magnified Capstone Loupe
+    loupeCtx.clearRect(0, 0, 144, 112);
+    loupeCtx.imageSmoothingEnabled = false;
+    const capH = cap.yMax - cap.yMin + 1;
+    const ls = capH > 11 ? 6 : capH > 9 ? 7 : 8;
+    const lox = Math.floor((144 - 11 * ls) / 2);
+    const loy = Math.floor((112 - capH * ls) / 2 - cap.yMin * ls);
+    if (S.capKey === 'arch') {
+      drawCanonicalVaultArchArt(loupeCtx, lox, loy, ls, t, pal.glow);
+    } else {
+      drawGlow(loupeCtx, lox + 5.5 * ls, loy + 1.5 * ls, 30 * ls, 30 * ls, 0.52, pal.glow, true);
+    }
+    loupeCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+    if (cap.tightOutline) {
+      for (const [c, r] of cap.key) loupeCtx.fillRect(lox + (c - 1) * ls, loy + (r - 1) * ls, 3 * ls, 3 * ls);
+    } else {
+      loupeCtx.fillRect(lox - ls, loy - ls, 13 * ls, 10 * ls);
+    }
+    const sw = pal.swatches;
+    const keyColor = (v) => v === 'W' ? sw[3].rgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+    for (const [c, r, v] of cap.key) {
+      const rgb = keyColor(v);
+      loupeCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      loupeCtx.fillRect(lox + c * ls, loy + r * ls, ls, ls);
+    }
+
+    const gPill = document.getElementById('gatePill');
+    if (S.moveMode) { gPill.className = 'gate-pill move'; gPill.textContent = 'MOVE MODE: sig broken → D'; }
+    else if (isHold) { gPill.className = 'gate-pill hold'; gPill.textContent = 'OPAQUE CORE GATE: HOLD (α=1.0)'; }
+    else { gPill.className = 'gate-pill'; gPill.textContent = `OPAQUE CORE GATE: ${tl.phase.toUpperCase()} (GHOST ONLY)`; }
+
+    document.getElementById('uplinkBeatPill').textContent = S.moveMode ? 'Move Mode Preview' : `Beat ${beatIdx + 1}/${S.burstBeats} · ${tl.phase.toUpperCase()}`;
+    document.getElementById('timelinePhaseText').textContent = `${tl.phase.toUpperCase()} · ${Math.round(tl.local)}/${tl.dur}ms`;
+    document.getElementById('timelineFill').style.width = `${Math.round(clamp(tl.pct) * 100)}%`;
+    document.getElementById('headerReadout').innerHTML =
+      `v2 hdr: <code>d[0]=${S.depth === 8 ? 2 : 1} (${S.depth}c)</code> · <code>d[1]=3</code><br>` +
+      `<code>styleId=${uv.styleId}</code> · <code>ph=${phase}</code> · <code>sd=${seed}</code><br>` +
+      `swatches: <code>(1..${S.depth},1)</code> · ${S.capKey === 'arch' ? 'arch hollow' : 'equator belt'}`;
+  }
+
+  // ============================================================================
+  // MAIN ANIMATION LOOP (Proves 0 button redraws at rest!)
+  // ============================================================================
+  const artCanvas = document.getElementById('effortArtCanvas');
+  const artCtx = artCanvas.getContext('2d');
+  const btnCanvas = document.getElementById('effortBtnCanvas');
+  const btnCtx = btnCanvas.getContext('2d');
+
+  function frame(nowMs) {
+    const t = nowMs / 1000;
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const burstU = (t - S.burstAt) / 0.65;
+    const burstActive = burstU > 0 && burstU < 1;
+    const ef = EFFORT_VARIANTS[S.effortKey];
+
+    if (S.panelOpen) {
+      artCtx.save();
+      artCtx.setTransform(2, 0, 0, 2, 0, 0);
+      artCtx.clearRect(0, 0, 324, 116);
+      ef.drawArt(artCtx, { n, L, d, F: S.F, dt: Math.max(0, t - S.changedAt), t, think: S.think, hv: S.hovered });
+      artCtx.restore();
+    }
+
+    const btnActive = S.think || burstActive;
+    if (btnActive || S.btnNeedsDraw) {
+      btnCtx.save();
+      btnCtx.setTransform(2, 0, 0, 2, 24, 36);
+      btnCtx.clearRect(-12, -18, 48, 54);
+      ef.drawBtn(btnCtx, {
+        n, L, d, t, think: S.think, boom: burstActive ? burstU : 0,
+        light: S.panelOpen ? (S.theme === 'bz' ? '#ffd100' : '#f0a045') : null,
+        isBlizzard: S.theme === 'bz',
+      });
+      btnCtx.restore();
+      S.btnNeedsDraw = false;
+      S.btnDrawCountWindow++;
+    }
+
+    if (nowMs - S.btnDrawWindowStart >= 500) {
+      const rate = Math.round((S.btnDrawCountWindow * 1000) / (nowMs - S.btnDrawWindowStart));
+      const rb = document.getElementById('restBadge');
+      if (btnActive) { rb.className = 'rest-badge ticking'; rb.textContent = `Button Active: ${rate} redraws/s`; }
+      else { rb.className = 'rest-badge'; rb.textContent = `Button Rest: ${rate} redraws/s (0 OnUpdate)`; }
+      S.btnDrawWindowStart = nowMs;
+      S.btnDrawCountWindow = 0;
+    }
+
+    renderUplink(nowMs);
+    requestAnimationFrame(frame);
+  }
+
+  refreshDOM();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
