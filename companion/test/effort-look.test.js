@@ -23,7 +23,6 @@ const WITH_TEST_LOOK = SHELL_FILES.flatMap((f) => (f === 'ui/Effort.lua' ? [f, T
 // Personas whose Effort Look is still to be built. A look ticket deletes its name.
 const NOT_BUILT_YET = [
   // #116
-  'fizzi',
   // #153
   'rizzik',
   // #118

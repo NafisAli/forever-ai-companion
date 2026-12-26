@@ -129,6 +129,7 @@ local BUILTINS = {
     fullName = L.FIZZI_FULLNAME,
     role = L.FIZZI_ROLE,
     palette = "cyan",
+    effortLook = "arc_coil_dynamo",
     uplinkStyle = "gnomish_conduits",
     -- Best first: race icons of the character creator, then icon files.
     portraits = {
