@@ -6,14 +6,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseFrame } from '../src/uplink/grid.js';
 import { decodeTGA } from '../src/uplink/image.js';
-import { PALETTES, decodeRuneHalo, frameV1, parseBeat, splitBeats } from '../src/uplink/rune-halo.js';
+import { PALETTES, UPLINK_STYLES, decodeRuneHalo, frameV1, parseBeat, registerUplinkStyle, splitBeats, uplinkStyle } from '../src/uplink/rune-halo.js';
+import TEST_BEACON from './fixtures/uplink/test_beacon.js';
 import { encodeTGA } from './helpers.js';
-import { HEX_LUA, LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
+import { HEX_LUA, LuaSession, RUNE_HALO_FILES, TEST_STYLE_FILE, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
+
+registerUplinkStyle(TEST_BEACON);
 
 const SHORT = '{"id":"1","cancel":true}';
-const LONG = JSON.stringify({ id: '17630000001234', question: Array.from({ length: 160 }, (_, i) => (i * 7919).toString(36)).join(' ') });
+const LONG = JSON.stringify({ id: '17630000001234', question: Array.from({ length: 260 }, (_, i) => (i * 7919).toString(36)).join(' ') });
 
-const session = () => new LuaSession(RUNE_HALO_FILES, `${wowMock()}${HEX_LUA}
+const session = () => new LuaSession([...RUNE_HALO_FILES, TEST_STYLE_FILE], `${wowMock()}${HEX_LUA}
   -- Plays a cast to its end and returns one "symbols TAB picture" line per hold.
   function CAST(frames)
     local list, out, seen, done = {}, {}, {}, nil
@@ -63,31 +66,64 @@ test('the Lua still builds the golden Beats cell for cell', () => {
   }
 });
 
+// The whole path for one request in the style and palette the session is set to.
+function roundTrip(s, { style, depth, palette }, text) {
+  const beats = splitBeats(frameV1(text), 0xa5c3, { style, depth });
+  assert.equal(beats.length > 1, text === LONG);
+  const holds = s.run(`RESULT = CAST({ ${beats.map((b) => `"${b.frame.toString('hex')}"`).join(',')} })`).split('\n');
+  assert.equal(holds.length, beats.length);
+  const chunks = holds.map((line, j) => {
+    const who = `${style} ${palette} Beat ${j} of ${beats.length}`;
+    const [syms, dump] = line.split('\t');
+    const dec = decodeRuneHalo(decodeTGA(encodeTGA(compositeRects(parseRects(dump), 1920, 1080))));
+    assert.deepEqual(dec.header, { style, rev: uplinkStyle(style).rev, depth, phase: j, seed: (11 + 7 * j) % 64, paramA: 0, paramB: 0 }, who);
+    const read = symbolsOf(dec.bytes, depth === 8 ? 3 : 2);
+    assert.ok(syms.length >= 1280 && syms.length - read.length < 8, `${who}: ${read.length} of ${syms.length} cells read`);
+    assert.equal(read, syms.slice(0, read.length), who);
+    const payload = parseFrame(dec.bytes);
+    return beats.length === 1 ? payload : parseBeat(payload).chunk;
+  });
+  const whole = Buffer.concat(chunks);
+  assert.equal((beats.length === 1 ? whole : parseFrame(whole)).toString('utf8'), text, `${style} ${palette}`);
+}
+
 for (const depth of [4, 8]) {
   test(`every palette at ${depth}c: Lua to TGA to Node without one wrong colour, for one Beat and for several`, () => {
     const s = session();
     s.run(`ns.db = {}; assert(ns.RuneHalo:SetDepth(${depth}))`);
     for (const palette of Object.keys(PALETTES)) {
       s.run(`SET_PERSONA("test", "${palette}")`);
-      for (const text of [SHORT, LONG]) {
-        const beats = splitBeats(frameV1(text), 0xa5c3, { depth });
-        assert.equal(beats.length > 1, text === LONG);
-        const holds = s.run(`RESULT = CAST({ ${beats.map((b) => `"${b.frame.toString('hex')}"`).join(',')} })`).split('\n');
-        assert.equal(holds.length, beats.length);
-        const chunks = holds.map((line, j) => {
-          const who = `${palette} Beat ${j} of ${beats.length}`;
-          const [syms, dump] = line.split('\t');
-          const dec = decodeRuneHalo(decodeTGA(encodeTGA(compositeRects(parseRects(dump), 1920, 1080))));
-          assert.deepEqual(dec.header, { style: 'titan_halo', rev: 0, depth, phase: j, seed: (11 + 7 * j) % 64, paramA: 0, paramB: 0 }, who);
-          const read = symbolsOf(dec.bytes, depth === 8 ? 3 : 2);
-          assert.ok(syms.length >= 1280 && syms.length - read.length < 8, `${who}: ${read.length} of ${syms.length} cells read`);
-          assert.equal(read, syms.slice(0, read.length), who);
-          const payload = parseFrame(dec.bytes);
-          return beats.length === 1 ? payload : parseBeat(payload).chunk;
-        });
-        const whole = Buffer.concat(chunks);
-        assert.equal((beats.length === 1 ? whole : parseFrame(whole)).toString('utf8'), text, palette);
+      for (const text of [SHORT, LONG]) roundTrip(s, { style: 'titan_halo', depth, palette }, text);
+    }
+  });
+}
+
+for (const { id: style } of UPLINK_STYLES) {
+  test(`${style}: Lua to TGA to Node without one wrong colour, at 4c and 8c and 2, 3 and 4 px per cell`, () => {
+    const s = session();
+    s.run(`ns.db = {}; SET_PERSONA("test", "gold", "${style}")`);
+    for (const cellPx of [2, 3, 4]) {
+      for (const depth of [4, 8]) {
+        s.run(`ns.RuneHalo:SetSize(${cellPx}); assert(ns.RuneHalo:SetDepth(${depth}))`);
+        for (const text of [SHORT, LONG]) roundTrip(s, { style, depth, palette: 'gold' }, text);
       }
+    }
+  });
+
+  test(`${style}: at every size the whole style is on screen at 1080p in the default position`, () => {
+    const s = session();
+    s.run(`ns.db = {}; SET_PERSONA("test", "gold", "${style}")`);
+    const b = uplinkStyle(style).bounds;
+    for (const cellPx of [2, 3, 4]) {
+      s.run(`ns.RuneHalo:SetSize(${cellPx})`);
+      const beats = splitBeats(frameV1(LONG), 0xa5c3, { style });
+      for (const line of s.run(`RESULT = CAST({ ${beats.map((x) => `"${x.frame.toString('hex')}"`).join(',')} })`).split('\n')) {
+        const read = parseRects(line.split('\t')[1]).filter((r) => r.layer === 2 || r.layer === 4);
+        for (const r of read) assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 1920 && r.y + r.h <= 1080, `${cellPx} px: ${r.x},${r.y} ${r.w}x${r.h}`);
+      }
+      // Not only these Beats: the box that holds all of them.
+      const [kx, ky] = s.run(`local x, y = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style(), ${cellPx}); RESULT = x .. "," .. y`).split(',').map(Number);
+      assert.ok(kx + b.x0 * cellPx > 0 && ky + b.y0 * cellPx > 0 && kx + b.x1 * cellPx < 1920 && ky + b.y1 * cellPx < 1080, `${cellPx} px at ${kx},${ky}`);
     }
   });
 }

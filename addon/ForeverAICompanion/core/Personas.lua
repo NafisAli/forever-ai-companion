@@ -113,6 +113,8 @@ function Personas:Register(spec)
   end
   -- ADR-0023: the Persona's Effort Look id (ns.Effort). nil means the plain picker.
   spec.effortLook = (type(spec.effortLook) == "string" and spec.effortLook ~= "") and spec.effortLook or nil
+  -- And its Uplink Style id (ns.RuneHalo:RegisterStyle). Missing or unknown means the Rune Halo.
+  spec.uplinkStyle = (type(spec.uplinkStyle) == "string" and spec.uplinkStyle ~= "") and spec.uplinkStyle or "titan_halo"
   if not self.list[spec.id] then
     self.ORDER[#self.ORDER + 1] = spec.id
   end
@@ -250,6 +252,7 @@ local BUILTINS = {
     role = L.BRAM_ROLE,
     palette = "gold",
     effortLook = "uldaman_rune_circle",
+    uplinkStyle = "titan_halo",
     portraits = {
       { atlas = "raceicon128-dwarf-male" },
       { atlas = "raceicon-dwarf-male" },
@@ -581,6 +584,7 @@ function Personas:Set(id)
   if ns.UI and ns.UI.ApplyPersona then ns.UI:ApplyPersona() end
   if ns.Button and ns.Button.ApplyPersona then ns.Button:ApplyPersona() end
   if ns.Effort and ns.Effort.ApplyPersona then ns.Effort:ApplyPersona() end
+  if ns.RuneHalo and ns.RuneHalo.ApplyPersona then ns.RuneHalo:ApplyPersona() end
 end
 
 -- Per-character faction allegiance ("auto" | "Alliance" | "Horde" | "Neutral").

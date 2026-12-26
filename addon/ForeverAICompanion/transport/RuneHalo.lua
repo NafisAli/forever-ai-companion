@@ -10,6 +10,8 @@
 -- `titan_halo`, the Rune Halo, is a Twin Halo of 16 Titan-forged 14x14 glyphs (6 inner, 10
 -- outer, counter-rotating) around a Compass Rose. Its glyphs and integer maths come from the
 -- live-verified prototype (origin/prototype/visual-uplink) and are intentionally unchanged.
+-- Every other style is one file in transport/styles/ that holds a few fixed poses (#144); what
+-- draws those is here. The current Persona's `uplinkStyle` picks the style.
 --
 -- Layers:
 --   * BACKGROUND: glows and drifting motes, never read;
@@ -43,7 +45,6 @@ local RINGS_TEX = ASSETS .. "rings"
 -- the 16x16 dilated outline masks (BORDER) and row 1 holds the 14x14 stroke ghosts. Below
 -- them, at (2, 42), is the outline of the Compass Rose, without the part behind the belt.
 local ATLAS_W, ATLAS_H, ATLAS_SLOT, ATLAS_PAD, ATLAS_TILE = 256, 64, 20, 2, 16
-local CONTOUR_X, CONTOUR_Y = 2, 42
 local GLYPH_OUTLINE_UV = {}
 local GLYPH_GHOST_UV = {}
 do
@@ -431,7 +432,50 @@ local function silhouetteOf(capstone)
   return cells
 end
 
+-- Cells as text: `y:x+n,x+n` = in row y, n cells from x on, and so on. Returned as masks of at
+-- most CHUNK cells, so that building and painting a Beat can be spread over frames.
+local CHUNK = 24
+local function readCells(text)
+  local masks, mask = {}, nil
+  for y, runs in text:gmatch("(-?%d+):(%S+)") do
+    y = tonumber(y)
+    for x, n in runs:gmatch("(-?%d+)%+(%d+)") do
+      x, n = tonumber(x), tonumber(n)
+      for i = 0, n - 1 do
+        if not mask or #mask == CHUNK then
+          mask = {}
+          masks[#masks + 1] = mask
+        end
+        mask[#mask + 1] = { x + i, y }
+      end
+    end
+  end
+  return masks
+end
+
+-- The masks of the cells every pose has (0) or of pose `n`'s own (1..), read once.
+local function poseMasks(def, n)
+  local read = def.masks[n]
+  if not read then
+    read = readCells(n == 0 and def.cells.all or def.cells[n])
+    def.masks[n] = read
+  end
+  return read
+end
+
+-- `slots` of a style of fixed poses: `pose` (1..n) says which one it is.
+local function poseSlots(def, phase)
+  local pose = (def.pose and def.pose(phase) or phase % #def.cells) + 1
+  local out = { pose = pose }
+  for n = 0, pose, pose do
+    local masks = poseMasks(def, n)
+    for i = 1, #masks do out[#out + 1] = { x = 0, y = 0, mask = masks[i] } end
+  end
+  return out
+end
+
 -- Adds an Uplink Style under a text id. def:
+--   name     for people
 --   wireId   0..63, permanent: never reuse or renumber one
 --   rev      0..3: must change when the meaning of a Beat's cells changes
 --   bounds   { x0, y0, x1, y1 } in cells from the Capstone origin (x1/y1 exclusive), holding
@@ -439,8 +483,20 @@ end
 --   capstone { above = rows, below = rows }: the silhouette above (last row = row -1) and
 --            below (first row = row 3) the belt, 11 columns wide: "#" carries a header digit
 --            (17 of them, read top to bottom, left to right), 0..3 is a fixed swatch, "." is empty
+-- The data cells, in read order, come in one of two forms:
 --   slots    function(phase, seed) -> { { x, y, mask = { { mx, my }, ... } }, ... }: groups of
---            data cells (x + mx, y + my) in read order. `phase` counts Beats.
+--            data cells (x + mx, y + my). `phase` counts Beats. Only the Rune Halo's glyphs.
+--   cells    { all = text, pose 0, pose 1, ... } for a style of fixed poses, generated together
+--            with `bounds` and `sheet` by companion/scripts/style-assets.mjs. A pose is the cells
+--            of `all`, which every pose has, then its own.
+--   pose     optional function(phase) -> 0..n-1; without it each Beat is the next pose
+--   sheet    { w, h, capstone = { x, y }, poses = { { x, y }, ... } }: where the outlines are on
+--            assets/uplink/<id>.tga, one texel per cell
+-- Its ornaments, never read (all sizes in cells from the Capstone origin):
+--   glow     { cx, cy, w, h } of the wide glow, when the usual one doesn't suit
+--   ornaments function(add) -> parts, called once; see `add` in buildRig
+--   animate  function(parts, t), called every frame with the time in seconds: only SetRotation,
+--            SetAlpha, SetVertexColor and SetTexCoord, never a new size or place
 -- Kept in lockstep with UPLINK_STYLES in the companion's src/uplink/rune-halo.js.
 function RuneHalo:RegisterStyle(id, def)
   assert(type(id) == "string" and not STYLES[id], "Uplink Style id missing or taken")
@@ -451,13 +507,38 @@ function RuneHalo:RegisterStyle(id, def)
   def.id = id
   def.silhouette = silhouetteOf(def.capstone)
   def.capacity = { [4] = {}, [8] = {} }
+  if def.cells then
+    def.masks = {}
+    def.slots = function(phase) return poseSlots(def, phase) end
+  end
   STYLES[id] = def
   return def
 end
 
--- The style with that id; `titan_halo` when it is unknown, so a request can always be sent.
+-- The style with that id, or without one the current Persona's. `titan_halo` when it is
+-- unknown, so a request can always be sent.
 function RuneHalo:Style(id)
-  return STYLES[id] or STYLES.titan_halo
+  if id == nil then
+    local persona = ns.Personas and ns.Personas:Current()
+    id = persona and persona.uplinkStyle
+  end
+  return id and STYLES[id] or STYLES.titan_halo
+end
+
+-- What there is to choose from, as fresh lists (#81): { { id, name, wireId }, ... } by wireId
+-- and { { id }, ... } by id.
+function RuneHalo:RegisteredStyles()
+  local list = {}
+  for id, def in pairs(STYLES) do list[#list + 1] = { id = id, name = def.name or id, wireId = def.wireId } end
+  table.sort(list, function(a, b) return a.wireId < b.wireId end)
+  return list
+end
+
+function RuneHalo:RegisteredPalettes()
+  local list = {}
+  for id in pairs(self.PALETTES) do list[#list + 1] = { id = id } end
+  table.sort(list, function(a, b) return a.id < b.id end)
+  return list
 end
 
 -- The 16 glyph slots of the Twin Halo: 6 on the inner ring (radius 23, counter-rotating),
@@ -480,6 +561,7 @@ local function titanSlots(phase, seed)
 end
 
 RuneHalo:RegisterStyle("titan_halo", {
+  name = "Rune Halo",
   wireId = 0,
   rev = 0,
   bounds = { -46, -47, 56, 55 },
@@ -500,6 +582,20 @@ RuneHalo:RegisterStyle("titan_halo", {
     },
   },
   slots = titanSlots,
+  sheet = { path = GLYPHS_TEX, w = ATLAS_W, h = ATLAS_H, capstone = { 2, 42 } },
+  -- A faint ring under each row of glyphs, and two wheels of motes that turn against each other.
+  glow = { 5.5, 4, 144, 130 },
+  ornaments = function(add)
+    return {
+      rings = add(RINGS_TEX, 5.5, 4, 96, 96, { alpha = 0.22 }),
+      wheelIn = add(WHEEL_IN_TEX, 5.5, 4.5, 80, 80, { tint = 2 }),
+      wheelOut = add(WHEEL_OUT_TEX, 5.5, 4.5, 128, 128, { tint = 2 }),
+    }
+  end,
+  animate = function(parts, t)
+    if parts.wheelIn then parts.wheelIn:SetRotation(-0.55 * t % TAU) end
+    if parts.wheelOut then parts.wheelOut:SetRotation(0.35 * t % TAU) end
+  end,
 })
 
 -- Beats: header, Capstone and data cells -----------------------------------------------
@@ -559,10 +655,11 @@ local function buildCapstoneCells(style, depth, phase, seed)
 end
 
 -- What the next cast is drawn in. Taken once per cast, before it is cut into Beats, and
--- handed to CapacityBytes and BuildBeat: every Beat of a cast, resent or not, shares it.
+-- handed to CapacityBytes and BuildBeat: every Beat of a cast, resent or not, shares it,
+-- whatever the player switches to meanwhile.
 RuneHalo.depth = 8
 function RuneHalo:CastFormat()
-  return { style = self:Style(), depth = self.depth }
+  return { style = self:Style(), depth = self.depth, palette = self:Palette() }
 end
 
 -- Colours per data cell from the next cast on: 4 or 8. Returns false for anything else.
@@ -637,7 +734,7 @@ function RuneHalo:BuildBeat(frameBytes, j, step, format)
     if step then step() end
   end
   return {
-    j = j, h = { phase = phase, seed = seed }, style = style, depth = depth,
+    j = j, h = { phase = phase, seed = seed }, style = style, depth = depth, format = format,
     key = buildCapstoneCells(style, depth, phase, seed), slots = slots, bitsUsed = len * 8,
   }
 end
@@ -678,17 +775,40 @@ function RuneHalo:GetSize()
   return nil
 end
 
--- Resizes the mover anchor and the drag handle to the current size, measured at scale 1
--- so it does not depend on when DaylightUI applies a mover scale. The Move Mode preview
--- redraws itself at ~30 Hz and picks the size up there; an idle halo is not drawn at all.
--- A burst already playing keeps the size it started with (`playing.cellPx`). A rig that is
--- already laid out is laid out again in the background.
+-- Resizes `frame` around its centre, whichever point it hangs from. Returns true when it had
+-- to be hung from its centre for that.
+local function resizeCentred(frame, w, h)
+  local cx, cy = frame:GetCenter()
+  frame:SetSize(w, h)
+  local nx, ny = frame:GetCenter()
+  if not (cx and nx) or (abs(nx - cx) < 0.01 and abs(ny - cy) < 0.01) then return false end
+  frame:ClearAllPoints()
+  frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+  return true
+end
+
+-- Resizes the mover anchor and the drag handle to the current size and style, measured at
+-- scale 1 so it does not depend on when DaylightUI applies a mover scale. The Move Mode
+-- preview redraws itself at ~30 Hz and picks the size up there; an idle halo is not drawn at
+-- all. A burst already playing keeps the size it started with (`playing.cellPx`). A rig that
+-- was made ready before is made ready again in the background.
 function RuneHalo:ApplySize()
   if not self.root then return end
   if self.warmed then self:Warmup() end
   local cellPx = self:CellPx()
-  if self.duiAnchor then self.duiAnchor:SetSize(self:FootprintSize(self.duiAnchor, cellPx, true)) end
-  if self.handle then self.handle:SetSize(self:FootprintSize(self.handle, cellPx, true)) end
+  if self.duiAnchor and resizeCentred(self.duiAnchor, self:FootprintSize(self.duiAnchor, cellPx, true)) then
+    ns.Theme:SaveMover("uplink")
+  end
+  if self.handle then resizeCentred(self.handle, self:FootprintSize(self.handle, cellPx, true)) end
+end
+
+-- The Persona changed: the next cast is drawn in its style and colours. A cast that is
+-- playing, or whose Beats may still be asked for again, stays as it is (see CastFormat). The
+-- new style is built in the background and an open Move Mode preview shows it at once. The
+-- saved position and size stay; only the box around the same centre changes.
+function RuneHalo:ApplyPersona()
+  self:ApplySize()
+  if self:IsMoveMode() then self:ShowPreview() end
 end
 
 -- Stores a size (2, 3 or 4; anything else means Auto) and applies it from the next cast.
@@ -776,17 +896,28 @@ end
 
 -- Frames and pools -----------------------------------------------------------------
 
--- Everything is laid out once per size, before a cast. During a cast only the Capstone (once)
--- and the 16 glyph containers (once per Beat) move:
+-- Each style has its own rig, built the first time it is needed and then kept. Everything in it
+-- is laid out once per size, before a cast. During a cast only the Capstone (once) and, in the
+-- Rune Halo, the 16 glyph containers (once per Beat) move:
 --   root (UIParent, TOOLTIP strata, click-through)
---     ├── orn    BACKGROUND glows, rings and the two mote wheels, anchored to the Capstone
---     ├── under  24 glyph containers (2 of each Titan glyph), each with its BORDER outline
---     ├── ghost  24 BORDER ghosts anchored to the containers; shown ONLY during pre/gap/post
---     └── hold   the Opaque Core Gate, shown ONLY during hold / preview: one Show()/Hide()
---           ├── cap  the Capstone: dark backing, contour picture and its OVERLAY cells
---           └── 24 stroke frames anchored to the containers, with the OVERLAY data cells
-local STAGGER_SLOTS_PER_FRAME = 4
-local WARM_PER_FRAME = 120
+--     └── one frame per rig, only the one in use shown
+--           ├── orn    BACKGROUND glows and the style's own ornaments, anchored to the Capstone
+--           ├── under  BORDER outlines
+--           ├── ghost  BORDER ghosts, shown ONLY during pre/gap/post
+--           └── hold   the Opaque Core Gate, shown ONLY during hold / preview: one Show()/Hide()
+--                 ├── cap  the Capstone: dark backing, contour picture and its OVERLAY cells
+--                 └── the OVERLAY data cells
+-- What is in under, ghost and hold depends on the kind of style:
+--   * the Rune Halo has 24 glyph containers (2 of each Titan glyph) in `under`, each with its
+--     outline; its ghost and its data cells hang from the container and move with it;
+--   * a style of fixed poses hangs everything from the Capstone. The cells every pose has are
+--     there once, each pose's own cells sit in a frame of their own, and one outline and one
+--     ghost show the current pose's part of the style's outline sheet.
+-- Work per frame, in textures: in the background, and while a cast waits for its rig. Making one
+-- is one call, laying it out two.
+local WARM_PER_FRAME, WAIT_PER_FRAME = 120, 280
+-- Cells coloured per frame at 60 frames a second: a Beat of 3,000 is ready within the gap.
+local PAINT_PER_FRAME = 470
 
 -- Dark outline under every read cell during hold, and its strength around the ghosts.
 local OUTLINE_ALPHA, BACKING_ALPHA = 0.86, 0.92
@@ -830,93 +961,49 @@ function RuneHalo:EnsureFrames()
   self.driver = CreateFrame("Frame")
   self.previewDriver = CreateFrame("Frame")
 
-  local function layer(level)
-    local f = CreateFrame("Frame", nil, root)
+  self.rigs = {} -- by style id; self.rig is the one last drawn
+end
+
+-- The rig of `style`: its frames now, its textures from buildRig.
+function RuneHalo:Rig(style)
+  self:EnsureFrames()
+  local rig = self.rigs[style.id]
+  if rig then return rig end
+  local root = self.root
+  local function layer(parent, level)
+    local f = CreateFrame("Frame", nil, parent)
     f:SetFrameLevel(9000 + level)
     f:SetAllPoints(root)
     f:EnableMouse(false)
     return f
   end
-  local rig = {
-    orn = layer(1), under = layer(2), ghost = layer(4), hold = layer(5),
+  local frame = layer(root, 0)
+  rig = {
+    style = style, frame = frame,
+    orn = layer(frame, 1), under = layer(frame, 2), ghost = layer(frame, 4), hold = layer(frame, 5),
     layout = {},   -- { region, anchor, x, y, w, h } in cells; see place()
     laidOut = 0,   -- how many of them have been placed for sizedCellPx / sizedPxToUi
-    glyphs = {},   -- [0..11] = { instance, instance }
+    tints = {},    -- { texture, "glow" or a swatch 0..7, alpha }: one colour for the whole cast
+    parts = {},    -- the style's ornaments
     capCells = {},
     paintedUpTo = 0,
   }
+  frame:Hide()
   rig.ghost:Hide()
   rig.hold:Hide()
   rig.cap = CreateFrame("Frame", nil, rig.hold)
   rig.cap:EnableMouse(false)
-  self.rig = rig
+  self.rigs[style.id] = rig
+  self.rig = self.rig or rig
+  return rig
 end
 
--- Creates every frame and texture of the rig. Runs as a coroutine: `made` pauses it once the
--- frame's budget is spent.
-local function buildRig(self)
-  local rig, style = self.rig, self:Style()
-  local cap, layout = rig.cap, rig.layout
-  local probe = self.previewDriver:CreateTexture()
-  probe:Hide()
+-- The Rune Halo's part of a rig: rig.glyphs[0..11] = { instance, instance }.
+local GlyphBody = {}
 
-  local function made()
-    rig.budget = rig.budget - 1
-    if rig.budget <= 0 then coroutine.yield() end
-  end
-  -- Lays a region out at (x, y), w x h cells, from the top-left of `anchor`.
-  local function place(region, anchor, x, y, w, h)
-    layout[#layout + 1] = { region, anchor, x, y, w, h }
-  end
-  -- `sharp` pictures have one texel per cell.
-  local function picture(parent, layer, sublevel, path, sharp)
-    local t = parent:CreateTexture(nil, layer, nil, sublevel)
-    if sharp then t:SetTexture(path, nil, nil, "NEAREST") else t:SetTexture(path) end
-    return t
-  end
-  local function ornament(path, x, y, w, h)
-    local t = picture(rig.orn, "BACKGROUND", -3, path)
-    t:SetBlendMode("ADD")
-    place(t, cap, x - w / 2, y - h / 2, w, h)
-    made()
-    return t
-  end
-
-  -- BACKGROUND: a wide glow, a pulsing one behind the Capstone, a faint ring under each row of
-  -- glyphs, and two wheels of motes that turn against each other.
-  local glowTex = pictureLoads(probe, SOFT_GLOW_TEX) and SOFT_GLOW_TEX or GLOW_TEX
-  rig.glow = ornament(glowTex, 5.5, 4, 144, 130)
-  rig.capGlow = ornament(glowTex, 5.5, 1.5, 32, 32)
-  if pictureLoads(probe, RINGS_TEX) then rig.rings = ornament(RINGS_TEX, 5.5, 4, 96, 96) end
-  if pictureLoads(probe, WHEEL_IN_TEX) and pictureLoads(probe, WHEEL_OUT_TEX) then
-    rig.wheelIn = ornament(WHEEL_IN_TEX, 5.5, 4.5, 80, 80)
-    rig.wheelOut = ornament(WHEEL_OUT_TEX, 5.5, 4.5, 128, 128)
-  end
-
-  -- Capstone. The backing keeps the pixels around the ruler dark, which the readers rely on,
-  -- so it isn't part of the picture.
-  place(cap, nil, 0, 0, KEY_CORE_W, 3)
-  local backing = cap:CreateTexture(nil, "BORDER", nil, 2)
-  backing:SetColorTexture(DARK_R, DARK_G, DARK_B, BACKING_ALPHA)
-  place(backing, cap, -1, -1, KEY_CORE_W + 2, 5)
-  local hasGlyphs = pictureLoads(probe, GLYPHS_TEX)
-  if hasGlyphs then
-    local above, below = #style.capstone.above, #style.capstone.below
-    local w, h = KEY_CORE_W + 2, above + below + 5
-    local contour = picture(cap, "BORDER", 2, GLYPHS_TEX, true)
-    contour:SetTexCoord(CONTOUR_X / ATLAS_W, (CONTOUR_X + w) / ATLAS_W, CONTOUR_Y / ATLAS_H, (CONTOUR_Y + h) / ATLAS_H)
-    contour:SetVertexColor(DARK_R, DARK_G, DARK_B, BACKING_ALPHA)
-    place(contour, cap, -1, -above - 1, w, h)
-  end
-  made()
-  local key = buildCapstoneCells(style, 8, 0, 0)
-  for i = 1, #key do
-    local t = cap:CreateTexture(nil, "OVERLAY", nil, 6)
-    rig.capCells[i] = t
-    place(t, cap, key[i][1], key[i][2], 1, 1)
-    made()
-  end
-
+function GlyphBody.build(rig, kit)
+  local place, picture, made = kit.place, kit.picture, kit.made
+  rig.glyphs = {}
   -- Two containers per Titan glyph: no Beat uses one more often.
   for g = 0, 11 do
     rig.glyphs[g] = {}
@@ -926,7 +1013,7 @@ local function buildRig(self)
       box:Hide()
       place(box, nil, 0, 0, RUNE_G, RUNE_G)
       local inst = { frame = box, strokes = {} }
-      if hasGlyphs then
+      if kit.sheet then
         local outline = picture(box, "BORDER", 2, GLYPHS_TEX, true)
         local uv = GLYPH_OUTLINE_UV[g]
         outline:SetTexCoord(uv[1], uv[2], uv[3], uv[4])
@@ -937,6 +1024,7 @@ local function buildRig(self)
         ghost:SetTexCoord(uv[1], uv[2], uv[3], uv[4])
         ghost:Hide()
         place(ghost, box, -1, -1, 16, 16)
+        rig.tints[#rig.tints + 1] = { ghost, "glow", 1 }
         inst.ghost = ghost
       end
       local strokeBox = CreateFrame("Frame", nil, rig.hold)
@@ -955,18 +1043,198 @@ local function buildRig(self)
       end
     end
   end
+end
+
+-- The glyph container each slot of a Beat uses.
+local function instancesOf(rig, built)
+  if not built.instances then
+    local used, list = {}, {}
+    for i = 1, #built.slots do
+      local g = built.slots[i].glyph
+      used[g] = (used[g] or 0) + 1
+      list[i] = rig.glyphs[g][used[g]]
+    end
+    built.instances = list
+  end
+  return built.instances
+end
+
+function GlyphBody.strokes(rig, built, i)
+  return instancesOf(rig, built)[i].strokes
+end
+
+function GlyphBody.show(rig, built, root, kx, ky, cellPx, pxToUi)
+  local slots, instances = built.slots, instancesOf(rig, built)
+  for i = 1, #slots do
+    local sl, inst = slots[i], instances[i]
+    inst.usedBy = built
+    inst.frame:SetPoint("TOPLEFT", root, "TOPLEFT", (kx + sl.x * cellPx) * pxToUi, -(ky + sl.y * cellPx) * pxToUi)
+  end
+  for g = 0, 11 do
+    for copy = 1, 2 do
+      local inst = rig.glyphs[g][copy]
+      local on = inst.usedBy == built
+      if on ~= (inst.on or false) then
+        inst.on = on
+        inst.frame:SetShown(on)
+        inst.strokeBox:SetShown(on)
+        if inst.ghost then inst.ghost:SetShown(on) end
+      end
+    end
+  end
+end
+
+-- The same for a style of fixed poses: rig.poses[1..n] = frame, rig.strokes[mask] = textures.
+local PoseBody = {}
+
+function PoseBody.build(rig, kit)
+  local style, cap = rig.style, rig.cap
+  rig.poses, rig.strokes = {}, {}
+  if kit.sheet then
+    local b = style.bounds
+    local function posed(parent, sublevel)
+      local t = kit.picture(parent, "BORDER", sublevel, kit.sheet, true)
+      kit.place(t, cap, b[1] - 1, b[2] - 1, b[3] - b[1] + 2, b[4] - b[2] + 2)
+      kit.made()
+      return t
+    end
+    rig.outline, rig.shade = posed(rig.under, 2), posed(rig.ghost, 3)
+    rig.outline:SetVertexColor(DARK_R, DARK_G, DARK_B, OUTLINE_ALPHA)
+    rig.shade:SetBlendMode("ADD")
+    rig.tints[#rig.tints + 1] = { rig.shade, "glow", 1 }
+  end
+  for n = 0, #style.cells do
+    local parent = cap
+    if n > 0 then
+      parent = CreateFrame("Frame", nil, rig.hold)
+      parent:EnableMouse(false)
+      parent:SetAllPoints(cap)
+      parent:Hide()
+      rig.poses[n] = parent
+    end
+    local masks = poseMasks(style, n)
+    kit.made()
+    for i = 1, #masks do
+      local mask, strokes = masks[i], {}
+      for k = 1, #mask do
+        local t = parent:CreateTexture(nil, "OVERLAY", nil, 6)
+        strokes[k] = t
+        kit.place(t, cap, mask[k][1], mask[k][2], 1, 1)
+        kit.made()
+      end
+      rig.strokes[mask] = strokes
+    end
+  end
+end
+
+function PoseBody.strokes(rig, built, i)
+  return rig.strokes[built.slots[i].mask]
+end
+
+function PoseBody.show(rig, built)
+  local pose = built.slots.pose
+  if rig.pose == pose then return end
+  if rig.pose then rig.poses[rig.pose]:Hide() end
+  rig.poses[pose]:Show()
+  rig.pose = pose
+  if rig.outline then
+    local b, sheet = rig.style.bounds, rig.style.sheet
+    local x, y = sheet.poses[pose][1], sheet.poses[pose][2]
+    local u0, u1 = x / sheet.w, (x + b[3] - b[1] + 2) / sheet.w
+    local v0, v1 = y / sheet.h, (y + b[4] - b[2] + 2) / sheet.h
+    rig.outline:SetTexCoord(u0, u1, v0, v1)
+    rig.shade:SetTexCoord(u0, u1, v0, v1)
+  end
+end
+
+local function bodyOf(style)
+  return style.cells and PoseBody or GlyphBody
+end
+
+-- Creates every frame and texture of a rig. Runs as a coroutine: `made` pauses it once the
+-- frame's budget is spent.
+local function buildRig(self, rig)
+  local style, cap, layout = rig.style, rig.cap, rig.layout
+  local probe = self.previewDriver:CreateTexture()
+  probe:Hide()
+
+  local function made()
+    rig.budget = rig.budget - 1
+    if rig.budget <= 0 then coroutine.yield() end
+  end
+  -- Lays a region out at (x, y), w x h cells, from the top-left of `anchor`.
+  local function place(region, anchor, x, y, w, h)
+    layout[#layout + 1] = { region, anchor, x, y, w, h }
+  end
+  -- `sharp` pictures have one texel per cell.
+  local function picture(parent, layer, sublevel, path, sharp)
+    local t = parent:CreateTexture(nil, layer, nil, sublevel)
+    if sharp then t:SetTexture(path, nil, nil, "NEAREST") else t:SetTexture(path) end
+    return t
+  end
+  -- An ornament of w x h cells centred on (cx, cy). `path` is a picture in assets/uplink/ or a
+  -- whole path. opts, all optional: tint ("glow", the palette's glow colour and the default, or
+  -- a swatch 0..7), alpha (1), blend ("ADD") and sublevel (-3) in the BACKGROUND layer.
+  -- Returns the texture, or nil when the client doesn't know the picture yet.
+  local function add(path, cx, cy, w, h, opts)
+    if not path:find("\\", 1, true) then path = ASSETS .. "uplink\\" .. path end
+    if not pictureLoads(probe, path) then return nil end
+    opts = opts or {}
+    local t = picture(rig.orn, "BACKGROUND", opts.sublevel or -3, path)
+    t:SetBlendMode(opts.blend or "ADD")
+    rig.tints[#rig.tints + 1] = { t, opts.tint or "glow", opts.alpha or 1 }
+    place(t, cap, cx - w / 2, cy - h / 2, w, h)
+    made()
+    return t
+  end
+
+  -- BACKGROUND: a wide glow, a pulsing one behind the Capstone, and what the style adds.
+  local glowTex = pictureLoads(probe, SOFT_GLOW_TEX) and SOFT_GLOW_TEX or GLOW_TEX
+  local g = style.glow or { 5.5, 2, 148, 128 }
+  add(glowTex, g[1], g[2], g[3], g[4], { alpha = 0.25 })
+  rig.capGlow = add(glowTex, 5.5, 1.5, 32, 32)
+  if style.ornaments then rig.parts = style.ornaments(add) or {} end
+
+  -- Capstone. The backing keeps the pixels around the ruler dark, which the readers rely on,
+  -- so it isn't part of the picture.
+  place(cap, nil, 0, 0, KEY_CORE_W, 3)
+  local backing = cap:CreateTexture(nil, "BORDER", nil, 2)
+  backing:SetColorTexture(DARK_R, DARK_G, DARK_B, BACKING_ALPHA)
+  place(backing, cap, -1, -1, KEY_CORE_W + 2, 5)
+  local sheet = style.sheet
+  local sheetTex = sheet.path or (ASSETS .. "uplink\\" .. style.id)
+  if not pictureLoads(probe, sheetTex) then sheetTex = nil end
+  if sheetTex then
+    local above, below = #style.capstone.above, #style.capstone.below
+    local w, h = KEY_CORE_W + 2, above + below + 5
+    local x, y = sheet.capstone[1], sheet.capstone[2]
+    local contour = picture(cap, "BORDER", 2, sheetTex, true)
+    contour:SetTexCoord(x / sheet.w, (x + w) / sheet.w, y / sheet.h, (y + h) / sheet.h)
+    contour:SetVertexColor(DARK_R, DARK_G, DARK_B, BACKING_ALPHA)
+    place(contour, cap, -1, -above - 1, w, h)
+  end
+  made()
+  local key = buildCapstoneCells(style, 8, 0, 0)
+  for i = 1, #key do
+    local t = cap:CreateTexture(nil, "OVERLAY", nil, 6)
+    rig.capCells[i] = t
+    place(t, cap, key[i][1], key[i][2], 1, 1)
+    made()
+  end
+
+  bodyOf(style).build(rig, { place = place, picture = picture, made = made, sheet = sheetTex })
   rig.built = true
 end
 
--- Builds the rig, then lays it out for (cellPx, pxToUi), spending about `budget` textures of
--- work (nil = all of it now). Returns the rig once it is ready, else nil.
-function RuneHalo:EnsureRigSized(cellPx, pxToUi, budget)
-  self:EnsureFrames()
-  local rig = self.rig
+-- Builds the rig of `style` (default: the next cast's), then lays it out for (cellPx, pxToUi),
+-- spending about `budget` textures of work (nil = all of it now). Returns the rig once it is
+-- ready, else nil.
+function RuneHalo:EnsureRigSized(cellPx, pxToUi, budget, style)
+  local rig = self:Rig(style or self:Style())
   if not rig.built then
     rig.builder = rig.builder or coroutine.create(buildRig)
     rig.budget = budget or 1000000
-    local ok, err = coroutine.resume(rig.builder, self)
+    local ok, err = coroutine.resume(rig.builder, self, rig)
     if not ok then error(err, 0) end
     if not rig.built or budget then return nil end
   end
@@ -1010,7 +1278,8 @@ function RuneHalo:Attach()
   return physW, physH, pxToUi
 end
 
--- Builds the rig and lays it out for the current size in the background, so no cast has to.
+-- Builds the current style's rig and lays it out for the current size in the background, so no
+-- cast has to.
 function RuneHalo:Warmup()
   self:EnsureFrames()
   self:InitDaylightMover()
@@ -1018,7 +1287,7 @@ function RuneHalo:Warmup()
   self.warming = true
   self.warmFrame = self.warmFrame or CreateFrame("Frame")
   self.warmFrame:SetScript("OnUpdate", function()
-    if self.playing then return end -- a cast keeps the size it started with
+    if self.playing then return end -- a cast keeps the style and size it started with
     local _, _, pxToUi = self:Attach()
     if self:EnsureRigSized(self:CellPx(), pxToUi, WARM_PER_FRAME) then
       self.warmFrame:SetScript("OnUpdate", nil)
@@ -1069,27 +1338,13 @@ end
 
 -- Drawing -----------------------------------------------------------------------------
 
--- The glyph container each slot of a Beat uses.
-local function instancesOf(rig, built)
-  if not built.instances then
-    local used, list = {}, {}
-    for i = 1, #built.slots do
-      local g = built.slots[i].glyph
-      used[g] = (used[g] or 0) + 1
-      list[i] = rig.glyphs[g][used[g]]
-    end
-    built.instances = list
-  end
-  return built.instances
-end
-
--- Colours the read cells of slots `fromSlot..toSlot` of `built` (and, with slot 1, those of
--- the Capstone). Moves nothing, so the next Beat can be painted a few slots per frame while
--- the Opaque Core Gate is closed and the last one is still fading.
-function RuneHalo:PaintBeatSlice(built, pal, fromSlot, toSlot)
-  local rig = self.rig
+-- Colours what is left of `built`'s read cells, at most about `count` of them: the Capstone
+-- first, then slot by slot. Moves nothing, so the next Beat can be painted over several frames
+-- while the Opaque Core Gate is closed and the last one is still fading.
+function RuneHalo:PaintAhead(built, pal, count)
+  local rig = self:Rig(built.style)
   local norm = normPalette(pal)
-  if fromSlot == 1 then
+  if rig.paintedBuilt ~= built or rig.paintedPal ~= pal then
     local key, capCells = built.key, rig.capCells
     for i = 1, #key do
       local v = key[i][3]
@@ -1100,58 +1355,33 @@ function RuneHalo:PaintBeatSlice(built, pal, fromSlot, toSlot)
         capCells[i]:SetColorTexture(c[1], c[2], c[3], 1)
       end
     end
-    rig.paintedBuilt, rig.paintedPal = built, pal
+    rig.paintedBuilt, rig.paintedPal, rig.paintedUpTo = built, pal, 0
+    count = count - #key
   end
-  local slots, instances = built.slots, instancesOf(rig, built)
-  local last = min(toSlot, #slots)
-  for i = fromSlot, last do
-    local strokes, syms = instances[i].strokes, slots[i].syms
+  local slots, strokesOf = built.slots, bodyOf(built.style).strokes
+  for i = rig.paintedUpTo + 1, #slots do
+    local syms = slots[i].syms
+    count = count - #syms
+    if count < 0 then return end
+    local strokes = strokesOf(rig, built, i)
     for n = 1, #syms do
       local c = norm[syms[n] + 1]
       strokes[n]:SetColorTexture(c[1], c[2], c[3], 1)
     end
-  end
-  rig.paintedUpTo = last
-end
-
--- Paints the next `count` slots of `built` that aren't painted yet.
-function RuneHalo:PaintAhead(built, pal, count)
-  local rig = self.rig
-  if rig.paintedBuilt ~= built or rig.paintedPal ~= pal then
-    self:PaintBeatSlice(built, pal, 1, count)
-  elseif rig.paintedUpTo < #built.slots then
-    self:PaintBeatSlice(built, pal, rig.paintedUpTo + 1, rig.paintedUpTo + count)
+    rig.paintedUpTo = i
   end
 end
 
--- Moves the Capstone and the glyph containers to `built`'s places, if they aren't there.
+-- Puts the Capstone and `built`'s cells in place, if they aren't there.
 function RuneHalo:PlaceBeat(built, kx, ky, cellPx, pxToUi)
-  local rig, root = self.rig, self.root
-  local sameOrigin = rig.capKx == kx and rig.capKy == ky
-  if not sameOrigin then
+  local rig, root = self:Rig(built.style), self.root
+  if rig.capKx ~= kx or rig.capKy ~= ky then
     rig.cap:SetPoint("TOPLEFT", root, "TOPLEFT", kx * pxToUi, -ky * pxToUi)
     rig.capKx, rig.capKy = kx, ky
   elseif rig.placedBuilt == built then
     return
   end
-  local slots, instances = built.slots, instancesOf(rig, built)
-  for i = 1, #slots do
-    local sl, inst = slots[i], instances[i]
-    inst.usedBy = built
-    inst.frame:SetPoint("TOPLEFT", root, "TOPLEFT", (kx + sl.x * cellPx) * pxToUi, -(ky + sl.y * cellPx) * pxToUi)
-  end
-  for g = 0, 11 do
-    for copy = 1, 2 do
-      local inst = rig.glyphs[g][copy]
-      local on = inst.usedBy == built
-      if on ~= (inst.on or false) then
-        inst.on = on
-        inst.frame:SetShown(on)
-        inst.strokeBox:SetShown(on)
-        if inst.ghost then inst.ghost:SetShown(on) end
-      end
-    end
-  end
+  bodyOf(built.style).show(rig, built, root, kx, ky, cellPx, pxToUi)
   rig.placedBuilt = built
 end
 
@@ -1160,19 +1390,10 @@ local function tintRig(rig, pal)
   if rig.tintedPal == pal then return end
   rig.tintedPal = pal
   local norm = normPalette(pal)
-  local gl = norm.glow
-  rig.glow:SetVertexColor(gl[1], gl[2], gl[3], 0.25)
-  if rig.rings then rig.rings:SetVertexColor(gl[1], gl[2], gl[3], 0.22) end
-  if rig.wheelIn then
-    local c = norm[3]
-    rig.wheelIn:SetVertexColor(c[1], c[2], c[3], 1)
-    rig.wheelOut:SetVertexColor(c[1], c[2], c[3], 1)
-  end
-  for g = 0, 11 do
-    for copy = 1, 2 do
-      local ghost = rig.glyphs[g][copy].ghost
-      if ghost then ghost:SetVertexColor(gl[1], gl[2], gl[3], 1) end
-    end
+  for i = 1, #rig.tints do
+    local t = rig.tints[i]
+    local col = t[2] == "glow" and norm.glow or norm[t[2] + 1]
+    t[1]:SetVertexColor(col[1], col[2], col[3], t[3])
   end
 end
 
@@ -1183,17 +1404,21 @@ end
 function RuneHalo:DrawBeat(built, pal, opts, tNow, alpha, ghostAlpha)
   local _, _, pxToUi = self:Attach()
   local cellPx = opts.cellPx
-  local rig = self:EnsureRigSized(cellPx, pxToUi)
+  local rig = self:EnsureRigSized(cellPx, pxToUi, nil, built.style)
+  if self.rig ~= rig then
+    self.rig.hold:Hide()
+    self.rig.ghost:Hide()
+    self.rig.frame:Hide()
+    self.rig = rig
+  end
+  if not rig.frame:IsShown() then rig.frame:Show() end
   self:PlaceBeat(built, opts.kx, opts.ky, cellPx, pxToUi)
   tintRig(rig, pal)
 
   rig.orn:SetAlpha(alpha)
   local gl = normPalette(pal).glow
   rig.capGlow:SetVertexColor(gl[1], gl[2], gl[3], 0.48 * (0.6 + 0.35 * sin(tNow * 3.6)))
-  if rig.wheelIn then
-    rig.wheelIn:SetRotation(-0.55 * tNow % TAU)
-    rig.wheelOut:SetRotation(0.35 * tNow % TAU)
-  end
+  if built.style.animate then built.style.animate(rig.parts, tNow) end
 
   if ghostAlpha then
     if rig.hold:IsShown() then rig.hold:Hide() end
@@ -1201,7 +1426,7 @@ function RuneHalo:DrawBeat(built, pal, opts, tNow, alpha, ghostAlpha)
     rig.ghost:SetAlpha(ghostAlpha * alpha)
     if not rig.ghost:IsShown() then rig.ghost:Show() end
   else
-    self:PaintAhead(built, pal, #built.slots)
+    self:PaintAhead(built, pal, math.huge)
     if rig.ghost:IsShown() then rig.ghost:Hide() end
     if not rig.hold:IsShown() then
       rig.under:SetAlpha(1)
@@ -1213,7 +1438,7 @@ end
 
 -- Hides everything the halo drew (read cells included).
 function RuneHalo:HideAll()
-  if not self.root then return end
+  if not self.rig then return end
   self.rig.hold:Hide()
   self.rig.ghost:Hide()
   self.root:Hide()
@@ -1246,9 +1471,24 @@ function RuneHalo:PerfSummary()
     pf.beats, pf.durSec, pf.frames, avgFps, pf.maxFrameMs, pf.gt16, pf.gt33, avgLua, pf.maxLuaMs, prep)
 end
 
+-- Where the Capstone of a cast goes: worked out once, for the capture helper follows it from
+-- Beat to Beat. Beats that are sent again go back to the same place, unless the player moved
+-- or resized the halo or the screen changed.
+function RuneHalo:CastOrigin(style, format, cellPx)
+  local physW, physH, pxToUi = self:Attach()
+  local nx, ny = self:GetMoverPos()
+  local where = table.concat({ cellPx, physW, physH, pxToUi, nx, ny }, " ")
+  if format.where ~= where then
+    format.where = where
+    format.kx, format.ky = self:ResolveOrigin(style, cellPx)
+  end
+  return format.kx, format.ky
+end
+
 -- Plays `builtList` (from BuildBeat): pre, (hold, gap)... , post. Returns true, or
 -- false plus a reason ("playing" | "empty" | "movemode" | "hidden"). opts.onDone(ok,
 -- reason) fires exactly once: ok = true after post; false when Stop() aborted it.
+-- When the style isn't ready yet, `pre` starts a few frames later (see Tick).
 function RuneHalo:Play(builtList, opts)
   if self.playing then return false, "playing" end
   if type(builtList) ~= "table" or #builtList == 0 then return false, "empty" end
@@ -1258,14 +1498,16 @@ function RuneHalo:Play(builtList, opts)
   local now = GetTime()
   self.playing = {
     list = builtList,
-    pal = self:Palette(),
+    pal = builtList[1].format.palette or self:Palette(),
     cellPx = self:CellPx(),
     onDone = opts and opts.onDone or nil,
     phase = "pre",
+    ready = false, -- the rig is built, laid out and can be drawn; until then `pre` hasn't begun
     phaseStart = now,
     startedAt = now,
     beat = 1,
     holdFrames = 0,
+    paint = PAINT_PER_FRAME,
     perfFrames = 0,
     perfMaxFrameMs = 0,
     perfGt16 = 0,
@@ -1334,13 +1576,27 @@ function RuneHalo:Tick(dt, isRecurse)
   local now = GetTime()
   local el = now - p.phaseStart
   local opts = p.opts
-  -- One origin for the whole cast: the capture helper follows the Capstone from Beat to Beat.
-  if not opts.kx then opts.kx, opts.ky = self:ResolveOrigin(list[1].style, p.cellPx) end
+  -- A style that is still being built (just switched to, or resized) gets the frames it needs
+  -- before `pre`, a bounded piece of work in each, instead of one long one.
+  if not p.ready then
+    local _, _, pxToUi = self:Attach()
+    local rig = self:Rig(list[1].style)
+    local before = rig.laidOut
+    local done = self:EnsureRigSized(p.cellPx, pxToUi, WAIT_PER_FRAME, list[1].style)
+    p.ready = done ~= nil and rig.laidOut == before -- the last piece is a frame of its own too
+    if not p.ready then
+      p.phaseStart = now
+      return
+    end
+  end
+  if not opts.kx then opts.kx, opts.ky = self:CastOrigin(list[1].style, list[1].format, p.cellPx) end
+  -- The painting keeps its pace per second when the frames get longer.
+  if dt then p.paint = PAINT_PER_FRAME * max(1, dt * 60) end
 
   if p.phase == "pre" then
     if el < env.preSec then
       self:DrawBeat(list[1], p.pal, opts, now, easeOut(max(0, el) / env.preSec), GHOST_ALPHA)
-      self:PaintAhead(list[1], p.pal, STAGGER_SLOTS_PER_FRAME)
+      self:PaintAhead(list[1], p.pal, p.paint)
     else
       p.phase, p.phaseStart, p.beat, p.holdFrames = "hold", now, 1, 0
       self:Tick(nil, true)
@@ -1349,7 +1605,7 @@ function RuneHalo:Tick(dt, isRecurse)
     if el < env.gapSec then
       -- The Beat just held lingers for half the gap, then the next one takes its place.
       self:DrawBeat(el < env.gapSec / 2 and list[p.beat - 1] or list[p.beat], p.pal, opts, now, 1, GAP_GHOST_ALPHA)
-      self:PaintAhead(list[p.beat], p.pal, STAGGER_SLOTS_PER_FRAME)
+      self:PaintAhead(list[p.beat], p.pal, p.paint)
     else
       p.phase, p.phaseStart, p.holdFrames = "hold", now, 0
       self:Tick(nil, true)
@@ -1387,7 +1643,7 @@ end
 
 -- Move Mode (standalone drag handle + DaylightUI unlock) ------------------------------
 
--- True while the standalone Move Uplink Runes handle or DaylightUI's unlock mode is
+-- True while the standalone Move Visual Uplink handle or DaylightUI's unlock mode is
 -- active. Playback is refused (and aborted) while it is.
 function RuneHalo:IsMoveMode()
   return self.moveMode == true or self.duiUnlocked == true
@@ -1490,14 +1746,15 @@ function RuneHalo:CurrentNorm()
   return self:GetMoverPos()
 end
 
--- Frame size covering the halo footprint, in UI units of `frame`'s own scale.
+-- Frame size covering the current style's footprint around its centre cell, in UI units of
+-- `frame`'s own scale.
 -- With `atUnitScale` the frame's own scale (a DaylightUI wheel scale) is ignored, so the
 -- result is the size the frame needs once that scale is back at 1.
 function RuneHalo:FootprintSize(frame, cellPx, atUnitScale)
   local _, _, pxToUi = self:Attach()
   local b = self:Style().bounds
-  local wPx = max(120, (b[3] - b[1] + 4) * cellPx)
-  local hPx = max(120, (b[4] - b[2] + 4) * cellPx)
+  local wPx = max(120, (2 * max(CAP_CX - b[1], b[3] - CAP_CX) + 4) * cellPx)
+  local hPx = max(120, (2 * max(CAP_CY - b[2], b[4] - CAP_CY) + 4) * cellPx)
   local frameScale = frame:GetEffectiveScale() or 1
   if atUnitScale and frame.GetScale then
     local own = frame:GetScale() or 1
@@ -1509,7 +1766,7 @@ function RuneHalo:FootprintSize(frame, cellPx, atUnitScale)
 end
 
 -- Standalone drag handle (Blizzard fallback): invisible but for corner brackets,
--- it only exists while Move Uplink Runes is on.
+-- it only exists while Move Visual Uplink is on.
 function RuneHalo:EnsureHandle()
   self:EnsureFrames()
   if self.handle then return self.handle end
@@ -1547,7 +1804,7 @@ function RuneHalo:EnsureHandle()
   ptxt:SetText(L.UPLINK_MOVE_PILL)
 
   m:SetScript("OnDragStart", function(selfFrame)
-    selfFrame._dragging = true
+    selfFrame._dragging, selfFrame._moved = true, true
     selfFrame:StartMoving()
   end)
   m:SetScript("OnDragStop", function(selfFrame)
@@ -1564,7 +1821,7 @@ function RuneHalo:EnsureHandle()
   return m
 end
 
--- Turns the standalone Move Uplink Runes mode on or off (Blizzard fallback; also
+-- Turns the standalone Move Visual Uplink mode on or off (Blizzard fallback; also
 -- usable next to DaylightUI). Right-click on the handle locks it.
 function RuneHalo:SetMoveMode(on)
   on = on and true or false
@@ -1576,12 +1833,16 @@ function RuneHalo:SetMoveMode(on)
     local nx, ny = self:CurrentNorm()
     m:SetSize(self:FootprintSize(m, cellPx))
     self:PlaceCenter(m, nx, ny)
+    m._moved = false
     m:Show()
   else
     self.moveMode = false
     local m = self.handle
     if m then
-      local nx, ny = self:ReadNorm(m)
+      -- A handle nobody dragged has nothing to store. Its centre may not even be the saved one:
+      -- the client keeps the whole box on screen, and that depends on the style's size.
+      local nx, ny
+      if m._moved then nx, ny = self:ReadNorm(m) end
       m._dragging = false
       m:Hide()
       if nx then
@@ -1623,7 +1884,7 @@ end
 
 -- DaylightUI mover ---------------------------------------------------------------------
 
--- Registers an invisible click-through anchor as "Companion Uplink Runes" so it
+-- Registers an invisible click-through anchor as "Companion Visual Uplink" so it
 -- shows up in DaylightUI's unlock mode (/dui unlock). Never calls RegisterPlugin.
 function RuneHalo:InitDaylightMover()
   if self.duiAnchor then return true end
@@ -1642,7 +1903,7 @@ function RuneHalo:InitDaylightMover()
   anchor:SetFrameLevel(8999)
   anchor:EnableMouse(false)
   anchor:Show()
-  if not T:RegisterMover(anchor, "uplink", "Companion Uplink Runes", { "CENTER", UIParent, "TOP", 0, defaultY }) then
+  if not T:RegisterMover(anchor, "uplink", "Companion Visual Uplink", { "CENTER", UIParent, "TOP", 0, defaultY }) then
     anchor:Hide()
     return false
   end

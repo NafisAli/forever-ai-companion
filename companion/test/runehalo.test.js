@@ -28,7 +28,7 @@ import { decodeTGA } from '../src/uplink/image.js';
 import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
 import { PALETTES, TIMINGS, beatCells, capacityBytes, decodeRuneHalo, uplinkStyle } from '../src/uplink/rune-halo.js';
 import { encodeTGA, luaSyntaxError } from './helpers.js';
-import { DAYLIGHT_MOCK, HEX_LUA, LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
+import { DAYLIGHT_MOCK, HEX_LUA, LuaSession, RUNE_HALO_FILES, STYLE_FILES, TEST_STYLE_FILE, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'rune-halo');
 const VECTORS = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'vectors.json'), 'utf8'));
@@ -397,7 +397,10 @@ test('each of the eight Personas casts in its own colours', () => {
 
 function envelope(dt, nBeats) {
   const s = session();
+  // Warmed up, as in the game: a cast whose style isn't ready waits for it before `pre`.
   s.run(`
+    ns.RuneHalo:Warmup()
+    while not ns.RuneHalo.warmed do TICK(1 / 60) end
     DONE = {}
     local list = {}
     for j = 0, ${nBeats - 1} do list[#list + 1] = ns.RuneHalo:BuildBeat("x", j) end
@@ -571,7 +574,7 @@ test('Warmup builds the pre-laid-out rig over several frames and Play then creat
 
 // -------------------------------------------------------------- 6. movers
 
-test('DaylightUI: RegisterMover("uplink", "Companion Uplink Runes"), UnlockChanged preview, scale reset on lock', () => {
+test('DaylightUI: RegisterMover("uplink", "Companion Visual Uplink"), UnlockChanged preview, scale reset on lock', () => {
   const s = session({ dui: true });
   s.run(`
     ns.db = {}
@@ -587,7 +590,7 @@ test('DaylightUI: RegisterMover("uplink", "Companion Uplink Runes"), UnlockChang
       ',"plugin":' .. DUI.pluginCalls .. ',"on":"' .. DUI.onCalls[1].ev .. '","owner":"' .. tostring(DUI.onCalls[1].owner) .. '"' ..
       ',"strata":"' .. r.frame:GetFrameStrata() .. '","mouse":' .. tostring(r.frame:IsMouseEnabled()) .. ',"level":' .. r.frame:GetFrameLevel() .. '}'`));
   assert.deepEqual(reg, {
-    name: ADDON_NAME, key: 'uplink', label: 'Companion Uplink Runes', isAnchor: true,
+    name: ADDON_NAME, key: 'uplink', label: 'Companion Visual Uplink', isAnchor: true,
     def: ['CENTER', true, 'TOP', 0, defaultY], plugin: 0, on: 'UnlockChanged', owner: ADDON_NAME,
     strata: 'TOOLTIP', mouse: false, level: 8999,
   });
@@ -680,7 +683,7 @@ test('Theme seams: OnUnlockChanged / IsUnlocked / SetMoverScale / ResetMover, an
     local realFor = api.For
     api.For = function(name) local me = realFor(name); me.RegisterMover = ${body}; return me end
     ns.Theme:Init(true)
-    RESULT = tostring(ns.Theme:RegisterMover({}, "uplink", "Companion Uplink Runes", {}))`);
+    RESULT = tostring(ns.Theme:RegisterMover({}, "uplink", "Companion Visual Uplink", {}))`);
   assert.equal(reg('function() end'), 'true');
   assert.equal(reg('function() return true end'), 'true');
   assert.equal(reg('function() return false end'), 'false');
@@ -1098,25 +1101,27 @@ test('the Capstone signature the preview must break is the one every reader chec
 });
 
 test('RuneHalo.lua and every addon file touched here compile, and stay inside the Lua 5.1 sandbox', () => {
-  for (const f of ['transport/RuneHalo.lua', 'ui/Theme.lua', 'ui/Window.lua', 'core/Core.lua', 'core/Locale.lua']) {
+  for (const f of ['transport/RuneHalo.lua', 'ui/Theme.lua', 'ui/Window.lua', 'core/Core.lua', 'core/Locale.lua', ...STYLE_FILES, TEST_STYLE_FILE]) {
     const code = fs.readFileSync(path.join(ADDON_SRC, f), 'utf8');
     assert.equal(luaSyntaxError(code, f), null, `${f} compiles`);
   }
   // fengari is Lua 5.3: forbid what only 5.3 accepts. Strip comments and strings first.
-  const code = fs.readFileSync(RUNE_HALO_LUA, 'utf8')
-    .replace(/--[^\n]*/g, '')
-    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
-  for (const [re, why] of [
-    [/\bgoto\b|::\w+::/, 'goto'],
-    [/table\.unpack/, 'table.unpack (use unpack)'],
-    [/(^|[^.\w])utf8\./, 'utf8 library'],
-    [/string\.(pack|unpack|packsize)\b/, 'string.pack'],
-    [/math\.(tointeger|ult)\b/, 'math.tointeger'],
-    [/\bbit32\b/, 'bit32'],
-    [/[^\w)\]]\s*~\s*[\w(]/, 'unary ~'],
-    [/[\w)\]]\s*(?:<<|>>|&|\|)\s*[\w(]/, 'bitwise operator'],
-    [/[\w)\]]\s*\/\/\s*[\w(]/, 'integer division'],
-    [/<(?:const|close)>/, 'attribs'],
-    [/\bunpack\b/, 'unpack of multi-return (Bounds is read as four values)'],
-  ]) assert.doesNotMatch(code, re, `RuneHalo.lua uses ${why}`);
+  for (const f of ['transport/RuneHalo.lua', ...STYLE_FILES, TEST_STYLE_FILE]) {
+    const code = fs.readFileSync(path.join(ADDON_SRC, f), 'utf8')
+      .replace(/--[^\n]*/g, '')
+      .replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
+    for (const [re, why] of [
+      [/\bgoto\b|::\w+::/, 'goto'],
+      [/table\.unpack/, 'table.unpack (use unpack)'],
+      [/(^|[^.\w])utf8\./, 'utf8 library'],
+      [/string\.(pack|unpack|packsize)\b/, 'string.pack'],
+      [/math\.(tointeger|ult)\b/, 'math.tointeger'],
+      [/\bbit32\b/, 'bit32'],
+      [/[^\w)\]]\s*~\s*[\w(]/, 'unary ~'],
+      [/[\w)\]]\s*(?:<<|>>|&|\|)\s*[\w(]/, 'bitwise operator'],
+      [/[\w)\]]\s*\/\/\s*[\w(]/, 'integer division'],
+      [/<(?:const|close)>/, 'attribs'],
+      [/\bunpack\b/, 'unpack of multi-return (Bounds is read as four values)'],
+    ]) assert.doesNotMatch(code, re, `${f} uses ${why}`);
+  }
 });

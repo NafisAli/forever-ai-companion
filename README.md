@@ -171,8 +171,8 @@ Every subcommand works under **`/ai`**, **`/ia`**, and **`/azia`**, with Spanish
 | `/ai sound` (`sonido`) | Toggles the notification sound |
 | `/ai proactive [on\|off\|pause\|resume]` (`proactivo`) | Shows **Field Notes** status, turns proactive tips on/off, or pauses/resumes for this session |
 | `/ai ambient [on\|off\|now]` (`ambiente`) | Shows **Ambient Sync** status, toggles it, or queues a quiet sync now |
-| `/ai move-uplink` | Toggles drag/lock mode for the **Rune Halo** (or defers to DaylightUI unlock mode) |
-| `/ai reset-uplink` | Moves the **Rune Halo** back to its default position |
+| `/ai move-uplink` | Toggles drag/lock mode for the **Visual Uplink** (or defers to DaylightUI unlock mode) |
+| `/ai reset-uplink` | Moves the **Visual Uplink** back to its default position |
 | `/ai data` (`datos`) | Shows the exact character data sent to the AI |
 | `/ai status` (`estado`) | Prints diagnostics (version, slot budget, generation, channel, theme, last send) |
 | `/ai inbox` (`buzon`, `buzón`) | Forces an immediate **Downlink** poll |
@@ -245,7 +245,7 @@ sequenceDiagram
 
 1. The addon encodes the request JSON with `FAIN` framing, length, and checksum—skipping unchanged character sections via the **Context Sync Token**.
 2. **Voice Uplink** (recommended): hands the payload to the isolated `ForeverAICompanionNext` Windows SAPI 5 speech engine (`companion/tts/ForeverAICompanionTts.cs`), which writes chunks into `%APPDATA%\ForeverAICompanionNext\tts-inbox\` without producing audio.
-3. **Visual Uplink — Rune Halo** (automatic fallback, or when Voice Uplink is off): renders two counter-rotating rings of Titan-forged runes around a central **Capstone** (`addon/ForeverAICompanion/transport/RuneHalo.lua`, [`docs/adr/0015-titan-twin-halo-visual-uplink.md`](docs/adr/0015-titan-twin-halo-visual-uplink.md)). Whole-pixel **Rune Halo size** (`Auto`, `Small`, `Normal`, `Large`) is tunable in **Tinker… → Uplink Rune Size**, and multi-**Beat** bursts recover dropped frames via selective retransmit ([`docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md`](docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md)). On Windows, the companion extracts a static native capture helper (`ForeverAICompanionCapture.exe`, WGC/PrintWindow) that reads the Rune Halo even behind other windows. (Legacy top-edge Pixel Strips remain decodable for compatibility.)
+3. **Visual Uplink** (automatic fallback, or when Voice Uplink is off): renders the **Persona**'s **Uplink Style**, by default the **Rune Halo**, two counter-rotating rings of Titan-forged runes around a central **Capstone** (`addon/ForeverAICompanion/transport/RuneHalo.lua`, [`docs/adr/0015-titan-twin-halo-visual-uplink.md`](docs/adr/0015-titan-twin-halo-visual-uplink.md)). Whole-pixel **Visual Uplink size** (`Auto`, `Small`, `Normal`, `Large`) is tunable in **Tinker… → Uplink Rune Size**, and multi-**Beat** bursts recover dropped frames via selective retransmit ([`docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md`](docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md)). On Windows, the companion extracts a static native capture helper (`ForeverAICompanionCapture.exe`, WGC/PrintWindow) that reads the Rune Halo even behind other windows. (Legacy top-edge Pixel Strips remain decodable for compatibility.)
 
 ### Downlink
 

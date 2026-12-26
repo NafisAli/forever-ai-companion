@@ -78,9 +78,9 @@ export function kv(out) {
   return Object.fromEntries(out.split(';').map((p) => { const i = p.indexOf('='); return [p.slice(0, i), p.slice(i + 1)]; }));
 }
 
-// `extraLua`: more driver code for one test file.
-export function addon(extraLua = '') {
-  const s = new LuaSession(tocFiles(), `${wowMock({ physW: PHYS_W, physH: PHYS_H })}\n${CORE_MOCK}\n${DRIVER}\n${extraLua}`);
+// `extraLua`: more driver code for one test file. `files`: what the client loads.
+export function addon(extraLua = '', files = tocFiles()) {
+  const s = new LuaSession(files, `${wowMock({ physW: PHYS_W, physH: PHYS_H })}\n${CORE_MOCK}\n${DRIVER}\n${extraLua}`);
   s.run(`BOOT(${JSON.stringify(ADDON_NAME)}); RESULT = "ok"`);
   return {
     s,

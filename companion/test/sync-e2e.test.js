@@ -45,6 +45,8 @@ const DRIVER = `
       RESULTS[#RESULTS + 1] = "sync:" .. tostring(id) .. ":" .. tostring(result)
       return syncResult(self, id, result)
     end
+    -- The Rune Halo, whatever Fizzi's own Uplink Style is: with its small Beats a sync needs several.
+    ns.Personas.list.fizzi.uplinkStyle = "titan_halo"
     ns.Personas:Set("fizzi")
     ns.Proactive:SetSettings({ enabled = true, level = true, zone = true, dungeon = true, talents = true, profession = true, cooldownMin = 0 })
     ns.Proactive.readyAt = 0

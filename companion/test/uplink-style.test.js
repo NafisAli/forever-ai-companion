@@ -19,12 +19,18 @@ import {
   decodeRuneHalo,
   frameV1,
   parseBeat,
+  registerUplinkStyle,
   runeKeyRgb,
   splitBeats,
   uplinkStyle,
 } from '../src/uplink/rune-halo.js';
+import TEST_BEACON from './fixtures/uplink/test_beacon.js';
+import { cells as drawBeacon } from './fixtures/uplink/test_beacon.mjs';
 import { paintBeat } from './halo-image.js';
 import { paintCells, styleDigits } from './style-image.js';
+
+// A style of five fixed poses, which only the tests know.
+registerUplinkStyle(TEST_BEACON);
 
 // The Compass Rose as designed (#130, section 2.3): `#` carries a header digit, a number is fixed.
 const COMPASS_ROSE = {
@@ -38,9 +44,30 @@ test('titan_halo is wireId 0, revision 0, and is found by id and by wireId', () 
   const s = uplinkStyle('titan_halo');
   assert.deepEqual([s.id, s.wireId, s.rev], ['titan_halo', 0, 0]);
   assert.equal(uplinkStyle(0), s);
-  assert.deepEqual(UPLINK_STYLES.map((x) => x.id), ['titan_halo']);
   assert.equal(uplinkStyle('nope'), null);
   assert.equal(uplinkStyle(63), null);
+});
+
+test('a style whose wireId, id, revision or header digits are wrong is refused', () => {
+  const ok = { ...TEST_BEACON, id: 'other', wireId: 61 };
+  const { above, below } = ok.capstone;
+  for (const [change, why] of [
+    [{ wireId: 62 }, /taken/], [{ id: 'test_beacon' }, /taken/], [{ wireId: 64 }, /0\.\.63/], [{ rev: 4 }, /0\.\.3/],
+    [{ capstone: { above, below: below.slice(1) } }, /12 header digits/],
+  ]) assert.throws(() => registerUplinkStyle({ ...ok, ...change }), why);
+  assert.equal(uplinkStyle('other'), null);
+});
+
+test('a style of fixed poses: the cells every pose has come first, then its own, each in reading order', () => {
+  const at = (phase) => beatCells({ style: 'test_beacon', phase, seed: 7 })[0];
+  const { x, y, mask } = at(1); // (2 + 3 x 1) % 5 = pose 0
+  assert.deepEqual([x, y], [0, 0]);
+  assert.deepEqual(mask.slice(0, 2), [[-75, -66], [-74, -66]]);
+  assert.deepEqual(mask.at(-1), [54, 40], 'the last stud, which only some poses have');
+  const text = (cells) => [...new Set(cells.map((c) => c.join()))].sort();
+  for (const [phase, pose] of [[0, 2], [1, 0], [2, 3], [3, 1], [4, 4], [5, 2]]) {
+    assert.deepEqual(text(at(phase).mask), text(drawBeacon(pose)), `phase ${phase}`);
+  }
 });
 
 test('phase counts Beats and the seed steps by 7, whatever the style', () => {
@@ -67,7 +94,7 @@ test('Capstone cells: ruler, swatches per depth, belt digits, and the Compass Ro
   }
 });
 
-// A text no Beat can hold by itself: at least three Beats at either depth.
+// A text no Beat can hold by itself, whatever the style and depth.
 const LONG = JSON.stringify({ id: '17630000001234', question: Array.from({ length: 260 }, (_, i) => (i * 7919).toString(36)).join(' ') });
 const SHORT = '{"id":"1","cancel":true}';
 
@@ -76,18 +103,24 @@ const symbolsOf = (bytes, bits) => {
   return Array.from({ length: Math.floor(s.length / bits) }, (_, i) => parseInt(s.slice(i * bits, (i + 1) * bits), 2));
 };
 
-for (const palette of Object.keys(PALETTES)) {
-  test(`painted Beats read back without one wrong colour, at 4c and 8c (${palette})`, () => {
+// Every palette in the Rune Halo, and every style at every size.
+const ROUND_TRIPS = [
+  ...Object.keys(PALETTES).map((palette) => ({ style: 'titan_halo', cell: 2, palette })),
+  ...UPLINK_STYLES.flatMap(({ id }) => [2, 3, 4].map((cell) => ({ style: id, cell, palette: 'gold' }))),
+];
+for (const { style, cell, palette } of ROUND_TRIPS) {
+  test(`painted Beats read back without one wrong colour, at 4c and 8c (${style}, ${cell} px, ${palette})`, () => {
     for (const [depth, bits] of [[4, 2], [8, 3]]) {
       for (const text of [SHORT, LONG]) {
-        const beats = splitBeats(frameV1(text), 0xa5c3, { depth });
-        assert.equal(beats.length > 2, text === LONG);
+        const beats = splitBeats(frameV1(text), 0xa5c3, { style, depth });
+        assert.equal(beats.length > 1, text === LONG);
         const chunks = beats.map(({ index, h, frame }) => {
-          const dec = decodeRuneHalo(paintBeat(frame, h, { palette }));
-          assert.deepEqual(dec.header, { style: 'titan_halo', rev: 0, depth, phase: index, seed: (11 + 7 * index) % 64, paramA: 0, paramB: 0 });
+          const dec = decodeRuneHalo(paintBeat(frame, h, { palette, cell }));
+          assert.deepEqual(dec.header, { style, rev: uplinkStyle(style).rev, depth, phase: index, seed: (11 + 7 * index) % 64, paramA: 0, paramB: 0 });
           // Every data cell, the filler after the frame included.
           const read = symbolsOf(dec.bytes, bits);
           const painted = buildBeatCells(frame, h).slots.flatMap((sl) => sl.cells.map(([, , v]) => v));
+          assert.ok(painted.length - read.length < 8, `${read.length} of ${painted.length} cells read`);
           assert.deepEqual(read, painted.slice(0, read.length));
           const payload = parseFrame(dec.bytes);
           return beats.length === 1 ? payload : parseBeat(payload).chunk;
@@ -106,7 +139,7 @@ test('8c carries half as much again per Beat, and 4c exactly what it always did'
   for (let j = 0; j < 64; j++) assert.ok(capacityBytes(j) >= 531, `Beat ${j}`);
 });
 
-test('geometry over every phase and seed: enough cells, none shared or cut off, clear of the Capstone and of each other', () => {
+test('geometry of every style over every phase and seed: enough cells, none shared or cut off, clear of the Capstone and of each other', () => {
   const OFF = 100, SIZE = 220;
   const grid = new Uint8Array(SIZE * SIZE);
   for (const style of UPLINK_STYLES) {
@@ -116,11 +149,15 @@ test('geometry over every phase and seed: enough cells, none shared or cut off, 
     }
     const { x0, y0, x1, y1 } = style.bounds;
     const seen = [Infinity, Infinity, -Infinity, -Infinity];
+    const checked = new Set(); // a fixed pose comes back many times
     for (let phase = 0; phase < 64; phase++) {
       for (let seed = 0; seed < 64; seed++) {
         const tag = `${style.id} p${phase} s${seed}`;
+        const slots = beatCells({ style: style.id, phase, seed });
+        if (checked.has(slots)) continue;
+        checked.add(slots);
         grid.fill(0);
-        const cells = beatCells({ style: style.id, phase, seed }).flatMap((sl, i) => sl.mask.map(([mx, my]) => [sl.x + mx, sl.y + my, i + 1]));
+        const cells = slots.flatMap((sl, i) => sl.mask.map(([mx, my]) => [sl.x + mx, sl.y + my, i + 1]));
         if (cells.length < 1280) assert.fail(`${cells.length} data cells ${tag}`);
         for (const [x, y, id] of cells) {
           const at = (y + OFF) * SIZE + x + OFF;
@@ -143,6 +180,20 @@ test('geometry over every phase and seed: enough cells, none shared or cut off, 
     }
     assert.deepEqual(seen, [x0, y0, x1, y1], `${style.id}: the bounds hold all Beats together, and no more`);
     assert.ok(x0 >= -75 && x1 <= 85 && y0 >= -66 && y1 <= 74, `${style.id} stays inside 160 x 140`);
+  }
+});
+
+// The locators take eight evenly spaced light/dark flips in a row of pixels for the ruler, and
+// find its top left corner by the dark cell above it.
+test('no silhouette is shaped like the ruler: at most 7 light/dark flips per row, and (0,-1) dark', () => {
+  for (const { id, capstone: { above, below } } of UPLINK_STYLES) {
+    for (const row of [...above, ...below]) {
+      assert.match(row, /^[.#0-3]{11}$/, `${id}: ${row}`);
+      const line = `.${row}.`;
+      const flips = [...line].filter((v, i) => i > 0 && (v === '.') !== (line[i - 1] === '.')).length;
+      assert.ok(flips <= 7, `${id}: ${flips} flips in ${row}`);
+    }
+    assert.equal(above.at(-1)?.[0] ?? '.', '.', `${id}: (0,-1) stays dark`);
   }
 });
 
@@ -196,7 +247,7 @@ function withHeader(fields) {
 test('an unknown style, revision or colour depth raises RuneHaloReadError', () => {
   assert.equal(parseFrame(decodeRuneHalo(withHeader({})).bytes).toString('utf8'), SHORT, 'sanity: the same header reads fine');
   for (const [fields, why] of [
-    [{ wireId: 1 }, /Style 1\b/], [{ wireId: 63 }, /Style 63\b/],
+    [{ wireId: 40 }, /Style 40\b/], [{ wireId: 63 }, /Style 63\b/],
     [{ rev: 1 }, /revision 1\b/], [{ rev: 3 }, /revision 3\b/],
     [{ bitsCode: 0 }, /depth code 0/], [{ bitsCode: 3 }, /depth code 3/],
   ]) {

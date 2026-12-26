@@ -57,7 +57,17 @@ export class LuaSession {
   }
 }
 
-export const RUNE_HALO_FILES = ['core/Locale.lua', 'core/Json.lua', 'ui/Theme.lua', 'transport/RuneHalo.lua'];
+// The addon files in the order the .toc loads them.
+export function tocFiles() {
+  return fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8')
+    .split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/\\/g, '/'));
+}
+
+// Every Uplink Style but the Rune Halo (#144), and one that only the tests load.
+export const STYLE_FILES = tocFiles().filter((f) => f.startsWith('transport/styles/'));
+export const TEST_STYLE_FILE = path.relative(ADDON_SRC, path.join(import.meta.dirname, 'fixtures', 'uplink', 'test_beacon.lua'));
+
+export const RUNE_HALO_FILES = ['core/Locale.lua', 'core/Json.lua', 'ui/Theme.lua', 'transport/RuneHalo.lua', ...STYLE_FILES];
 
 // The WoW mock. `PHYS_W/PHYS_H` = physical screen, `UI_SCALE` = UIParent's effective
 // scale (physical pixels per UI unit; 0.7111 = a realistic Classic UI scale).
@@ -98,7 +108,7 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
     --   SET_DRAW_LAYER_CALLS: SetDrawLayer calls on any texture
     --   ROOT_DIRTY_CALLS: ClearAllPoints / SetPoint / SetSize on ns.RuneHalo.root
     --   FRAME_LAYOUT_CALLS: SetPoint / SetSize / ClearAllPoints on child frames of root
-    --   DRAW_CALLS: every call that changes any texture or frame
+    --   DRAW_CALLS: every call that creates a texture or changes a texture or frame
     --   LAYOUT_CALLS: those that move or resize one
     CELL_CALLS = 0
     DRAW_CALLS = 0
@@ -125,6 +135,7 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
 
     local function newTexture(owner, layer, sublevel)
       TEX_SEQ = TEX_SEQ + 1
+      DRAW_CALLS = DRAW_CALLS + 1
       local t = { _owner = owner, _layer = layer or "ARTWORK", _sub = sublevel or 0, _seq = TEX_SEQ,
         _shown = true, _blend = "BLEND", _color = nil, _vertex = { 1, 1, 1, 1 },
         _rel = nil, _x = 0, _y = 0, _w = 0, _h = 0, _uv = nil }
@@ -160,12 +171,18 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
     local function centerOf(f)
       if f._cx then return f._cx, f._cy end
       local p = f._points[1]
-      if p and p[1] == "CENTER" and p[2] == UIParent then
-        local eff = effScale(f)
-        if p[3] == "TOPLEFT" then return p[4], PHYS_H / eff + p[5] end
-        if p[3] == "TOP" then return PHYS_W / (2 * eff) + p[4], PHYS_H / eff + p[5] end
+      if not (p and p[2] == UIParent) then return nil end
+      -- How far a point is right of and above the centre of a w x h box.
+      local function from(pt, w, h)
+        local x = pt:find("LEFT") and -w / 2 or pt:find("RIGHT") and w / 2 or 0
+        local y = pt:find("BOTTOM") and -h / 2 or pt:find("TOP") and h / 2 or 0
+        return x, y
       end
-      return nil
+      local eff = effScale(f)
+      local w, h = PHYS_W / eff, PHYS_H / eff
+      local px, py = from(p[3], w, h)
+      local ox, oy = from(p[1], f._w, f._h)
+      return w / 2 + px + p[4] - ox, h / 2 + py + p[5] - oy
     end
 
     local function isUnderHaloRoot(f)
@@ -303,7 +320,7 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
             local tx, ty = REL_ROOT(t)
             out[#out + 1] = string.format("%d,%d,%d,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f",
               LAYER_ORDER[t._layer] or 3, t._sub, t._seq, t._blend,
-              tx * toPx, -ty * toPx, t._w * toPx, t._h * toPx, c[1], c[2], c[3], (c[4] or 1) * fa)
+              tx * toPx, -ty * toPx, t._w * toPx, t._h * toPx, c[1], c[2], c[3], (c[4] or 1) * (t._alpha or 1) * fa)
           end
         end
         for _, ch in ipairs(f._children) do walk(ch) end
@@ -349,13 +366,15 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       walk(root)
     end
 
-    -- A deterministic persona for the palette (accepts optional palette id, or resolves from real Personas.list).
+    -- A deterministic persona for the palette and Uplink Style (optional ids; without them those of
+    -- the real Personas.list, if it is loaded).
     local REAL_PERSONAS = nil
-    function SET_PERSONA(id, pal)
+    function SET_PERSONA(id, pal, style)
       if not REAL_PERSONAS and ns.Personas and ns.Personas.list then REAL_PERSONAS = ns.Personas end
       local real = REAL_PERSONAS and REAL_PERSONAS.list and REAL_PERSONAS.list[id]
       local resolvedPal = pal or (real and real.palette) or (id == "rizzik" and "crimson" or "cyan")
-      ns.Personas = { Current = function() return { id = id, palette = resolvedPal } end }
+      local resolvedStyle = style or (real and real.uplinkStyle)
+      ns.Personas = { Current = function() return { id = id, palette = resolvedPal, uplinkStyle = resolvedStyle } end }
     end
   `;
 }
@@ -560,9 +579,3 @@ export const CORE_MOCK = `
     ns.Live:DispatchFrame({ type = 2, seq = 0, fin = true, messageId = 1, payload = payload })
   end
 `;
-
-// The addon files in the order the .toc loads them.
-export function tocFiles() {
-  return fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8')
-    .split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/\\/g, '/'));
-}

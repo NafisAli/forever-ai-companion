@@ -96,6 +96,7 @@ Cell colours: `W` = the palette's brightest swatch (always one of `0..3`), `D` =
 ### 2.3 Data cells
 
 - A style turns `(phase, seed)` into an ordered list of data cells. The addon (`RuneHalo:RegisterStyle`) and the companion (`UPLINK_STYLES`) must produce the same list.
+- Every style but the Rune Halo holds a few **fixed poses** (#144) and ignores `seed`. `phase % poses` picks the pose, unless the style brings a `pose` function of its own. The order of the cells is: first those that every pose has, then the pose's own, each from top to bottom and left to right. Neither side computes them: `companion/scripts/style-assets.mjs` bakes them from one shape, `companion/scripts/uplink/<id>.mjs`, into `transport/styles/<id>.lua` and `src/uplink/styles/<id>.js`.
 - Frame bits are read MSB-first in that order, 2 bits per cell at 4c and 3 at 8c. `capacityBytes = floor(cells × bits / 8)`. At 8c, the last symbol of a frame is padded with zero bits when the frame ends inside it.
 - Each cell is read as the nearest of the calibration swatches: the 4 at `(1..4, 1)`, or the 8 at `(1..8, 1)`.
 - Cells past the end of the frame get **filler** symbols. The decoder ignores them, and their values are **not** part of the contract: the addon's LCG multiplies in doubles in WoW and in integers under fengari.
@@ -184,7 +185,9 @@ The old golden vectors were painted with two older palettes, kept in `golden-pal
   - `BORDER`: a dark 1-cell outline around every read cell, and the ghosts of `pre`, `gap` and `post`. The addon draws the rectangle behind the belt itself, without a picture, because the readers need it dark.
   - `OVERLAY`: read cells, at **alpha 1.0** on exact integer physical pixels, but **only during `hold`**.
   - During `pre`, `gap` and `post` no read cell is visible. Ornaments may animate.
-- **Missing pictures:** after an update and only a `/reload`, WoW doesn't know new picture files and would draw them as coloured boxes. The addon leaves those out. The cells don't depend on any picture.
+- **Which style:** the **Persona**'s `uplinkStyle`, taken together with its palette and the colour depth when a cast is prepared. The cast keeps all three to its last resent Beat, and its place on screen too, unless the player moves or resizes it. A missing or unknown style is `titan_halo`.
+- **A style that isn't ready yet** (just switched to, or resized) is built and laid out before `pre`, in frames of at most about 600 drawing calls. The cast then starts up to about half a second later.
+- **Missing pictures:** after an update and only a `/reload`, WoW doesn't know new picture files and would draw them as coloured boxes. The addon leaves those out. The cells don't depend on any picture. A style whose Lua file isn't loaded yet falls back to `titan_halo`.
 - **Envelope (seconds):**
 
   | `pre` | `hold` | `gap` | `post` |
@@ -283,11 +286,11 @@ A pure state machine. Its clock and timers are injected.
 ## 6. Mover and SavedVariables
 
 - **DaylightUI loaded:**
-  - `DaylightUI.API.For(ADDON).RegisterMover(frame, "uplink", "Companion Uplink Runes", defaults)`, plus `DaylightUI.API.On("UnlockChanged", …)`.
+  - `DaylightUI.API.For(ADDON).RegisterMover(frame, "uplink", "Companion Visual Uplink", defaults)`, plus `DaylightUI.API.On("UnlockChanged", …)`.
   - On unlock, show a hold preview. The preview (here and in the Blizzard fallback) is **not** a readable halo: its three Capstone signature cells `(9,1)`, `(10,1)`, `(10,2)` are painted `D`, so the capture helper and the decoder never take it for a Beat.
   - On lock, reset the mover scale to 1.0 (`SetMoverScale`) to protect integer snapping.
   - Never call `RegisterPlugin`.
 - **Blizzard fallback:**
-  - Reached from **Tinker… → Move Uplink Runes**, `/ai move-uplink` (toggle) and `/ai reset-uplink`.
+  - Reached from **Tinker… → Move Visual Uplink**, `/ai move-uplink` (toggle) and `/ai reset-uplink`.
   - A standalone drag handle stores normalized `moverX`, `moverY` (0..1, centre of the halo) in `ForeverAICompanion_DB`.
   - A fengari-tested migration drops non-numeric or out-of-range values, so the default (0.50, 0.24) applies.

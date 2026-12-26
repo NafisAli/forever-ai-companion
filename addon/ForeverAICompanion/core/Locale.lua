@@ -495,9 +495,9 @@ local EN = {
   TINKER_HUD = "Collapse to HUD",
   TINKER_OPTIONS = "More options...",
   TINKER_WHATS_NEW = "What's new",
-  -- Track 8: Rune Halo mover (EN-only on next)
-  TINKER_MOVE_UPLINK = "Move Uplink Runes",
-  TINKER_UPLINK_SIZE = "Uplink Rune Size",
+  -- Track 8: Visual Uplink mover (EN-only on next)
+  TINKER_MOVE_UPLINK = "Move Visual Uplink",
+  TINKER_UPLINK_SIZE = "Visual Uplink Size",
   UPLINK_SIZE_AUTO = "Auto",
   UPLINK_SIZE_SMALL = "Small",
   UPLINK_SIZE_NORMAL = "Normal",

@@ -19,12 +19,17 @@
 // Also the strip of the five runes Bram's Uldaman Rune Circle carves into its stones (#118):
 // 512x64, one 64x64 slot per rune, each a 14x14 glyph at 4 texels per cell.
 //
-// Run with: node companion/scripts/gen-rune-assets.mjs
+// And everything baked from the shapes of the other Uplink Styles, scripts/uplink/<style id>.mjs:
+// see style-assets.mjs (#144).
+//
+// Run with: node companion/scripts/gen-rune-assets.mjs            everything
+//           node companion/scripts/gen-rune-assets.mjs azeroth    only that style
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TITAN_GLYPHS, buildCapstoneCells } from '../src/uplink/rune-halo.js';
 import { encodeTga32 } from './gen-effort-assets.mjs';
+import { styleIds, writeStyles } from './style-assets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT_DIR = path.join(ROOT, 'addon', 'ForeverAICompanion', 'assets');
@@ -152,10 +157,12 @@ export const RUNE_ASSETS = {
 };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  for (const [name, build] of Object.entries(RUNE_ASSETS)) {
+  const only = process.argv.slice(2);
+  const files = only.length ? [] : Object.entries(RUNE_ASSETS).map(([name, build]) => {
     const file = path.join(OUT_DIR, name);
-    const buf = build();
-    fs.writeFileSync(file, buf);
-    console.log(`wrote ${path.relative(ROOT, file)} (${buf.length} bytes)`);
-  }
+    fs.writeFileSync(file, build());
+    return file;
+  });
+  files.push(...await writeStyles(only.length ? only : styleIds()));
+  for (const f of files) console.log(`wrote ${path.relative(ROOT, f)} (${fs.statSync(f).size} bytes)`);
 }

@@ -17,6 +17,7 @@ const ALLEGIANCE_BY_LOWER = Object.freeze({
 // stance is injected at runtime via the optional `allegiance` parameter.
 // Kept in lockstep with addon/ForeverAICompanion/core/Personas.lua (ADR-0021).
 // `effortLook` is the Persona's Effort Look id (ADR-0023), left out until that look is built.
+// `uplinkStyle` is its Uplink Style id, left out until that style is built (then `titan_halo`).
 export const PERSONAS = Object.freeze({
   fizzi: Object.freeze({
     id: 'fizzi',
@@ -54,6 +55,7 @@ export const PERSONAS = Object.freeze({
     id: 'bram',
     palette: 'gold',
     effortLook: 'uldaman_rune_circle',
+    uplinkStyle: 'titan_halo',
     names: Object.freeze({
       en: 'Bram Ironquill',
     }),

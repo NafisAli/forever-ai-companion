@@ -140,7 +140,7 @@ test('while casting: 16 containers move per Beat change and nothing else, the ga
 
 const depthOf = (hold) => decodeRuneHalo(hold.img).header.depth;
 const slash = (a, text) => a.run(`SlashCmdList.FOREVERAICOMPANION(${JSON.stringify(text)}); RESULT = "ok"`);
-const QUESTION = `Where is ${Array.from({ length: 170 }, (_, i) => ((i * 7919) % 99991).toString(36)).join(' ')}?`;
+const QUESTION = `Where is ${Array.from({ length: 420 }, (_, i) => ((i * 7919) % 99991).toString(36)).join(' ')}?`;
 
 test('a depth change in the middle of a cast reaches only the next one: the rest of the cast and a resend keep the old depth', () => {
   const a = addon();

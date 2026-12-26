@@ -16,15 +16,20 @@ _Avoid_: Silent voice, TTS channel, speech bridge
 An **Uplink** path that renders encoded request cells inside the game window for the companion app to capture from the rendered frame.
 _Avoid_: Pixel Strip, on-screen line, QR strip, screen reader grid
 
+**Uplink Style**:
+The **Visual Uplink** shape, ornament and matching **Capstone** that belong to one **Persona**.
+_Avoid_: Halo Style, uplink skin, uplink theme
+
 **Rune Halo**:
-The **Visual Uplink** display made of two counter-rotating rings of Titan-forged runes surrounding a centered **Capstone** on an independent movable frame.
+The **Uplink Style** made of two counter-rotating rings of Titan-forged runes. It is Bram's style, and the fallback when another one isn't available.
 _Avoid_: Rune constellation, pixel grid, arcane circle, rune ring
 
-**Rune Halo size**:
-The whole-pixel size of one **Rune Halo** cell (`cellPx` 2, 3 or 4, shown as Small, Normal or Large), stored as `runeCellPx`. Unset means Auto, which is 2, or 3 on a 2160-pixel-high screen. Set it from **Tinker… → Uplink Rune Size**, or by wheel-scaling the DaylightUI mover and locking it.
+**Visual Uplink size**:
+The whole-pixel size of one **Visual Uplink** cell, shown as Small, Normal or Large. Unset means Auto. It applies to every **Uplink Style**.
+_Avoid_: Rune Halo size, uplink scale
 
 **Capstone**:
-The central keystone glyph at the heart of a **Rune Halo** carrying its locator ruler, colour calibration swatches, and layout header.
+The central keystone of every **Uplink Style**, carrying its locator ruler, colour swatches and layout header inside a silhouette that matches the style.
 _Avoid_: Sync bar, keystone header, marker slab, clasp
 
 **Beat**:
@@ -100,7 +105,7 @@ An 8-hex digest over the unchanged character-state sections a request leaves out
 _Avoid_: Same map, cache hash, sync key, state checksum
 
 **Ambient Sync**:
-A background, zero-AI **Uplink** refresh (on by default, one **Downlink Slot** for its ack) that keeps the companion app's cached character state and **Context Sync Token** warm after login, ephemeral window updates, or periodic state changes without creating a **Field Notes** entry or **Companion Bubble**. It goes by the **Voice Uplink** or as a background **Rune Halo** cast, and waits while the player is busy, **Field Notes** are paused or the **Downlink** budget is spent.
+A background, zero-AI **Uplink** refresh (on by default, one **Downlink Slot** for its ack) that keeps the companion app's cached character state and **Context Sync Token** warm after login, ephemeral window updates, or periodic state changes without creating a **Field Notes** entry or **Companion Bubble**. It goes by the **Voice Uplink** or as a background **Visual Uplink** cast, and waits while the player is busy, **Field Notes** are paused or the **Downlink** budget is spent.
 _Avoid_: Background ping, pre-warm cast, silent heartbeat, cache push
 
 **Auto-Compaction**:
@@ -112,7 +117,7 @@ A concise, in-world continuity digest carried from a retiring **ACP Session** in
 _Avoid_: Compaction prompt, rollover blob, memory dump
 
 **Persona**:
-An Azeroth-native character identity selected per character that supplies the companion's voice, portrait, accent colors, in-world device, and **Visual Uplink** palette.
+An Azeroth-native character identity selected per character that supplies the companion's voice, portrait, accent colors, in-world device, **Effort Look**, **Uplink Style**, and **Visual Uplink** palette.
 _Avoid_: Assistant profile, character preset, skin
 
 **Companion Window**:

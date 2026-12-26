@@ -514,7 +514,7 @@ test('Window.lua single frame tree, Compact HUD, slimmer combat HUD, Tinker menu
   );
 });
 
-test('Window.lua Tinker... lists "Move Uplink Runes" and toggles the Rune Halo mover (#43)', () => {
+test('Window.lua Tinker... lists "Move Visual Uplink" and toggles the Visual Uplink mover (#43)', () => {
   const out = runLua(`
     MenuUtil = {
       CreateContextMenu = function(owner, builder)
@@ -541,7 +541,7 @@ test('Window.lua Tinker... lists "Move Uplink Runes" and toggles the Rune Halo m
     local function findItem()
       ns.Window:OpenTinker(ns.Window.frame.tinkerBtn)
       for _, b in ipairs(BUILT_MENU.buttons) do
-        if b.lbl:find("Move Uplink Runes", 1, true) then return b end
+        if b.lbl:find("Move Visual Uplink", 1, true) then return b end
       end
     end
     local before = findItem()
@@ -550,10 +550,10 @@ test('Window.lua Tinker... lists "Move Uplink Runes" and toggles the Rune Halo m
     local after = findItem()
     RESULT = beforeLabel .. "|" .. TOGGLES .. "|" .. after.lbl
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'Move Uplink Runes: Off|1|Move Uplink Runes: On');
+  assert.equal(out, 'Move Visual Uplink: Off|1|Move Visual Uplink: On');
 });
 
-test('Window.lua Tinker... cycles "Uplink Rune Size" Auto/Small/Normal/Large through ns.RuneHalo (#64)', () => {
+test('Window.lua Tinker... cycles "Visual Uplink Size" Auto/Small/Normal/Large through ns.RuneHalo (#64)', () => {
   const out = runLua(`
     MenuUtil = {
       CreateContextMenu = function(owner, builder)
@@ -571,7 +571,7 @@ test('Window.lua Tinker... cycles "Uplink Rune Size" Auto/Small/Normal/Large thr
     local function findItem()
       ns.Window:OpenTinker(ns.Window.frame.tinkerBtn)
       for _, b in ipairs(BUILT_MENU.buttons) do
-        if b.lbl:find("Uplink Rune Size", 1, true) then return b end
+        if b.lbl:find("Visual Uplink Size", 1, true) then return b end
       end
     end
     local labels = {}
@@ -583,7 +583,7 @@ test('Window.lua Tinker... cycles "Uplink Rune Size" Auto/Small/Normal/Large thr
     end
     RESULT = table.concat(labels, "|") .. "|" .. item.lbl .. "|" .. tostring(ns.db.runeCellPx)
   `, {}, UI_FILES, LUA_PRELUDE);
-  assert.equal(out, 'Uplink Rune Size: Auto|Uplink Rune Size: Small|Uplink Rune Size: Normal|Uplink Rune Size: Large|Uplink Rune Size: Auto|Uplink Rune Size: Small|2');
+  assert.equal(out, 'Visual Uplink Size: Auto|Visual Uplink Size: Small|Visual Uplink Size: Normal|Visual Uplink Size: Large|Visual Uplink Size: Auto|Visual Uplink Size: Small|2');
 });
 
 test('Window.lua Blizzard quick-ask chips keep their question inside the chip (#45)', () => {
