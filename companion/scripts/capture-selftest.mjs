@@ -22,7 +22,7 @@ import { findVcvars64 } from './build-capture.mjs';
 import { renderGrid } from '../test/helpers.js';
 import { beatLayout, paintBeat } from '../test/halo-image.js';
 import { beltCells, paintCells, styleDigits, SWATCHES } from '../test/style-image.js';
-import { capstoneSignature, locate } from '../src/uplink/rune-halo.js';
+import { PALETTES, capstoneSignature, locate } from '../src/uplink/rune-halo.js';
 import { startScreenReader } from '../src/uplink/screen-reader.js';
 
 const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'rune-halo');
@@ -641,7 +641,45 @@ async function main() {
     });
   }
 
-  // ---- H. timings --------------------------------------------------------------------------------
+  // ---- H. every Persona's colours, at both colour depths and every size ---------------------------
+  // The new header hashes only the nine row-2 digits, read against the palette's own swatches.
+  let paletteBeats = 0;
+  for (const palette of Object.keys(PALETTES)) {
+    for (const depth of [4, 8]) {
+      for (const cell of [2, 3, 4]) {
+        const cv = 'c1080bgra';
+        const anchor = { x: 900, y: 500 };
+        const layers = [];
+        script.push('reset 160');
+        fill(cv);
+        for (let j = 0; j < 4; j++) {
+          const h = beatLayout(j, { depth });
+          const d = styleDigits({ bitsCode: depth === 8 ? 2 : 1, phase: j, seed: h.seed });
+          const img = paintBeat(Buffer.alloc(300, 0x35 + j * 40), h, { cell, palette });
+          const o = locate(img);
+          const paste = { x: anchor.x - o.x, y: anchor.y - o.y };
+          layers.push({ halo: { w: img.width, h: img.height, rgb: img.data }, paste });
+          // Every pixel of one Beat per palette and depth; the crop size and place for the rest.
+          const crop = cell === 2 && j === 0 ? expectedCrop(CANVASES[cv], layers, { ...anchor, cell }) : null;
+          const id = `i_${palette}_${depth}_${cell}_${j}`;
+          const who = `H: ${palette} ${depth}c at ${cell} px, Beat ${j}`;
+          script.push(imageLine(id, img), `paste ${cv} ${id} ${paste.x} ${paste.y}`);
+          poll(cv, j * 10, (r) => {
+            eq(r.emit, 1, `${who}: emits at once`);
+            eq(r.seq, j + 1, `${who}: a new strip`);
+            eq(r.cx, anchor.x, `${who}: Capstone x`); eq(r.cy, anchor.y, `${who}: Capstone y`); eq(r.cc, cell, `${who}: cell size`);
+            eq(r.csig, fnv1a32([0, 2, 3, 4, 6, 7, 8, 9, 1].map((k) => d[k])), `${who}: signature of the nine row-2 digits`);
+            eq(capstoneSignature(img, o.x, o.y, cell), r.csig, `${who}: same signature in JS`);
+            if (crop) eq(r.hash, crop.hash, `${who}: crop pixels`);
+          });
+          paletteBeats++;
+        }
+      }
+    }
+  }
+  log(`H. ${paletteBeats} Beats queued: ${Object.keys(PALETTES).length} palettes at 4c and 8c, 2 to 4 px per cell.`);
+
+  // ---- I. timings --------------------------------------------------------------------------------
   {
     const g = beats.find((b) => b.caseName === 'ask-fizzi4-c2' && b.beatIdx === 0);
     for (const [cv, label, p] of [

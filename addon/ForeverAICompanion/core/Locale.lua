@@ -507,6 +507,8 @@ local EN = {
   UPLINK_MOVE_OFF = "Uplink runes locked.",
   UPLINK_MOVE_DUI = "DaylightUI is in unlock mode: move the uplink runes there (or /dui lock first).",
   UPLINK_RESET = "Uplink runes are back at their default spot.",
+  UPLINK_DEPTH_SET = "Visual Uplink: %d colors from the next cast on.",
+  UPLINK_DEPTH_USAGE = "Visual Uplink: %d colors. Change it with /ai uplink depth 4 or /ai uplink depth 8.",
   -- Track 9: Field Notes / Ambient Sync (EN-only on next)
   PROACTIVE_PAUSED = "Paused for this session: /ai proactive resume brings Field Notes and Ambient Sync back.",
   PROACTIVE_NOW_PAUSED = "Field Notes and Ambient Sync are paused until you resume or log out. /ai proactive resume (or the button in Field Notes) brings them back.",

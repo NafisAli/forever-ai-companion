@@ -10,7 +10,7 @@
 const MAX_ROUNDS = 2;
 const CLOSED_MEMORY = 8; // how many ended bursts keep their id
 const QUIET_MIN_MS = 750;
-const PER_BEAT_MS = 250;
+const PER_BEAT_MS = 360;
 const BASE_MS = 500;
 const DELIVERY_MS = 1000; // Downlink delivery to the addon + its `pre`: an internal choice
 const UNREADABLE_DEFER_MS = 750;

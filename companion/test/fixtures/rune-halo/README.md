@@ -1,8 +1,15 @@
-# Rune Halo wire contract (Track 8, #43)
+# Visual Uplink wire contract (Track 8, #43; Uplink Styles, #143)
 
-This contract binds the addon renderer (`transport/Uplink.lua`), the capture helper (`ForeverAICompanionCapture.cpp`) and the companion decoder (`src/uplink/rune-halo.js`, `grid.js`, `retransmit.js`, `watcher.js`). ADR-0015 and ADR-0017 explain why. This file pins the exact numbers, which come from the live-verified prototype (`origin/prototype/visual-uplink@1ba22bb`, #20). The one deliberate change from the prototype is that the Beat header is 6 bytes wide.
+This contract binds the addon renderer (`transport/Uplink.lua`), the capture helper (`ForeverAICompanionCapture.cpp`) and the companion decoder (`src/uplink/rune-halo.js`, `grid.js`, `retransmit.js`, `watcher.js`). ADR-0015, ADR-0017 and ADR-0023 explain why. This file pins the exact numbers.
 
-`vectors.json` and `*.tga.gz` in this folder are the golden vectors. All of them were rendered by the prototype's own Lua renderer under fengari, using the `selftest-lua.mjs` harness: 1920×1080 at UI scale 0.711, `BACKGROUND` glow, `BORDER` outlines and `OVERLAY` cells, composited over bright snow (212,220,228). Each capture was cropped to the halo plus a 40 px margin. All of them decode through the prototype JS decoder and the production `parseFrame`.
+A **Beat** is drawn in one **Uplink Style**. The **Rune Halo** (`titan_halo`) is the first one. Every style shares the framing (§1), the Capstone belt, the header and the symbol packing (§2). What belongs to the Rune Halo alone is in §2.4. The addon used to draw the Rune Halo with another header (§2.5): the companion still reads those frames, but nothing draws them any more.
+
+There are two sets of golden vectors in this folder:
+
+- **`style-vectors.json`** and `titan_halo-*.tga.gz`: the current format, at both colour depths. The addon's own Lua rendered them under fengari, using the test harness: 1920×1080 over bright snow (212,220,228), cropped to the style's bounds plus a 20 px margin. `node companion/test/fixtures/rune-halo/generator/gen-styles.mjs` writes them. They show what an installed addon draws, so don't regenerate them to get a test to pass: when the meaning of a style's cells changes, give it a new `rev` and add cases.
+- **`vectors.json`** and the other `*.tga.gz`: the old format, described next. Decoding them must keep working. Their glyph positions and 4c symbols are also what the Rune Halo is still checked against.
+
+The old vectors were rendered by the live-verified prototype's own Lua renderer (`origin/prototype/visual-uplink@1ba22bb`, #20), with the Beat header widened to 6 bytes, under fengari, using the `selftest-lua.mjs` harness: 1920×1080 at UI scale 0.711, `BACKGROUND` glow, `BORDER` outlines and `OVERLAY` cells, composited over bright snow (212,220,228). Each capture was cropped to the halo plus a 40 px margin. All of them decode through the prototype JS decoder and the production `parseFrame`.
 
 To regenerate them, byte-identically, run from the repo root:
 
@@ -12,13 +19,13 @@ node companion/test/fixtures/rune-halo/generator/make-gen.mjs
 node companion/test/fixtures/rune-halo/generator/gen.mjs companion/test/fixtures/rune-halo
 ```
 
-The first command emits `generator/gen.mjs`. Don't commit it.
+`make-gen.mjs` emits `generator/gen.mjs`. Don't commit it.
 
-`vectors.json` holds, for each case:
+Both JSON files hold, for each case:
 
-- `text`: the request JSON.
+- `text`: the request JSON. `style-vectors.json` adds `style`, `rev`, `depth`, `palette` and `cellPx`.
 - `singleFrameHex`.
-- Each Beat's `phase`, `seed`, `frameHex` (the bytes painted for that Beat), `header` (multi-Beat only), `tga` file, `origin` (the Capstone's top-left pixel inside the crop) and `size`.
+- Each Beat's `phase`, `seed`, `frameHex` (the bytes painted for that Beat), `header` (old multi-Beat cases only), `tga` file, `origin` (the Capstone's top-left pixel inside the crop) and `size`.
 - `cells`: every painted cell as `x,y,v` relative to the Capstone origin, with `v` = swatch index, `W` or `D`. This is omitted for `turn1`.
 
 ## 1. Framing
@@ -32,6 +39,7 @@ The first command emits `generator/gen.mjs`. Don't commit it.
    - `tag` is `0x62` (`'b'`) for any burst the addon casts in the **background** (**Field Notes**, **Ambient Sync**, the quiet `hello`) and `0x42` (`'B'`) for every other one. All Beats of a burst carry the same tag, and a retransmitted Beat keeps its own. Any other tag is a malformed header: the companion ignores it and never reads it as a request.
    - `BEAT_HEADER = 6`. The FAIN v1 overhead is 12 bytes: `FAIN`, the version byte, a 3-byte length and a 4-byte Adler-32.
    - `count <= 255`.
+   - A cast has one style and one colour depth, fixed before it is cut into Beats. A resent Beat is the same picture again, whatever the player changed since. `capacityBytes` depends on both.
    - To reassemble, concatenate the chunks in index order. The result is byte-identical to the single frame, whose own Adler-32 guards the whole message.
    - A payload whose first byte is `0x1E` is always a Beat, because JSON can't start with `0x1E`.
 4. **`burstId`** is a u16 in `1..65535`.
@@ -40,40 +48,96 @@ The first command emits `generator/gen.mjs`. Don't commit it.
    - A retransmit or blind replay reuses the burst's own `burstId`, `req.id` and Beat frames. Nothing is re-encoded.
 5. The golden vectors use `burstId = 0xA5C3`.
 
-## 2. Geometry (cells; one cell = `cellPx` physical pixels)
+## 2. What a Beat looks like (cells; one cell = `cellPx` physical pixels)
 
-- **Layout `h`:** `N=16`, `step=10` (Twin Halo), `R=44`, `cx=5`, `cy=4`, `keystone="capstone"`, `glyphSet="titan"` (set index 1).
-- **Per-Beat motion:** Beat `j` uses `phase = (2 + 3j) % 64` and `seed = (11 + 7j) % 64`. Beat 0 is phase 2, seed 11. A retransmitted Beat keeps its own `j`.
-- **Rings:**
-  - `nIn = max(4, floor(2N/5)) = 6` inner glyphs at `rIn = max(16, floor(R*53/100)) = 23`. They rotate the opposite way: `phIn = (64 - phase % 64) % 64`.
-  - `nOut = 10` outer glyphs at `R = 44`.
-  - Angle table: `COS64[a] = round(1024*cos(2πa/64))`, and `SIN64` likewise.
-  - Slot `i`'s glyph is `(seed + 5i) % 12`.
-  - Glyph top-left is `cx + round(r*COS64[a]/1024) - 7`, `cy + round(r*SIN64[a]/1024) - 7`. The inner slots come first, then the outer ones.
-  - The exact rounding is `floor(x/1024 + 0.5)`. Port `Glyphs.Slots` (step 10 branch) / `runeSlots` verbatim.
-- **Glyphs:** the 12 Titan-forged `14×14` bitmaps (`RUNE_G = 14`), copied verbatim from the prototype's `Glyphs.lua` `TITAN_RAW` / `uplink-proto.js` `TITAN_GLYPHS`. Stroke cells are read in raster order.
-- **Claimed set:**
-  - The Capstone reserves cells `c ∈ [-1, 11]`, `r ∈ [-1, 8]`.
-  - A glyph cell that is already claimed is dropped. For this layout that never happens, as the next point shows.
-- **Proven invariant (test this):** across all 64 phases × 64 seeds:
-  - 0 clipped stroke cells.
-  - Stroke cells of different glyphs sit at Chebyshev distance `>= 3`, so 1-cell outlines never overlap.
-  - Stroke cells sit at Chebyshev distance `>= 6` from the Capstone block `[0,10]×[0,7]`.
-- **Bounds:** at phase 2 / seed 11, cells `x ∈ [-45, 55)` and `y ∈ [-47, 55)`, giving about 200×204 px at `cellPx = 2`.
-- **`cellPx`:** 2 by default, 3 when the physical screen height is `>= 2160` (4K).
-  - Origins and sizes are integer physical pixels. Convert to UI units with `1 / UIParent:GetEffectiveScale()` on the physical-pixel grid (prototype `Renderer:DrawBeat`).
-- **Capacity:** 2 bits per cell (4 colours), about 354–366 bytes per Beat. With 6+12 bytes of overhead, a chunk holds about 336–348 bytes.
+Cell `(0, 0)` is the first white cell of the ruler, the Capstone's origin.
 
-### Capstone (11×8, origin = top-left of the ruler's first white cell)
+### 2.1 Capstone
+
+**The belt**, rows 0 to 2, is the same in every style:
 
 | Cells | Content |
 |---|---|
 | Row 0, `c = 0..10` | Ruler: `W` on even `c`, `D` on odd `c` |
 | `(0,1)` | `D` |
 | `(0,2)` | `W` |
-| Row 1, `c = 1..8` | Calibration swatches `(c-1) % 4` → `0,1,2,3,0,1,2,3` |
+| Row 1, `c = 1..8` | Calibration swatches `(c-1) % depth` → `0,1,2,3,0,1,2,3` at 4c, `0..7` at 8c |
 | `(9,1) = 2`, `(10,1) = 3`, `(10,2) = 1` | **Capstone signature**: the decoder identifies the keystone mode from these |
-| `CAPSTONE_HDR`, 26 cells (below) | Header, 26 base-4 digits |
+| Row 2, `c = 1..9` | Header digits `d0 d2 d3 d4 d6 d7 d8 d9 d1`: everything that tells one Beat from the next |
+
+**The silhouette** is the style's own, above the belt (rows `< 0`) and below it (rows `> 2`), within columns `0..10`. Exactly 17 of its cells carry the other digits, `d5 d10 d11 d12 … d25`, top to bottom and left to right. The rest have a fixed swatch. `(0,-1)` always stays dark, because the readers use it to find the ruler's end.
+
+Cell colours: `W` = the palette's brightest swatch (always one of `0..3`), `D` = `RUNE_DARK` `(8, 9, 11)`, and digits and fixed cells use swatch `v`. Apart from the row of swatches itself, the Capstone uses swatches `0..3` only, at 8c too. The reader compares its cells with the swatches at `(1..4, 1)`.
+
+### 2.2 Header
+
+26 base-4 digits, MSB first:
+
+| Digits | Field | Value |
+|---|---|---|
+| `d0` | Colour depth | 1 = 4c, 2 = 8c |
+| `d1` | Marker | 3 = this header. The old header (§2.5) has 1 here |
+| `d2..d4` | `wireId` | 0..63, permanent: never reuse or renumber one |
+| `d5` | `rev` | 0..3. A style gets a new one when the meaning of its cells changes |
+| `d6..d8` | `phase` | `j % 64`: it counts Beats |
+| `d9..d11` | `seed` | `(11 + 7j) % 64` |
+| `d12..d15` | `paramA` | For the style. 0 when unused |
+| `d16..d19` | `paramB` | For the style. 0 when unused |
+| `d20..d25` | Reserved | Written as 0, ignored by the reader |
+
+- `wireId`, `rev`, `phase`, `seed`, `paramA` and `paramB` are all a reader needs to find every data cell.
+- An unknown `wireId`, `rev` or depth raises `RuneHaloReadError`. It is never guessed.
+- A resent Beat keeps its own `j`, and so its `phase` and `seed`.
+
+| `wireId` | Style | `rev` |
+|---|---|---|
+| 0 | `titan_halo` | 0 |
+
+### 2.3 Data cells
+
+- A style turns `(phase, seed)` into an ordered list of data cells. The addon (`RuneHalo:RegisterStyle`) and the companion (`UPLINK_STYLES`) must produce the same list.
+- Frame bits are read MSB-first in that order, 2 bits per cell at 4c and 3 at 8c. `capacityBytes = floor(cells × bits / 8)`. At 8c, the last symbol of a frame is padded with zero bits when the frame ends inside it.
+- Each cell is read as the nearest of the calibration swatches: the 4 at `(1..4, 1)`, or the 8 at `(1..8, 1)`.
+- Cells past the end of the frame get **filler** symbols. The decoder ignores them, and their values are **not** part of the contract: the addon's LCG multiplies in doubles in WoW and in integers under fengari.
+- **Every style, for every phase and seed (tested):**
+  - At least 1,280 data cells, none used twice.
+  - None closer than 2 cells to a Capstone cell.
+  - Cells of separate glyphs at least 3 cells apart, so 1-cell outlines never touch.
+  - All within the style's `bounds`, which hold every Beat together and lie within `x ∈ [-75, 85)`, `y ∈ [-66, 74)`. The addon keeps the whole box on screen, so the Capstone doesn't move between the Beats of a cast.
+- **`cellPx`:** 2 by default, 3 when the physical screen height is `>= 2160` (4K), or 2, 3 or 4 as the player chooses.
+  - Origins and sizes are integer physical pixels. Convert to UI units with `1 / UIParent:GetEffectiveScale()` on the physical-pixel grid.
+
+### 2.4 `titan_halo`, the Rune Halo
+
+- **Capstone:** the Compass Rose. `#` is a header digit, a number is a fixed swatch:
+  ```
+  .....#.....   row -5
+  .....#.....
+  ....###....
+  ...##.##...
+  ..##.#.##..   row -1
+  (belt)
+  ..##.#.11..   row 3
+  ...22.22...
+  ....222....
+  .....2.....
+  .....2.....   row 7
+  ```
+- **Turn:** the rings turn three steps per Beat, `turn = (2 + 3 × phase) % 64`.
+- **Rings**, around cell `(5, 4)`:
+  - 6 inner glyphs at radius 23. They rotate the opposite way: `(64 - turn) % 64`.
+  - 10 outer glyphs at radius 44.
+  - Angle table: `COS64[a] = round(1024*cos(2πa/64))`, and `SIN64` likewise.
+  - Slot `i`'s glyph is `(seed + 5i) % 12`.
+  - Glyph top-left is `5 + round(r*COS64[a]/1024) - 7`, `4 + round(r*SIN64[a]/1024) - 7`. The inner slots come first, then the outer ones.
+  - The exact rounding is `floor(x/1024 + 0.5)`.
+- **Glyphs:** the 12 Titan-forged `14×14` bitmaps (`RUNE_G = 14`), copied verbatim from the prototype's `Glyphs.lua` `TITAN_RAW` / `uplink-proto.js` `TITAN_GLYPHS`. Stroke cells are read in raster order.
+- **Bounds:** `x ∈ [-46, 56)`, `y ∈ [-47, 55)`, so 204×204 px at `cellPx = 2`.
+- **Capacity:** about 354–366 bytes per Beat at 4c and 531–549 at 8c, of which 18 are overhead in a multi-Beat burst.
+
+### 2.5 The old Rune Halo header (read only)
+
+Frames drawn before #143 use 4c, the same glyph positions (their `phase` is `turn`) and an 11×8 Capstone: rows 0 and 1, `(0,2)` and `(10,2)` as in §2.1, and 26 header cells inside the block.
 
 `CAPSTONE_HDR` coordinates:
 
@@ -96,28 +160,13 @@ The 26 header digits, in order:
 | `cx + 512` | 5 | |
 | `cy + 512` | 5 | |
 
-All digits are MSB-first base 4.
+All digits are MSB-first base 4. `(9,2)` holds `glyphSet`, which is how readers tell the two headers apart.
 
-Cell colours:
-- `W` = the palette's brightest swatch.
-- `D` = `RUNE_DARK` `(8, 9, 11)`.
-- Digits and swatches use palette swatch `v`.
+### 2.6 Palettes (exact RGB)
 
-The decoder quantizes each cell to the nearest of the 4 calibration swatches read at `(1..4, 1)`.
+Each **Persona** has its own 8-colour palette (ADR-0023), listed in `src/uplink/rune-halo.js` and `transport/RuneHalo.lua`. The active persona picks it, and a missing or unknown one falls back to `cyan`. 4c uses slots `0..3` only.
 
-### Symbol packing
-
-- Frame bits are read MSB-first, 2 bits per stroke cell, glyph by glyph in slot order, then in each glyph's raster order.
-- Cells past the end of the frame get **filler** symbols. The decoder ignores them, and their values are **not** part of the contract.
-  - The prototype uses an LCG: `rnd = (rnd*1103515245 + 12345) % 2^31`, symbol `floor(rnd/65536) % 4`, seeded with `fillSeed = j + 3`.
-  - WoW's Lua 5.1 does that multiplication in doubles, while fengari uses exact integers, so the two differ.
-  - The goldens were made under fengari. Tests compare key cells and the data-bearing stroke cells (the first `ceil(8 * #frame / 2)` stroke cells in slot order) and may skip filler cells.
-
-### Palettes (exact RGB)
-
-Each **Persona** has its own 8-colour palette (ADR-0023), listed in `src/uplink/rune-halo.js` and `transport/RuneHalo.lua`. The active persona picks it, and a missing or unknown one falls back to `cyan`. The 4c format on this page uses slots `0..3` only.
-
-The golden vectors were painted with two older palettes, kept in `golden-palettes.json` for the tests:
+The old golden vectors were painted with two older palettes, kept in `golden-palettes.json` for the tests:
 
 | Palette | Swatches 0..3 | Glow |
 |---|---|---|
@@ -131,18 +180,19 @@ The golden vectors were painted with two older palettes, kept in `golden-palette
   - `TOOLTIP` strata, `FrameLevel >= 9000`, `EnableMouse(false)`.
   - Default centre at normalized `(0.50, 0.24)` from the top-left.
 - **Layers, bottom to top:**
-  - `BACKGROUND`: feathered `glow.tga` (64×64 Gaussian) and the dual counter-rotating motes.
-  - `BORDER`: dark engraved 3×3-cell outlines under every read cell.
+  - `BACKGROUND`: glows and other ornaments, such as the Rune Halo's rings and its two wheels of motes.
+  - `BORDER`: a dark 1-cell outline around every read cell, and the ghosts of `pre`, `gap` and `post`. The addon draws the rectangle behind the belt itself, without a picture, because the readers need it dark.
   - `OVERLAY`: read cells, at **alpha 1.0** on exact integer physical pixels, but **only during `hold`**.
   - During `pre`, `gap` and `post` no read cell is visible. Ornaments may animate.
+- **Missing pictures:** after an update and only a `/reload`, WoW doesn't know new picture files and would draw them as coloured boxes. The addon leaves those out. The cells don't depend on any picture.
 - **Envelope (seconds):**
 
   | `pre` | `hold` | `gap` | `post` |
   |---|---|---|---|
-  | 0.14 | 0.20, and at least 4 rendered frames | 0.05 | 0.20 |
+  | 0.22 | 0.26, and at least 4 rendered frames | 0.10 | 0.28 |
 
   - A burst is `pre`, then `(hold, gap)` × count without the final gap, then `post`.
-  - That is about 0.54 s for 1 Beat, 0.79 s for 2, and 0.25 s more per extra Beat.
+  - That is about 0.76 s for 1 Beat, 1.12 s for 2, and 0.36 s more per extra Beat.
 
 ## 4. Capture helper (Windows, `ForeverAICompanionCapture.cpp`)
 
@@ -186,8 +236,8 @@ A pure state machine. Its clock and timers are injected.
 - **Deadlines:** re-armed on every Beat that arrives.
   - The *expected* sequence is `0..count-1` on round 0, and the round's `missing` list on rounds 1 and 2.
   - When the last expected entry arrives and the burst is incomplete, **fire immediately** (0 ms).
-  - Otherwise arm `max(750, remaining × 250 + 500)` ms. `remaining` is the number of expected entries after the received index.
-- **After the companion sends round `r`:** arm `max(750, missing.length × 250 + 500) + 1000` ms. The +1000 ms covers the Downlink delivery to the addon plus `pre`, and is an internal choice.
+  - Otherwise arm `max(750, remaining × 360 + 500)` ms. `remaining` is the number of expected entries after the received index.
+- **After the companion sends round `r`:** arm `max(750, missing.length × 360 + 500) + 1000` ms. The +1000 ms covers the Downlink delivery to the addon plus `pre`, and is an internal choice.
   - If it expires with round < 2, send round `r + 1` with the current missing set.
   - If it expires after round 2, discard the burst and emit `failed` with its `burstId`.
 - **Background bursts** (tag `0x62`) get the same rounds and the same `failed`, but the companion app reports no problem to the player, only a log line. The addon stops them partway on purpose, for example when combat starts, and can't say so: missing Beats are normal there and no question was lost. The same goes for a background burst that completes but is corrupt.
@@ -205,7 +255,7 @@ A pure state machine. Its clock and timers are injected.
   - Released on `ack`, terminal `failed`, Stop/Cancel, `/reload` or a superseding cast.
 - **`retransmit` for the active `burstId`** with `round` greater than the last applied round:
   - Replays only the `missing` indices.
-  - Uses the same envelope and the same per-Beat `phase` and `seed`.
+  - Uses the same envelope and the very same Beats: style, colour depth, `phase` and `seed`.
   - Anything else is ignored.
 - **`busy_sending` lock:**
   - A manual cast holds it until `ack`, Stop/Cancel or fail-fast.

@@ -15,7 +15,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFrame } from '../src/uplink/grid.js';
 import {
-  PALETTES, beatLayout, buildBeatCells, capacityBytes, decodeRuneHalo, parseBeat, runeCells,
+  beatCells, beatLayout, buildBeatCells, capacityBytes, decodeRuneHalo, parseBeat,
 } from '../src/uplink/rune-halo.js';
 import { rig } from './halo-rig.js';
 import { LuaSession, wowMock } from './rune-halo-harness.js';
@@ -274,7 +274,7 @@ const SUM_MOD = 1000003;
 // the rings and is exhaustive (all 64).
 const SEEDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 63];
 
-test('geometry parity: Lua RuneHalo.Cells equals the companion runeCells for every phase and every glyph run', () => {
+test('geometry parity: the Lua titan_halo slots equal the JS twin for every phase and every glyph run', () => {
   const s = new LuaSession(['core/Locale.lua', 'core/Json.lua', 'transport/RuneHalo.lua'], wowMock());
   // One checksum per (phase, seed) over every glyph slot (x, y, glyph) and its stroke cells in read order.
   const out = s.run(`
@@ -282,11 +282,9 @@ test('geometry parity: Lua RuneHalo.Cells equals the companion runeCells for eve
     local sums = {}
     for phase = 0, 63 do
       for _, seed in ipairs({ ${SEEDS.join(',')} }) do
-        local h = ns.RuneHalo.Layout(0)
-        h.phase, h.seed = phase, seed
         local acc = 7
         local function step(v) acc = (acc * 37 + v) % M end
-        for _, sl in ipairs(ns.RuneHalo.Cells(h)) do
+        for _, sl in ipairs(ns.RuneHalo:Style("titan_halo").slots(phase, seed)) do
           step(sl.x + 512); step(sl.y + 512); step(sl.glyph)
           for _, m in ipairs(sl.mask) do step(m[1]); step(m[2]) end
         end
@@ -301,7 +299,7 @@ test('geometry parity: Lua RuneHalo.Cells equals the companion runeCells for eve
     for (const seed of SEEDS) {
       let acc = 7;
       const step = (v) => { acc = (acc * 37 + v) % SUM_MOD; };
-      for (const sl of runeCells({ ...beatLayout(0), phase, seed })) {
+      for (const sl of beatCells({ style: 'titan_halo', phase, seed })) {
         step(sl.x + 512); step(sl.y + 512); step(sl.glyph);
         for (const [mx, my] of sl.mask) { step(mx); step(my); }
       }
@@ -311,11 +309,11 @@ test('geometry parity: Lua RuneHalo.Cells equals the companion runeCells for eve
   assert.deepEqual(mismatches, [], 'Lua and JS disagree on the cell positions at phase/seed');
 });
 
-test('geometry parity: per-Beat Capstone cells, data-bearing stroke symbols and CapacityBytes match the JS twin', () => {
+for (const [depth, bits] of [[4, 2], [8, 3]]) test(`geometry parity: per-Beat Capstone cells, data-bearing stroke symbols and CapacityBytes match the JS twin at ${depth}c`, () => {
   const s = new LuaSession(['core/Locale.lua', 'core/Json.lua', 'transport/RuneHalo.lua'], wowMock());
   // A deterministic frame of the full capacity of each Beat, so every stroke cell is data.
-  const pal = PALETTES.cyan;
   const lines = s.run(`
+    ns.RuneHalo:SetDepth(${depth})
     local out = {}
     for j = 0, 127 do
       local cap = ns.RuneHalo:CapacityBytes(j)
@@ -339,18 +337,18 @@ test('geometry parity: per-Beat Capstone cells, data-bearing stroke symbols and 
   for (const line of lines) {
     const [jStr, capStr, keyStr, cellStr] = line.split('|');
     const j = Number(jStr);
-    assert.equal(Number(capStr), capacityBytes(j), `CapacityBytes(${j})`);
-    const bytes = Buffer.alloc(capacityBytes(j));
+    assert.equal(Number(capStr), capacityBytes(j, { depth }), `CapacityBytes(${j})`);
+    const bytes = Buffer.alloc(capacityBytes(j, { depth }));
     for (let i = 1; i <= bytes.length; i++) bytes[i - 1] = (i * 37 + j * 11) % 256;
-    const js = buildBeatCells(bytes, beatLayout(j), pal);
+    const js = buildBeatCells(bytes, beatLayout(j, { depth }));
     const jsKey = js.key.map(([c, r, v]) => `${c},${r},${v}`).join(';');
     assert.equal(keyStr, jsKey, `Capstone cells of Beat ${j}`);
     // Every stroke cell is in the same place; the symbols of the data-bearing cells (the first
-    // 8 * len / 2) agree; the few filler cells after the frame are not part of the contract.
+    // 8 * len / bits) agree; the few filler cells after the frame are not part of the contract.
     const jsCells = js.slots.flatMap((sl) => sl.cells.map(([mx, my, sym]) => [sl.x + mx, sl.y + my, sym]));
     const luaCells = cellStr.split(';').map((c) => c.split(',').map(Number));
     assert.equal(luaCells.length, jsCells.length, `stroke cell count of Beat ${j}`);
-    const dataCells = Math.ceil((8 * bytes.length) / 2);
+    const dataCells = Math.ceil((8 * bytes.length) / bits);
     assert.ok(dataCells <= jsCells.length);
     luaCells.forEach(([x, y, sym], i) => {
       assert.deepEqual([x, y], [jsCells[i][0], jsCells[i][1]], `stroke cell ${i} of Beat ${j}`);

@@ -4,11 +4,12 @@
 // by hand (or by frames, with `autoFrames`).
 //
 //   INSTALL_FAKE_RUNEHALO(opts) -> fake, also stored as ns.RuneHalo
-//     opts.capacity(j)  usable bytes of Beat j (default 359, a real 2 px halo)
+//     opts.capacity(j, format)  usable bytes of Beat j (default 359, a real 2 px halo)
 //     opts.autoFrames   finish every Play after N OnUpdate frames of a
 //                       dedicated frame (for tests that already pump frames)
 //
-//   fake.builds   { { frame = <bytes>, j = <index> }, ... }   BuildBeat calls
+//   fake.builds   { { frame = <bytes>, j = <index>, format = ... }, ... }   BuildBeat calls
+//   fake.format   what CastFormat() hands out: anything a test wants to follow
 //   fake.burst    the Beat frames of the latest burst, in order
 //   fake.plays    { { list = {built...}, js = {j...}, opts = ... }, ... }
 //   fake.stops    { reason, ... }
@@ -25,9 +26,11 @@ export const FAKE_RUNEHALO = `
       listeners = {}, warmups = 0, refuse = nil,
       capacity = opts.capacity or function() return 359 end,
     }
-    function rh:CapacityBytes(j) return self.capacity(j) end
-    function rh:BuildBeat(frame, j, step)
-      self.builds[#self.builds + 1] = { frame = frame, j = j }
+    rh.format = {}
+    function rh:CastFormat() return self.format end
+    function rh:CapacityBytes(j, format) return self.capacity(j, format) end
+    function rh:BuildBeat(frame, j, step, format)
+      self.builds[#self.builds + 1] = { frame = frame, j = j, format = format }
       if j == 0 then self.burst = {} end -- the Beat frames of the latest burst
       self.burst[#self.burst + 1] = frame
       if step then step() end

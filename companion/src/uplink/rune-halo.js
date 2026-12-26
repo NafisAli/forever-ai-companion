@@ -1,16 +1,20 @@
-// Rune Halo: the companion's single source of Rune Halo geometry and decoding
-// (Track 8, #43; wire contract in test/fixtures/rune-halo/README.md, ADR-0015
-// and ADR-0017).
+// Visual Uplink: the companion's single source of Uplink Style geometry and decoding
+// (Track 8, #43, #143; wire contract in test/fixtures/rune-halo/README.md, ADR-0015,
+// ADR-0017 and ADR-0023).
 //
-// A Beat is one Twin Halo of 16 Titan glyphs around an 11x8-cell "Capstone"
-// keystone. The Capstone carries the locator ruler, four calibration swatches
-// and a 26-digit layout header; the frame bytes live ONLY in the glyphs' stroke
-// cells at 2 bits per cell. Everything else (glow, world pixels) is never read.
+// A Beat is a set of data cells around a Capstone. The Capstone's belt (rows 0..2) is the
+// same in every Uplink Style: the locator ruler, the colour swatches and the nine digits
+// that identify the Beat. Around the belt each style draws its own silhouette, which
+// carries the other 17 header digits. The frame bytes live ONLY in the style's data cells,
+// at 2 (4c) or 3 (8c) bits per cell. Everything else (glow, world pixels) is never read.
+//
+// `titan_halo`, the Rune Halo, is a Twin Halo of 16 Titan glyphs. Frames cast before the
+// style header existed still decode (the "old header" below).
 //
 // Ported 1:1 from the live-verified prototype (origin/prototype/visual-uplink,
 // uplink-proto.js), keeping only the production layout. The integer maths
-// (COS64/SIN64 tables, Math.round, slot order, glyph (seed + 5i) % 12, claimed
-// set, locate/refine/markerAt thresholds) is intentionally unchanged: the
+// (COS64/SIN64 tables, Math.round, slot order, glyph (seed + 5i) % 12,
+// locate/refine/markerAt thresholds) is intentionally unchanged: the
 // addon's Lua renderer and the C++ capture helper must land on the same cells.
 //
 // Pure: no I/O. Image arguments are { width, height, channels, data } with
@@ -21,18 +25,18 @@ import { FRAME_MAGIC } from '../identity.js';
 // ------------------------------------------------------------------ constants
 
 export const RUNE_G = 14; // glyph box, in cells
-export const KEY_CORE_W = 11; // Capstone width, in cells (rows 0..7)
+export const KEY_CORE_W = 11; // Capstone width, in cells
 export const RUNE_DARK = Object.freeze([8, 9, 11]); // `D` cells
 export const BEAT_HEADER = 6; // 0x1E tag idHi idLo index count
 const BEAT_TAG = 0x42; // 'B'
 const BEAT_TAG_BACKGROUND = 0x62; // 'b': cast in the background (a tip, Ambient Sync), which the addon may cut short on purpose
 export const V1_OVERHEAD = 12; // FAIN v1: magic(4) ver(1) len(3) adler32(4)
 
-// The one production layout. Per Beat only `phase` and `seed` change (beatLayout).
-export const HALO_LAYOUT = Object.freeze({ N: 16, step: 10, R: 44, cx: 5, cy: 4, phase: 2, keystone: 'capstone', glyphSet: 'titan' });
+// The Twin Halo. Per Beat only `phase` and `seed` change.
+export const HALO_LAYOUT = Object.freeze({ N: 16, step: 10, R: 44, cx: 5, cy: 4 });
 
 // Playback envelope (contract section 3).
-export const TIMINGS = Object.freeze({ preMs: 140, holdMs: 200, holdMinFrames: 4, gapMs: 50, postMs: 200 });
+export const TIMINGS = Object.freeze({ preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 });
 
 // One Visual Uplink palette per Persona (ADR-0023). Slots 0..3 are the 4c symbols
 // and the Capstone swatches, 4..7 complete 8c, and slot 3 is the ruler `W`.
@@ -73,7 +77,7 @@ export const PALETTES = Object.freeze({
   ] }),
 });
 
-// Capstone header digit cells (26 base-4 digits, in header order).
+// The old header: its 26 base-4 digit cells, in header order. Still read, never drawn.
 export const CAPSTONE_HDR = Object.freeze([
   [1, 2], [9, 2],
   [0, 3], [1, 3], [5, 3], [9, 3], [10, 3],
@@ -300,62 +304,85 @@ export const TITAN_MASKS = TITAN_GLYPHS.map((g) => bitmapMask(g.rows));
 
 export const runeGlyph = (seed, i) => (seed + i * 5) % 12;
 
-// Layout of Beat j: the ring rotates 3 steps and the glyph run shifts 7 per Beat.
-export const beatLayout = (j) => ({ ...HALO_LAYOUT, phase: (2 + 3 * j) % 64, seed: (11 + 7 * j) % 64 });
-
 // The 16 glyph slots of a Twin Halo (step 10): inner ring first (counter-
 // rotating), then the outer ring. x/y are the glyph's top-left cell relative to
-// the Capstone origin; `angle` is the 0..63 ring position; ring 0 = inner.
-export function runeSlots(h) {
+// the Capstone origin; `angle` is the 0..63 ring position; ring 0 = inner; `mask`
+// = the stroke cells that carry data, in read order.
+export function runeCells(h) {
   if (h.step !== 10) throw new RangeError(`Rune Halo supports only step 10 (Twin Halo), got ${h.step}`);
   const halfG = RUNE_G / 2;
   const N = h.N;
   const out = [];
+  const slot = (i, r, a, ring) => {
+    const glyph = runeGlyph(h.seed, i);
+    out.push({ x: h.cx + Math.round((r * COS64[a]) / 1024) - halfG, y: h.cy + Math.round((r * SIN64[a]) / 1024) - halfG, glyph, angle: a, ring, mask: TITAN_MASKS[glyph] });
+  };
   const nIn = Math.max(4, Math.floor((N * 2) / 5));
   const nOut = N - nIn;
   const rIn = Math.max(16, Math.floor((h.R * 53) / 100));
   const phIn = (64 - (h.phase % 64)) % 64;
-  for (let i = 0; i < nIn; i++) {
-    const a = (phIn + Math.floor((i * 64 + Math.floor(nIn / 2)) / nIn)) % 64;
-    out.push({ x: h.cx + Math.round((rIn * COS64[a]) / 1024) - halfG, y: h.cy + Math.round((rIn * SIN64[a]) / 1024) - halfG, glyph: runeGlyph(h.seed, i), angle: a, ring: 0 });
-  }
-  for (let j = 0; j < nOut; j++) {
-    const i = nIn + j;
-    const a = (h.phase + Math.floor((j * 64 + Math.floor(nOut / 2)) / nOut)) % 64;
-    out.push({ x: h.cx + Math.round((h.R * COS64[a]) / 1024) - halfG, y: h.cy + Math.round((h.R * SIN64[a]) / 1024) - halfG, glyph: runeGlyph(h.seed, i), angle: a, ring: 1 });
-  }
+  for (let i = 0; i < nIn; i++) slot(i, rIn, (phIn + Math.floor((i * 64 + Math.floor(nIn / 2)) / nIn)) % 64, 0);
+  for (let j = 0; j < nOut; j++) slot(nIn + j, h.R, (h.phase + Math.floor((j * 64 + Math.floor(nOut / 2)) / nOut)) % 64, 1);
   return out;
 }
 
-// Cells the Capstone claims (block + 1-cell margin). A glyph cell that lands on
-// a claimed cell is dropped; for this layout that never happens (tested).
-function capstoneClaimedSet() {
-  const claimed = new Set();
-  for (let r = -1; r <= 8; r++) for (let c = -1; c <= KEY_CORE_W; c++) claimed.add(`${c},${r}`);
-  return claimed;
-}
+// ------------------------------------------------------------- Uplink Styles
 
-// Slots plus `mask` = the stroke cells that carry data, in read order.
-export function runeCells(h) {
-  const claimed = capstoneClaimedSet();
-  return runeSlots(h).map((sl) => ({ ...sl, mask: TITAN_MASKS[sl.glyph].filter(([mx, my]) => {
-    const k = `${sl.x + mx},${sl.y + my}`;
-    if (claimed.has(k)) return false;
-    claimed.add(k); return true;
-  }) }));
-}
+// Each Uplink Style has a permanent `wireId` (0..63, never reused) and a revision (0..3):
+// change what a Beat's cells mean and the revision must change too.
+//   bounds    the box that holds every Beat's data cells, in cells from the Capstone origin
+//             (x1/y1 exclusive); one box for all Beats, so the Capstone stays put in a cast
+//   capstone  the silhouette above (last row = row -1) and below (first row = row 3) the
+//             belt, 11 columns wide: `#` carries a header digit (exactly 17 of them, read top
+//             to bottom, left to right), 0..3 is a fixed swatch, `.` is empty
+//   slots     (phase, seed) -> [{ x, y, mask }]: groups of data cells (x + mx, y + my), in
+//             read order
+// Kept in lockstep with RuneHalo:RegisterStyle in transport/RuneHalo.lua.
+export const UPLINK_STYLES = Object.freeze([
+  Object.freeze({
+    id: 'titan_halo',
+    wireId: 0,
+    rev: 0,
+    bounds: Object.freeze({ x0: -46, y0: -47, x1: 56, y1: 55 }),
+    // Compass Rose
+    capstone: Object.freeze({
+      above: Object.freeze([
+        '.....#.....',
+        '.....#.....',
+        '....###....',
+        '...##.##...',
+        '..##.#.##..',
+      ]),
+      below: Object.freeze([
+        '..##.#.11..',
+        '...22.22...',
+        '....222....',
+        '.....2.....',
+        '.....2.....',
+      ]),
+    }),
+    // The ring turns three steps per Beat.
+    slots: (phase, seed) => runeCells({ ...HALO_LAYOUT, phase: (2 + 3 * phase) % 64, seed }),
+  }),
+]);
 
-export const runeCapacityBits = (h, bits) => runeCells(h).reduce((n, sl) => n + sl.mask.length * bits, 0);
+// The style with that text id or wireId, or null.
+export const uplinkStyle = (key) => UPLINK_STYLES.find((s) => s.id === key || s.wireId === key) ?? null;
 
-// Whole frame bytes Beat j carries at 2 bits per cell.
-export const capacityBytes = (j) => Math.floor(runeCapacityBits(beatLayout(j), 2) / 8);
+const bitsOf = (depth) => (depth === 8 ? 3 : 2);
 
-// Bounding box of the halo (Capstone included) in cells, relative to its origin.
-export function runeBounds(h) {
-  let x0 = 0, y0 = 0, x1 = KEY_CORE_W, y1 = 8;
-  for (const sl of runeSlots(h)) { x0 = Math.min(x0, sl.x); y0 = Math.min(y0, sl.y); x1 = Math.max(x1, sl.x + RUNE_G); y1 = Math.max(y1, sl.y + RUNE_G); }
-  return { x0, y0, x1, y1 };
-}
+// Beat j of a cast in `style` (text id) at `depth` colours (4 or 8). `phase` counts Beats:
+// a style that wants bigger steps derives them itself.
+export const beatLayout = (j, { style = 'titan_halo', depth = 8 } = {}) => ({ style, depth, phase: j % 64, seed: (11 + 7 * j) % 64 });
+
+// The data cells of a Beat, grouped in slots (see UPLINK_STYLES).
+export const beatCells = (h) => uplinkStyle(h.style).slots(h.phase, h.seed);
+
+// Whole frame bytes Beat j carries.
+export const capacityBytes = (j, format) => {
+  const h = beatLayout(j, format);
+  return Math.floor((beatCells(h).reduce((n, sl) => n + sl.mask.length, 0) * bitsOf(h.depth)) / 8);
+};
 
 // ------------------------------------------------------------------- drawing
 
@@ -369,32 +396,44 @@ export const runeWhite = (pal) => pal.swatches.reduce((a, c) => (lumOf(c) > lumO
 // RGB of a key-cell value ('W' | 'D' | swatch index).
 export const runeKeyRgb = (pal, v) => (v === 'W' ? runeWhite(pal) : v === 'D' ? RUNE_DARK : pal.swatches[v]);
 
-// The 26 header digits: bitsCode(1)=1 (2 bits), glyphSet(1)=1 (titan), N(2, 0 = 16),
-// step(2), phase(3), seed(3), R(4), cx+512(5), cy+512(5); all MSB-first base 4.
-function packHeader26(h) {
-  const nCode = h.N === 16 ? 0 : h.N;
-  return [1, 1, ...digits4(nCode, 2), ...digits4(h.step, 2), ...digits4(h.phase, 3), ...digits4(h.seed, 3), ...digits4(h.R, 4), ...digits4(h.cx + 512, 5), ...digits4(h.cy + 512, 5)];
-}
+// The 26 header digits, all MSB-first base 4: depth code (1 = 4c, 2 = 8c), 3 = this header,
+// wireId(3), revision(1), phase(3), seed(3), paramA(4), paramB(4), six reserved zeroes.
+// No style uses paramA or paramB yet.
+const STYLE_HEADER = 3;
+const packHeader = (h) => {
+  const { wireId, rev } = uplinkStyle(h.style);
+  return [h.depth === 8 ? 2 : 1, STYLE_HEADER, ...digits4(wireId, 3), rev, ...digits4(h.phase, 3), ...digits4(h.seed, 3), ...Array(14).fill(0)];
+};
+// Which header digit sits in each belt cell (1..9, 2), and in each `#` of the silhouette.
+const BELT_ORDER = [0, 2, 3, 4, 6, 7, 8, 9, 1];
+const SILHOUETTE_ORDER = [5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25];
 
-// Capstone cells as [col, row, v] (v = 'W' | 'D' | swatch index), origin = top-left.
-export function buildKeystoneCells(h, pal) {
+// A silhouette's cells in reading order: [col, row, '#' | '0'..'3'].
+const silhouetteCells = ({ above, below }) => [[above, -above.length], [below, 3]].flatMap(([rows, top]) => (
+  rows.flatMap((row, i) => [...row].flatMap((v, c) => (v === '.' ? [] : [[c, top + i, v]])))
+));
+
+// Capstone cells as [col, row, v] (v = 'W' | 'D' | swatch index), origin = the belt's top-left.
+export function buildCapstoneCells(h) {
   const key = [];
   for (let c = 0; c < KEY_CORE_W; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
   key.push([0, 1, 'D'], [0, 2, 'W']);
-  for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % 4]);
+  for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % h.depth]);
   key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]); // Capstone signature
-  const hdr = packHeader26(h);
-  for (let i = 0; i < CAPSTONE_HDR.length; i++) key.push([CAPSTONE_HDR[i][0], CAPSTONE_HDR[i][1], hdr[i]]);
+  const d = packHeader(h);
+  BELT_ORDER.forEach((k, i) => key.push([i + 1, 2, d[k]]));
+  let n = 0;
+  for (const [c, r, v] of silhouetteCells(uplinkStyle(h.style).capstone)) key.push([c, r, v === '#' ? d[SILHOUETTE_ORDER[n++]] : Number(v)]);
   return key;
 }
 
-// One Beat: Capstone cells + per-slot stroke symbols (indexes into pal.swatches).
-// Frame bits go MSB-first, 2 per stroke cell, slot by slot, raster order within a
-// glyph. Cells past the frame get deterministic xorshift filler (not part of the
-// contract: decoders ignore it). Returns { key, slots: [{x, y, glyph, angle, ring,
-// cells: [[mx, my, sym]]}], bitsUsed }; stroke cell (mx, my) is at (x + mx, y + my).
-export function buildBeatCells(frameBytes, h, pal, { fillSeed = 1 } = {}) {
-  const bits = 2;
+// One Beat: Capstone cells + per-slot data symbols (indexes into pal.swatches).
+// Frame bits go MSB-first, 2 or 3 per data cell, slot by slot, in mask order; a symbol cut
+// short by the end of the frame is padded with zero bits. Cells past the frame get
+// deterministic xorshift filler (not part of the contract: decoders ignore it). Returns
+// { key, slots: [{ ...slot, cells: [[mx, my, sym]] }], bitsUsed }.
+export function buildBeatCells(frameBytes, h, { fillSeed = 1 } = {}) {
+  const bits = bitsOf(h.depth);
   let rnd = fillSeed >>> 0 || 1;
   const filler = () => { rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5; return (rnd >>> 0) % (1 << bits); };
   const totalBits = frameBytes.length * 8;
@@ -405,8 +444,8 @@ export function buildBeatCells(frameBytes, h, pal, { fillSeed = 1 } = {}) {
     for (let i = 0; i < bits; i++, k++) v = (v << 1) | (k < totalBits ? (frameBytes[k >> 3] >> (7 - (k & 7))) & 1 : 0);
     return v;
   };
-  const slots = runeCells(h).map(({ mask, ...sl }) => ({ ...sl, cells: mask.map(([mx, my]) => [mx, my, nextSym()]) }));
-  return { key: buildKeystoneCells(h, pal), slots, bitsUsed: totalBits };
+  const slots = beatCells(h).map(({ mask, ...sl }) => ({ ...sl, cells: mask.map(([mx, my]) => [mx, my, nextSym()]) }));
+  return { key: buildCapstoneCells(h), slots, bitsUsed: totalBits };
 }
 
 // -------------------------------------------------------------------- framing
@@ -421,15 +460,15 @@ export function frameV1(payload) {
 
 // Splits one single frame into Beats (contract section 1). One Beat when it fits
 // in capacityBytes(0): the frame itself, no header. Otherwise forced-v1 FAIN
-// frames of `0x1E tag idHi idLo j count chunk`, chunk = capacityBytes(j) - 12 - 6.
+// frames of `0x1E tag idHi idLo j count chunk`, chunk = the capacity of Beat j - 12 - 6.
 // Returns [{ index, h, frame }]. burstId is a u16 in 1..65535 and `background` picks
-// the tag (both multi-Beat only).
-export function splitBeats(singleFrame, burstId, { background = false } = {}) {
-  if (capacityBytes(0) >= singleFrame.length) return [{ index: 0, h: beatLayout(0), frame: singleFrame }];
+// the tag (both multi-Beat only). `style` and `depth` as in beatLayout.
+export function splitBeats(singleFrame, burstId, { background = false, ...format } = {}) {
+  if (capacityBytes(0, format) >= singleFrame.length) return [{ index: 0, h: beatLayout(0, format), frame: singleFrame }];
   if (!Number.isInteger(burstId) || burstId < 1 || burstId > 65535) throw new RangeError('burstId must be 1..65535');
   const chunks = [];
   for (let off = 0, j = 0; off < singleFrame.length; j++) {
-    const per = capacityBytes(j) - V1_OVERHEAD - BEAT_HEADER;
+    const per = capacityBytes(j, format) - V1_OVERHEAD - BEAT_HEADER;
     if (per < 8) throw new Error('halo too small for a Beat');
     chunks.push(singleFrame.subarray(off, off + per)); off += per;
     if (j > 254) throw new Error('too many Beats');
@@ -438,7 +477,7 @@ export function splitBeats(singleFrame, burstId, { background = false } = {}) {
   const tag = background ? BEAT_TAG_BACKGROUND : BEAT_TAG;
   return chunks.map((chunk, j) => ({
     index: j,
-    h: beatLayout(j),
+    h: beatLayout(j, format),
     frame: frameV1(Buffer.concat([Buffer.from([0x1e, tag, burstId >> 8, burstId & 255, j, count]), chunk])),
   }));
 }
@@ -587,27 +626,37 @@ export function capstoneSignature(img, x0, y0, s) {
   const at = cellReader(img, x0, y0, s);
   const cal = [1, 2, 3, 4].map((c) => at(c, 1));
   let hash = 2166136261;
-  for (const [c, r] of nearest(cal, at(9, 2)) === 3 ? BELT_DIGITS : CAPSTONE_HDR) {
+  for (const [c, r] of nearest(cal, at(9, 2)) === STYLE_HEADER ? BELT_DIGITS : CAPSTONE_HDR) {
     hash ^= nearest(cal, at(c, r));
     hash = Math.imul(hash, 16777619) >>> 0;
   }
   return hash >>> 0;
 }
 
-// Reads the Rune Halo in `img`. Returns null when there is no Capstone
-// (a legacy strip is not one). Otherwise
-// { bytes, origin: {x, y}, cell, header } where `bytes` are the raw frame bytes
-// from every stroke cell (frame first, then filler; run parseFrame on it) and
-// `header` the layout read from the Capstone. Throws RuneHaloReadError when a
-// Capstone is present but unreadable.
-export function decodeRuneHalo(img, { stride = 2, roi = null } = {}) {
-  const hit = locate(img, { stride, roi });
-  if (!hit) return null;
-  const { x, y, cell } = hit;
-  const at = cellReader(img, x, y, cell);
-  const cal = [1, 2, 3, 4].map((c) => at(c, 1));
-  const d = CAPSTONE_HDR.map(([c, r]) => nearest(cal, at(c, r)));
-  const num = (off, k) => { let n = 0; for (let i = 0; i < k; i++) n = n * 4 + d[off + i]; return n; };
+const number4 = (digits) => digits.reduce((n, d) => n * 4 + d, 0);
+
+// The style header: { header, slots, bits }. An unknown style, revision or depth is an
+// error, never a guess.
+function readStyleHeader(digitAt) {
+  const d = [];
+  BELT_ORDER.forEach((k, i) => { d[k] = digitAt(i + 1, 2); });
+  if (d[0] !== 1 && d[0] !== 2) throw new RuneHaloReadError(`unsupported colour depth code ${d[0]}`);
+  const wireId = number4(d.slice(2, 5));
+  const style = uplinkStyle(wireId);
+  if (!style) throw new RuneHaloReadError(`unknown Uplink Style ${wireId}`);
+  silhouetteCells(style.capstone).filter(([, , v]) => v === '#').forEach(([c, r], i) => { d[SILHOUETTE_ORDER[i]] = digitAt(c, r); });
+  if (d[5] !== style.rev) throw new RuneHaloReadError(`unknown ${style.id} revision ${d[5]}`);
+  const header = {
+    style: style.id, rev: d[5], depth: d[0] === 2 ? 8 : 4, phase: number4(d.slice(6, 9)), seed: number4(d.slice(9, 12)),
+    paramA: number4(d.slice(12, 16)), paramB: number4(d.slice(16, 20)),
+  };
+  return { header, slots: beatCells(header), bits: bitsOf(header.depth) };
+}
+
+// The old header: always the Rune Halo at 4c.
+function readOldHeader(digitAt) {
+  const d = CAPSTONE_HDR.map(([c, r]) => digitAt(c, r));
+  const num = (off, k) => number4(d.slice(off, off + k));
   const rawN = num(2, 2);
   const header = {
     keystone: 'capstone',
@@ -618,12 +667,31 @@ export function decodeRuneHalo(img, { stride = 2, roi = null } = {}) {
   if (d[0] !== 1) throw new RuneHaloReadError(`unsupported bits code ${d[0]}`);
   if (d[1] !== 1) throw new RuneHaloReadError(`unsupported glyph set ${d[1]}`);
   if (header.step !== 10) throw new RuneHaloReadError(`unsupported layout step ${header.step}`);
+  return { header, slots: runeCells(header), bits: 2 };
+}
+
+// Reads the Beat in `img`. Returns null when there is no Capstone
+// (a legacy strip is not one). Otherwise
+// { bytes, origin: {x, y}, cell, header } where `bytes` are the raw frame bytes
+// from every data cell (frame first, then filler; run parseFrame on it) and
+// `header` what the Capstone says about the Beat. Throws RuneHaloReadError when a
+// Capstone is present but unreadable.
+export function decodeRuneHalo(img, { stride = 2, roi = null } = {}) {
+  const hit = locate(img, { stride, roi });
+  if (!hit) return null;
+  const { x, y, cell } = hit;
+  const at = cellReader(img, x, y, cell);
+  const swatches = (n) => Array.from({ length: n }, (_, i) => at(i + 1, 1));
+  const cal = swatches(4);
+  const digitAt = (c, r) => nearest(cal, at(c, r));
+  const { header, slots, bits } = (digitAt(9, 2) === STYLE_HEADER ? readStyleHeader : readOldHeader)(digitAt);
+  const colours = swatches(1 << bits);
   const out = [];
   let acc = 0, n = 0;
-  for (const sl of runeCells(header)) {
+  for (const sl of slots) {
     for (const [mx, my] of sl.mask) {
-      acc = (acc << 2) | nearest(cal, at(sl.x + mx, sl.y + my));
-      n += 2;
+      acc = (acc << bits) | nearest(colours, at(sl.x + mx, sl.y + my));
+      n += bits;
       if (n >= 8) { out.push((acc >> (n - 8)) & 255); n -= 8; acc &= (1 << n) - 1; }
     }
   }

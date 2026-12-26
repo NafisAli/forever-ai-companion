@@ -2176,6 +2176,7 @@ local COMMANDS = {
   hud = "hud",
   ["move-uplink"] = "moveuplink",
   ["reset-uplink"] = "resetuplink",
+  uplink = "uplink", -- a test command: not in /ai help
   perf = "perf",
   help = "help", ayuda = "help",
 }
@@ -2231,6 +2232,11 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
     if ns.RuneHalo then
       ns.RuneHalo:Reset()
       chat(L.UPLINK_RESET)
+    end
+  elseif cmd == "uplink" and rest:match("^depth%s*%d*$") then
+    if ns.RuneHalo then
+      local done = ns.RuneHalo:SetDepth(tonumber(rest:match("%d+$")))
+      chat(string.format(done and L.UPLINK_DEPTH_SET or L.UPLINK_DEPTH_USAGE, ns.RuneHalo.depth))
     end
   elseif cmd == "perf" and rest == "" then
     if ns.RuneHalo and ns.RuneHalo.PerfSummary then

@@ -23,21 +23,19 @@ import {
   V1_OVERHEAD,
   beatLayout,
   buildBeatCells,
-  buildKeystoneCells,
+  buildCapstoneCells,
   capacityBytes,
   capstoneSignature,
   decodeRuneHalo,
   isCapstone,
   locate,
   parseBeat,
-  runeBounds,
-  runeCapacityBits,
   runeCells,
-  runeSlots,
   runeWhite,
   splitBeats,
 } from '../src/uplink/rune-halo.js';
 import { renderGrid, runLua } from './helpers.js';
+import { oldCapstoneCells, oldLayout } from './old-halo.js';
 import { beltCells, paintCells, styleDigits } from './style-image.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'rune-halo');
@@ -60,16 +58,16 @@ test('contract constants', () => {
   assert.equal(BEAT_HEADER, 6);
   assert.equal(V1_OVERHEAD, 12);
   assert.equal(CAPSTONE_HDR.length, 26);
-  assert.deepEqual({ ...HALO_LAYOUT }, { N: 16, step: 10, R: 44, cx: 5, cy: 4, phase: 2, keystone: 'capstone', glyphSet: 'titan' });
-  assert.deepEqual({ ...TIMINGS }, { preMs: 140, holdMs: 200, holdMinFrames: 4, gapMs: 50, postMs: 200 });
-  assert.deepEqual(beatLayout(0), { ...HALO_LAYOUT, seed: 11 });
-  assert.deepEqual([beatLayout(1).phase, beatLayout(1).seed], [5, 18]);
-  assert.deepEqual([beatLayout(21).phase, beatLayout(21).seed], [(2 + 63) % 64, (11 + 147) % 64]);
+  assert.deepEqual({ ...HALO_LAYOUT }, { N: 16, step: 10, R: 44, cx: 5, cy: 4 });
+  assert.deepEqual({ ...TIMINGS }, { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 });
+  assert.deepEqual([beatLayout(1).phase, beatLayout(1).seed], [1, 18]);
+  assert.deepEqual([beatLayout(85).phase, beatLayout(85).seed], [21, (11 + 595) % 64]);
 });
 
 test('bounds at phase 2 / seed 11 match the contract', () => {
-  const b = runeBounds(beatLayout(0));
-  assert.ok(b.x0 === -45 && b.x1 === 55 && b.y0 === -47 && b.y1 === 55, JSON.stringify(b));
+  const slots = runeCells({ ...HALO_LAYOUT, phase: 2, seed: 11 });
+  const box = [Math.min(...slots.map((s) => s.x)), Math.min(...slots.map((s) => s.y)), Math.max(...slots.map((s) => s.x + RUNE_G)), Math.max(...slots.map((s) => s.y + RUNE_G))];
+  assert.deepEqual(box, [-45, -47, 55, 55]);
 });
 
 for (const c of VECTORS.cases) {
@@ -80,6 +78,10 @@ for (const c of VECTORS.cases) {
       const img = loadTga(beat.tga);
       assert.deepEqual(locate(img), { x: beat.origin.x, y: beat.origin.y, cell: c.cellPx }, `${beat.tga} locate`);
       assert.ok(isCapstone(img, beat.origin.x, beat.origin.y, c.cellPx));
+      GOLDEN_PALETTES[c.palette].swatches.forEach((rgb, i) => {
+        const at = ((beat.origin.y + c.cellPx) * img.width + beat.origin.x + (i + 1) * c.cellPx) * img.channels;
+        assert.deepEqual([...img.data.subarray(at, at + 3)], rgb, `${beat.tga} swatch ${i}`);
+      });
       const dec = decodeRuneHalo(img);
       assert.ok(dec, `${beat.tga} not detected`);
       assert.deepEqual(dec.origin, beat.origin);
@@ -112,29 +114,29 @@ for (const c of VECTORS.cases) {
 
   test(`golden ${c.name}: splitBeats reproduces the Beat frames`, () => {
     const single = Buffer.from(c.singleFrameHex, 'hex');
-    const beats = splitBeats(single, BURST_ID);
+    const beats = splitBeats(single, BURST_ID, { depth: 4 });
     assert.equal(beats.length, c.beats.length);
     beats.forEach((b, j) => {
       assert.equal(b.index, j);
-      assert.deepEqual(b.h, beatLayout(j));
+      assert.deepEqual(b.h, beatLayout(j, { depth: 4 }));
       assert.equal(Buffer.from(b.frame).toString('hex'), c.beats[j].frameHex, `beat ${j}`);
     });
     if (c.beats.length === 1) assert.equal(beats[0].frame, single);
   });
 
   if (c.beats[0].cells) {
+    // The Capstone is the old one; the glyphs, and the bits in them, are where 4c still puts them.
     test(`golden ${c.name}: buildBeatCells matches painted cells`, () => {
-      const pal = GOLDEN_PALETTES[c.palette];
       for (const beat of c.beats) {
         const frame = Buffer.from(beat.frameHex, 'hex');
-        const h = beatLayout(beat.index);
-        const built = buildBeatCells(frame, h, pal);
+        const built = buildBeatCells(frame, beatLayout(beat.index, { depth: 4 }));
+        const oldKey = oldCapstoneCells(oldLayout(beat.index));
         assert.equal(built.bitsUsed, frame.length * 8);
         const gold = parseCells(beat.cells);
         // Key cells come first in the golden dump, in the same order.
-        assert.deepEqual(gold.slice(0, built.key.length), built.key, `beat ${beat.index} key cells`);
+        assert.deepEqual(gold.slice(0, oldKey.length), oldKey, `beat ${beat.index} key cells`);
         const strokes = built.slots.flatMap((sl) => sl.cells.map(([mx, my, v]) => [sl.x + mx, sl.y + my, v]));
-        const goldStrokes = gold.slice(built.key.length);
+        const goldStrokes = gold.slice(oldKey.length);
         assert.equal(goldStrokes.length, strokes.length, 'stroke cell count');
         const data = Math.ceil((frame.length * 8) / 2);
         assert.deepEqual(strokes.slice(0, data), goldStrokes.slice(0, data), `beat ${beat.index} data cells`);
@@ -147,7 +149,8 @@ test('splitBeats rejects bad burst ids', () => {
   const single = Buffer.alloc(900, 1);
   assert.throws(() => splitBeats(single, 0), RangeError);
   assert.throws(() => splitBeats(single, 65536), RangeError);
-  assert.equal(splitBeats(single, 65535).length, 3);
+  assert.equal(splitBeats(single, 65535, { depth: 4 }).length, 3);
+  assert.equal(splitBeats(single, 65535).length, 2, '8c needs fewer');
 });
 
 test('geometry invariant over every phase x seed', () => {
@@ -187,13 +190,13 @@ test('geometry invariant over every phase x seed', () => {
   }
 });
 
-test('capacity per Beat is within 350..370 bytes for j = 0..13', () => {
+test('capacity per Beat at 4c is within 350..370 bytes for j = 0..13', () => {
   for (let j = 0; j < 14; j++) {
-    const cap = capacityBytes(j);
+    const cap = capacityBytes(j, { depth: 4 });
     assert.ok(cap >= 350 && cap <= 370, `beat ${j}: ${cap}`);
-    assert.equal(cap, Math.floor(runeCapacityBits(beatLayout(j), 2) / 8));
+    assert.equal(cap, Math.floor((runeCells(oldLayout(j)).reduce((n, sl) => n + sl.mask.length, 0) * 2) / 8), 'as before the style header');
   }
-  assert.equal(capacityBytes(0), 359);
+  assert.equal(capacityBytes(0, { depth: 4 }), 359);
 });
 
 // Slots 0..7 of each Persona's palette and its ornament glow, as approved in #140.
@@ -261,9 +264,9 @@ test('every palette passes the 4c and 8c contrast limits and stays within a 40 d
   assert.deepEqual(over, HUE_EXCEPTIONS, 'only beadwork may exceed the hue span');
 });
 
-test('buildKeystoneCells layout', () => {
-  const key = buildKeystoneCells(beatLayout(0), PALETTES.cyan);
-  assert.equal(key.length, 11 + 2 + 8 + 3 + 26);
+test('buildCapstoneCells layout', () => {
+  const key = buildCapstoneCells(beatLayout(0, { depth: 4 }));
+  assert.equal(key.length, 11 + 2 + 8 + 3 + 9 + 28);
   // At 4c the calibration row repeats slots 0..3, even though the palette has eight colours.
   assert.deepEqual(key.filter(([c, r]) => r === 1 && c >= 1 && c <= 8).map(([, , v]) => v), [0, 1, 2, 3, 0, 1, 2, 3]);
   assert.deepEqual(key.filter(([, r]) => r === 0).map(([, , v]) => v), ['W', 'D', 'W', 'D', 'W', 'D', 'W', 'D', 'W', 'D', 'W']);

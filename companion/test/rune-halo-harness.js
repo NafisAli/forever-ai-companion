@@ -98,7 +98,25 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
     --   SET_DRAW_LAYER_CALLS: SetDrawLayer calls on any texture
     --   ROOT_DIRTY_CALLS: ClearAllPoints / SetPoint / SetSize on ns.RuneHalo.root
     --   FRAME_LAYOUT_CALLS: SetPoint / SetSize / ClearAllPoints on child frames of root
+    --   DRAW_CALLS: every call that changes any texture or frame
+    --   LAYOUT_CALLS: those that move or resize one
     CELL_CALLS = 0
+    DRAW_CALLS = 0
+    LAYOUT_CALLS = {}
+    local LAYOUT = { SetPoint = true, SetAllPoints = true, ClearAllPoints = true, SetSize = true, SetWidth = true, SetHeight = true }
+    local DRAWS = { SetTexture = true, SetColorTexture = true, SetVertexColor = true, SetTexCoord = true, SetRotation = true,
+      SetAlpha = true, SetBlendMode = true, SetDrawLayer = true, SetShown = true, Show = true, Hide = true, SetFrameLevel = true, SetFrameStrata = true }
+    local function countCalls(region)
+      for name, fn in pairs(region) do
+        if type(fn) == "function" and (LAYOUT[name] or DRAWS[name]) then
+          region[name] = function(...)
+            DRAW_CALLS = DRAW_CALLS + 1
+            if LAYOUT[name] then LAYOUT_CALLS[#LAYOUT_CALLS + 1] = region end
+            return fn(...)
+          end
+        end
+      end
+    end
     SET_DRAW_LAYER_CALLS = 0
     ROOT_DIRTY_CALLS = 0
     FRAME_LAYOUT_CALLS = 0
@@ -110,7 +128,7 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       local t = { _owner = owner, _layer = layer or "ARTWORK", _sub = sublevel or 0, _seq = TEX_SEQ,
         _shown = true, _blend = "BLEND", _color = nil, _vertex = { 1, 1, 1, 1 },
         _rel = nil, _x = 0, _y = 0, _w = 0, _h = 0, _uv = nil }
-      function t:SetTexture(p) self._path = p end
+      function t:SetTexture(p, _, _, filter) self._path = p; self._filter = filter end
       function t:SetBlendMode(m) self._blend = m end
       local function counted(self) if self._layer ~= "BACKGROUND" then CELL_CALLS = CELL_CALLS + 1 end end
       function t:SetDrawLayer(layer, sub)
@@ -128,11 +146,14 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       function t:SetWidth(w) self._w = w end
       function t:SetHeight(h) self._h = h end
       function t:SetTexCoord(u0, u1, v0, v1) self._uv = { u0, u1, v0, v1 } end
+      function t:SetRotation(a) self._rot = a end
       function t:SetAlpha(a) self._alpha = a end
+      function t:SetShown(on) if on then self:Show() else self:Hide() end end
       function t:Show() self._shown = true; counted(self) end
       function t:Hide() self._shown = false; counted(self) end
       function t:IsShown() return self._shown end
       owner._textures[#owner._textures + 1] = t
+      countCalls(t)
       return t
     end
 
@@ -217,6 +238,8 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       function f:GetScale() return self._scale end
       function f:SetScale(s) self._scale = s end
       function f:GetEffectiveScale() return effScale(self) end
+      function f:SetAlpha(a) self._alpha = a end
+      function f:SetShown(on) self._shown = on and true or false end
       function f:Show() self._shown = true end
       function f:Hide() self._shown = false end
       function f:IsShown() return self._shown end
@@ -229,6 +252,7 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
         return setmetatable({}, { __index = function(t, k) return function() end end })
       end
       ALL_FRAMES[#ALL_FRAMES + 1] = f
+      countCalls(f)
       return f
     end
 
@@ -249,12 +273,19 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       end
     end
 
-    local function originRelRoot(f, root)
-      if f == root then return 0, 0 end
-      if f._rel == root then return f._x or 0, f._y or 0 end
-      local px, py = f._parent and originRelRoot(f._parent, root) or 0, 0
-      return px + (f._x or 0), py + (f._y or 0)
+    -- Top-left of a frame or texture relative to the halo frame, in UI units.
+    function REL_ROOT(region)
+      if region == ns.RuneHalo.root then return 0, 0 end
+      local anchor = region._rel or region._parent or region._owner
+      local x, y = 0, 0
+      if anchor then x, y = REL_ROOT(anchor) end
+      return x + (region._x or 0), y + (region._y or 0)
     end
+    -- Alpha a frame gives its textures.
+    local function frameAlpha(f)
+      return (f._alpha or 1) * (f._parent and f ~= ns.RuneHalo.root and frameAlpha(f._parent) or 1)
+    end
+    FRAME_ALPHA = frameAlpha
 
     -- Visible textures across the halo frame and all child frames as
     -- "layer,sub,seq,blend,x,y,w,h,r,g,b,a;..." in physical pixels (top-left origin).
@@ -265,15 +296,14 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       local out = {}
       local function walk(f)
         if not f._shown then return end
-        local ox, oy = originRelRoot(f, root)
+        local fa = frameAlpha(f)
         for _, t in ipairs(f._textures) do
           if t._shown then
             local c = t._color or t._vertex
-            local tx = (t._rel == root) and t._x or (ox + t._x)
-            local ty = (t._rel == root) and t._y or (oy + t._y)
+            local tx, ty = REL_ROOT(t)
             out[#out + 1] = string.format("%d,%d,%d,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f",
               LAYER_ORDER[t._layer] or 3, t._sub, t._seq, t._blend,
-              tx * toPx, -ty * toPx, t._w * toPx, t._h * toPx, c[1], c[2], c[3], c[4] or 1)
+              tx * toPx, -ty * toPx, t._w * toPx, t._h * toPx, c[1], c[2], c[3], (c[4] or 1) * fa)
           end
         end
         for _, ch in ipairs(f._children) do walk(ch) end

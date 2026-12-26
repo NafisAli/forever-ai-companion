@@ -119,38 +119,38 @@ test('a first Beat that is already the last still NACKs immediately for everythi
 
 test('interior drops: 3 consecutive lost Beats of a 14-Beat burst never NACK early', () => {
   const h = harness();
-  for (let i = 0; i <= 4; i++) { h.beat(i, 14); h.advance(250); }
-  // Beats 5, 6, 7 are lost; the next one lands 1000 ms after Beat 4.
-  h.advance(750);
-  assert.deepEqual(h.controls, [], 'a 750 ms gap must not NACK with 9 Beats still expected');
-  for (let i = 8; i <= 12; i++) { h.beat(i, 14); h.advance(250); }
+  for (let i = 0; i <= 4; i++) { h.beat(i, 14); h.advance(360); }
+  // Beats 5, 6, 7 are lost; the next one lands 1440 ms after Beat 4.
+  h.advance(1080);
+  assert.deepEqual(h.controls, [], 'a 1440 ms gap must not NACK with 9 Beats still expected');
+  for (let i = 8; i <= 12; i++) { h.beat(i, 14); h.advance(360); }
   assert.deepEqual(h.controls, []);
   h.beat(13, 14);
   assert.deepEqual(h.controls, [{ kind: 'retransmit', burstId: ID, round: 1, missing: [5, 6, 7] }]);
 });
 
-test('interior deadline is max(750, remaining x 250 + 500) ms from the last Beat', () => {
-  // Beat 4 of 14: 9 expected after it -> 2750 ms.
+test('interior deadline is max(750, remaining x 360 + 500) ms from the last Beat', () => {
+  // Beat 4 of 14: 9 expected after it -> 3740 ms.
   let h = harness();
   for (let i = 0; i <= 4; i++) h.beat(i, 14);
-  h.advance(2749);
+  h.advance(3739);
   assert.deepEqual(h.controls, []);
   h.advance(1);
   assert.equal(h.controls.length, 1);
   assert.deepEqual(h.controls[0].missing, [5, 6, 7, 8, 9, 10, 11, 12, 13]);
 
-  // Beat 12 of 14: 1 after it -> max(750, 750) = 750 ms.
+  // Beat 12 of 14: 1 after it -> max(750, 860) = 860 ms.
   h = harness();
   for (let i = 0; i <= 12; i++) h.beat(i, 14);
-  h.advance(749);
+  h.advance(859);
   assert.deepEqual(h.controls, []);
   h.advance(1);
   assert.deepEqual(h.controls, [{ kind: 'retransmit', burstId: ID, round: 1, missing: [13] }]);
 
-  // Beat 0 of 3: 2 after it -> max(750, 1000) = 1000 ms.
+  // Beat 0 of 3: 2 after it -> max(750, 1220) = 1220 ms.
   h = harness();
   h.beat(0, 3);
-  h.advance(999);
+  h.advance(1219);
   assert.deepEqual(h.controls, []);
   h.advance(1);
   assert.deepEqual(h.controls, [{ kind: 'retransmit', burstId: ID, round: 1, missing: [1, 2] }]);
@@ -160,19 +160,19 @@ test('the deadline re-arms on every Beat', () => {
   const h = harness();
   h.beat(0, 3);
   h.advance(900);
-  h.beat(1, 3); // remaining 1 -> 750 ms from now
-  h.advance(749);
+  h.beat(1, 3); // remaining 1 -> 860 ms from now
+  h.advance(859);
   assert.deepEqual(h.controls, []);
   h.advance(1);
   assert.deepEqual(h.controls, [{ kind: 'retransmit', burstId: ID, round: 1, missing: [2] }]);
 });
 
-test('after sending round 1 the wait is max(750, missing x 250 + 500) + 1000 ms, then round 2 goes out', () => {
+test('after sending round 1 the wait is max(750, missing x 360 + 500) + 1000 ms, then round 2 goes out', () => {
   const h = harness();
   h.beat(0, 4); h.beat(3, 4); // round 1 missing [1,2]
   assert.equal(h.controls.length, 1);
-  // max(750, 2*250+500) + 1000 = 2000
-  h.advance(1999);
+  // max(750, 2*360+500) + 1000 = 2220
+  h.advance(2219);
   assert.equal(h.controls.length, 1);
   h.advance(1);
   assert.equal(h.controls.length, 2);
@@ -180,10 +180,10 @@ test('after sending round 1 the wait is max(750, missing x 250 + 500) + 1000 ms,
   assert.deepEqual(h.failed, []);
 });
 
-test('a single missing Beat waits max(750, 750) + 1000 = 1750 ms after a round', () => {
+test('a single missing Beat waits max(750, 860) + 1000 = 1860 ms after a round', () => {
   const h = harness();
   h.beat(0, 3); h.beat(2, 3);
-  h.advance(1749);
+  h.advance(1859);
   assert.equal(h.controls.length, 1);
   h.advance(1);
   assert.equal(h.controls.length, 2);
@@ -193,9 +193,9 @@ test('a single missing Beat waits max(750, 750) + 1000 = 1750 ms after a round',
 test('after round 2 expires the burst is discarded and failed is emitted with its burstId', () => {
   const h = harness();
   h.beat(0, 3); h.beat(2, 3); // round 1, missing [1]
-  h.advance(1750);            // round 2
+  h.advance(1860);            // round 2
   assert.equal(h.controls.length, 2);
-  h.advance(1749);
+  h.advance(1859);
   assert.deepEqual(h.failed, []);
   h.advance(1);
   assert.equal(h.failed.length, 1);
@@ -217,10 +217,10 @@ test('Beats of a retransmit round re-arm against that round\'s missing list and 
   const h = harness();
   h.beat(0, 5); h.beat(4, 5); // round 1, missing [1,2,3]
   h.advance(500);
-  h.beat(1, 5);               // 2 expected after it -> 1000 ms
-  h.advance(999);
+  h.beat(1, 5);               // 2 expected after it -> 1220 ms
+  h.advance(1219);
   assert.equal(h.controls.length, 1);
-  h.beat(2, 5);               // 1 expected after it -> 750 ms
+  h.beat(2, 5);               // 1 expected after it -> 860 ms
   h.beat(3, 5);
   assert.equal(h.completed.length, 1);
   assert.deepEqual([...h.completed[0]], [0, 1, 2, 3, 4]);
@@ -277,8 +277,8 @@ test('a Beat that cancels the deferral hands over to its own burst deadlines (bu
   const h = harness();
   h.rt.onUnreadable();
   h.advance(500);
-  h.beat(1, 3);               // 1 expected after it: 750 ms
-  h.advance(750);
+  h.beat(1, 3);               // 1 expected after it: 860 ms
+  h.advance(860);
   assert.deepEqual(h.failed, []);
   assert.equal(h.controls.length, 1);
   assert.deepEqual(h.controls[0].missing, [0, 2]);
@@ -384,7 +384,7 @@ test('a duplicate of an already received Beat never triggers or delays a NACK', 
   h.beat(2, 3);               // late duplicate of the tail
   h.beat(0, 3);
   assert.equal(h.controls.length, 1, 'duplicate must not fire another round');
-  h.advance(1749);
+  h.advance(1859);
   assert.equal(h.controls.length, 1, 'duplicate must not move the round deadline');
   h.advance(1);
   assert.equal(h.controls.length, 2);

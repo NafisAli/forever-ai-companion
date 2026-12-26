@@ -23,10 +23,10 @@ import { ADDON_NAME, ADDON_SRC } from '../src/config.js';
 import { addonFiles } from '../src/assets.js';
 import { writeAddonFiles } from '../src/install.js';
 import { serializeEmbeddedAddonFiles } from '../scripts/bundle.js';
-import { buildGlyphAtlasTga } from '../scripts/gen-rune-assets.mjs';
+import { RUNE_ASSETS } from '../scripts/gen-rune-assets.mjs';
 import { decodeTGA } from '../src/uplink/image.js';
 import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
-import { HALO_LAYOUT, PALETTES, TIMINGS, beatLayout, capacityBytes, decodeRuneHalo, runeBounds, runeCells } from '../src/uplink/rune-halo.js';
+import { PALETTES, TIMINGS, beatCells, capacityBytes, decodeRuneHalo, uplinkStyle } from '../src/uplink/rune-halo.js';
 import { encodeTGA, luaSyntaxError } from './helpers.js';
 import { DAYLIGHT_MOCK, HEX_LUA, LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
 
@@ -34,7 +34,10 @@ const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtur
 const VECTORS = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'vectors.json'), 'utf8'));
 const RUNE_HALO_LUA = path.join(ADDON_SRC, 'transport', 'RuneHalo.lua');
 const GLOW_PATH = `Interface\\AddOns\\${ADDON_NAME}\\assets\\glow`;
-const KEY_CELLS = 50; // 11 ruler + 2 + 8 swatches + 3 signature + 26 header digits
+const KEY_CELLS = 61; // 11 ruler + 2 + 8 swatches + 3 signature + 9 belt digits + 28 Compass Rose
+const OLD_KEY_CELLS = 50; // what the old goldens list first: the 11x8 Capstone nothing draws any more
+const BOUNDS = uplinkStyle('titan_halo').bounds;
+const FORMAT_4C = '{ style = ns.RuneHalo:Style("titan_halo"), depth = 4 }';
 
 const session = ({ files = RUNE_HALO_FILES, mock = {}, extra = '', dui = false } = {}) =>
   new LuaSession(files, `${wowMock(mock)}\n${HEX_LUA}\n${dui ? DAYLIGHT_MOCK : ''}\n${extra}`);
@@ -43,7 +46,7 @@ const luaStr = (s) => JSON.stringify(s);
 
 // ---------------------------------------------------------------- 1. goldens
 
-test('Lua cells match the golden vectors: key cells exactly and every data-bearing stroke cell in slot order', () => {
+test('at 4c the Lua data cells match the old golden vectors: every glyph where it was, every data symbol the same', () => {
   const beats = [];
   for (const c of VECTORS.cases) {
     for (const b of c.beats) if (b.cells) beats.push({ name: `${c.name}.b${b.index}`, hex: b.frameHex, j: b.index, golden: b.cells.split(';') });
@@ -54,9 +57,8 @@ test('Lua cells match the golden vectors: key cells exactly and every data-beari
   const out = s.run(`
     local lines = {}
     for _, b in ipairs({ ${list} }) do
-      local built = ns.RuneHalo:BuildBeat(FROM_HEX(b.hex), b.j)
+      local built = ns.RuneHalo:BuildBeat(FROM_HEX(b.hex), b.j, nil, ${FORMAT_4C})
       local cells = {}
-      for _, k in ipairs(built.key) do cells[#cells + 1] = string.format("%d,%d,%s", k[1], k[2], tostring(k[3])) end
       for _, sl in ipairs(built.slots) do
         local mask = ns.RuneHalo.GlyphMask(sl.glyph)
         for idx, sym in ipairs(sl.syms) do
@@ -71,28 +73,29 @@ test('Lua cells match the golden vectors: key cells exactly and every data-beari
   assert.equal(out.length, beats.length);
   beats.forEach((b, i) => {
     const ours = out[i].split(';');
-    assert.equal(ours.length, b.golden.length, `${b.name}: painted cell count`);
-    // Capstone: exact, including every header digit.
-    assert.deepEqual(ours.slice(0, KEY_CELLS), b.golden.slice(0, KEY_CELLS), `${b.name}: key cells`);
+    const golden = b.golden.slice(OLD_KEY_CELLS);
+    assert.equal(ours.length, golden.length, `${b.name}: painted cell count`);
     // Strokes: positions always; symbols for the cells that carry frame bits.
     const dataCells = Math.ceil((8 * (b.hex.length / 2)) / 2);
-    for (let n = KEY_CELLS; n < ours.length; n++) {
+    for (let n = 0; n < ours.length; n++) {
       const [ox, oy, ov] = ours[n].split(',');
-      const [gx, gy, gv] = b.golden[n].split(',');
-      assert.equal(`${ox},${oy}`, `${gx},${gy}`, `${b.name}: stroke cell ${n - KEY_CELLS} position`);
-      if (n - KEY_CELLS < dataCells) assert.equal(ov, gv, `${b.name}: data cell ${n - KEY_CELLS} symbol`);
+      const [gx, gy, gv] = golden[n].split(',');
+      assert.equal(`${ox},${oy}`, `${gx},${gy}`, `${b.name}: stroke cell ${n} position`);
+      if (n < dataCells) assert.equal(ov, gv, `${b.name}: data cell ${n} symbol`);
     }
   });
 });
 
 test('CapacityBytes(j) equals the JS twin for Beats 0..40', () => {
   const s = session();
-  const caps = s.run('local o = {}; for j = 0, 40 do o[#o + 1] = ns.RuneHalo:CapacityBytes(j) end; RESULT = table.concat(o, ",")').split(',').map(Number);
-  assert.deepEqual(caps, Array.from({ length: 41 }, (_, j) => capacityBytes(j)));
-  assert.ok(caps[0] >= 354 && caps[0] <= 366, `~360 B per Beat (got ${caps[0]})`);
+  for (const [depth, first] of [[4, 359], [8, 539]]) {
+    const caps = s.run(`ns.RuneHalo:SetDepth(${depth}); local o = {}; for j = 0, 40 do o[#o + 1] = ns.RuneHalo:CapacityBytes(j) end; RESULT = table.concat(o, ",")`).split(',').map(Number);
+    assert.deepEqual(caps, Array.from({ length: 41 }, (_, j) => capacityBytes(j, { depth })));
+    assert.equal(caps[0], first, `${depth}c`);
+  }
 });
 
-test('Lua geometry equals runeCells() cell for cell across 64 phases x 8 seeds, and the Beat layouts', () => {
+test('Lua geometry equals beatCells() cell for cell across 64 phases x 8 seeds, and the bounds', () => {
   const seeds = [0, 11, 18, 25, 37, 44, 51, 63];
   const s = session();
   const out = s.run(`
@@ -100,9 +103,8 @@ test('Lua geometry equals runeCells() cell for cell across 64 phases x 8 seeds, 
     local out = {}
     for phase = 0, 63 do
       for _, seed in ipairs(seeds) do
-        local h = { N = 16, step = 10, R = 44, cx = 5, cy = 4, phase = phase, seed = seed }
         local hash = 0
-        for _, sl in ipairs(ns.RuneHalo.Cells(h)) do
+        for _, sl in ipairs(ns.RuneHalo:Style("titan_halo").slots(phase, seed)) do
           hash = (hash * 31 + sl.x * 131 + sl.y * 7 + sl.glyph + #sl.mask) % 1000003
           for _, m in ipairs(sl.mask) do hash = (hash * 31 + m[1] * 17 + m[2]) % 1000003 end
         end
@@ -116,7 +118,7 @@ test('Lua geometry equals runeCells() cell for cell across 64 phases x 8 seeds, 
   for (let phase = 0; phase < 64; phase++) {
     for (const seed of seeds) {
       let hash = 0;
-      for (const sl of runeCells({ ...HALO_LAYOUT, phase, seed })) {
+      for (const sl of beatCells({ style: 'titan_halo', phase, seed })) {
         hash = mod(hash * 31 + sl.x * 131 + sl.y * 7 + sl.glyph + sl.mask.length);
         for (const [mx, my] of sl.mask) hash = mod(hash * 31 + mx * 17 + my);
       }
@@ -125,10 +127,9 @@ test('Lua geometry equals runeCells() cell for cell across 64 phases x 8 seeds, 
   }
   assert.deepEqual(out, expected);
 
-  const bounds = s.run('local x0, y0, x1, y1 = ns.RuneHalo.Bounds(ns.RuneHalo.Layout(0)); RESULT = x0 .. "," .. y0 .. "," .. x1 .. "," .. y1').split(',').map(Number);
-  const jsB = runeBounds(beatLayout(0));
-  assert.deepEqual(bounds, [jsB.x0, jsB.y0, jsB.x1, jsB.y1]);
-  assert.deepEqual(bounds, [-45, -47, 55, 55], 'bounds at phase 2 / seed 11');
+  const bounds = s.run('RESULT = table.concat(ns.RuneHalo:Style("titan_halo").bounds, ",")').split(',').map(Number);
+  assert.deepEqual(bounds, [BOUNDS.x0, BOUNDS.y0, BOUNDS.x1, BOUNDS.y1]);
+  assert.deepEqual(bounds, [-46, -47, 56, 55], 'one box for every Beat');
 });
 
 test('BuildBeat calls step() as it works (once per glyph slot) and builds nothing palette-dependent', () => {
@@ -138,7 +139,7 @@ test('BuildBeat calls step() as it works (once per glyph slot) and builds nothin
     local built = ns.RuneHalo:BuildBeat("hello", 3, function() n = n + 1 end)
     RESULT = n .. "|" .. built.j .. "|" .. built.h.phase .. "|" .. built.h.seed .. "|" .. #built.slots .. "|" .. #built.key
   `);
-  assert.equal(out, `16|3|${(2 + 9) % 64}|${(11 + 21) % 64}|16|${KEY_CELLS}`);
+  assert.equal(out, `16|3|3|${(11 + 21) % 64}|16|${KEY_CELLS}`);
 });
 
 // ------------------------------------------------------ 2. pixel round-trip
@@ -170,6 +171,7 @@ function playAndCapture(s, { dt = 0.04, maxTicks = 2000 } = {}) {
 
 const ROUND_TRIP_ENVS = [
   { cellPx: 2, mock: { physW: 1920, physH: 1080 } },
+  { cellPx: 2, depth: 4, mock: { physW: 1920, physH: 1080 } },
   { cellPx: 3, mock: { physW: 3840, physH: 2160 } },
   // Cell 4 has no golden render of its own: the cell-3 Beats are drawn at runeCellPx = 4
   // (the goldens are synthetic fengari renders too), at 1080p and at 4K.
@@ -183,11 +185,12 @@ const ROUND_TRIP_ENVS = [
 ];
 
 for (const env of ROUND_TRIP_ENVS) {
-  test(`every golden Beat rendered by Play() decodes byte-for-byte (cellPx ${env.cellPx}${env.db ? ' via runeCellPx' : ''}, ${env.mock.physH}p)`, () => {
+  test(`every golden Beat rendered by Play() decodes byte-for-byte (${env.depth || 8}c, cellPx ${env.cellPx}${env.db ? ' via runeCellPx' : ''}, ${env.mock.physH}p)`, () => {
     const cases = VECTORS.cases.filter((c) => c.cellPx === (env.goldenCell || env.cellPx));
     assert.ok(cases.length > 0);
     const s = session({ mock: env.mock });
     if (env.db) s.run(`ns.db = ${env.db}`);
+    if (env.depth) s.run(`ns.RuneHalo:SetDepth(${env.depth})`);
     for (const c of cases) {
       const persona = c.palette === 'rizzik4' ? 'rizzik' : 'fizzi';
       const beats = c.beats.map((b) => `{ hex = ${luaStr(b.frameHex)}, j = ${b.index} }`).join(',');
@@ -212,8 +215,7 @@ for (const env of ROUND_TRIP_ENVS) {
         assert.ok(res, `${c.name}.b${b.index}: Capstone found`);
         const frame = Buffer.from(b.frameHex, 'hex');
         assert.equal(res.cell, env.cellPx, `${c.name}.b${b.index}: cell size`);
-        assert.equal(res.header.phase, b.phase);
-        assert.equal(res.header.seed, b.seed);
+        assert.deepEqual([res.header.depth, res.header.phase, res.header.seed], [env.depth || 8, b.index, b.seed]);
         assert.deepEqual(Buffer.from(res.bytes.subarray(0, frame.length)), frame, `${c.name}.b${b.index}: frame bytes`);
         assert.deepEqual(parseFrame(res.bytes), parseFrame(frame), `${c.name}.b${b.index}: parseFrame payload`);
       });
@@ -253,24 +255,22 @@ test('MigrateSettings drops an invalid runeCellPx and keeps 2, 3 and 4', () => {
   for (const bad of ['1', '5', '0', '-3', '3.5', '"4"', '{}', 'false', '1/0']) assert.equal(run(bad), 'nil', bad);
 });
 
-test('the halo origin stays inside the viewport, padPx clear, at cell 4 near every edge (1080p and 4K, several phases)', () => {
+test('the halo origin stays inside the viewport, padPx clear, at cell 4 near every edge (1080p and 4K)', () => {
   const pad = 3 * 4 + 12;
   const corners = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]];
   for (const [W, H] of [[1920, 1080], [3840, 2160]]) {
     const s = session({ mock: { physW: W, physH: H } });
-    for (const j of [0, 1, 5, 13, 21]) {
-      const b = runeBounds(beatLayout(j));
-      for (const [nx, ny] of corners) {
-        s.run(`ns.db = { moverX = ${nx}, moverY = ${ny}, runeCellPx = 4 }`);
-        const [kx, ky] = s.run(`local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(${j}), ns.RuneHalo:CellPx()); RESULT = kx .. "," .. ky`).split(',').map(Number);
-        assert.ok(kx + b.x0 * 4 >= pad && kx + b.x1 * 4 <= W - pad, `${W}p Beat ${j} x at (${nx},${ny}): ${kx}`);
-        assert.ok(ky + b.y0 * 4 >= pad && ky + b.y1 * 4 <= H - pad, `${W}p Beat ${j} y at (${nx},${ny}): ${ky}`);
-      }
-      s.run('ns.db = { moverX = 0.0, moverY = 1.0, runeCellPx = 4 }');
-      const [kx, ky] = s.run(`local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(${j}), 4); RESULT = kx .. "," .. ky`).split(',').map(Number);
-      assert.equal(kx, pad - b.x0 * 4, `${W}p Beat ${j} clamps to the left pad`);
-      assert.equal(ky, H - pad - b.y1 * 4, `${W}p Beat ${j} clamps to the bottom pad`);
+    const b = BOUNDS;
+    for (const [nx, ny] of corners) {
+      s.run(`ns.db = { moverX = ${nx}, moverY = ${ny}, runeCellPx = 4 }`);
+      const [kx, ky] = s.run(`local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), ns.RuneHalo:CellPx()); RESULT = kx .. "," .. ky`).split(',').map(Number);
+      assert.ok(kx + b.x0 * 4 >= pad && kx + b.x1 * 4 <= W - pad, `${W}p x at (${nx},${ny}): ${kx}`);
+      assert.ok(ky + b.y0 * 4 >= pad && ky + b.y1 * 4 <= H - pad, `${W}p y at (${nx},${ny}): ${ky}`);
     }
+    s.run('ns.db = { moverX = 0.0, moverY = 1.0, runeCellPx = 4 }');
+    const [kx, ky] = s.run(`local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), 4); RESULT = kx .. "," .. ky`).split(',').map(Number);
+    assert.equal(kx, pad - b.x0 * 4, `${W}p clamps to the left pad`);
+    assert.equal(ky, H - pad - b.y1 * 4, `${W}p clamps to the bottom pad`);
   }
 });
 
@@ -309,10 +309,10 @@ test('Opaque Core Gate: strata, level, click-through, layers, alpha 1.0 and inte
     const border = rects.filter((r) => r.layer === 2);
     const back = rects.filter((r) => r.layer === 1);
     assert.equal(rects.length, overlay.length + border.length + back.length, 'only BACKGROUND, BORDER and OVERLAY are used');
-    // 16 glyph atlas outlines + Capstone backing (collapsed from ~1,467 overlapping 3x3 rects, #136).
-    assert.ok(overlay.length >= KEY_CELLS + 4 && border.length >= 16 + 1 && border.length <= 60 && back.length >= 16 * 2 + 18);
+    // 16 glyph outlines + the Capstone's backing and contour; two glows, the rings and two mote wheels.
+    assert.ok(overlay.length >= KEY_CELLS + 4 && border.length === 16 + 2 && back.length === 5);
 
-    const swatches = new Set(pal.swatches.slice(0, 4).map((c) => c.join(',')));
+    const swatches = new Set(pal.swatches.map((c) => c.join(',')));
     const white = pal.swatches[3].join(',');
     for (const r of overlay) {
       assert.equal(r.a, 1, 'read cells at alpha exactly 1.0');
@@ -332,10 +332,10 @@ test('Opaque Core Gate: strata, level, click-through, layers, alpha 1.0 and inte
     const glowOk = s.run(`
       local bad = 0
       WALK_HALO_TEXTURES(function(t, f)
-        if t._shown and IS_VISIBLE(f) and t._blend == "ADD" and (t._path ~= ${luaStr(GLOW_PATH)} or t._layer ~= "BACKGROUND") then bad = bad + 1 end
+        if t._shown and IS_VISIBLE(f) and (t._blend == "ADD") ~= (t._layer == "BACKGROUND") then bad = bad + 1 end
       end)
       RESULT = bad`);
-    assert.equal(glowOk, '0', `glow textures use ${GLOW_PATH} on BACKGROUND`);
+    assert.equal(glowOk, '0', 'the additive ornaments, and nothing else, are on BACKGROUND');
 
     // Origin: halo centre at (0.50, 0.24) of 1920x1080 -> the ruler starts with a white cell at
     // (950, 251), then a dark one.
@@ -356,7 +356,7 @@ test('cellPx is 2, or 3 once the physical screen height reaches 2160', () => {
   assert.equal(sizes(2880), '3');
 });
 
-test('each of the eight Personas casts 4c in its own colours and passes the Lua -> TGA -> Node round-trip', () => {
+test('each of the eight Personas casts in its own colours', () => {
   const s = session({ files: ['core/Locale.lua', 'core/Json.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua', 'transport/RuneHalo.lua'] });
   s.run('UnitName = function() return "Sharp" end; GetRealmName = function() return "Forever" end; UnitFactionGroup = function() return "Alliance" end; ns.db = {}');
 
@@ -378,8 +378,8 @@ test('each of the eight Personas casts 4c in its own colours and passes the Lua 
     assert.equal(dumps.length, 1, `${pid}: 1 hold captured`);
     const rects = parseRects(dumps[0]);
     const painted = new Set(rects.filter((r) => r.layer === 4).map((r) => [r.r, r.g, r.b].map((v) => Math.round(v * 255)).join(',')));
-    const own = [...PALETTES[palId].swatches.slice(0, 4).map((c) => c.join(',')), '8,9,11'];
-    assert.deepEqual([...painted].sort(), own.sort(), `${pid}: read cells use slots 0..3 of ${palId}`);
+    const own = [...PALETTES[palId].swatches.map((c) => c.join(',')), '8,9,11'];
+    assert.deepEqual([...painted].sort(), own.sort(), `${pid}: read cells use the eight colours of ${palId}`);
     const dec = decodeRuneHalo(decodeTGA(encodeTGA(compositeRects(rects, 1920, 1080))));
     assert.ok(dec, `${pid}: Capstone located & decoded`);
     assert.equal(dec.cell, 2, `${pid}: cellPx`);
@@ -430,7 +430,7 @@ function runs(trace) {
   return out;
 }
 
-test('envelope on a fake 60 fps clock: pre 0.14, hold 0.20 (>= 4 frames), gap 0.05, post 0.20', () => {
+test('envelope on a fake 60 fps clock: pre 0.22, hold 0.26 (>= 4 frames), gap 0.10, post 0.28', () => {
   const dt = 1 / 60;
   for (const n of [1, 2, 3]) {
     const { trace, done } = envelope(dt, n);
@@ -448,7 +448,7 @@ test('envelope on a fake 60 fps clock: pre 0.14, hold 0.20 (>= 4 frames), gap 0.
       if (x.phase === 'hold') assert.ok(x.frames >= TIMINGS.holdMinFrames);
     }
     const total = trace[trace.length - 1].t;
-    const nominal = 0.14 + 0.2 * n + 0.05 * (n - 1) + 0.2; // 0.54, 0.79, 1.04
+    const nominal = 0.22 + 0.26 * n + 0.1 * (n - 1) + 0.28; // 0.76, 1.12, 1.48
     assert.ok(total >= nominal - 1e-9 && total <= nominal + (2 * n + 2) * dt, `${n} Beat(s): ${total.toFixed(3)} s vs ~${nominal.toFixed(2)} s`);
   }
 });
@@ -718,7 +718,7 @@ test('Blizzard fallback: drag handle stores the normalized centre, right-click l
     EVENTS = {}
     ns.RuneHalo:OnMoveModeChanged(function(on) EVENTS[#EVENTS + 1] = tostring(on) end)`);
   // Default origin: centre (0.50, 0.24) -> Capstone at (960 - 10, 259 - 8).
-  assert.equal(s.run('local h = ns.RuneHalo.Layout(0); local kx, ky = ns.RuneHalo:ResolveOrigin(h, 2); RESULT = kx .. "," .. ky'), `${960 - 10},${Math.floor(1080 * 0.24 + 0.5) - 8}`);
+  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), 2); RESULT = kx .. "," .. ky'), `${960 - 10},${Math.floor(1080 * 0.24 + 0.5) - 8}`);
 
   assert.equal(s.run('ns.RuneHalo:SetMoveMode(true); RESULT = tostring(ns.RuneHalo:IsStandaloneMoving())'), 'true');
   const info = s.run(`
@@ -740,26 +740,26 @@ test('Blizzard fallback: drag handle stores the normalized centre, right-click l
   assert.equal(s.run('RESULT = DRAGGING .. "|" .. tostring(ns.RuneHalo.handle._moving)'), 'true|false');
   const pos = s.run('RESULT = ns.db.moverX .. "," .. ns.db.moverY').split(',').map(Number);
   assert.ok(Math.abs(pos[0] - 0.3) < 1e-6 && Math.abs(pos[1] - 0.6) < 1e-6, `normalized centre stored (${pos})`);
-  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), 2); RESULT = kx .. "," .. ky'), `${576 - 10},${648 - 8}`);
+  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), 2); RESULT = kx .. "," .. ky'), `${576 - 10},${648 - 8}`);
 
   // Right-click locks; the position stays; Play uses it.
   s.run('local m = ns.RuneHalo.handle; m._scripts.OnMouseUp(m, "LeftButton")');
   assert.equal(s.run('RESULT = tostring(ns.RuneHalo:IsMoveMode())'), 'true', 'left click does nothing');
   s.run('local m = ns.RuneHalo.handle; m._scripts.OnMouseUp(m, "RightButton")');
   assert.equal(s.run('RESULT = tostring(ns.RuneHalo:IsMoveMode()) .. "|" .. tostring(ns.RuneHalo.handle:IsShown()) .. "|" .. table.concat(EVENTS, ",") .. "|" .. tostring(ns.RuneHalo.root:IsShown())'), 'false|false|true,false|false');
-  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), 2); RESULT = kx .. "," .. ky'), `${576 - 10},${648 - 8}`);
+  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), 2); RESULT = kx .. "," .. ky'), `${576 - 10},${648 - 8}`);
 
   // Reset puts it back.
   s.run('ns.RuneHalo:Reset()');
   assert.equal(s.run('RESULT = tostring(ns.db.moverX) .. "," .. tostring(ns.db.moverY)'), 'nil,nil');
-  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), 2); RESULT = kx .. "," .. ky'), `${960 - 10},${Math.floor(1080 * 0.24 + 0.5) - 8}`);
+  assert.equal(s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), 2); RESULT = kx .. "," .. ky'), `${960 - 10},${Math.floor(1080 * 0.24 + 0.5) - 8}`);
 });
 
 test('the halo origin is clamped on screen even for a mover dragged to a corner', () => {
   const s = session();
   s.run('ns.db = { moverX = 0.0, moverY = 1.0 }');
-  const [kx, ky] = s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo.Layout(0), 2); RESULT = kx .. "," .. ky').split(',').map(Number);
-  const b = runeBounds(beatLayout(0));
+  const [kx, ky] = s.run('local kx, ky = ns.RuneHalo:ResolveOrigin(ns.RuneHalo:Style("titan_halo"), 2); RESULT = kx .. "," .. ky').split(',').map(Number);
+  const b = BOUNDS;
   assert.equal(kx, 3 * 2 + 12 - b.x0 * 2);
   assert.equal(ky, 1080 - (3 * 2 + 12) - b.y1 * 2);
 });
@@ -1059,15 +1059,16 @@ test('Phase 1 perf invariants (#136): zero SetDrawLayer flips, zero mid-cast roo
   assert.match(summary, /Last cast: 5 Beat\(s\)/);
 });
 
-test('glyphs.tga is bundled as a 256x64 32-bit TGA matching gen-rune-assets.mjs', () => {
+test('the Rune Halo pictures are bundled as 32-bit TGA files matching gen-rune-assets.mjs', () => {
   const files = addonFiles();
-  const glyphs = files['assets/glyphs.tga'];
-  assert.ok(Buffer.isBuffer(glyphs), 'glyphs.tga stays a Buffer');
-  assert.equal(glyphs[2], 2);
-  assert.equal(glyphs.readUInt16LE(12), 256);
-  assert.equal(glyphs.readUInt16LE(14), 64);
-  assert.equal(glyphs[16], 32);
-  assert.ok(glyphs.equals(buildGlyphAtlasTga()), 'checked-in glyphs.tga matches deterministic generator');
+  const sizes = { 'glyphs.tga': [256, 64], 'motes-inner.tga': [128, 128], 'motes-outer.tga': [256, 256], 'rings.tga': [256, 256], 'effort/uldaman_rune_circle_runes.tga': [512, 64] };
+  assert.deepEqual(Object.keys(RUNE_ASSETS), Object.keys(sizes));
+  for (const [name, [w, h]] of Object.entries(sizes)) {
+    const tga = files[`assets/${name}`];
+    assert.ok(Buffer.isBuffer(tga), `${name} stays a Buffer`);
+    assert.deepEqual([tga[2], tga.readUInt16LE(12), tga.readUInt16LE(14), tga[16]], [2, w, h, 32], name);
+    assert.ok(tga.equals(RUNE_ASSETS[name]()), `checked-in ${name} matches the deterministic generator`);
+  }
 });
 
 // The Move Mode preview is a frozen hold with an empty Beat. It must look like a halo to the

@@ -227,15 +227,16 @@ end
 -- Beats ----------------------------------------------------------------------
 
 -- Chunk sizes for a frame of `len` bytes, or nil when it needs more than 255
--- Beats. One Beat holds the whole frame when Beat 0 is big enough.
-function Uplink:Plan(len)
+-- Beats. One Beat holds the whole frame when Beat 0 is big enough. `format` is what the
+-- cast is drawn in (RuneHalo:CastFormat).
+function Uplink:Plan(len, format)
   local rh = ns.RuneHalo
-  if rh:CapacityBytes(0) >= len then return { len } end
+  if rh:CapacityBytes(0, format) >= len then return { len } end
   local sizes, covered = {}, 0
   while covered < len do
     local j = #sizes
     if j >= self.MAX_BEATS then return nil end
-    local size = rh:CapacityBytes(j) - self.FAIN_OVERHEAD - self.BEAT_HEADER
+    local size = rh:CapacityBytes(j, format) - self.FAIN_OVERHEAD - self.BEAT_HEADER
     if size < 1 then return nil end
     size = min(size, len - covered)
     sizes[#sizes + 1] = size
@@ -246,7 +247,7 @@ end
 
 function Uplink:Fits(frameLen)
   if frameLen > self.MAX_FRAME_BYTES then return false end
-  return self:Plan(frameLen) ~= nil
+  return self:Plan(frameLen, ns.RuneHalo:CastFormat()) ~= nil
 end
 
 -- The frame each Beat draws. A single Beat is the frame itself.
@@ -429,7 +430,9 @@ function Uplink:Prepare(frame, step, opts)
   -- A tip never retires a manual burst, even one whose lock was let go but whose
   -- Beats are kept for a late retransmit.
   if background and self.cast and not self.cast.background then return false, ns.L.SEND_IN_PROGRESS end
-  local sizes = self:Plan(#frame)
+  local rh = ns.RuneHalo
+  local format = rh:CastFormat() -- one for the whole cast, whatever changes while it is built
+  local sizes = self:Plan(#frame, format)
   if not sizes then return false, ns.L.DOESNT_FIT end
 
   if self.cast then self:Retire(self.cast, "superseded") end
@@ -446,9 +449,8 @@ function Uplink:Prepare(frame, step, opts)
   if cast.dead then return false, "released" end
   cast.beats = beats
   cast.count = #beats
-  local rh = ns.RuneHalo
   for j = 1, #beats do
-    cast.built[j] = rh:BuildBeat(beats[j], j - 1, step)
+    cast.built[j] = rh:BuildBeat(beats[j], j - 1, step, format)
     -- Released while the work was paused between frames (Stop, a manual ask): the
     -- cast is gone and so are the flags it held; leave them to whoever owns them now.
     if cast.dead then return false, "released" end

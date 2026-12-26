@@ -431,9 +431,9 @@ test('idle full-viewport scans throttle (100 ms cold / 250 ms cached), WGC caps 
   assert.match(all, /kFullScanInterval = std::chrono::milliseconds\(100\)/);
   assert.match(all, /kCachedFullScanInterval = std::chrono::milliseconds\(250\)/);
   assert.match(cpp, /kWgcMinProcessInterval = std::chrono::milliseconds\(33\)/);
-  // A hold lasts >= 200 ms: at 100 ms cold a full scan lands inside the first hold, and at 33 ms WGC polling the ROI runs ~6x/hold.
+  // A hold lasts >= 260 ms: at 100 ms cold a full scan lands inside the first hold, and at 33 ms WGC polling the ROI runs ~8x/hold.
   const hold = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'rune-halo', 'README.md'), 'utf8');
-  assert.match(hold, /`hold` \| `gap`[\s\S]*0\.20/);
+  assert.match(hold, /`hold` \| `gap`[\s\S]*\| 0\.26,/);
   const proc = functionBody(all, /void Process\(FrameSource& src[^)]*\)\s*/);
   assert.match(proc, /if \(cacheValid_\) \{[\s\S]*kSlotRoi/, 'the cached ROI is checked on every poll');
   assert.match(proc, /fullInterval = cacheValid_ \? kCachedFullScanInterval : kFullScanInterval/);

@@ -21,3 +21,7 @@ Extending ADR-0005 for `next` (keeping `.NET 4` **Voice Uplink**, `READY`/`FRAME
 ## Amendment (2026-12-20, #64): Rune Halo size
 
 The two statements above that the DaylightUI wheel scale resets to `1.0` on lock and that `cellPx = 3` is an optional 4K choice are superseded. The player now picks a whole-pixel **Rune Halo size** of `cellPx` 2, 3 or 4, stored as `runeCellPx` in SavedVariables (absent means Auto: 2, or 3 at a physical height of 2160 or more). A wheel scale applied in `/dui unlock` is mapped on lock to the nearest step, `round(cellPx * scale)` clamped to 2..4 (stored only when it changes the size or an explicit size was set), and the mover scale still returns to exactly `1.0`, so the Opaque Core Gate holds. **Tinker… → Uplink Rune Size** cycles Auto, Small, Normal and Large. The capture helper and decoder are unchanged: they read the pitch from each frame.
+
+## Amendment (2026-12): One Uplink Style of eight
+
+ADR-0023 makes the **Rune Halo** one of eight **Uplink Styles**. It is Bram's style (`titan_halo`) and the fallback. The header, **Capstone** shape, colour depth, timing, footprint and crop size given above are superseded by ADR-0023. `8c` was rejected here for looking less cohesive; single-hue 8-colour palettes answer that, and the live pass makes the final choice. The independent movable frame, the **Opaque Core Gate** and the whole-pixel sizes still apply to every style.

@@ -38,3 +38,7 @@ ADR-0016 has the addon stop drawing a background burst as soon as combat, a load
 The marker has to be in every **Beat**, because `op` and `proactive` can only be read once the whole burst has arrived. A "stopped" notice from the addon was not an option: it would need another cast on screen, at the very moment the screen has to stay clear.
 
 **Limits:** a one-**Beat** background cast has no header, so it stays unmarked. The same goes for a burst whose first **Beat** can't be read and that stops before another one arrives: the companion still reports that as a problem. A companion older than this change ignores the new tag, so the addon and the companion must be updated together.
+
+## Amendment (2026-12): Slower Beats
+
+ADR-0023 slows a **Beat** to 360 ms, so the quiet-gap deadline is now `max(750 ms, remainingExpectedBeats × 360 ms + 500 ms)`. For the new header, the capture helper hashes the nine digits of the **Capstone** belt instead of all 26. The other retransmit limits are unchanged.

@@ -1,16 +1,16 @@
-// Test helper: paints a Rune Halo Beat the way the addon's renderer would (dark
+// Test helper: paints a Beat of any Uplink Style the way the addon's renderer would (dark
 // 3x3 outlines under every read cell, then the cells), over bright snow, so tests
 // can build REAL images of arbitrary requests (the golden vectors carry fixed
 // texts). Geometry comes from the shared module; grid-halo.test.js proves these
 // images decode through decodeGrid.
-import { frameV1, splitBeats, beatLayout, buildBeatCells, runeBounds, runeKeyRgb, PALETTES, RUNE_DARK } from '../src/uplink/rune-halo.js';
+import { frameV1, splitBeats, beatLayout, buildBeatCells, runeKeyRgb, uplinkStyle, PALETTES, RUNE_DARK } from '../src/uplink/rune-halo.js';
 
 const SNOW = [212, 220, 228];
 
 export function paintBeat(frameBytes, h, { palette = 'cyan', cell = 2, margin = 20, fillSeed = 1 } = {}) {
   const pal = PALETTES[palette];
-  const b = buildBeatCells(frameBytes, h, pal, { fillSeed });
-  const bb = runeBounds(h);
+  const b = buildBeatCells(frameBytes, h, { fillSeed });
+  const bb = uplinkStyle(h.style).bounds;
   const ox = (-bb.x0) * cell + margin;
   const oy = (-bb.y0) * cell + margin;
   const width = (bb.x1 - bb.x0) * cell + margin * 2;
@@ -38,10 +38,10 @@ export function paintBeat(frameBytes, h, { palette = 'cyan', cell = 2, margin = 
 // so a long question reliably needs several Beats. `burstId` is only on the wire
 // for multi-Beat bursts. `background`: tagged as a tip or Ambient Sync. `corrupt`: every
 // Beat reads fine, but the request they add up to fails its checksum.
-export function paintRequest(req, { burstId = 0xa5c3, background = false, corrupt = false, ...opts } = {}) {
+export function paintRequest(req, { burstId = 0xa5c3, background = false, corrupt = false, depth, ...opts } = {}) {
   const single = frameV1(Buffer.from(JSON.stringify(req), 'utf8'));
   if (corrupt) single[single.length - 1] ^= 0xff;
-  return splitBeats(single, burstId, { background }).map((beat) => ({ index: beat.index, img: paintBeat(beat.frame, beat.h, opts) }));
+  return splitBeats(single, burstId, { background, depth }).map((beat) => ({ index: beat.index, img: paintBeat(beat.frame, beat.h, opts) }));
 }
 
 export { beatLayout };
