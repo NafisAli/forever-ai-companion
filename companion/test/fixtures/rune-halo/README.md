@@ -92,6 +92,7 @@ Cell colours: `W` = the palette's brightest swatch (always one of `0..3`), `D` =
 | `wireId` | Style | `rev` |
 |---|---|---|
 | 0 | `titan_halo` | 0 |
+| 1 | `gnomish_conduits` | 0 |
 | 7 | `azeroth` | 0 |
 
 ### 2.3 Data cells

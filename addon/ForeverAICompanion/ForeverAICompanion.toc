@@ -23,6 +23,7 @@ transport\Live.lua
 # #146
 transport\styles\azeroth.lua
 # #147
+transport\styles\gnomish_conduits.lua
 # #148
 # #149
 # #150

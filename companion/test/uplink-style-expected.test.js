@@ -30,6 +30,17 @@ const EXPECTED = {
     moving: ['azeroth_arc', 'azeroth_mote'],
   },
   // #147
+  gnomish_conduits: {
+    cells: [1632, 1640],
+    size: [131, 118],
+    bytes: { 8: 612, 4: 408 },
+    capstone: 57,
+    // One cell of each jumper pair (#128): a Beat steps three times round the four of them.
+    poses: [[45, 26], [52, 24], [27, 18], [32, 15]],
+    // The wide glow and the Capstone's; the relay core's bezel and the current pulses.
+    pictures: { glow: 2, gnomish_conduits_bezel: 1, gnomish_conduits_mote: 24 },
+    moving: ['gnomish_conduits_mote'],
+  },
   // #148
   // #149
   // #150

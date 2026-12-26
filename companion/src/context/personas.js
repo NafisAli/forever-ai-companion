@@ -22,6 +22,7 @@ export const PERSONAS = Object.freeze({
   fizzi: Object.freeze({
     id: 'fizzi',
     palette: 'cyan',
+    uplinkStyle: 'gnomish_conduits',
     names: Object.freeze({
       en: 'Fizzi Sparkwrench',
       es: 'Fizzi Chispatuerca',

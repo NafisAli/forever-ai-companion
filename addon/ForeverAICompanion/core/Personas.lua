@@ -129,6 +129,7 @@ local BUILTINS = {
     fullName = L.FIZZI_FULLNAME,
     role = L.FIZZI_ROLE,
     palette = "cyan",
+    uplinkStyle = "gnomish_conduits",
     -- Best first: race icons of the character creator, then icon files.
     portraits = {
       { atlas = "raceicon128-gnome-female" },

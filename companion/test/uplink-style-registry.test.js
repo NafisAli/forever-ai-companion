@@ -17,7 +17,6 @@ registerUplinkStyle(TEST_BEACON);
 const NOT_BUILT_YET = [
   // #146
   // #147
-  'fizzi',
   // #148
   'rizzik',
   // #149

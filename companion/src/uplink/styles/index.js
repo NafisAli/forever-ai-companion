@@ -3,6 +3,7 @@
 // #146
 export { default as azeroth } from './azeroth.js';
 // #147
+export { default as gnomish_conduits } from './gnomish_conduits.js';
 // #148
 // #149
 // #150
