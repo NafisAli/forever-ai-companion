@@ -27,6 +27,7 @@ local RECESS, VORTEX, SHAFT, BOLT, CAP = P .. "recess", P .. "vortex", P .. "sha
 -- The same ring pictures under other names, for pieces of them: a pooled texture
 -- keeps its crop, so the whole ring must never be drawn on a piece's texture.
 local GLOW_CUT, CORE_CUT = P .. "ring_glow_cut", P .. "ring_core_cut"
+local GHOST = P .. "ring_ghost" -- the torn ring's second copy, only ever drawn in pieces
 local RUNE = {}
 
 local textures = {
@@ -46,6 +47,7 @@ local textures = {
   [RING_CORE] = own("ring_core"),
   [GLOW_CUT] = own("ring_glow"),
   [CORE_CUT] = own("ring_core"),
+  [GHOST] = own("ring_ghost"),
   [CIRCLE] = own("circle"),
   [RECESS] = own("recess"),
   [VORTEX] = own("vortex"),
@@ -296,7 +298,10 @@ local function ringTorn(c, s, t, fl, outer, inner)
     GAP[k] = s > 0.5 and sin(v * 4 + 1.1 + t * 0.35) + 0.6 * sin(v * 9 - t * 0.8) > 1.75 - 1.15 * s
   end
   for k = 0, STEPS - 1 do SEG[k] = not (GAP[k] or GAP[(k + 1) % STEPS]) end
-  local ghost, ghostColour = 0.43 * s * fl, hex("#6cfc70")
+  -- The second copy: its picture has the glow and the core in one (scripts/effort/), darkened
+  -- by 1.44. Its round ends are two caps, as the ring's are.
+  local strength = 0.48 * s * fl
+  local green, pale = hex("#3cf052"), hex("#a8ff9e")
   local gx, gy = 3.2 * s, -3.6 * s
   -- Two steps to a quad, one where the other is torn away.
   for k = 0, STEPS - 2, 2 do
@@ -306,7 +311,7 @@ local function ringTorn(c, s, t, fl, outer, inner)
     if i < j then
       ringStretch(c, 30, GLOW_CUT, WIDE, i, j, 0.55 * fl, outer, 0, 0)
       ringStretch(c, 31, CORE_CUT, THIN, i, j, 0.92 * fl, inner, 0, 0)
-      ringStretch(c, 32, GLOW_CUT, WIDE, i, j, ghost, ghostColour, gx, gy)
+      ringStretch(c, 32, GHOST, WIDE, i, j, 1.44 * strength, WHITE, gx, gy)
     end
   end
   for k = 0, STEPS - 1 do
@@ -315,7 +320,8 @@ local function ringTorn(c, s, t, fl, outer, inner)
       local way = before and 1 or -1
       ringCap(c, 30, k, way, 9.5, 0.55 * fl, outer, 0, 0)
       ringCap(c, 31, k, way, 3.2, 0.92 * fl, inner, 0, 0)
-      ringCap(c, 32, k, way, 9.5, ghost, ghostColour, gx, gy)
+      ringCap(c, 32, k, way, 9.5, 0.55 * strength, green, gx, gy)
+      ringCap(c, 33, k, way, 3.2, 0.92 * strength, pale, gx, gy)
     end
   end
 end

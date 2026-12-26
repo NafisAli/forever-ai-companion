@@ -166,14 +166,15 @@ test('addon Locale.lua and Personas.lua cover all 14 cues, 11 errors, and ADR-00
   }
 });
 
-// The Rune Halo replaced the top-edge strip (ADR-0015): what the player reads about a
-// failed send must point at the runes, in every language we ship, not at a screen edge.
-test('unreadable-uplink copy talks about the Uplink runes, not the old top-edge strip', () => {
+// The Visual Uplink replaced the top-edge strip (ADR-0015): what the player reads about a
+// failed send must point at it, not at a screen edge. English names it for every Uplink
+// Style; es and de still say runes.
+test('unreadable-uplink copy talks about the Visual Uplink, not the old top-edge strip', () => {
   const OLD = /top edge|top-left|top of (your|the) screen|borde superior|esquina superior|oberen? (Rand|Ecke)|strip|franja|Streifen/i;
   for (const lang of ['en', 'es', 'de']) {
     const msg = runInLang(lang, () => t('unreadableUplink'));
     assert.doesNotMatch(msg, OLD, `unreadableUplink (${lang})`);
-    assert.match(msg, /rune|runa|Rune/i, `unreadableUplink (${lang}) names the runes`);
+    assert.match(msg, lang === 'en' ? /Visual Uplink/ : /runa|Rune/, `unreadableUplink (${lang}) names it`);
   }
   for (const lang of ['es', 'de']) assert.notEqual(messagesFor(lang).unreadableUplink, messagesFor('en').unreadableUplink, `${lang} carries its own text`);
 
@@ -182,7 +183,8 @@ test('unreadable-uplink copy talks about the Uplink runes, not the old top-edge 
   assert.equal(cues.length, 3, 'Fizzi, Rizzik, and fallback unreadable error copy');
   for (const [, headline, recovery] of cues) {
     assert.doesNotMatch(headline + ' ' + recovery, OLD);
-    assert.match(headline + ' ' + recovery, /rune/i);
+    assert.match(headline + ' ' + recovery, /Visual Uplink/);
+    assert.doesNotMatch(headline + ' ' + recovery, /rune/i, 'runes are only one Uplink Style');
   }
   for (const key of ['VIA_STRIP', 'CHANNEL_STRIP']) {
     for (const m of locale.matchAll(new RegExp(`\\b${key} = "([^"]*)"`, 'g'))) assert.doesNotMatch(m[1], OLD, key);

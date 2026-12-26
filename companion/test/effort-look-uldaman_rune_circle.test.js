@@ -159,6 +159,26 @@ test('it draws in the Companion Window and the Compact HUD, in both Theme Modes'
   }
 });
 
+test('at every text size the level names and the default tag stay inside the picture\'s frame, in both Theme Modes', () => {
+  for (const mode of ['blizzard', 'daylight']) {
+    check(`
+      ${OPEN(levels(5, 2), mode)}
+      for _, size in ipairs({ 10, 13, 15, 20 }) do
+        ns.db.ui.fontSize = size
+        E:Open(); E:Refresh()
+        local hit = E.panel.artBox.hits[2]
+        -- A line of text is as tall as its font: the tag hangs 1 under the name.
+        local bottom = -hit.nameFS.points[1].y + hit.nameFS:GetStringHeight() + 1 + hit.defFS:GetStringHeight()
+        local box = E.panel.artBox:GetHeight()
+        ok(size .. ": the tag ends at " .. bottom .. " in a box " .. box, bottom <= box)
+        ok(size .. ": no taller than it must be: " .. box, box == math.max(116, bottom))
+        ok(size .. ": the text below starts under the box", -E.panel.bodyBox.points[1].y >= -E.panel.artBox.points[1].y + box + 9)
+        E:Close()
+      end
+    `, { daylight: mode === 'daylight' });
+  }
+});
+
 test('nothing is redrawn while the panel is closed and the button is at rest, even at the top level', () => {
   check(`
     ${OPEN()}
@@ -273,6 +293,32 @@ test('the closed ring is drawn whole again after it was torn or partly lit', () 
       ok("glow after level " .. from, whole("ring_glow"))
       ok("core after level " .. from, whole("ring_core"))
     end
+  `);
+});
+
+// The prototype strokes the torn ring a second time, up and to the right: a glow (#3cf052 at
+// 0.55) under a bright core (#a8ff9e at 0.92), both times 0.48 x strain x flicker.
+test('the torn ring shows twice: its copy has the glow and the bright core, in one picture', async () => {
+  const { uldaman_rune_circle_ring_ghost: ghost } = await lookAssets();
+  // The picture covers x 6..318, y 2..80; the top of the ellipse is at (162, 10).
+  const at = (x, y) => ghost.fn(((x - 6) / 312) * 2 - 1, ((y - 2) / 78) * 2 - 1).slice(0, 3);
+  const glow = [60, 240, 82].map((c) => c * 0.55), core = [168, 255, 158].map((c) => c * 0.92);
+  const near = (got, want, what) => want.forEach((c, i) => assert.ok(Math.abs(got[i] * 1.44 - c) < 1, `${what}: ${got}`));
+  near(at(162, 10), glow.map((c, i) => c + core[i]), 'on the ring');
+  near(at(162, 7), glow, 'beside it');
+  near(at(162, 2), [0, 0, 0], 'away from it');
+  check(`
+    ${OPEN()}
+    ${RING}
+    E:Open()
+    settle(2)
+    ok("none at the default", #crops("ring_ghost") == 0)
+    settle(5)
+    local main, copy = drawn(E.artCanvas, "uldaman_rune_circle_ring_glow"), drawn(E.artCanvas, "uldaman_rune_circle_ring_ghost")
+    ok("a copy of every stretch: " .. #copy .. " of " .. #main, #main > 10 and #copy == #main)
+    local function alpha(t) return (t.alpha or 1) * (t.vertexColor[4] or 1) end
+    -- Its alpha holds the 1.44 the picture is darkened by.
+    ok("its strength: " .. alpha(copy[1]) / alpha(main[1]), math.abs(alpha(copy[1]) / alpha(main[1]) - 0.48 * 1.44 / 0.55) < 0.01)
   `);
 });
 

@@ -797,16 +797,34 @@ function RuneHalo:ApplySize()
   if not self.root then return end
   if self.warmed then self:Warmup() end
   local cellPx = self:CellPx()
+  local unlocked = self.duiAnchor and self.duiUnlocked
+  if unlocked then self:StoreAnchorIfMoved() end
   if self.duiAnchor and resizeCentred(self.duiAnchor, self:FootprintSize(self.duiAnchor, cellPx, true)) then
     ns.Theme:SaveMover("uplink")
   end
+  if unlocked then self:NoteAnchor() end
   if self.handle then resizeCentred(self.handle, self:FootprintSize(self.handle, cellPx, true)) end
+end
+
+-- The saved place only ever comes from where the player put a box, never from one that was
+-- resized since: near an edge the client keeps a bigger box on screen, around another centre.
+-- DaylightUI reports no drag, so its mover counts as dragged once its centre differs from
+-- the one noted when it was unlocked or last resized.
+function RuneHalo:NoteAnchor()
+  self.anchorX, self.anchorY = self:ReadNorm(self.duiAnchor)
+end
+
+function RuneHalo:StoreAnchorIfMoved()
+  local nx, ny = self:ReadNorm(self.duiAnchor)
+  if not nx then return end
+  if self.anchorX and abs(nx - self.anchorX) < 1e-6 and abs(ny - self.anchorY) < 1e-6 then return end
+  self:StorePos(nx, ny)
 end
 
 -- The Persona changed: the next cast is drawn in its style and colours. A cast that is
 -- playing, or whose Beats may still be asked for again, stays as it is (see CastFormat). The
--- new style is built in the background and an open Move Mode preview shows it at once. The
--- saved position and size stay; only the box around the same centre changes.
+-- new style is built in the background and an open Move Mode preview swaps to it once it is
+-- ready. The saved position and size stay; only the box around the same centre changes.
 function RuneHalo:ApplyPersona()
   self:ApplySize()
   if self:IsMoveMode() then self:ShowPreview() end
@@ -1288,7 +1306,9 @@ function RuneHalo:Warmup()
   self.warming = true
   self.warmFrame = self.warmFrame or CreateFrame("Frame")
   self.warmFrame:SetScript("OnUpdate", function()
-    if self.playing then return end -- a cast keeps the style and size it started with
+    -- A cast keeps the style and size it started with; a preview that is getting ready does
+    -- this work itself (see ShowPreview).
+    if self.playing or self.nextPreview then return end
     local _, _, pxToUi = self:Attach()
     if self:EnsureRigSized(self:CellPx(), pxToUi, WARM_PER_FRAME) then
       self.warmFrame:SetScript("OnUpdate", nil)
@@ -1458,7 +1478,7 @@ end
 -- Returns a concise diagnostic line for the most recent completed/aborted cast (/ai perf).
 function RuneHalo:PerfSummary()
   local pf = self.lastPerf
-  if not pf then return "No Rune Halo cast recorded yet this session." end
+  if not pf then return "No Visual Uplink cast recorded yet this session." end
   local avgFps = pf.durSec > 0 and (pf.frames / pf.durSec) or 0
   local avgLua = pf.frames > 0 and (pf.sumLuaMs / pf.frames) or 0
   local prep = ""
@@ -1688,28 +1708,65 @@ local function breakSignature(built)
 end
 
 -- A frozen hold of an empty Beat so the player sees exactly where the halo sits.
+function RuneHalo:DrawPreview(preview)
+  local opts = { cellPx = self:CellPx() }
+  opts.kx, opts.ky = self:ResolveOrigin(preview.built.style, opts.cellPx)
+  self:DrawBeat(preview.built, preview.pal, opts, GetTime(), 1)
+end
+
+-- Whether `style` can be drawn now without making or laying out anything first.
+function RuneHalo:IsRigReady(style, cellPx)
+  local _, _, pxToUi = self:Attach()
+  local rig = self:Rig(style)
+  return rig.built and rig.sizedCellPx == cellPx and rig.sizedPxToUi == pxToUi and rig.laidOut == #rig.layout
+end
+
+-- One frame of work on a preview whose style isn't ready, as much as a waiting cast does:
+-- first the rig, then the colours. True once nothing is left.
+function RuneHalo:PreparePreview(preview)
+  local built, cellPx = preview.built, self:CellPx()
+  local _, _, pxToUi = self:Attach()
+  local rig = self:Rig(built.style)
+  local before = rig.laidOut
+  if not self:EnsureRigSized(cellPx, pxToUi, WAIT_PER_FRAME, built.style) or rig.laidOut ~= before then
+    return false -- the last piece is a frame of its own too
+  end
+  if rig.paintedBuilt == built and rig.paintedUpTo == #built.slots then return true end
+  self:PaintAhead(built, preview.pal, PAINT_PER_FRAME)
+  return false
+end
+
+-- Shows the preview of the current style: at once when it is ready, else over the next
+-- frames, with the preview that is up (self.preview) staying until then.
 function RuneHalo:ShowPreview()
   self:EnsureFrames()
-  local built = breakSignature(self:BuildBeat("", 0))
-  local opts = { cellPx = self:CellPx() }
-  local function draw()
-    opts.cellPx = self:CellPx()
-    opts.kx, opts.ky = self:ResolveOrigin(built.style, opts.cellPx)
-    self:DrawBeat(built, self:Palette(), opts, GetTime(), 1)
+  local preview = { built = breakSignature(self:BuildBeat("", 0)), pal = self:Palette() }
+  if self:IsRigReady(preview.built.style, self:CellPx()) then
+    self.preview, self.nextPreview = preview, nil
+    self:DrawPreview(preview)
+  else
+    self.nextPreview = preview
   end
-  draw()
   local elapsed = 0
   self.previewDriver:SetScript("OnUpdate", function(_, dt)
+    local coming = self.nextPreview
+    if coming and self:PreparePreview(coming) then
+      self.preview, self.nextPreview = coming, nil
+      self:DrawPreview(coming)
+      elapsed = 0
+      return
+    end
     elapsed = elapsed + (dt or 0.016)
     if elapsed < 0.033 then return end -- ~30 Hz ambient glow pulse and position follow
     elapsed = 0
-    draw()
+    if self.preview then self:DrawPreview(self.preview) end
   end)
 end
 
 function RuneHalo:HidePreview()
   if not self.root then return end
   self.previewDriver:SetScript("OnUpdate", nil)
+  self.preview, self.nextPreview = nil, nil
   if not self.playing then self:HideAll() end
 end
 
@@ -1805,21 +1862,31 @@ function RuneHalo:EnsureHandle()
   ptxt:SetText(L.UPLINK_MOVE_PILL)
 
   m:SetScript("OnDragStart", function(selfFrame)
-    selfFrame._dragging, selfFrame._moved = true, true
+    selfFrame._dragging = true
     selfFrame:StartMoving()
   end)
-  m:SetScript("OnDragStop", function(selfFrame)
-    selfFrame._dragging = false
-    selfFrame:StopMovingOrSizing()
-    local nx, ny = self:ReadNorm(selfFrame)
-    if nx then self:StorePos(nx, ny) end
-  end)
+  m:SetScript("OnDragStop", function() self:DropHandle() end)
   m:SetScript("OnMouseUp", function(_, btn)
     if btn == "RightButton" then self:SetMoveMode(false) end
   end)
 
   self.handle = m
   return m
+end
+
+-- The end of a drag: the only moment the handle's place is read and saved (see NoteAnchor).
+function RuneHalo:DropHandle()
+  local m = self.handle
+  m._dragging = false
+  m:StopMovingOrSizing()
+  local nx, ny = self:ReadNorm(m)
+  if not nx then return end
+  self:StorePos(nx, ny)
+  -- Keep the DaylightUI mover (and its profile) in step with the handle.
+  if self.duiAnchor then
+    self:PlaceCenter(self.duiAnchor, nx, ny)
+    if ns.Theme then ns.Theme:SaveMover("uplink") end
+  end
 end
 
 -- Turns the standalone Move Visual Uplink mode on or off (Blizzard fallback; also
@@ -1834,26 +1901,13 @@ function RuneHalo:SetMoveMode(on)
     local nx, ny = self:CurrentNorm()
     m:SetSize(self:FootprintSize(m, cellPx))
     self:PlaceCenter(m, nx, ny)
-    m._moved = false
     m:Show()
   else
     self.moveMode = false
     local m = self.handle
     if m then
-      -- A handle nobody dragged has nothing to store. Its centre may not even be the saved one:
-      -- the client keeps the whole box on screen, and that depends on the style's size.
-      local nx, ny
-      if m._moved then nx, ny = self:ReadNorm(m) end
-      m._dragging = false
+      if m._dragging then self:DropHandle() end -- locked in the middle of a drag
       m:Hide()
-      if nx then
-        self:StorePos(nx, ny)
-        -- Keep the DaylightUI mover (and its profile) in step with the handle.
-        if self.duiAnchor then
-          self:PlaceCenter(self.duiAnchor, nx, ny)
-          if ns.Theme then ns.Theme:SaveMover("uplink") end
-        end
-      end
     end
   end
   self:NotifyMoveMode()
@@ -1929,22 +1983,25 @@ function RuneHalo:HandleUnlock(unlocked)
         self.handle:Hide()
       end
     end
-    if anchor then anchor:SetSize(self:FootprintSize(anchor, self:CellPx())) end
+    if anchor then
+      anchor:SetSize(self:FootprintSize(anchor, self:CellPx()))
+      self:NoteAnchor()
+    end
   elseif anchor then
     -- Keep the Opaque Core Gate exact: a wheel scale becomes the nearest whole-pixel
     -- size, then the mover goes back to exactly 1.0.
     local scale = anchor.GetScale and anchor:GetScale() or 1
-    if abs(scale - 1) > 0.01 then
+    local scaled = abs(scale - 1) > 0.01
+    if scaled then
       local cur = self:CellPx()
       local step = floor(cur * scale + 0.5)
       step = max(self.MIN_CELL, min(self.MAX_CELL, step))
       -- Auto stays Auto unless the wheel really moved the size.
       if ns.db and (step ~= cur or self:GetSize() ~= nil) then ns.db.runeCellPx = step end
       ns.Theme:SetMoverScale("uplink", 1)
-      self:ApplySize()
     end
-    local nx, ny = self:ReadNorm(anchor)
-    if nx then self:StorePos(nx, ny) end
+    self:StoreAnchorIfMoved() -- before the box is resized below
+    if scaled then self:ApplySize() end
   end
   self:NotifyMoveMode()
 end

@@ -493,6 +493,10 @@ function Effort:BuildPanel()
   local hitOverlay = CreateFrame("Frame", nil, artBox)
   hitOverlay:SetAllPoints(artBox)
   hitOverlay:SetFrameLevel((artBox:GetFrameLevel() or 1) + 20)
+  -- Level names at a large text size end below the picture: the box then grows under it.
+  artBox.foot = artBox:CreateTexture(nil, "BACKGROUND")
+  artBox.foot:SetPoint("BOTTOMLEFT", artBox, "BOTTOMLEFT", 0, 0)
+  artBox.foot:SetColorTexture(0.04, 0.03, 0.02, 1)
   artBox.canvas = artCanvas
   artBox.hitOverlay = hitOverlay
   artBox.hits = {}
@@ -745,8 +749,7 @@ function Effort:LayoutPanel()
     p.artBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -contentTopY)
     T:StyleEffortArtFrame(p.artBox)
     p.artBox:Show()
-    self:LayoutArtHits(look, spec, tok)
-    middleH = ART_H
+    middleH = self:LayoutArtHits(look, spec, tok)
   else
     p.artBox:Hide()
     local rowH = max(PLAIN_ROW_H, ceil(measureTextHeight(p.measureStd, "Ag", innerW, 14) + 10))
@@ -875,6 +878,7 @@ function Effort:LayoutArtHits(look, spec, tok)
   local n = #levels
   local d = spec.defaultIndex
   local L_idx = spec.index or 0
+  local bottom = ART_H -- of the lowest label, or of the picture
 
   for i = 1, n do
     local lvl = levels[i]
@@ -897,12 +901,14 @@ function Effort:LayoutArtHits(look, spec, tok)
     hit.defFS:ClearAllPoints()
     hit.rankFS:Hide()
 
+    local labelY, labelW
     if type(look.slotLayout) == "function" then
       local sl = look.slotLayout(i, n, ART_W, ART_H)
       hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", sl.x or 0, -(sl.y or 0))
       hit:SetSize(sl.w or 40, sl.h or 40)
       hit.nameFS:SetJustifyH(sl.align or "CENTER")
-      hit.nameFS:SetWidth(sl.labelW or (sl.w or 40))
+      labelY, labelW = sl.labelY or sl.y or 0, sl.labelW or (sl.w or 40)
+      hit.nameFS:SetWidth(labelW)
       hit.nameFS:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", sl.labelX or sl.x or 0, -(sl.labelY or sl.y or 0))
       if isDef then
         hit.defFS:SetJustifyH(sl.align or "CENTER")
@@ -932,6 +938,7 @@ function Effort:LayoutArtHits(look, spec, tok)
       hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", cx - hitW / 2, -2)
       hit:SetSize(hitW, ART_H - 4)
       hit.nameFS:SetJustifyH("CENTER")
+      labelY, labelW = ny, nameW
       hit.nameFS:SetWidth(nameW)
       hit.nameFS:SetPoint("TOP", artBox.hitOverlay, "TOPLEFT", cx, -ny)
       if isDef then
@@ -943,11 +950,20 @@ function Effort:LayoutArtHits(look, spec, tok)
         hit.defFS:Hide()
       end
     end
+    -- Room for the default tag under every name, so picking never changes the height.
+    bottom = max(bottom, labelY + measureTextHeight(hit.nameFS, lvl.name, labelW)
+      + 1 + measureTextHeight(hit.defFS, L.EFFORT_DEFAULT_TAG, labelW))
     hit:Show()
   end
   for i = n + 1, #artBox.hits do
     artBox.hits[i]:Hide()
   end
+
+  local below = bottom - ART_H
+  artBox:SetSize(ART_W, bottom)
+  artBox.foot:SetSize(ART_W, below)
+  artBox.foot:SetShown(below > 0)
+  return bottom
 end
 
 function Effort:DrawPanel(now, dt)

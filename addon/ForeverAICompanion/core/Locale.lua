@@ -96,7 +96,7 @@ local EN = {
   WAIT_OTHER = "Wait a moment: I'm still sending another question.",
   NO_SIGNAL = "No signal from the companion app... is it open on your PC?",
   VIA_VOICE = "invisible link",
-  VIA_STRIP = "on-screen runes",
+  VIA_STRIP = "Visual Uplink",
   -- Status of the app, in the line under the chat title (hover for the tip).
   APP_READY = "Forever AI Companion Next is open and ready",
   APP_READY_TIP = "The app on your PC is running and has an AI set up: ask away.",
@@ -235,7 +235,7 @@ local EN = {
   KIND_DUNGEON = "dungeon",
   KIND_PROFESSION = "profession",
   KIND_TALENTS = "talents",
-  HELP = "/ai (or /ia, its Spanish twin) opens the window · /ai <question> asks in the open chat · /ai new creates a chat · /ai hud toggles Compact HUD · /ai theme picks Theme Mode · /ai assistant [id] opens the companion chooser or picks a companion · /ai button shows or hides the minimap button (/ai button reset moves it back) · /ai sound toggles the alert · /ai proactive shows the proactive tips (/ai proactive on or off turns them on or off, /ai proactive pause|resume holds them for this session) · /ai ambient [on|off|now] controls the quiet background sync (now syncs as soon as it is quiet) · /ai move-uplink moves the uplink runes (/ai reset-uplink puts them back) · /ai data shows what is sent · /ai status · /ai inbox checks for answers · Every command also works with /ia",
+  HELP = "/ai (or /ia, its Spanish twin) opens the window · /ai <question> asks in the open chat · /ai new creates a chat · /ai hud toggles Compact HUD · /ai theme picks Theme Mode · /ai assistant [id] opens the companion chooser or picks a companion · /ai button shows or hides the minimap button (/ai button reset moves it back) · /ai sound toggles the alert · /ai proactive shows the proactive tips (/ai proactive on or off turns them on or off, /ai proactive pause|resume holds them for this session) · /ai ambient [on|off|now] controls the quiet background sync (now syncs as soon as it is quiet) · /ai move-uplink moves the Visual Uplink (/ai reset-uplink puts it back) · /ai data shows what is sent · /ai status · /ai inbox checks for answers · Every command also works with /ia",
 
   -- Downlink slots and /ai status
   SLOTS_EXHAUSTED = "Out of message slots for this session. Restart WoW completely to continue (a /reload is not enough).",
@@ -248,7 +248,7 @@ local EN = {
   STATUS_ASSISTANT = " · assistant: %s (portrait: %s)",
   STATUS_CHANNEL = " · channel: %s (invisible link %s)",
   CHANNEL_VOICE = "voice",
-  CHANNEL_STRIP = "runes",
+  CHANNEL_STRIP = "Visual Uplink",
   INSTALLED = "installed",
   NOT_INSTALLED = "not installed",
   STATUS_PREP_FAILED = " · preparation failed: ",
@@ -352,8 +352,8 @@ local EN = {
       recovery = "The request timed out. Check that the companion app is open, then try again.",
     },
     unreadable = {
-      headline = "Static on the lens! Something is smothering my uplink runes.",
-      recovery = "Keep the uplink runes clear of other windows, make sure your interface is showing, and try again.",
+      headline = "Static on the lens! Something is smothering my uplink signal.",
+      recovery = "Keep the Visual Uplink clear of other windows, make sure your interface is showing, and try again.",
     },
     too_big = {
       headline = "Whoa—that bundle is way too heavy for one pneumatic tube!",
@@ -443,8 +443,8 @@ local EN = {
       recovery = "The request timed out. Check that the companion app is open, then try again.",
     },
     unreadable = {
-      headline = "Hey, keep those runes clear—I can't read a smudged slip!",
-      recovery = "Keep the uplink runes clear of other windows, make sure your interface is showing, and try again.",
+      headline = "Hey, keep that signal clear—I can't read a smudged slip!",
+      recovery = "Keep the Visual Uplink clear of other windows, make sure your interface is showing, and try again.",
     },
     too_big = {
       headline = "That crate won't fit through the chute, partner!",
@@ -502,11 +502,11 @@ local EN = {
   UPLINK_SIZE_SMALL = "Small",
   UPLINK_SIZE_NORMAL = "Normal",
   UPLINK_SIZE_LARGE = "Large",
-  UPLINK_MOVE_PILL = "|cff64d7ffDrag the runes|r · right-click to lock",
-  UPLINK_MOVE_ON = "Uplink runes unlocked: drag them where you like, then right-click to lock.",
-  UPLINK_MOVE_OFF = "Uplink runes locked.",
-  UPLINK_MOVE_DUI = "DaylightUI is in unlock mode: move the uplink runes there (or /dui lock first).",
-  UPLINK_RESET = "Uplink runes are back at their default spot.",
+  UPLINK_MOVE_PILL = "|cff64d7ffDrag to move|r · right-click to lock",
+  UPLINK_MOVE_ON = "Visual Uplink unlocked: drag it where you like, then right-click to lock.",
+  UPLINK_MOVE_OFF = "Visual Uplink locked.",
+  UPLINK_MOVE_DUI = "DaylightUI is in unlock mode: move the Visual Uplink there (or /dui lock first).",
+  UPLINK_RESET = "The Visual Uplink is back at its default spot.",
   UPLINK_DEPTH_SET = "Visual Uplink: %d colors from the next cast on.",
   UPLINK_DEPTH_USAGE = "Visual Uplink: %d colors. Change it with /ai uplink depth 4 or /ai uplink depth 8.",
   -- Track 9: Field Notes / Ambient Sync (EN-only on next)
@@ -745,8 +745,8 @@ local EN = {
       recovery = "The request timed out. Check that the companion app is open, then try again.",
     },
     unreadable = {
-      headline = "Something is obscuring the uplink runes — I couldn't read the signal.",
-      recovery = "Keep the uplink runes clear of other windows, make sure your interface is showing, and try again.",
+      headline = "Something is obscuring the uplink — I couldn't read the signal.",
+      recovery = "Keep the Visual Uplink clear of other windows, make sure your interface is showing, and try again.",
     },
     too_big = {
       headline = "That dispatch is too heavy for the {device} to carry at once.",

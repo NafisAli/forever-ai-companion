@@ -1,7 +1,7 @@
 -- Game -> companion transport.
 -- Addons cannot use the network or write files on demand, so the request is
--- drawn for a fraction of a second on screen as a Rune Halo (ADR-0015, drawn
--- by ns.RuneHalo) and the companion app reads it straight from the screen
+-- drawn for a fraction of a second on screen as a Visual Uplink (ADR-0015,
+-- drawn by ns.RuneHalo) and the companion app reads it straight from the screen
 -- (no screenshot, no hidden UI, no freeze).
 --
 -- This file owns everything around the drawing (ADR-0017, wire contract in
@@ -609,7 +609,7 @@ end
 -- Sends ------------------------------------------------------------------------
 -- One send is one request on its way out: its frame is built a few milliseconds
 -- per game frame (Core.step), then it goes by the invisible voice, or else as a
--- Rune Halo cast. Core:Ask, Core:Sync and Core:SendHello only describe what to
+-- Visual Uplink cast. Core:Ask, Core:Sync and Core:SendHello only describe what to
 -- send; everything about sending it happens here.
 --
 -- Uplink.job is the send being prepared or played for the first time, at most
@@ -629,7 +629,7 @@ end
 --   id, background,
 --   voice,                  -- it may go by the invisible voice
 --   build(step, maxBytes),  -- returns the frame, or nil and why; maxBytes: the
---                           -- voice's limit, nil for the Rune Halo
+--                           -- voice's limit, nil for a cast
 --   onReady(info),          -- (optional) built, nothing drawn yet: { channel = "voice" | "strip",
 --                           -- frames, burstId, bytes } (the last two: casts only). An
 --                           -- ack can come while it plays, so note what it needs here.

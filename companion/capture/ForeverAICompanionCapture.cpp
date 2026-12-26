@@ -77,7 +77,7 @@ namespace {
 
 constexpr int kDefaultCaptureHeight = 160;
 constexpr auto kGeometryRefreshInterval = std::chrono::milliseconds(500);
-// Cap WGC GPU->CPU readbacks to ~30 Hz (still 6 samples per 200 ms Beat hold) while
+// Cap WGC GPU->CPU readbacks to ~30 Hz (still about 8 samples per 260 ms Beat hold) while
 // draining TryGetNextFrame() immediately so the 2-buffer WGC pool never backs up DWM.
 constexpr auto kWgcMinProcessInterval = std::chrono::milliseconds(33);
 constexpr DWORD kDiscoveryPollMs = 2000;

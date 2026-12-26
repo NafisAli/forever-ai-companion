@@ -43,6 +43,8 @@ const session = ({ files = RUNE_HALO_FILES, mock = {}, extra = '', dui = false }
   new LuaSession(files, `${wowMock(mock)}\n${HEX_LUA}\n${dui ? DAYLIGHT_MOCK : ''}\n${extra}`);
 
 const luaStr = (s) => JSON.stringify(s);
+// A Move Mode preview whose style isn't ready is built over the next frames.
+const PREVIEW_UP = 'for _ = 1, 30 do TICK(1 / 60) end';
 
 // ---------------------------------------------------------------- 1. goldens
 
@@ -599,6 +601,7 @@ test('DaylightUI: RegisterMover("uplink", "Companion Visual Uplink"), UnlockChan
 
   // Unlock: a hold preview shows, playback is refused, listeners hear it.
   s.run('DUI.unlockCb(true)');
+  s.run(PREVIEW_UP);
   assert.equal(s.run('RESULT = tostring(ns.RuneHalo:IsMoveMode()) .. "|" .. table.concat(EVENTS, ",") .. "|" .. tostring(ns.RuneHalo.root:IsShown())'), 'true|true|true');
   assert.ok(Number(s.run('RESULT = VISIBLE_COUNT("OVERLAY")')) >= KEY_CELLS, 'hold preview with opaque read cells');
   assert.equal(s.run('RESULT = tostring(select(2, ns.RuneHalo:Play({ ns.RuneHalo:BuildBeat("a", 0) }, {})))'), 'movemode');
@@ -690,10 +693,11 @@ test('Theme seams: OnUnlockChanged / IsUnlocked / SetMoverScale / ResetMover, an
   assert.equal(reg('function() error("boom") end'), 'false');
 });
 
-test('DaylightUI already in unlock mode at login shows the preview straight away; unlocking mid-play aborts with "movemode"', () => {
+test('DaylightUI already in unlock mode at login shows the preview without another unlock; unlocking mid-play aborts with "movemode"', () => {
   const s = session({ dui: true });
   s.run('ns.db = {}; DUI.unlocked = true; ns.RuneHalo:InitDaylightMover()');
   assert.equal(s.run('RESULT = tostring(ns.RuneHalo:IsMoveMode())'), 'true');
+  s.run(PREVIEW_UP);
   assert.ok(Number(s.run('RESULT = VISIBLE_COUNT("OVERLAY")')) >= KEY_CELLS);
 
   const t = session({ dui: true });
@@ -730,6 +734,7 @@ test('Blizzard fallback: drag handle stores the normalized centre, right-click l
       tostring(m._movable), tostring(m._clamped), tostring(m:GetParent() == UIParent), table.concat(m._drag, "+") }, "|")`);
   assert.equal(info, 'TOOLTIP|9002|true|true|true|true|true|LeftButton');
   assert.equal(s.run('RESULT = table.concat(EVENTS, ",")'), 'true');
+  s.run(PREVIEW_UP);
   assert.ok(Number(s.run('RESULT = VISIBLE_COUNT("OVERLAY")')) >= KEY_CELLS, 'preview while moving');
 
   // Drag it to (0.30, 0.60).
@@ -901,7 +906,7 @@ test('Core: ADDON_LOADED heals saved positions; /ai move-uplink toggles, /ai res
   assert.match(s.run('RESULT = table.concat(PRINTED, "\\n")'), /unlocked.*\n.*locked\./i);
 
   s.run('ns.db.moverX, ns.db.moverY = 0.2, 0.8; PRINTED = {}; SLASH("reset-uplink")');
-  assert.equal(s.run('RESULT = tostring(ns.db.moverX) .. "|" .. PRINTED[1]'), 'nil||cff2ee59dForever AI Next:|r Uplink runes are back at their default spot.');
+  assert.equal(s.run('RESULT = tostring(ns.db.moverX) .. "|" .. PRINTED[1]'), 'nil||cff2ee59dForever AI Next:|r The Visual Uplink is back at its default spot.');
   // Not eaten by the "ask the AI" fallback: no chat was started for either command.
   s.run('PRINTED = {}; SLASH("help")');
   const help = s.run('RESULT = PRINTED[1]');
@@ -1015,6 +1020,7 @@ test('a second hold frame makes no read-cell or outline texture calls, and the p
 test('the Move Mode preview places its cells once, and repositions only container frames when dragged (#136)', () => {
   const s = session();
   s.run('ns.db = {}; SET_PERSONA("fizzi"); ns.RuneHalo:SetMoveMode(true)');
+  s.run(PREVIEW_UP);
   const cellCalls = () => Number(s.run('RESULT = CELL_CALLS'));
   const frameCalls = () => Number(s.run('RESULT = FRAME_LAYOUT_CALLS'));
   const baseCells = cellCalls();
@@ -1081,6 +1087,7 @@ for (const persona of ['fizzi', 'rizzik']) {
   test(`the Move Mode preview is not readable as a Rune Halo (${persona}): no decode, no throw`, () => {
     const s = session();
     s.run(`SET_PERSONA(${luaStr(persona)}); ns.db = {}; ns.RuneHalo:SetMoveMode(true)`);
+    s.run(PREVIEW_UP);
     const rects = parseRects(s.run('RESULT = DUMP_HALO()'));
     assert.ok(rects.length > 0, 'the preview is on screen');
     assert.ok(Number(s.run('RESULT = VISIBLE_COUNT("OVERLAY")')) >= KEY_CELLS, 'with its opaque read cells');

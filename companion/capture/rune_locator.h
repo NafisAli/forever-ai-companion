@@ -43,7 +43,7 @@ constexpr int kRoiBefore = 24;           // ROI starts this far left of / above 
 constexpr int kFlipThreshold = 24 * 3;   // |dlum| >= 24
 constexpr int kMinFlips = 8;             // >= 8 evenly spaced luminance flips on the ruler row
 // Idle full scans are throttled: each is a whole-viewport GPU->CPU copy (~20-33 MB at 1440p/4K).
-// Before a Capstone has ever been seen, scan every 100 ms so the very first 200 ms hold is caught
+// Before a Capstone has ever been seen, scan every 100 ms so the very first 260 ms hold is caught
 // promptly. Once a Capstone origin is cached, the 80x80 ROI still runs on every poll, so idle
 // full-viewport fallbacks (only needed after the player drags the mover) relax to 250 ms.
 constexpr auto kFullScanInterval = std::chrono::milliseconds(100);
@@ -356,8 +356,8 @@ struct StripTracker {
 };
 
 // Decides whether this observation may emit a FRAME. A strip is "new" (seq++, tries = 0) when the
-// marker re-appears after being lost or, for Rune Halo, when the Capstone signature changes:
-// every Beat carries a new phase/seed, so a poll that skipped the 50 ms gap still sees a new strip.
+// marker re-appears after being lost or, for a Capstone, when its signature changes: every
+// Beat carries a new phase/seed, so a poll that skipped the 100 ms gap still sees a new strip.
 inline bool ShouldEmitStrip(StripTracker& tracker, bool hasMarker, Clock::time_point now,
                             bool hasSignature = false, uint32_t signature = 0) {
   if (!hasMarker) {

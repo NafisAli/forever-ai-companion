@@ -8,8 +8,8 @@
 // (BACKGROUND -> BORDER -> ARTWORK -> OVERLAY, sublevel, creation order; ADD blend
 // for glow). Ported from the prototype's selftest-lua.mjs mock.
 //
-// fengari is Lua 5.3, so it is NOT a Lua 5.1 check: see the static checks in
-// runehalo.test.js for the 5.1-only rules.
+// fengari is Lua 5.3, so it is NOT a Lua 5.1 check: see lua51.test.js and the static checks in
+// runehalo.test.js.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';

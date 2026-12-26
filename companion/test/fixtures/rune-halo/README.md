@@ -212,7 +212,7 @@ The old golden vectors were painted with two older palettes, kept in `golden-pal
 - **`StripTracker`:**
   - Signature: FNV-1a 32-bit over the header digits that identify a Beat, each quantized to the nearest calibration swatch `(1..4, 1)` as 0..3 and hashed as one byte, combined with `hasMarker`. The digit at `(9,2)` decides which cells:
     - `3` (the new **Uplink Style** header): only the nine row-2 cells `(1..9, 2)`, left to right. What the style draws around rows 0..2 doesn't count.
-    - Anything else (the **Rune Halo** header above has `1` there): the 26 `CAPSTONE_HDR` cells, in header order.
+    - Anything else (the old header above has `1` there): the 26 `CAPSTONE_HDR` cells, in header order.
   - The header carries `phase` and `seed`, so the signature changes on every Beat.
   - Unpainted cells inside the 11×8 block show the socket or glow and are **not** hashed, because they can animate.
   - When the marker is present and the signature differs from the last emitted one, it's a new strip: `seq++`, `tries = 0`.

@@ -340,9 +340,13 @@ end
 -- GetTextureFileID is absent or unimplemented in a headless test harness).
 function Tex.GamePathExists(path)
   if type(path) ~= "string" or path == "" then return false end
-  -- Addon-bundled files live under Interface\AddOns\ and are not game textures.
-  if path:lower():find("^interface\\addons\\") then return true end
+  -- Looked up before anything that allocates: this is asked about every frame.
   if pathCheckCache[path] ~= nil then return pathCheckCache[path] end
+  -- Addon-bundled files live under Interface\AddOns\ and are not game textures.
+  if path:lower():find("^interface\\addons\\") then
+    pathCheckCache[path] = true
+    return true
+  end
 
   ensureProbe()
   local ok = true
@@ -601,7 +605,10 @@ end
 
 function Canvas:tilt(rot, k, x, y)
   if not rot then self.tf = nil return end
-  self.tf = { cs = cos(rot) * k, sn = sin(rot) * k, x = x, y = y }
+  local tf = self.spareTilt or {} -- one table per canvas: a strained look tilts every frame
+  self.spareTilt = tf
+  tf.cs, tf.sn, tf.x, tf.y = cos(rot) * k, sin(rot) * k, x, y
+  self.tf = tf
 end
 
 function Canvas:put(slot, key, x, y, w, h, a, c, add, rot, mask)

@@ -35,9 +35,20 @@ function ring(width) {
   };
 }
 
+// The second copy of the torn ring has a glow and a bright core of its own. Both are added
+// together here, so that drawing it costs what drawing one of them would. The sum is
+// darkened by 1.44 to fit a byte; the look's alpha makes up for it.
+const GHOST_GLOW = [60, 240, 82], GHOST_CORE = [168, 255, 158];
+const ghostGlow = ring(9.5), ghostCore = ring(3.2);
+function ghost(u, v) {
+  const g = ghostGlow(u, v)[3] * 0.55, c = ghostCore(u, v)[3] * 0.92;
+  return [...GHOST_GLOW.map((v2, i) => (v2 * g + GHOST_CORE[i] * c) / 1.44), g + c > 0 ? 1 : 0];
+}
+
 export const ASSETS = {
   uldaman_rune_circle_ring_glow: { w: 512, h: 128, fn: ring(9.5) },
   uldaman_rune_circle_ring_core: { w: 512, h: 128, fn: ring(3.2) },
+  uldaman_rune_circle_ring_ghost: { w: 512, h: 128, fn: ghost },
   // Thin outline of the picked and the hovered stone; its radius is 60/64 of the half picture.
   uldaman_rune_circle_circle: { w: 128, h: 128, fn: (x, y) => white(2.5 - Math.abs(Math.hypot(x, y) * 64 - 60)) },
   // The hollow of a stone: dark towards the top left, a faint warm lip at the edge.

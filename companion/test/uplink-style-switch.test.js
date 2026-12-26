@@ -47,12 +47,13 @@ test('switching the Persona changes the shape of the next cast, back and forth, 
   }
 });
 
-test('picking a Persona changes an open Move Mode preview at once and starts building its style', () => {
+test('picking a Persona changes an open Move Mode preview and starts building its style', () => {
   const a = game();
-  a.run('ns.RuneHalo:SetMoveMode(true); RESULT = "ok"');
+  a.run('ns.RuneHalo:SetMoveMode(true); RUN_FOR(1); RESULT = "ok"');
   const shown = () => a.run('RESULT = ns.RuneHalo.rig.style.id .. "," .. tostring(ns.RuneHalo.root:IsShown())');
   assert.equal(shown(), 'titan_halo,true');
   choose(a, 'rizzik');
+  a.run('RUN_FOR(1); RESULT = "ok"');
   assert.equal(shown(), 'test_beacon,true');
   a.run('ns.RuneHalo:SetMoveMode(false); RESULT = "ok"');
   const b = game();
@@ -202,6 +203,62 @@ test('a switch while a cast is playing builds the new style afterwards, not on t
   assert.ok(frames(s.run('RESULT = CAST(1, 1 / 60)')).every((f) => f.phase !== 'wait'), 'it is ready for the next one');
 });
 
+// ---- the Move Mode preview ------------------------------------------------------------------
+
+// Frames of an open preview until it shows `id`: the drawing calls of each, and what was on
+// screen before it.
+const UNTIL_SHOWN = `
+  function UNTIL_SHOWN(id, first)
+    local function counted(fn) DRAW_CALLS = 0; fn(); return DRAW_CALLS end
+    local calls, seen = { counted(first) }, {}
+    while not (ns.RuneHalo.rig and ns.RuneHalo.rig.style.id == id and ns.RuneHalo.root:IsShown()) do
+      local r = ns.RuneHalo
+      seen[r.root and r.root:IsShown() and r.rig.style.id or "nothing"] = true
+      assert(#calls < 200, "never shown")
+      calls[#calls + 1] = counted(function() TICK(1 / 60) end)
+    end
+    local names = {}
+    for name in pairs(seen) do names[#names + 1] = name end
+    return table.concat(calls, ",") .. ";" .. table.concat(names, ",")
+  end`;
+const untilShown = (s, id, first) => {
+  const [calls, before] = s.run(`RESULT = UNTIL_SHOWN("${id}", function() ${first} end)`).split(';');
+  return { calls: calls.split(',').map(Number), before };
+};
+const PICK_BEACON = 'SET_PERSONA("test", "crimson", "test_beacon"); ns.RuneHalo:ApplyPersona()';
+
+test('switching with the preview open builds the new style in small steps, keeps the old preview until then, and swaps', () => {
+  const s = session(UNTIL_SHOWN);
+  s.run('ns.db = {}; SET_PERSONA("test", "gold", "titan_halo"); WARM(); ns.RuneHalo:SetMoveMode(true)');
+  const { calls, before } = untilShown(s, 'test_beacon', PICK_BEACON);
+  assert.ok(Math.max(...calls) <= 600, `at most ${Math.max(...calls)} drawing calls in a frame`);
+  assert.ok(calls.length > 10 && calls.length <= 60, `${calls.length} frames`);
+  assert.equal(before, 'titan_halo', 'the old preview stayed on screen');
+  const img = compositeRects(parseRects(s.run('RESULT = DUMP_HALO()')), 1920, 1080);
+  assert.equal(decodeRuneHalo(img), null);
+  // Both are built now: either way the swap takes no frame at all.
+  for (const [id, pick] of [['titan_halo', 'SET_PERSONA("test", "gold", "titan_halo"); ns.RuneHalo:ApplyPersona()'], ['test_beacon', PICK_BEACON]]) {
+    assert.equal(untilShown(s, id, pick).calls.length, 1, `${id} at once`);
+  }
+});
+
+test('opening Move Mode before the warm-up is done shows the preview after a few small steps', () => {
+  const s = session(UNTIL_SHOWN);
+  s.run('ns.db = {}; SET_PERSONA("test", "gold", "test_beacon"); ns.RuneHalo:Warmup(); TICK(1 / 60)');
+  const { calls, before } = untilShown(s, 'test_beacon', 'ns.RuneHalo:SetMoveMode(true)');
+  assert.ok(Math.max(...calls) <= 600, `at most ${Math.max(...calls)} drawing calls in a frame`);
+  assert.ok(calls.length <= 60, `${calls.length} frames`);
+  assert.equal(before, 'nothing');
+});
+
+test('a preview that is closed before the new style is ready shows nothing afterwards', () => {
+  const s = session();
+  s.run('ns.db = {}; SET_PERSONA("test", "gold", "titan_halo"); WARM(); ns.RuneHalo:SetMoveMode(true)');
+  s.run(`SET_PERSONA("test", "gold", "test_beacon"); ns.RuneHalo:ApplyPersona(); TICK(1 / 60); ns.RuneHalo:SetMoveMode(false)`);
+  s.run('for _ = 1, 100 do TICK(1 / 60) end');
+  assert.equal(s.run('RESULT = tostring(ns.RuneHalo.root:IsShown()) .. "," .. tostring(ns.RuneHalo.previewDriver:GetScript("OnUpdate"))'), 'false,nil');
+});
+
 // ---- place and size ------------------------------------------------------------------------
 
 const HANDLE = `
@@ -211,15 +268,16 @@ const HANDLE = `
   end
   function SHOWN() return ns.RuneHalo.rig.style.id .. "," .. tostring(ns.RuneHalo.root:IsShown()) end`;
 
-test('an open Move Mode preview changes at once: a bigger box around the same centre, and the saved place and size stay', () => {
+test('an open Move Mode preview gets a bigger box at once around the same centre, then the new style, and the saved place and size stay', () => {
   const s = session(HANDLE);
-  s.run('ns.db = { moverX = 0.4, moverY = 0.5, runeCellPx = 3 }; SET_PERSONA("test", "gold", "titan_halo"); ns.RuneHalo:SetMoveMode(true)');
+  s.run('ns.db = { moverX = 0.4, moverY = 0.5, runeCellPx = 3 }; SET_PERSONA("test", "gold", "titan_halo"); WARM(); ns.RuneHalo:SetMoveMode(true)');
   const look = () => s.run('RESULT = SHOWN() .. ";" .. BOX(ns.RuneHalo.handle)').split(';');
   const [shown, box] = look();
   assert.equal(shown, 'titan_halo,true');
   s.run('SET_PERSONA("test", "gold", "test_beacon"); ns.RuneHalo:ApplyPersona()');
-  const [after, bigger] = look();
-  assert.equal(after, 'test_beacon,true');
+  const [, bigger] = look();
+  s.run('for _ = 1, 60 do TICK(1 / 60) end');
+  assert.equal(look()[0], 'test_beacon,true');
   const [x, y, w, h] = box.split(',').map(Number), [x2, y2, w2, h2] = bigger.split(',').map(Number);
   assert.deepEqual([x2, y2], [x, y]);
   assert.ok(w2 > w && h2 > h, `${w}x${h} -> ${w2}x${h2}`);
@@ -228,6 +286,63 @@ test('an open Move Mode preview changes at once: a bigger box around the same ce
   assert.equal(decodeRuneHalo(img), null);
   s.run('ns.RuneHalo:SetMoveMode(false)');
   assert.equal(s.run('RESULT = ns.db.moverX .. "," .. ns.db.moverY .. "," .. ns.db.runeCellPx .. "," .. tostring(ns.RuneHalo.root:IsShown())'), '0.4,0.5,3,false');
+});
+
+// The client keeps a box on screen (SetClampedToScreen): near an edge, the bigger box of another
+// style has another centre.
+const CLAMP = `
+  function CLAMP(f)
+    local raw = f.GetCenter
+    function f:GetCenter()
+      local x, y = raw(self)
+      if not x then return nil end
+      local eff = self:GetEffectiveScale()
+      local hw, hh = self:GetWidth() / 2, self:GetHeight() / 2
+      return math.max(hw, math.min(PHYS_W / eff - hw, x)), math.max(hh, math.min(PHYS_H / eff - hh, y))
+    end
+  end
+  function DRAG(f, nx, ny)
+    local eff = f:GetEffectiveScale()
+    f._cx, f._cy = nx * PHYS_W / eff, (1 - ny) * PHYS_H / eff
+  end
+  function AT() return string.format("%.3f,%.3f", ns.db.moverX, ns.db.moverY) end`;
+const SWITCH = 'SET_PERSONA("test", "gold", "test_beacon"); ns.RuneHalo:ApplyPersona()';
+
+test('a switch to a bigger style cannot change the saved place, however near the edge the dragged handle is', () => {
+  const s = session(HANDLE + CLAMP);
+  s.run(`
+    ns.db = {}; SET_PERSONA("test", "gold", "titan_halo"); WARM(); ns.RuneHalo:SetMoveMode(true)
+    local m = ns.RuneHalo.handle
+    CLAMP(m)
+    m._scripts.OnDragStart(m); DRAG(m, 0.93, 0.88); m._scripts.OnDragStop(m)`);
+  const saved = s.run('RESULT = AT()');
+  const before = s.run('RESULT = BOX(ns.RuneHalo.handle)');
+  s.run(SWITCH);
+  assert.notEqual(s.run('RESULT = BOX(ns.RuneHalo.handle)').split(',').slice(0, 2).join(), before.split(',').slice(0, 2).join(), 'the clamp moved the bigger box');
+  s.run('ns.RuneHalo:SetMoveMode(false)');
+  assert.equal(s.run('RESULT = AT()'), saved);
+});
+
+test('nor the place of the DaylightUI mover, dragged before the switch or not at all', () => {
+  const s = session(`${DAYLIGHT_MOCK}${HANDLE}${CLAMP}`);
+  s.run(`
+    ns.db = { moverX = 0.4, moverY = 0.5 }
+    SET_PERSONA("test", "gold", "titan_halo"); WARM()
+    ns.RuneHalo:InitDaylightMover()
+    local a = ns.RuneHalo.duiAnchor
+    CLAMP(a); ns.RuneHalo:PlaceCenter(a, 0.93, 0.88)
+    DUI.unlockCb(true)`);
+  s.run(`${SWITCH}; DUI.unlockCb(false)`);
+  assert.equal(s.run('RESULT = AT()'), '0.400,0.500', 'nothing was dragged');
+
+  // Dragged, then switched while still unlocked: the place it was dropped on is what counts.
+  s.run(`
+    SET_PERSONA("test", "gold", "titan_halo"); ns.RuneHalo:ApplyPersona()
+    DUI.unlockCb(true); DRAG(ns.RuneHalo.duiAnchor, 0.92, 0.87)`);
+  const dropped = s.run('ns.RuneHalo:StorePos(ns.RuneHalo:ReadNorm(ns.RuneHalo.duiAnchor)); RESULT = AT()');
+  s.run('ns.db.moverX, ns.db.moverY = 0.4, 0.5');
+  s.run(`${SWITCH}; DUI.unlockCb(false)`);
+  assert.equal(s.run('RESULT = AT()'), dropped);
 });
 
 test('a handle that was only opened and closed stores nothing, one that was dragged stores where it is', () => {
@@ -265,6 +380,7 @@ test('the DaylightUI mover grows around its centre too, whichever corner it hang
   assert.equal(s.run('RESULT = #DUI.saveCalls .. "," .. DUI.saveCalls[1]'), '1,uplink');
   // In unlock mode the preview follows as well.
   s.run('DUI.unlockCb(true); SET_PERSONA("test", "gold", "test_beacon"); ns.RuneHalo:ApplyPersona()');
+  s.run('for _ = 1, 60 do TICK(1 / 60) end');
   assert.equal(s.run('RESULT = SHOWN()'), 'test_beacon,true');
 });
 

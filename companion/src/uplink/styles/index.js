@@ -8,4 +8,3 @@ export { default as azeroth } from './azeroth.js';
 // #150
 // #151
 // #152
-export {};

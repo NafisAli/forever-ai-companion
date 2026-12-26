@@ -389,7 +389,7 @@ function Core:HasPending()
       return
     end
     any = true
-    -- (A tip is re-sent the same way: as a background Rune Halo cast, same id.)
+    -- (A tip is re-sent the same way: as a background Visual Uplink cast, same id.)
     if e.viaVoice and not e.resent and not e.acked and not e.cancelling and not resend and ns.Uplink:CanSend(e.proactive ~= nil) and now - (e.resyncRetryAt or e.t or now) > VOICE_TIMEOUT then
       if e.proactive and ns.Uplink:BackgroundMustWait() then
         -- A tip's copy never starts drawing while nothing may be drawn (combat,
@@ -804,7 +804,7 @@ end
 -- opts.silent: a proactive tip (see Proactive.lua): the window stays closed, the
 -- question starts its own chat with no history, nothing is said in the window's
 -- status line, and it goes by the invisible voice, or else as a background
--- Rune Halo cast that never holds the send lock and gives way to the player.
+-- Visual Uplink cast that never holds the send lock and gives way to the player.
 -- A tip may have no question at all: extra.proactive says what it is about.
 -- opts.resyncRetry: the companion could not match this question's Context Sync
 -- Token (CONTROL(resync_retry)): it is sent once more, as it was (same id, same
@@ -1517,7 +1517,7 @@ end
 -- Ambient Sync (contract section 3): tells the companion which sections changed
 -- so it keeps its cache current while the player does nothing, at the cost of one
 -- Downlink Slot and no AI call. It has no chat entry and no UI. Goes like a tip:
--- by the voice, or else as a background Rune Halo cast. The result reaches
+-- by the voice, or else as a background Visual Uplink cast. The result reaches
 -- ns.AmbientSync:OnSyncResult(id, "acked" | "failed" | "resync" | "aborted") once.
 -- Returns the request id, or nil and why.
 function Core:Sync(reason)

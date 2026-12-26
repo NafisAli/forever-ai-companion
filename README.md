@@ -54,7 +54,7 @@
 
 | Part | Where it lives | What it does |
 |---|---|---|
-| **The addon** (`ForeverAICompanionNext`) | `Interface\AddOns\ForeverAICompanionNext\` | The minimap button, **Companion Window**, **Compact HUD**, **Companion Bubble**, **Rune Halo** **Visual Uplink**, and **Metric Font** **Downlink** reader. Source stays under `addon/ForeverAICompanion/` for clean upstream merges. |
+| **The addon** (`ForeverAICompanionNext`) | `Interface\AddOns\ForeverAICompanionNext\` | The minimap button, **Companion Window**, **Compact HUD**, **Companion Bubble**, **Visual Uplink**, and **Metric Font** **Downlink** reader. Source stays under `addon/ForeverAICompanion/` for clean upstream merges. |
 | **The companion app** (`ForeverAICompanionNext.exe`) | On your Windows PC | Receives your question via **Voice Uplink** or **Visual Uplink**, manages persistent **ACP Sessions** (or legacy API providers), records local token usage and chat backups, and streams answers back over `.ttf` **Metric Font** **Slots**. |
 
 With every question (incremental **Context Deltas** on follow-up turns), the AI can inspect:
@@ -227,12 +227,12 @@ WoW addons **cannot access the internet or write files**. `next` bridges both di
 sequenceDiagram
     participant P as Player
     participant A as Addon (ForeverAICompanionNext)
-    participant U as Voice Uplink / Rune Halo
+    participant U as Voice Uplink / Visual Uplink
     participant C as Companion App (FAIN)
     participant AI as ACP / Legacy AI
     P->>A: Types question (or Ambient Sync / Tip)
     A->>A: Gathers Context Delta + Context Sync Token
-    A->>U: Sends FAIN frame (Voice Uplink, or multi-Beat Rune Halo)
+    A->>U: Sends FAIN frame (Voice Uplink, or multi-Beat Visual Uplink)
     U->>C: voice-inbox.js or native WGC/PrintWindow capture helper
     C-->>A: Writes CONTROL(ack) Metric Font .ttf into next Slot
     C->>AI: Runs turn (persistent ACP Session + WoW MCP + Almanac)
@@ -245,7 +245,7 @@ sequenceDiagram
 
 1. The addon encodes the request JSON with `FAIN` framing, length, and checksum—skipping unchanged character sections via the **Context Sync Token**.
 2. **Voice Uplink** (recommended): hands the payload to the isolated `ForeverAICompanionNext` Windows SAPI 5 speech engine (`companion/tts/ForeverAICompanionTts.cs`), which writes chunks into `%APPDATA%\ForeverAICompanionNext\tts-inbox\` without producing audio.
-3. **Visual Uplink** (automatic fallback, or when Voice Uplink is off): renders the **Persona**'s **Uplink Style**, by default the **Rune Halo**, two counter-rotating rings of Titan-forged runes around a central **Capstone** (`addon/ForeverAICompanion/transport/RuneHalo.lua`, [`docs/adr/0015-titan-twin-halo-visual-uplink.md`](docs/adr/0015-titan-twin-halo-visual-uplink.md)). Whole-pixel **Visual Uplink size** (`Auto`, `Small`, `Normal`, `Large`) is tunable in **Tinker… → Visual Uplink Size**, and multi-**Beat** bursts recover dropped frames via selective retransmit ([`docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md`](docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md)). On Windows, the companion extracts a static native capture helper (`ForeverAICompanionCapture.exe`, WGC/PrintWindow) that reads the Rune Halo even behind other windows. (Legacy top-edge Pixel Strips remain decodable for compatibility.)
+3. **Visual Uplink** (automatic fallback, or when Voice Uplink is off): renders the **Persona**'s **Uplink Style** around a central **Capstone**. The **Rune Halo**, two counter-rotating rings of Titan-forged runes, is Bram's style and the fallback when another one isn't available (`addon/ForeverAICompanion/transport/RuneHalo.lua`, [`docs/adr/0015-titan-twin-halo-visual-uplink.md`](docs/adr/0015-titan-twin-halo-visual-uplink.md)). Whole-pixel **Visual Uplink size** (`Auto`, `Small`, `Normal`, `Large`) is tunable in **Tinker… → Visual Uplink Size**, and multi-**Beat** bursts recover dropped frames via selective retransmit ([`docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md`](docs/adr/0017-multi-beat-selective-retransmit-and-recovery.md)). On Windows, the companion extracts a static native capture helper (`ForeverAICompanionCapture.exe`, WGC/PrintWindow) that reads it even behind other windows. (Legacy top-edge Pixel Strips remain decodable for compatibility.)
 
 ### Downlink
 
@@ -308,7 +308,7 @@ The companion bundles the **Forever Almanac** ([`docs/adr/0013-forever-almanac-a
 1. **Zero automation:** you type every question and read text replies; the addon never presses keys, clicks, moves your character, or modifies macros for you.
 2. **No memory reading or game-file patching:** writes occur strictly inside `Interface\AddOns\ForeverAICompanionNext\slots\`.
 3. **Combat use:** asking and reading remain available in combat (with a slimmer Compact HUD and an in-character combat-hold cue) but perform zero gameplay actions. Asking mid-fight is the closest area to Blizzard's combat-addon stance—keep your eyes on the game.
-4. **Unusual IPC:** exporting via silent SAPI TTS or capturing the **Rune Halo** on-screen and returning data via dynamically generated `.ttf` **Metric Fonts** uses normal OS/addon primitives not designed for chat companions. Blizzard can break either path in a patch or enforce ToS broadly at its discretion.
+4. **Unusual IPC:** exporting via silent SAPI TTS or capturing the **Visual Uplink** on-screen and returning data via dynamically generated `.ttf` **Metric Fonts** uses normal OS/addon primitives not designed for chat companions. Blizzard can break either path in a patch or enforce ToS broadly at its discretion.
 5. **AI accuracy & provider terms:** answers can be stale or wrong; double-check before spending gold or time. Subscriptions and API keys remain governed by your provider's terms.
 
 ---
@@ -319,7 +319,7 @@ The companion bundles the **Forever Almanac** ([`docs/adr/0013-forever-almanac-a
 - Check the status line under the chat title (green = ready; red explains why).
 - Confirm `ForeverAICompanionNext` is running (tray icon next to the clock) and try `/ai inbox` or `/ai status`.
 - After installing the addon or Voice Uplink for the first time, fully restart WoW.
-- If using **Visual Uplink**, keep WoW in windowed or fullscreen-windowed mode and ensure the **Rune Halo** isn't covered by another addon frame or off-screen (`/ai move-uplink` or `/ai reset-uplink`).
+- If using **Visual Uplink**, keep WoW in windowed or fullscreen-windowed mode and ensure the **Visual Uplink** isn't covered by another addon frame or off-screen (`/ai move-uplink` or `/ai reset-uplink`).
 
 **The minimap button disappeared.**
 Use `/ai button` to show it or `/ai button reset` to restore its starting spot.

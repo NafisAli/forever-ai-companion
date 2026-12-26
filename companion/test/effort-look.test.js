@@ -413,6 +413,25 @@ test('every look draws at 3, 4 and 5 levels in both Theme Modes, and leaving its
   }
 });
 
+test('drawing a strained frame and asking again about a game picture allocate nothing', () => {
+  const out = runUiLua(`
+    local ED = ns.EffortDraw
+    local c = ED.NewCanvas(UIParent, 324, 116)
+    c:tilt(0.1, 1, 0, 0)
+    local tilt = c.tf
+    c:tilt()
+    c:tilt(0.2, 2, 3, 4)
+    local path = "Interface\\\\Icons\\\\Temp"
+    ED.Tex.GamePathExists(path)
+    local lower, lowered = string.lower, 0
+    string.lower = function(s) lowered = lowered + 1 return lower(s) end
+    local found = ED.Tex.GamePathExists(path)
+    string.lower = lower
+    RESULT = table.concat({ tostring(c.tf == tilt), c.tf.x, c.tf.y, lowered, tostring(found) }, ",")
+  `);
+  assert.equal(out, 'true,3,4,0,true');
+});
+
 test('one texture name means one picture across all looks, and no look replaces a shared one', () => {
   check(`
     local seen = {}

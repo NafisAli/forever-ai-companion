@@ -8,7 +8,7 @@
 -- like any other turn (Core:Ask with silent = true, an empty question and the
 -- structured moment in extra.proactive: the app words the question): the tip
 -- lands in the character's Field Notes chat as a notification card. It goes
--- out over whichever uplink is configured (Voice, or a background Rune Halo
+-- out over whichever uplink is configured (Voice, or a background Visual Uplink
 -- cast), see Core.
 --
 -- Safety rules, so a tip never gets in the way:
