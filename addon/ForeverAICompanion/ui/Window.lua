@@ -1893,9 +1893,6 @@ function Window:TinkerItems()
     { key = "retention", label = L.TINKER_RETENTION .. ": " .. retentionLabel(ret) },
     { key = "theme", label = L.TINKER_THEME .. ": " .. T:ModeLabel(wantTheme) },
   }
-  if ns.Effort and ns.Effort.CanChooseLook and ns.Effort:CanChooseLook() then
-    items[#items + 1] = { key = "effortLook", label = L.TINKER_EFFORT_LOOK .. ": " .. ns.Effort:LookLabel(ns.Effort:CurrentLookId()) }
-  end
   items[#items + 1] = { key = "textSize", label = L.TINKER_TEXT_SIZE .. ": " .. textSizeLabel(T:FontSize()) }
   items[#items + 1] = { key = "sound", label = L.TINKER_SOUND .. ": " .. (soundOn and L.ON or L.OFF) }
   items[#items + 1] = { key = "sidebar", label = s.sidebar and L.TINKER_SIDEBAR_HIDE or L.TINKER_SIDEBAR_SHOW }
@@ -1945,8 +1942,6 @@ function Window:HandleTinker(key)
     if needsReload then
       T:PromptReload(nextTheme)
     end
-  elseif key == "effortLook" then
-    if ns.Effort and ns.Effort.CycleLook then ns.Effort:CycleLook() end
   elseif key == "textSize" then
     self:SetFontSize(nextInCycle(SIZE_CYCLE, T:FontSize()))
   elseif key == "sound" then

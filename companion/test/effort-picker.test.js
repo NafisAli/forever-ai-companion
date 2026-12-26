@@ -1,4 +1,4 @@
-// In-game Effort button, floating picker panel, plain fallback, look plugin seam,
+// In-game Effort button, floating picker panel, plain fallback,
 // shared drawing helpers, combat/Escape/HUD Peek behavior, zero-cost-at-rest driver,
 // and /reload-only update compatibility (#115, ADR-0022).
 import test from 'node:test';
@@ -8,7 +8,12 @@ import path from 'node:path';
 import { ADDON_SRC } from '../src/config.js';
 import { addonFiles } from '../src/assets.js';
 import { serializeEmbeddedAddonFiles } from '../scripts/bundle.js';
-import { DEFAULT_UI_FILES, runUiLua } from './wow-ui-harness.js';
+import { DEFAULT_UI_FILES, runUiLua as runAllUiLua } from './wow-ui-harness.js';
+
+// These tests cover the shell around the looks, so they load no look file and every
+// Persona gets the plain picker (looks are covered in effort-look.test.js).
+const SHELL_FILES = DEFAULT_UI_FILES.filter((f) => !f.startsWith('ui/effort/'));
+const runUiLua = (script, opts = {}) => runAllUiLua(script, { files: SHELL_FILES, ...opts });
 
 const SPEC_5 = `{
   model = "opus",
@@ -534,118 +539,8 @@ test('At rest the button redraws nothing; thinking and successful replies animat
   assert.equal(reduced, 'true');
 });
 
-test('Look plugin seam: 3..5 levels use look, 2 and 6 levels and missing textures fall back to plain list, Tinker/Options hide Effort look until 2+ looks, and Talent tree/card layouts work', () => {
-  const out = runUiLua(`
-    ns.db = { ui = { theme = "blizzard" }, prefs = {} }
-    ns.Personas:Set("fizzi")
-    ns.Chats:Init()
-    ns.Live:SetEffort(${SPEC_5})
-    local W = ns.Window
-    local E = ns.Effort
-    W:Show()
-    local optPanel = ns.Options:BuildPanel()
-    optPanel:Show()
-
-    local function hasTinkerLook()
-      for _, it in ipairs(W:TinkerItems()) do
-        if it.key == "effortLook" then return true, it.label end
-      end
-      return false, nil
-    end
-    local function hasOptLook()
-      for _, row in ipairs(optPanel.rows) do
-        if row.text and row.text:GetText() == ns.L.OPT_EFFORT_LOOK then
-          return row.button:IsShown(), row.button:GetText()
-        end
-      end
-      return false, nil
-    end
-
-    -- 0 looks: Effort look hidden in Tinker and Options; panel uses plain list.
-    local t0 = hasTinkerLook()
-    local o0 = hasOptLook()
-    E:Open()
-    local plainWhenZero = E.panel.listBox:IsShown() and (not E.panel.artBox:IsShown())
-
-    -- Register 1 look ("gear"): still hidden in Tinker and Options; panel uses artBox for 3..5 levels.
-    local gearArtDraws, gearBtnDraws = 0, 0
-    E:RegisterLook("gear", {
-      name = "Gear", w = 350, h = 116,
-      textures = { cog = { "Interface\\\\UnitPowerBarAlt\\\\Mechanical_Circular_Frame", 0, 1, 0, 1 } },
-      names = function(i, n) return ns.EffortDraw.ColX(i, n), 83, 62, 50 end,
-      art = function(c, o) gearArtDraws = gearArtDraws + 1; c:rect(0, 0, 0, 324, 116, "#111111") end,
-      btn = function(c, o) gearBtnDraws = gearBtnDraws + 1; ns.EffortDraw.Plate(c, o.light, o.isBlizzard); ns.EffortDraw.Pips(c, 30, o.L, o.n, o.d) end,
-    })
-    optPanel:Refresh()
-    local t1 = hasTinkerLook()
-    local o1 = hasOptLook()
-    local gearUsesArt = E.panel.artBox:IsShown() and (not E.panel.listBox:IsShown()) and gearArtDraws > 0 and gearBtnDraws > 0
-
-    -- 2 levels and 6 levels fall back to plain list even with Gear registered.
-    ns.Live:SetEffort(${SPEC_2})
-    local plain2 = E.panel.listBox:IsShown() and (not E.panel.artBox:IsShown())
-    ns.Live:SetEffort(${SPEC_6})
-    local plain6 = E.panel.listBox:IsShown() and (not E.panel.artBox:IsShown())
-    ns.Live:SetEffort(${SPEC_5})
-
-    -- Register Talent tree and Talent card looks (now 3 looks -> Tinker & Options show Effort look!).
-    local treeArtDraws, cardHeadDraws = 0, 0
-    E:RegisterLook("tree", {
-      name = "Talent tree", w = 366, h = 204, aw = 140, tip = true,
-      art = function(c) treeArtDraws = treeArtDraws + 1; c:rect(0, 0, 0, 140, 204, "#111111") end,
-      btn = function(c, o) ns.EffortDraw.Plate(c, o.light, o.isBlizzard); ns.EffortDraw.Pips(c, 30, o.L, o.n, o.d) end,
-    })
-    E:RegisterLook("card", {
-      name = "Talent card", w = 340, h = 87, aw = 314, own = true,
-      head = function(c) cardHeadDraws = cardHeadDraws + 1; c:rect(0, 0, 0, 38, 38, "#221100") end,
-      art = function(c) c:rect(0, 0, 0, 314, 87, "#111111") end,
-      btn = function(c, o) ns.EffortDraw.Plate(c, o.light, o.isBlizzard); ns.EffortDraw.Pips(c, 30, o.L, o.n, o.d) end,
-    })
-    optPanel:Refresh()
-    local t3, t3Label = hasTinkerLook()
-    local o3, o3Label = hasOptLook()
-
-    -- Cycle via Tinker to Talent tree: switches immediately, shows treeBox & shorter help.
-    W:HandleTinker("effortLook")
-    local onTree = (E:CurrentLookId() == "tree") and (ns.db.ui.effortLook == "tree")
-      and E.panel.treeBox:IsShown() and (not E.panel.bodyBox:IsShown())
-      and (E.panel:GetWidth() == 366) and treeArtDraws > 0
-      and (E.panel.treeBox.standingFS:GetText() == "The default")
-
-    -- Cycle to Talent card: switches immediately, shows custom cardHeader with Rank 2/5.
-    W:HandleTinker("effortLook")
-    local onCard = (E:CurrentLookId() == "card") and (ns.db.ui.effortLook == "card")
-      and E.panel.cardHeader:IsShown() and (not E.panel.stdHeader:IsShown())
-      and (E.panel:GetWidth() == 340) and cardHeadDraws > 0
-      and (E.panel.cardHeader.rankBox.text:GetText() == "Rank 2/5")
-
-    -- Removing the saved look ("card") falls back to starting look ("gear").
-    E:UnregisterLook("card")
-    local fallbackToGear = (E:CurrentLookId() == "gear")
-
-    -- Missing game texture hides that look and falls back to plain list when no other look exists.
-    E:UnregisterLook("tree")
-    MISSING_ICONS["Interface\\\\UnitPowerBarAlt\\\\Mechanical_Circular_Frame"] = true
-    ns.EffortDraw.Tex.ClearProbeCache()
-    E:Refresh()
-    local missingTexPlain = (E:CurrentLook() == nil) and E.panel.listBox:IsShown() and (not E.panel.artBox:IsShown())
-
-    RESULT = table.concat({
-      tostring((not t0) and (not o0) and plainWhenZero),
-      tostring((not t1) and (not o1) and gearUsesArt),
-      tostring(plain2 and plain6),
-      tostring(t3 and o3) .. ":" .. tostring(t3Label) .. ":" .. tostring(o3Label),
-      tostring(onTree),
-      tostring(onCard),
-      tostring(fallbackToGear),
-      tostring(missingTexPlain),
-    }, "|")
-  `);
-  assert.equal(out, 'true|true|true|true:Effort look: Gear:Gear|true|true|true|true');
-});
-
 test('Reload-only update (without loading new EffortDraw.lua / Effort.lua files) works cleanly with no button and zero errors', () => {
-  const OLD_TOC_FILES = DEFAULT_UI_FILES.filter((f) => f !== 'ui/EffortDraw.lua' && f !== 'ui/Effort.lua');
+  const OLD_TOC_FILES = SHELL_FILES.filter((f) => f !== 'ui/EffortDraw.lua' && f !== 'ui/Effort.lua');
   for (const daylight of [false, true]) {
     const out = runUiLua(`
       ns.db = { ui = { theme = "${daylight ? 'daylight' : 'blizzard'}" }, prefs = {} }
@@ -655,11 +550,7 @@ test('Reload-only update (without loading new EffortDraw.lua / Effort.lua files)
       local W = ns.Window
       W:Show()
       local noBtn = (W.frame.effortBtn == nil)
-      local items = W:TinkerItems()
-      local noTinkerLook = true
-      for _, it in ipairs(items) do
-        if it.key == "effortLook" then noTinkerLook = false end
-      end
+      W:TinkerItems()
       local opt = ns.Options:BuildPanel()
       opt:Show()
       opt:Refresh()
@@ -672,7 +563,7 @@ test('Reload-only update (without loading new EffortDraw.lua / Effort.lua files)
       local chat = ns.Chats:Current()
       ns.Chats:AddMessage(chat, { id = "q1", question = "Hi?", status = "pending", t = EPOCH })
       ns.Core:ApplyReply({ id = "q1", ok = true, text = "Hello!" })
-      RESULT = tostring(ns.Effort == nil and noBtn and noTinkerLook)
+      RESULT = tostring(ns.Effort == nil and noBtn)
     `, { daylight, files: OLD_TOC_FILES });
     assert.equal(out, 'true', `daylight=${daylight}: ${out}`);
   }
@@ -760,7 +651,7 @@ test('Shared drawing helpers (EffortDraw): Mood/Hot/Worse/Warn math, ColX/GAP, C
   assert.equal(out, 'true|true|true|true');
 });
 
-test('Seam seal: Effort.lua routes dual-theme chrome through Theme.lua and Options cycles Effort look when 2+ looks exist', () => {
+test('Seam seal: Effort.lua routes dual-theme chrome through Theme.lua', () => {
   const effortSrc = fs.readFileSync(path.join(ADDON_SRC, 'ui', 'Effort.lua'), 'utf8')
     .replace(/--\[\[[\s\S]*?\]\]/g, '')
     .replace(/--[^\r\n]*/g, '');
@@ -770,29 +661,4 @@ test('Seam seal: Effort.lua routes dual-theme chrome through Theme.lua and Optio
   assert.doesNotMatch(effortSrc, /\bSetBackdrop\s*\(/, 'Effort.lua must not call SetBackdrop directly');
   assert.doesNotMatch(effortSrc, /\bUISpecialFrames\b/, 'Effort.lua must not touch UISpecialFrames directly');
 
-  const out = runUiLua(`
-    ns.db = { ui = { theme = "daylight" }, prefs = {} }
-    ns.Personas:Set("fizzi")
-    ns.Chats:Init()
-    ns.Live:SetEffort(${SPEC_5})
-    ns.Window:Show()
-    local E = ns.Effort
-    E:RegisterLook("gear", { name = "Gear", w = 350, h = 116, art = function() end, btn = function() end })
-    E:RegisterLook("runes", { name = "Rune circle", w = 350, h = 124, art = function() end, btn = function() end })
-
-    local opt = ns.Options:BuildPanel()
-    opt:Show()
-    local lookBtn
-    for _, row in ipairs(opt.rows) do
-      if row.text and row.text:GetText() == ns.L.OPT_EFFORT_LOOK then
-        lookBtn = row.button
-      end
-    end
-    local before = lookBtn and lookBtn:GetText() or ""
-    lookBtn:Click()
-    local after = lookBtn and lookBtn:GetText() or ""
-    local saved = ns.db.ui.effortLook
-    RESULT = before .. "|" .. after .. "|" .. tostring(saved)
-  `, { daylight: true });
-  assert.equal(out, 'Gear|Rune circle|runes');
 });

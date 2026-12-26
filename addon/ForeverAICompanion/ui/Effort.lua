@@ -2,9 +2,11 @@
 -- Effort Look registry (ADR-0022).
 --
 -- Everything except look-specific art lives here and in ui/EffortDraw.lua.
--- A look plugs in via `ns.Effort:RegisterLook(id, def)` as one removable file.
--- Outside 3..5 levels, with 0 looks registered, or when a look's game textures
--- are missing on this client, the picker shows the plain level bar and list.
+-- A look plugs in via `ns.Effort:RegisterLook(id, def)` as one removable file,
+-- ui/effort/<slug>.lua, and a Persona names it (`effortLook`, ADR-0023).
+-- Outside 3..5 levels, when the Persona's look is unset or not registered, or
+-- when its game textures are missing on this client, the picker shows the
+-- plain level bar and list.
 local _, ns = ...
 local L = ns.L
 
@@ -15,12 +17,12 @@ ns.Effort = Effort
 
 local BTN_SIZE = 24
 local BURST_DUR = 0.65
-local PLAIN_PANEL_W = 350
+local PANEL_W = 350
+local ART_W, ART_H = 324, 116 -- every look's picture (the panel minus its insets)
 local PLAIN_ROW_H = 26
 local PLAIN_ROW_GAP = 2
 local PLAIN_LIST_PAD = 6
 local HEADER_H = 20
-local CARD_HEADER_H = 40
 local SECTION_GAP = 7
 local HELP_LINK_H = 16
 local BULLET_INDENT = 15
@@ -44,12 +46,6 @@ end
 local function personaName()
   local p = ns.Personas and ns.Personas:Current()
   return (p and p.name) or "Fizzi"
-end
-
-local function uiSettings()
-  ns.db = ns.db or {}
-  ns.db.ui = ns.db.ui or {}
-  return ns.db.ui
 end
 
 local function measureTextHeight(fs, text, width, fallback)
@@ -103,10 +99,18 @@ function Effort:UnregisterLook(id)
   if self.btn then
     if self.btnCanvas then self.btnCanvas:clear() end
     if self.artCanvas then self.artCanvas:clear() end
-    if self.headCanvas then self.headCanvas:clear() end
     self:Refresh()
   end
   return true
+end
+
+-- Every registered look in registration order, as a fresh { id, name } list.
+function Effort:RegisteredLooks()
+  local out = {}
+  for i, id in ipairs(self.lookOrder) do
+    out[i] = { id = id, name = self.looks[id].name or id }
+  end
+  return out
 end
 
 function Effort:IsLookTexturesAvailable(look)
@@ -127,76 +131,19 @@ function Effort:IsLookTexturesAvailable(look)
   return true
 end
 
-function Effort:AvailableLooks()
-  local out = {}
-  for _, id in ipairs(self.lookOrder) do
-    local look = self.looks[id]
-    if look and self:IsLookTexturesAvailable(look) then
-      out[#out + 1] = { id = id, name = look.name or id, def = look }
-    end
-  end
-  return out
-end
-
-function Effort:StartingLookId()
-  local avail = self:AvailableLooks()
-  for _, item in ipairs(avail) do
-    if item.id == "gear" then return "gear" end
-  end
-  return avail[1] and avail[1].id or nil
-end
-
-function Effort:CanChooseLook()
-  return #self:AvailableLooks() >= 2
-end
-
+-- The Persona's look, or nil for the plain bar and list: its id is unset or not
+-- registered, or its game pictures don't exist. Never another Persona's look.
 function Effort:CurrentLookId()
-  local saved = ns.db and ns.db.ui and ns.db.ui.effortLook
-  local avail = self:AvailableLooks()
-  if type(saved) == "string" and saved ~= "" then
-    for _, item in ipairs(avail) do
-      if item.id == saved then return saved end
-    end
-  end
-  return self:StartingLookId()
+  local p = ns.Personas and ns.Personas:Current()
+  local id = p and p.effortLook
+  local look = id and self.looks[id]
+  if look and self:IsLookTexturesAvailable(look) then return id end
+  return nil
 end
 
 function Effort:CurrentLook()
   local id = self:CurrentLookId()
   return id and self.looks[id] or nil
-end
-
-function Effort:LookLabel(id)
-  local look = id and self.looks[id]
-  return (look and look.name) or tostring(id or "")
-end
-
-function Effort:SetLook(id)
-  local avail = self:AvailableLooks()
-  local found = false
-  for _, item in ipairs(avail) do
-    if item.id == id then found = true break end
-  end
-  if not found then return false end
-  uiSettings().effortLook = id
-  if self.btnCanvas then self.btnCanvas:clear() end
-  if self.artCanvas then self.artCanvas:clear() end
-  if self.headCanvas then self.headCanvas:clear() end
-  self:Refresh()
-  return true
-end
-
-function Effort:CycleLook()
-  local avail = self:AvailableLooks()
-  if #avail < 2 then return self:CurrentLookId() end
-  local cur = self:CurrentLookId()
-  local idx = 1
-  for i, item in ipairs(avail) do
-    if item.id == cur then idx = i break end
-  end
-  local nextId = avail[(idx % #avail) + 1].id
-  self:SetLook(nextId)
-  return nextId
 end
 
 -- Returns the look to draw for `spec`, or nil for the plain list/bar fallback.
@@ -249,7 +196,7 @@ function Effort:IsOpen()
   return self.panel ~= nil and self.panel:IsShown() == true
 end
 
-function Effort:SentenceFor(spec, levelIndex, shortDefault)
+function Effort:SentenceFor(spec, levelIndex)
   local levels = (spec and spec.levels) or {}
   local n = #levels
   local d = spec and spec.defaultIndex or nil
@@ -272,7 +219,7 @@ function Effort:SentenceFor(spec, levelIndex, shortDefault)
     return L.EFFORT_SENTENCE_LOW
   end
   if levelIndex == d then
-    return shortDefault and L.EFFORT_SENTENCE_DEFAULT_SHORT or L.EFFORT_SENTENCE_DEFAULT
+    return L.EFFORT_SENTENCE_DEFAULT
   end
   local m = ns.EffortDraw.Mood(levelIndex, n, d)
   if m.s >= 0.999 then
@@ -283,26 +230,8 @@ function Effort:SentenceFor(spec, levelIndex, shortDefault)
   return L.EFFORT_SENTENCE_OVER_2
 end
 
-function Effort:StandingFor(spec, levelIndex)
-  local levels = (spec and spec.levels) or {}
-  local n = #levels
-  local d = spec and spec.defaultIndex or nil
-  levelIndex = tonumber(levelIndex) or 0
-  if levelIndex < 1 then return L.EFFORT_STANDING_NONE end
-  if not d then return string.format(L.EFFORT_STANDING_LEVEL_OF, levelIndex, n) end
-  if levelIndex < d then return L.EFFORT_STANDING_BELOW end
-  if levelIndex == d then return L.EFFORT_STANDING_DEFAULT end
-  local m = ns.EffortDraw.Mood(levelIndex, n, d)
-  if m.s >= 0.999 then return L.EFFORT_STANDING_OVER_MAX end
-  if levelIndex - d == 1 then return L.EFFORT_STANDING_OVER_1 end
-  return L.EFFORT_STANDING_OVER_2
-end
-
-function Effort:HelpBullets(spec, isTree)
+function Effort:HelpBullets(spec)
   local hasDefault = (spec and spec.defaultIndex ~= nil)
-  if isTree then
-    return hasDefault and L.EFFORT_HELP_TREE_DEFAULT or L.EFFORT_HELP_TREE_UNKNOWN
-  end
   return hasDefault and L.EFFORT_HELP_DEFAULT or L.EFFORT_HELP_UNKNOWN
 end
 
@@ -316,6 +245,7 @@ function Effort:BuildDrawState(spec, now)
   local d = spec and spec.defaultIndex or nil
   local L_idx = (spec and spec.index) or 0
   ED.SetContext(n, d, L_idx)
+  ED.fx.strain(0, "v") -- no tint carried over from an earlier draw or look
 
   local t = now or nowTime()
   local boom = 0
@@ -535,16 +465,12 @@ function Effort:BuildPanel()
       if Effort.panel then Effort:Refresh() end
     end,
   })
-  p:SetSize(PLAIN_PANEL_W, 220)
+  p:SetSize(PANEL_W, 220)
 
   -- Hidden measure FontStrings for exact height reservation across all levels.
   p.measureStd = T:CreateEffortText(p, 13, tok.sentence, "LEFT")
   if p.measureStd.SetWordWrap then p.measureStd:SetWordWrap(true) end
   p.measureStd:Hide()
-  p.measureTree = T:CreateEffortText(p, 12.5, tok.sentence, "LEFT")
-  if p.measureTree.SetWordWrap then p.measureTree:SetWordWrap(true) end
-  p.measureTree:Hide()
-
   -- 1. Standard header (20px high)
   local stdHeader = CreateFrame("Frame", nil, p)
   stdHeader:SetHeight(HEADER_H)
@@ -557,38 +483,11 @@ function Effort:BuildPanel()
   stdHeader.resetBtn:SetPoint("RIGHT", 0, 0)
   p.stdHeader = stdHeader
 
-  -- 2. Talent card custom header (40px high, used when look.own == true)
-  local cardHeader = CreateFrame("Frame", nil, p)
-  cardHeader:SetHeight(CARD_HEADER_H)
-  local headCanvas = ED.NewCanvas(cardHeader, 38, 38, false)
-  headCanvas.root:SetPoint("TOPLEFT", cardHeader, "TOPLEFT", 0, -1)
-  if headCanvas.root.EnableMouse then headCanvas.root:EnableMouse(false) end
-  cardHeader.headCanvas = headCanvas
-  cardHeader.nameFS = T:CreateEffortText(cardHeader, 17, tok.title, "LEFT")
-  cardHeader.nameFS:SetPoint("TOPLEFT", headCanvas.root, "TOPRIGHT", 10, -1)
-  cardHeader.rankBox = CreateFrame("Frame", nil, cardHeader)
-  cardHeader.rankBox:SetHeight(16)
-  cardHeader.rankBox.bg = cardHeader.rankBox:CreateTexture(nil, "BACKGROUND")
-  cardHeader.rankBox.bg:SetAllPoints()
-  T.PaintColor(cardHeader.rankBox.bg, { 184 / 255, 120 / 255, 47 / 255, 0.16 })
-  T.Outline(cardHeader.rankBox, { 184 / 255, 120 / 255, 47 / 255, 0.9 })
-  cardHeader.rankBox.text = T:CreateEffortText(cardHeader.rankBox, 11, tok.chipNormal, "CENTER")
-  cardHeader.rankBox.text:SetPoint("CENTER", 0, 0)
-  cardHeader.rankBox:SetPoint("LEFT", cardHeader.nameFS, "RIGHT", 8, 0)
-  cardHeader.subFS = T:CreateEffortText(cardHeader, 12, tok.label, "LEFT")
-  cardHeader.subFS:SetPoint("TOPLEFT", cardHeader.nameFS, "BOTTOMLEFT", 0, -2)
-  cardHeader.subFS:SetText(L.EFFORT_FOR_THIS_CHAT)
-  cardHeader.resetBtn = makeHeaderResetButton(cardHeader, function() Effort:ResetToDefault() end)
-  cardHeader.resetBtn:SetPoint("BOTTOMRIGHT", 0, 2)
-  cardHeader:Hide()
-  p.cardHeader = cardHeader
-  self.headCanvas = headCanvas
-
-  -- 3. Art container (for 3..5 levels with an available look)
+  -- 2. Art container (for 3..5 levels with the Persona's look)
   local artBox = CreateFrame("Frame", nil, p)
-  artBox:SetSize(324, 116)
+  artBox:SetSize(ART_W, ART_H)
   T:StyleEffortArtFrame(artBox)
-  local artCanvas = ED.NewCanvas(artBox, 324, 116, true)
+  local artCanvas = ED.NewCanvas(artBox, ART_W, ART_H, true)
   artCanvas.root:SetPoint("TOPLEFT", artBox, "TOPLEFT", 0, 0)
   if artCanvas.root.EnableMouse then artCanvas.root:EnableMouse(false) end
   local hitOverlay = CreateFrame("Frame", nil, artBox)
@@ -601,9 +500,9 @@ function Effort:BuildPanel()
   p.artBox = artBox
   self.artCanvas = artCanvas
 
-  -- 4. Plain list container (fallback: 0 looks, <3 or >5 levels, or missing game textures)
+  -- 3. Plain list container (fallback: no look, <3 or >5 levels, or missing game textures)
   local listBox = CreateFrame("Frame", nil, p)
-  listBox:SetSize(324, 116)
+  listBox:SetSize(ART_W, ART_H)
   listBox.bg = listBox:CreateTexture(nil, "BACKGROUND")
   listBox.bg:SetAllPoints()
   T.PaintColor(listBox.bg, tok.listBg)
@@ -612,7 +511,7 @@ function Effort:BuildPanel()
   listBox:Hide()
   p.listBox = listBox
 
-  -- 5. Standard body (sentence / help + help link)
+  -- 4. Body (sentence / help + help link)
   local bodyBox = CreateFrame("Frame", nil, p)
   bodyBox.sentenceFS = T:CreateEffortText(bodyBox, 13, tok.sentence, "LEFT")
   bodyBox.sentenceFS:SetPoint("TOPLEFT", 0, 0)
@@ -624,25 +523,6 @@ function Effort:BuildPanel()
   bodyBox.helpBox:Hide()
   bodyBox.helpBtn = makeHelpToggle(bodyBox, function() Effort:ToggleHelp() end)
   p.bodyBox = bodyBox
-
-  -- 6. Talent tree side column (tooltip + shorter help + help link)
-  local treeBox = CreateFrame("Frame", nil, p)
-  treeBox.nameFS = T:CreateEffortText(treeBox, 16, tok.title, "LEFT")
-  treeBox.nameFS:SetPoint("TOPLEFT", 0, 0)
-  treeBox.standingFS = T:CreateEffortText(treeBox, 12.5, tok.label, "LEFT")
-  treeBox.sentenceFS = T:CreateEffortText(treeBox, 12.5, tok.sentence, "LEFT")
-  if treeBox.sentenceFS.SetWordWrap then treeBox.sentenceFS:SetWordWrap(true) end
-  if treeBox.sentenceFS.SetJustifyV then treeBox.sentenceFS:SetJustifyV("TOP") end
-  treeBox.smallFS = T:CreateEffortText(treeBox, 12, tok.label, "LEFT")
-  if treeBox.smallFS.SetWordWrap then treeBox.smallFS:SetWordWrap(true) end
-  if treeBox.smallFS.SetJustifyV then treeBox.smallFS:SetJustifyV("TOP") end
-  treeBox.helpBox = CreateFrame("Frame", nil, treeBox)
-  treeBox.helpBox:SetPoint("TOPLEFT", 0, 0)
-  treeBox.helpBox.items = {}
-  treeBox.helpBox:Hide()
-  treeBox.helpBtn = makeHelpToggle(treeBox, function() Effort:ToggleHelp() end)
-  treeBox:Hide()
-  p.treeBox = treeBox
 
   p:HookScript("OnShow", function()
     if GameTooltip then GameTooltip:Hide() end
@@ -767,18 +647,17 @@ end
 -- Measures the tallest sentence across EVERY level of this model (plus
 -- Automatic when default is unknown) so the panel never changes height when
 -- switching levels.
-function Effort:ReserveSentenceHeight(spec, width, isTree)
-  local p = self.panel
-  local fs = isTree and p.measureTree or p.measureStd
-  ns.Theme:ApplyEffortFontSize(fs, isTree and 12.5 or 13)
-  local maxH = isTree and 32 or 34
+function Effort:ReserveSentenceHeight(spec, width)
+  local fs = self.panel.measureStd
+  ns.Theme:ApplyEffortFontSize(fs, 13)
+  local maxH = 34
   local n = #(spec.levels or {})
   for i = 1, n do
-    local h = measureTextHeight(fs, self:SentenceFor(spec, i, isTree), width, maxH)
+    local h = measureTextHeight(fs, self:SentenceFor(spec, i), width, maxH)
     if h > maxH then maxH = h end
   end
   if not spec.defaultIndex then
-    local h = measureTextHeight(fs, self:SentenceFor(spec, 0, isTree), width, maxH)
+    local h = measureTextHeight(fs, self:SentenceFor(spec, 0), width, maxH)
     if h > maxH then maxH = h end
   end
   return maxH + 2
@@ -834,10 +713,7 @@ function Effort:LayoutPanel()
   local L_idx = spec.index or 0
   local mood = ED.Mood(L_idx, n, d)
 
-  local isTree = (look ~= nil) and (look.tip == true or look.layout == "tree")
-  local isCard = (look ~= nil) and (look.own == true or look.layout == "card")
-  local panelW = (look and look.w) or PLAIN_PANEL_W
-  local innerW = panelW - pad * 2
+  local innerW = PANEL_W - pad * 2
   local lvlName = (spec.level and spec.level.name) or L.EFFORT_AUTOMATIC
 
   -- Header chip/name colour: gold at default, orange-to-red under strain, normal otherwise.
@@ -851,205 +727,73 @@ function Effort:LayoutPanel()
     chipColor = tok.chipNormal
   end
 
-  local headerH
-  if isCard then
-    p.stdHeader:Hide()
-    p.cardHeader:Show()
-    p.cardHeader:ClearAllPoints()
-    p.cardHeader:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -pad)
-    p.cardHeader:SetSize(innerW, CARD_HEADER_H)
-    T:ApplyEffortFontSize(p.cardHeader.nameFS, 17)
-    T:ApplyEffortFontSize(p.cardHeader.subFS, 12)
-    T:ApplyEffortFontSize(p.cardHeader.rankBox.text, 11)
-    T:ApplyEffortFontSize(p.cardHeader.resetBtn.text, 12)
-    p.cardHeader.nameFS:SetText(lvlName)
-    T.Ink(p.cardHeader.nameFS, mood.s > 0 and chipColor or tok.title)
-    if L_idx >= 1 then
-      local rTxt = string.format(L.EFFORT_RANK, L_idx, n)
-      p.cardHeader.rankBox.text:SetText(rTxt)
-      p.cardHeader.rankBox:SetWidth(max(44, measureTextWidth(p.cardHeader.rankBox.text, rTxt, 50) + 12))
-      p.cardHeader.rankBox:Show()
-    else
-      p.cardHeader.rankBox:Hide()
-    end
-    T.Ink(p.cardHeader.subFS, tok.label)
-    configureResetButton(p.cardHeader.resetBtn, spec, tok)
-    headerH = CARD_HEADER_H
-  else
-    p.cardHeader:Hide()
-    p.stdHeader:Show()
-    p.stdHeader:ClearAllPoints()
-    p.stdHeader:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -pad)
-    p.stdHeader:SetSize(innerW, HEADER_H)
-    T:ApplyEffortFontSize(p.stdHeader.title, 15)
-    T:ApplyEffortFontSize(p.stdHeader.chip.text, 12)
-    T:ApplyEffortFontSize(p.stdHeader.resetBtn.text, 12)
-    T.Ink(p.stdHeader.title, tok.title)
-    p.stdHeader.chip:SetState(lvlName, chipColor, mood.s)
-    configureResetButton(p.stdHeader.resetBtn, spec, tok)
-    headerH = HEADER_H
-  end
+  p.stdHeader:ClearAllPoints()
+  p.stdHeader:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -pad)
+  p.stdHeader:SetSize(innerW, HEADER_H)
+  T:ApplyEffortFontSize(p.stdHeader.title, 15)
+  T:ApplyEffortFontSize(p.stdHeader.chip.text, 12)
+  T:ApplyEffortFontSize(p.stdHeader.resetBtn.text, 12)
+  T.Ink(p.stdHeader.title, tok.title)
+  p.stdHeader.chip:SetState(lvlName, chipColor, mood.s)
+  configureResetButton(p.stdHeader.resetBtn, spec, tok)
 
-  local contentTopY = pad + headerH + SECTION_GAP
-  local totalH
-
-  if isTree then
-    -- Talent tree: art on left (aw x h), tooltip / help on right.
+  local contentTopY = pad + HEADER_H + SECTION_GAP
+  local middleH
+  if look then
     p.listBox:Hide()
-    p.bodyBox:Hide()
-    local artW = look.aw or 140
-    local artH = look.h or 204
     p.artBox:ClearAllPoints()
     p.artBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -contentTopY)
-    p.artBox:SetSize(artW, artH)
-    p.artBox.canvas:resize(artW, artH)
     T:StyleEffortArtFrame(p.artBox)
     p.artBox:Show()
-
-    local rightX = pad + artW + 10
-    local rightW = max(120, panelW - rightX - pad)
-    p.treeBox:ClearAllPoints()
-    p.treeBox:SetPoint("TOPLEFT", p, "TOPLEFT", rightX, -contentTopY)
-
-    T:ApplyEffortFontSize(p.treeBox.nameFS, 16)
-    T:ApplyEffortFontSize(p.treeBox.standingFS, 12.5)
-    T:ApplyEffortFontSize(p.treeBox.sentenceFS, 12.5)
-    T:ApplyEffortFontSize(p.treeBox.smallFS, 12)
-    T:ApplyEffortFontSize(p.treeBox.helpBtn.text, 13)
-    T:StyleDrawerChevron(p.treeBox.helpBtn.chevron, self.helpOpen)
-    T.Ink(p.treeBox.helpBtn.text, tok.accent)
-
-    local helpBtnW = measureTextWidth(p.treeBox.helpBtn.text, L.EFFORT_HOW_IT_WORKS, 120) + 20
-    p.treeBox.helpBtn:SetWidth(helpBtnW)
-
-    local reservedSentH = self:ReserveSentenceHeight(spec, rightW, true)
-    local treeBodyH
-    if self.helpOpen then
-      p.treeBox.nameFS:Hide()
-      p.treeBox.standingFS:Hide()
-      p.treeBox.sentenceFS:Hide()
-      p.treeBox.smallFS:Hide()
-      local hHelp = layoutHelpBullets(p.treeBox.helpBox, self:HelpBullets(spec, true), rightW, tok)
-      p.treeBox.helpBox:Show()
-      treeBodyH = max(artH, hHelp + 8 + HELP_LINK_H)
-    else
-      p.treeBox.helpBox:Hide()
-      p.treeBox.nameFS:Show()
-      p.treeBox.standingFS:Show()
-      p.treeBox.sentenceFS:Show()
-
-      p.treeBox.nameFS:SetWidth(rightW)
-      p.treeBox.nameFS:SetText(lvlName)
-      T.Ink(p.treeBox.nameFS, mood.s > 0 and chipColor or tok.title)
-      local nameH = measureTextHeight(p.treeBox.nameFS, lvlName, rightW, 18)
-
-      local standing = self:StandingFor(spec, L_idx)
-      p.treeBox.standingFS:ClearAllPoints()
-      p.treeBox.standingFS:SetPoint("TOPLEFT", p.treeBox, "TOPLEFT", 0, -(nameH + 3))
-      p.treeBox.standingFS:SetWidth(rightW)
-      p.treeBox.standingFS:SetText(standing)
-      T.Ink(p.treeBox.standingFS, mood.s > 0 and chipColor or (mood.k == "prime" and tok.accent or tok.label))
-      local standH = measureTextHeight(p.treeBox.standingFS, standing, rightW, 15)
-
-      local sent = self:SentenceFor(spec, L_idx, true)
-      local sentY = nameH + 3 + standH + 8
-      p.treeBox.sentenceFS:ClearAllPoints()
-      p.treeBox.sentenceFS:SetPoint("TOPLEFT", p.treeBox, "TOPLEFT", 0, -sentY)
-      p.treeBox.sentenceFS:SetWidth(rightW)
-      p.treeBox.sentenceFS:SetText(sent)
-      T.Ink(p.treeBox.sentenceFS, tok.sentence)
-
-      local smallTxt = d and string.format(L.EFFORT_TREE_SMALL_DEFAULT, (spec.defaultLevel and spec.defaultLevel.name) or spec.default or "")
-        or L.EFFORT_TREE_SMALL_AUTO
-      local smallH = measureTextHeight(p.treeBox.smallFS, smallTxt, rightW, 28)
-      local smallY = sentY + reservedSentH + 8
-      local availBeforeHelp = artH - HELP_LINK_H - 8
-      -- Talent tree rule: if text needs more room, drop small print first.
-      if smallY + smallH <= availBeforeHelp then
-        p.treeBox.smallFS:ClearAllPoints()
-        p.treeBox.smallFS:SetPoint("TOPLEFT", p.treeBox, "TOPLEFT", 0, -smallY)
-        p.treeBox.smallFS:SetWidth(rightW)
-        p.treeBox.smallFS:SetText(smallTxt)
-        T.Ink(p.treeBox.smallFS, tok.label)
-        p.treeBox.smallFS:Show()
-      else
-        p.treeBox.smallFS:Hide()
-      end
-      treeBodyH = max(artH, sentY + reservedSentH + 8 + HELP_LINK_H)
-    end
-
-    p.treeBox:SetSize(rightW, treeBodyH)
-    p.treeBox.helpBtn:ClearAllPoints()
-    p.treeBox.helpBtn:SetPoint("BOTTOMLEFT", p.treeBox, "BOTTOMLEFT", 0, 0)
-    p.treeBox:Show()
-
-    self:LayoutArtHits(look, spec, tok, artW, artH, true, false)
-    totalH = contentTopY + treeBodyH + pad
+    self:LayoutArtHits(look, spec, tok)
+    middleH = ART_H
   else
-    -- Standard or Talent card or Plain list
-    p.treeBox:Hide()
-    local middleH
-    if look then
-      p.listBox:Hide()
-      local artW = look.aw or innerW
-      local artH = look.h or 116
-      p.artBox:ClearAllPoints()
-      p.artBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -contentTopY)
-      p.artBox:SetSize(artW, artH)
-      p.artBox.canvas:resize(artW, artH)
-      T:StyleEffortArtFrame(p.artBox)
-      p.artBox:Show()
-      self:LayoutArtHits(look, spec, tok, artW, artH, false, isCard)
-      middleH = artH
-    else
-      p.artBox:Hide()
-      local rowH = max(PLAIN_ROW_H, ceil(measureTextHeight(p.measureStd, "Ag", innerW, 14) + 10))
-      local listH = PLAIN_LIST_PAD * 2 + n * rowH + max(0, n - 1) * PLAIN_ROW_GAP
-      p.listBox:ClearAllPoints()
-      p.listBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -contentTopY)
-      p.listBox:SetSize(innerW, listH)
-      T.PaintColor(p.listBox.bg, tok.listBg)
-      T:StyleEffortArtFrame(p.listBox)
-      self:LayoutPlainRows(spec, tok, innerW, rowH)
-      p.listBox:Show()
-      middleH = listH
-    end
-
-    local bodyTopY = contentTopY + middleH + 9
-    p.bodyBox:ClearAllPoints()
-    p.bodyBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -bodyTopY)
-    T:ApplyEffortFontSize(p.bodyBox.sentenceFS, 13)
-    T:ApplyEffortFontSize(p.bodyBox.helpBtn.text, 13)
-    T:StyleDrawerChevron(p.bodyBox.helpBtn.chevron, self.helpOpen)
-    T.Ink(p.bodyBox.helpBtn.text, tok.accent)
-
-    local reservedSentH = self:ReserveSentenceHeight(spec, innerW, false)
-    local slotH
-    if self.helpOpen then
-      p.bodyBox.sentenceFS:Hide()
-      local helpH = layoutHelpBullets(p.bodyBox.helpBox, self:HelpBullets(spec, false), innerW, tok)
-      p.bodyBox.helpBox:Show()
-      slotH = max(reservedSentH, helpH)
-    else
-      p.bodyBox.helpBox:Hide()
-      p.bodyBox.sentenceFS:SetWidth(innerW)
-      p.bodyBox.sentenceFS:SetText(self:SentenceFor(spec, L_idx, false))
-      T.Ink(p.bodyBox.sentenceFS, tok.sentence)
-      p.bodyBox.sentenceFS:Show()
-      slotH = reservedSentH
-    end
-
-    local helpBtnW = measureTextWidth(p.bodyBox.helpBtn.text, L.EFFORT_HOW_IT_WORKS, 120) + 20
-    p.bodyBox.helpBtn:ClearAllPoints()
-    p.bodyBox.helpBtn:SetPoint("TOPLEFT", p.bodyBox, "TOPLEFT", 0, -(slotH + 6))
-    p.bodyBox.helpBtn:SetWidth(helpBtnW)
-    local bodyH = slotH + 6 + HELP_LINK_H
-    p.bodyBox:SetSize(innerW, bodyH)
-    p.bodyBox:Show()
-    totalH = bodyTopY + bodyH + pad
+    p.artBox:Hide()
+    local rowH = max(PLAIN_ROW_H, ceil(measureTextHeight(p.measureStd, "Ag", innerW, 14) + 10))
+    local listH = PLAIN_LIST_PAD * 2 + n * rowH + max(0, n - 1) * PLAIN_ROW_GAP
+    p.listBox:ClearAllPoints()
+    p.listBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -contentTopY)
+    p.listBox:SetSize(innerW, listH)
+    T.PaintColor(p.listBox.bg, tok.listBg)
+    T:StyleEffortArtFrame(p.listBox)
+    self:LayoutPlainRows(spec, tok, innerW, rowH)
+    p.listBox:Show()
+    middleH = listH
   end
 
-  p:SetSize(panelW, totalH)
+  local bodyTopY = contentTopY + middleH + 9
+  p.bodyBox:ClearAllPoints()
+  p.bodyBox:SetPoint("TOPLEFT", p, "TOPLEFT", pad, -bodyTopY)
+  T:ApplyEffortFontSize(p.bodyBox.sentenceFS, 13)
+  T:ApplyEffortFontSize(p.bodyBox.helpBtn.text, 13)
+  T:StyleDrawerChevron(p.bodyBox.helpBtn.chevron, self.helpOpen)
+  T.Ink(p.bodyBox.helpBtn.text, tok.accent)
+
+  local reservedSentH = self:ReserveSentenceHeight(spec, innerW)
+  local slotH
+  if self.helpOpen then
+    p.bodyBox.sentenceFS:Hide()
+    local helpH = layoutHelpBullets(p.bodyBox.helpBox, self:HelpBullets(spec), innerW, tok)
+    p.bodyBox.helpBox:Show()
+    slotH = max(reservedSentH, helpH)
+  else
+    p.bodyBox.helpBox:Hide()
+    p.bodyBox.sentenceFS:SetWidth(innerW)
+    p.bodyBox.sentenceFS:SetText(self:SentenceFor(spec, L_idx))
+    T.Ink(p.bodyBox.sentenceFS, tok.sentence)
+    p.bodyBox.sentenceFS:Show()
+    slotH = reservedSentH
+  end
+
+  local helpBtnW = measureTextWidth(p.bodyBox.helpBtn.text, L.EFFORT_HOW_IT_WORKS, 120) + 20
+  p.bodyBox.helpBtn:ClearAllPoints()
+  p.bodyBox.helpBtn:SetPoint("TOPLEFT", p.bodyBox, "TOPLEFT", 0, -(slotH + 6))
+  p.bodyBox.helpBtn:SetWidth(helpBtnW)
+  local bodyH = slotH + 6 + HELP_LINK_H
+  p.bodyBox:SetSize(innerW, bodyH)
+  p.bodyBox:Show()
+
+  p:SetSize(PANEL_W, bodyTopY + bodyH + pad)
   if p.SyncShellTexCoords then p:SyncShellTexCoords() end
   self:PositionPanel()
 end
@@ -1124,7 +868,7 @@ function Effort:LayoutPlainRows(spec, tok, listW, rowH)
   end
 end
 
-function Effort:LayoutArtHits(look, spec, tok, artW, artH, isTree, isCard)
+function Effort:LayoutArtHits(look, spec, tok)
   local artBox = self.panel.artBox
   local T = ns.Theme
   local levels = spec.levels or {}
@@ -1154,7 +898,7 @@ function Effort:LayoutArtHits(look, spec, tok, artW, artH, isTree, isCard)
     hit.rankFS:Hide()
 
     if type(look.slotLayout) == "function" then
-      local sl = look.slotLayout(i, n, artW, artH)
+      local sl = look.slotLayout(i, n, ART_W, ART_H)
       hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", sl.x or 0, -(sl.y or 0))
       hit:SetSize(sl.w or 40, sl.h or 40)
       hit.nameFS:SetJustifyH(sl.align or "CENTER")
@@ -1175,61 +919,18 @@ function Effort:LayoutArtHits(look, spec, tok, artW, artH, isTree, isCard)
         hit.rankFS:SetPoint("CENTER", artBox.hitOverlay, "TOPLEFT", sl.rankX, -sl.rankY)
         hit.rankFS:Show()
       end
-    elseif isTree then
-      local g = min(50, 198 / max(1, n))
-      local cy = (artH - n * g) / 2 + g / 2 + (i - 1) * g
-      hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", 0, -(cy - g / 2))
-      hit:SetSize(artW, g)
-      hit.nameFS:SetJustifyH("LEFT")
-      hit.nameFS:SetWidth(artW - 56)
-      hit.nameFS:SetPoint("LEFT", hit, "LEFT", 52, isDef and 6 or 0)
-      if isDef then
-        hit.defFS:SetJustifyH("LEFT")
-        hit.defFS:SetWidth(artW - 56)
-        hit.defFS:SetPoint("TOPLEFT", hit.nameFS, "BOTTOMLEFT", 0, -1)
-        hit.defFS:Show()
-      else
-        hit.defFS:Hide()
-      end
-      hit.rankFS:SetText(tostring(i))
-      T.Ink(hit.rankFS, i <= L_idx and tok.picked or tok.label)
-      hit.rankFS:ClearAllPoints()
-      hit.rankFS:SetPoint("CENTER", artBox.hitOverlay, "TOPLEFT", 44, -(cy + 12))
-      hit.rankFS:Show()
-    elseif isCard then
-      local stp = n > 4 and 62 or 65
-      local cw = n > 4 and 57 or 60
-      local cx = artW / 2 + (i - 1 - (n - 1) / 2) * stp
-      hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", cx - cw / 2, -5)
-      hit:SetSize(cw, 77)
-      hit.nameFS:SetJustifyH("CENTER")
-      hit.nameFS:SetWidth(cw + 4)
-      hit.nameFS:SetPoint("TOP", hit, "TOP", 0, -52)
-      if isDef then
-        hit.defFS:SetJustifyH("CENTER")
-        hit.defFS:SetWidth(cw + 4)
-        hit.defFS:SetPoint("TOP", hit.nameFS, "BOTTOM", 0, -1)
-        hit.defFS:Show()
-      else
-        hit.defFS:Hide()
-      end
-      hit.rankFS:SetText(tostring(i))
-      T.Ink(hit.rankFS, i <= L_idx and tok.picked or tok.label)
-      hit.rankFS:ClearAllPoints()
-      hit.rankFS:SetPoint("CENTER", artBox.hitOverlay, "TOPLEFT", cx + 16, -45)
-      hit.rankFS:Show()
     else
       local cx, ny, nameW, hitW
       if type(look.names) == "function" then
         cx, ny, nameW, hitW = look.names(i, n)
       else
-        cx = ns.EffortDraw.ColX(i, n, artW / 2)
-        ny = artH - 29
-        hitW = ns.EffortDraw.GAP[n] or floor(artW / max(1, n))
+        cx = ns.EffortDraw.ColX(i, n, ART_W / 2)
+        ny = ART_H - 29
+        hitW = ns.EffortDraw.GAP[n] or floor(ART_W / max(1, n))
         nameW = hitW + 12
       end
       hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", cx - hitW / 2, -2)
-      hit:SetSize(hitW, max(20, artH - 4))
+      hit:SetSize(hitW, ART_H - 4)
       hit.nameFS:SetJustifyH("CENTER")
       hit.nameFS:SetWidth(nameW)
       hit.nameFS:SetPoint("TOP", artBox.hitOverlay, "TOPLEFT", cx, -ny)
@@ -1266,11 +967,6 @@ function Effort:DrawPanel(now, dt)
     look.art(self.artCanvas, o)
     self.artCanvas:done()
   end
-  if type(look.head) == "function" and self.headCanvas and p.cardHeader:IsShown() then
-    self.headCanvas:measure()
-    look.head(self.headCanvas, o)
-    self.headCanvas:done()
-  end
   self.panelDrawCount = self.panelDrawCount + 1
   return true
 end
@@ -1282,9 +978,7 @@ function Effort:RefreshPanelVisuals()
   local tok = ns.Theme:EffortTokens()
   local look = self:ActiveLookForSpec(spec)
   if look then
-    local isTree = (look.tip == true or look.layout == "tree")
-    local isCard = (look.own == true or look.layout == "card")
-    self:LayoutArtHits(look, spec, tok, self.panel.artBox:GetWidth(), self.panel.artBox:GetHeight(), isTree, isCard)
+    self:LayoutArtHits(look, spec, tok)
     self:DrawPanel(nowTime(), 0)
   else
     local rowH = max(PLAIN_ROW_H, ceil(measureTextHeight(self.panel.measureStd, "Ag", self.panel.listBox:GetWidth(), 14) + 10))
@@ -1461,6 +1155,18 @@ function Effort:Refresh()
     self:DrawPanel(nowTime(), 0)
     self:SyncPanelDriver()
   end
+end
+
+-- Personas:Set calls this: drop everything the previous Persona's look drew or
+-- started, then redraw the button, and the panel too when it is open.
+function Effort:ApplyPersona()
+  self.hovered = nil
+  self.burstAt = nil
+  self.prevLevel = self:Resolve().index or 0
+  self.changedAt = 0 -- long ago: no pick transition into the new look
+  if self.btnCanvas then self.btnCanvas:clear() end
+  if self.artCanvas then self.artCanvas:clear() end
+  self:Refresh()
 end
 
 function Effort:OnCatalogChanged()

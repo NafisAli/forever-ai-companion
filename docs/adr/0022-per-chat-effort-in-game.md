@@ -22,3 +22,7 @@ On `next`, **Effort** for the two subscription ACP providers (**Claude Subscript
 - Every Claude subscription and Antigravity turn runs at an explicit, model-validated **Effort** (never stale carry-over and never the legacy global `low` default), while keeping **ACP Sessions** intact across mid-chat **Effort** changes and returns to default.
 - The **Token Usage Ledger** reflects real **Effort** usage across manual turns, proactive tips, **Handoff Summaries**, **Test AI**, and `claude -p` fallbacks, without leaking ignored `config.json` `efforts`.
 - Codex and all API-key presets retain identical request payloads, config behavior, and ledger reporting.
+
+## Amendment (2026-12): The look belongs to the Persona
+
+ADR-0023 ties the **Effort Look** to the **Persona**. The `Effort look` choice in **Tinker…** and Options is gone, a saved `db.ui.effortLook` is ignored but kept, and the unused `tree` and `card` layouts are removed. A missing look always shows the plain bar and list. The rest of this ADR is unchanged.

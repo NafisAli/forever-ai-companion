@@ -188,7 +188,7 @@ How much an AI model thinks before it answers, chosen per **Chat** from the leve
 _Avoid_: thinking level, reasoning level
 
 **Effort Look**:
-The picture style of the in-game effort button and panel.
+The picture style of the in-game effort button and panel that belongs to one **Persona**.
 _Avoid_: skin, theme
 
 **Model Catalog**:

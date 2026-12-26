@@ -1,7 +1,16 @@
 // Shared fengari WoW UI test harness (#86).
 // Provides a single geometry-faithful, WoW 1.60.1-strict mock prelude and
 // configurable DaylightUI.API v1 stub used by all five UI test suites.
+import fs from 'node:fs';
+import path from 'node:path';
+import { ADDON_SRC } from '../src/config.js';
 import { runLua } from './helpers.js';
+
+// Effort Looks are one file each (ui/effort/<slug>.lua); the .toc is their only list.
+const LOOK_FILES = fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8')
+  .split(/\r?\n/)
+  .map((line) => line.trim().replace(/\\/g, '/'))
+  .filter((line) => /^ui\/effort\/[^/]+\.lua$/.test(line));
 
 export const DEFAULT_UI_FILES = [
   'core/Locale.lua',
@@ -22,6 +31,7 @@ export const DEFAULT_UI_FILES = [
   'ui/RichText.lua',
   'ui/EffortDraw.lua',
   'ui/Effort.lua',
+  ...LOOK_FILES,
   'ui/Window.lua',
   'ui/Bubble.lua',
   'ui/Button.lua',

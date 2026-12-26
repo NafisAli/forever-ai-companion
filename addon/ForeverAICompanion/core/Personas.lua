@@ -111,6 +111,8 @@ function Personas:Register(spec)
       spec[field] = resolveField(spec, field)
     end
   end
+  -- ADR-0023: the Persona's Effort Look id (ns.Effort). nil means the plain picker.
+  spec.effortLook = (type(spec.effortLook) == "string" and spec.effortLook ~= "") and spec.effortLook or nil
   if not self.list[spec.id] then
     self.ORDER[#self.ORDER + 1] = spec.id
   end
@@ -577,6 +579,7 @@ function Personas:Set(id)
   end
   if ns.UI and ns.UI.ApplyPersona then ns.UI:ApplyPersona() end
   if ns.Button and ns.Button.ApplyPersona then ns.Button:ApplyPersona() end
+  if ns.Effort and ns.Effort.ApplyPersona then ns.Effort:ApplyPersona() end
 end
 
 -- Per-character faction allegiance ("auto" | "Alliance" | "Horde" | "Neutral").

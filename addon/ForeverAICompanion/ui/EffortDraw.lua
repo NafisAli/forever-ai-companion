@@ -404,11 +404,6 @@ function ED.NewCanvas(parent, w, h, clip)
   return c
 end
 
-function Canvas:resize(w, h)
-  self.w, self.h = w, h
-  self.root:SetSize(w, h)
-end
-
 function Canvas:frame(k)
   local f = self.frames[k]
   if not f then
@@ -539,6 +534,7 @@ function Canvas:clear()
     p.n = 0
   end
   self.count = 0
+  self.tf = nil
 end
 
 local function paint(t, c, a, add)

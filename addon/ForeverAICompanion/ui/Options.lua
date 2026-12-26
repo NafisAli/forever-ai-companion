@@ -178,28 +178,6 @@ function Options:BuildPanel()
     end,
   })
 
-  addChoice(panel, rows, L.OPT_EFFORT_LOOK, L.OPT_EFFORT_LOOK_TIP, function()
-    local out = {}
-    if ns.Effort and ns.Effort.AvailableLooks then
-      for _, item in ipairs(ns.Effort:AvailableLooks()) do
-        out[#out + 1] = item.id
-      end
-    end
-    return out
-  end, function(v)
-    return (ns.Effort and ns.Effort.LookLabel and ns.Effort:LookLabel(v)) or tostring(v or "")
-  end, 0, {
-    visible = function()
-      return (ns.Effort and ns.Effort.CanChooseLook and ns.Effort:CanChooseLook()) and true or false
-    end,
-    get = function()
-      return (ns.Effort and ns.Effort.CurrentLookId and ns.Effort:CurrentLookId()) or ""
-    end,
-    set = function(v)
-      if ns.Effort and ns.Effort.SetLook then ns.Effort:SetLook(v) end
-    end,
-  })
-
   addChoice(panel, rows, L.OPT_ASSISTANT, L.OPT_ASSISTANT_TIP, (ns.Personas and ns.Personas.ORDER) or { "fizzi" }, function(v)
     local p = ns.Personas and ns.Personas.list and ns.Personas.list[v]
     return (p and (p.fullName or p.name)) or tostring(v)
