@@ -5,6 +5,7 @@ export { default as azeroth } from './azeroth.js';
 // #147
 export { default as gnomish_conduits } from './gnomish_conduits.js';
 // #148
+export { default as royal_hand } from './royal_hand.js';
 // #149
 // #150
 // #151

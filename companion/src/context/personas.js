@@ -39,6 +39,7 @@ export const PERSONAS = Object.freeze({
   rizzik: Object.freeze({
     id: 'rizzik',
     palette: 'crimson',
+    uplinkStyle: 'royal_hand',
     names: Object.freeze({
       en: 'Rizzik Fastfuse',
       es: 'Rizzik Bujíaveloz',

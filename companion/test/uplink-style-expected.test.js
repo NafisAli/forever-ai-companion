@@ -42,6 +42,17 @@ const EXPECTED = {
     moving: ['gnomish_conduits_mote'],
   },
   // #148
+  royal_hand: {
+    cells: [2447, 2457],
+    size: [130, 93],
+    bytes: { 8: 917, 4: 611 },
+    capstone: 71,
+    // The lifted card of Beats 0 to 4: the third, first, fourth, second, fifth.
+    poses: [[-5, -57], [-60, -23], [29, -55], [-37, -46], [58, -39]],
+    // The wide glow and the Capstone's; the motes that glide over the hand.
+    pictures: { glow: 2, royal_hand_mote: 3 },
+    moving: ['royal_hand_mote'],
+  },
   // #149
   // #150
   // #151

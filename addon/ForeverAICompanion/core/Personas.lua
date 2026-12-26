@@ -191,6 +191,7 @@ local BUILTINS = {
     fullName = L.RIZZIK_FULLNAME,
     role = L.RIZZIK_ROLE,
     palette = "crimson",
+    uplinkStyle = "royal_hand",
     portraits = {
       { atlas = "raceicon128-goblin-male" },
       { atlas = "raceicon-goblin-male" },

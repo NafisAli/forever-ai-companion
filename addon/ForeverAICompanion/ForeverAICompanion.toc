@@ -25,6 +25,7 @@ transport\styles\azeroth.lua
 # #147
 transport\styles\gnomish_conduits.lua
 # #148
+transport\styles\royal_hand.lua
 # #149
 # #150
 # #151
