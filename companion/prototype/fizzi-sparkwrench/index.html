@@ -1,0 +1,2762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — Fizzi Sparkwrench: Effort Look &amp; Visual Uplink Style (#128)</title>
+<style>
+  :root {
+    --bg: #0a0d11;
+    --panel: #11161d;
+    --panel-2: #161d26;
+    --border: rgba(95, 216, 245, 0.22);
+    --border-soft: rgba(255, 255, 255, 0.09);
+    --text: #eaf4f8;
+    --muted: #8ea6b5;
+    --cyan: #5fd8f5;
+    --cyan-bright: #98f3ff;
+    --amber: #f0a045;
+    --gold: #ffd100;
+    --ok: #46e092;
+    --warn: #ff9c42;
+    --danger: #ff5638;
+    --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-bz: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 22% 0%, #101b26 0%, #090c10 55%, #06080b 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    padding-bottom: 84px;
+  }
+
+  /* Top Header & Controls */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(10, 14, 19, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+  }
+  .topbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(95, 216, 245, 0.14); color: var(--cyan-bright);
+    border: 1px solid rgba(95, 216, 245, 0.4);
+  }
+  .brand h1 {
+    margin: 0; font-size: 15px; font-weight: 650; color: #f4fbff;
+  }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .tex-status {
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(70, 224, 146, 0.1); color: var(--ok);
+    border: 1px solid rgba(70, 224, 146, 0.3);
+  }
+  .tex-status.loading { color: var(--amber); background: rgba(240, 160, 69, 0.12); border-color: rgba(240, 160, 69, 0.35); }
+
+  .controls-bar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  }
+  .ctrl-group {
+    display: flex; align-items: center; gap: 5px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-soft);
+    padding: 4px 8px; border-radius: 7px;
+  }
+  .ctrl-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); margin-right: 3px; font-weight: 650;
+  }
+  .seg-btn, .act-btn {
+    appearance: none; border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04); color: #cde0eb;
+    font-size: 11.5px; font-weight: 550; padding: 4px 8px; border-radius: 5px;
+    cursor: pointer; transition: 120ms ease;
+    font-family: var(--font-ui);
+  }
+  .seg-btn:hover, .act-btn:hover { background: rgba(95, 216, 245, 0.14); border-color: rgba(95, 216, 245, 0.45); color: #fff; }
+  .seg-btn.active {
+    background: rgba(95, 216, 245, 0.22); border-color: var(--cyan);
+    color: #fff; box-shadow: 0 0 10px rgba(95, 216, 245, 0.2);
+  }
+  .act-btn.primary {
+    background: rgba(95, 216, 245, 0.18); border-color: rgba(95, 216, 245, 0.55); color: #e9fcff;
+  }
+  .act-btn.warn {
+    background: rgba(255, 140, 48, 0.16); border-color: rgba(255, 140, 48, 0.5); color: #ffd9b8;
+  }
+  .seg-btn.active.warn-active {
+    background: rgba(255, 120, 40, 0.25); border-color: #ff8c38; color: #fff;
+  }
+
+  /* Main Split Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.04fr) minmax(480px, 1fr);
+    gap: 16px;
+    padding: 16px 18px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) {
+    .workspace { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, rgba(95, 216, 245, 0.08), rgba(95, 216, 245, 0.02));
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .card-title { font-size: 13.5px; font-weight: 650; color: #f5fcff; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); color: #bfe8f7;
+    border: 1px solid rgba(95, 216, 245, 0.24);
+    white-space: nowrap;
+  }
+
+  /* Left Stage: In-Game Effort Mock */
+  .game-stage {
+    position: relative;
+    min-height: 500px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 24px 18px 26px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 25%, rgba(44, 72, 92, 0.34), transparent 62%),
+      radial-gradient(ellipse at 18% 85%, rgba(64, 42, 22, 0.28), transparent 55%),
+      linear-gradient(180deg, #0c1218 0%, #10171f 45%, #0c1015 100%);
+  }
+  .game-stage.bg-snow {
+    background: linear-gradient(180deg, #b8cde0 0%, #d4e3ef 55%, #8fa5ba 100%);
+  }
+  .game-stage.bg-forest {
+    background: radial-gradient(circle at 35% 30%, #24402f 0%, #13231a 60%, #09130d 100%);
+  }
+  .game-stage.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(255,210,120,0.12) 0 12px, rgba(40,90,150,0.18) 12px 24px),
+      radial-gradient(circle at 60% 40%, #4b3126 0%, #1d2638 60%, #151019 100%);
+  }
+  .stage-watermark {
+    position: absolute; top: 10px; left: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    color: rgba(255, 255, 255, 0.45);
+    background: rgba(0, 0, 0, 0.42); padding: 3px 7px; border-radius: 4px;
+    pointer-events: none;
+  }
+  .rest-badge {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.58);
+    border: 1px solid rgba(70, 224, 146, 0.35);
+    color: var(--ok);
+  }
+  .rest-badge.ticking {
+    border-color: rgba(95, 216, 245, 0.5); color: var(--cyan-bright);
+  }
+
+  /* Host Surface Wrapper (anchors flyout relative to HUD or Window) */
+  .host-anchor {
+    position: relative;
+    display: flex; flex-direction: column; align-items: flex-end;
+  }
+
+  /* Effort Flyout Panel (exact 350px width, 324x116 art box, Theme Modes) */
+  .effort-flyout {
+    position: absolute;
+    width: 350px;
+    padding: 13px;
+    z-index: 25;
+    user-select: none;
+    transition: opacity 120ms ease;
+  }
+  .effort-flyout.hidden { display: none; }
+  .effort-flyout.theme-day {
+    background: rgba(14, 15, 18, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 2px solid #f0a045;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.78);
+    font-family: var(--font-ui);
+  }
+  .effort-flyout.theme-bz {
+    background:
+      linear-gradient(180deg, rgba(16, 13, 10, 0.84), rgba(10, 8, 6, 0.92)),
+      #1b1611;
+    border: 2px solid #9c7c3e;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.32), 0 14px 36px rgba(0, 0, 0, 0.85);
+    font-family: var(--font-bz);
+  }
+
+  .ef-header {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 20px; margin-bottom: 7px;
+  }
+  .ef-header-left { display: flex; align-items: center; gap: 8px; }
+  .ef-title {
+    font-size: 15px; font-weight: 650;
+    text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-title { color: #ffffff; }
+  .theme-bz .ef-title { color: #ffd100; }
+
+  .ef-chip {
+    font-size: 12px; font-weight: 650;
+    text-shadow: 1px 1px 0 #000;
+    padding: 1px 7px;
+  }
+  .theme-day .ef-chip {
+    background: rgba(240, 160, 69, 0.15);
+    border: 1px solid rgba(240, 160, 69, 0.45);
+    transform: skewX(-10deg);
+  }
+  .theme-day .ef-chip span { display: inline-block; transform: skewX(10deg); }
+  .theme-bz .ef-chip { background: transparent; border: none; padding: 0; }
+
+  .ef-reset {
+    font-size: 12px; text-shadow: 1px 1px 0 #000;
+    background: none; border: none; padding: 0;
+    font-family: inherit;
+  }
+  .ef-reset.clickable { cursor: pointer; }
+  .theme-day .ef-reset.clickable { color: #f0a045; }
+  .theme-bz .ef-reset.clickable { color: #ffd100; }
+  .ef-reset.clickable:hover { text-decoration: underline; filter: brightness(1.18); }
+  .theme-day .ef-reset.static { color: #c2b59e; cursor: default; }
+  .theme-bz .ef-reset.static { color: #d1ccbf; cursor: default; }
+
+  /* 324x116 Art Container */
+  .ef-art-wrap {
+    position: relative; width: 324px; height: 116px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    overflow: hidden; background: #0d0b09;
+    margin-bottom: 8px;
+  }
+  .theme-bz .ef-art-wrap {
+    border: 1px solid #6b5632;
+    box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.85);
+  }
+  .ef-art-canvas { display: block; width: 324px; height: 116px; }
+  .ef-hit-layer { position: absolute; inset: 0; }
+  .ef-col-btn {
+    position: absolute; top: 0; height: 116px;
+    background: transparent; border: none; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 4px;
+    font-family: inherit;
+  }
+  .ef-col-name {
+    font-size: 12.5px; font-weight: 600; line-height: 1.1;
+    text-shadow: 1px 1px 0 #000, 0 0 4px rgba(0,0,0,0.9);
+    white-space: nowrap;
+  }
+  .ef-col-def {
+    font-size: 10.5px; line-height: 1.05; height: 12px;
+    text-shadow: 1px 1px 0 #000;
+  }
+
+  .ef-sentence {
+    font-size: 13px; line-height: 1.35; min-height: 36px;
+    text-shadow: 1px 1px 0 #000; margin-bottom: 7px;
+  }
+  .theme-day .ef-sentence { color: #f1ede5; }
+  .theme-bz .ef-sentence { color: #ffe9b0; }
+
+  .ef-help-list {
+    margin: 0 0 8px; padding: 0; list-style: none;
+    font-size: 12.5px; line-height: 1.35;
+    text-shadow: 1px 1px 0 #000;
+  }
+  .ef-help-list li { position: relative; padding-left: 14px; margin-bottom: 4px; }
+  .ef-help-list li::before {
+    content: '-'; position: absolute; left: 2px; top: 0; font-weight: 700;
+  }
+  .theme-day .ef-help-list { color: #d8d0c4; }
+  .theme-day .ef-help-list li::before { color: #f0a045; }
+  .theme-bz .ef-help-list { color: #f3e4c3; }
+  .theme-bz .ef-help-list li::before { color: #ffd100; }
+
+  .ef-help-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-family: inherit; text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-help-toggle { color: #f0a045; }
+  .theme-bz .ef-help-toggle { color: #ffd100; }
+  .ef-help-toggle:hover { filter: brightness(1.18); text-decoration: underline; }
+
+  /* Mock Compact HUD (400 x 118) & Companion Window (520 x 260) */
+  .wow-surface {
+    position: relative;
+    transition: width 150ms ease, height 150ms ease;
+  }
+  .wow-surface.hud { width: 400px; height: 118px; padding: 8px 10px 9px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.window { width: 480px; height: 224px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.theme-day {
+    background: rgba(14, 17, 20, 0.96);
+    border: 1px solid rgba(76, 217, 255, 0.25);
+    border-top: 2px solid #40ccf2;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.72);
+    font-family: var(--font-ui);
+  }
+  .wow-surface.theme-bz {
+    background: linear-gradient(180deg, rgba(20, 16, 12, 0.94), rgba(12, 10, 8, 0.97));
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.3), 0 10px 28px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-bz);
+  }
+  .surf-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(95, 216, 245, 0.16); padding-bottom: 4px;
+  }
+  .surf-persona { display: flex; align-items: center; gap: 7px; }
+  .surf-avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid #5fd8f5; background: #142733;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #7aefff;
+  }
+  .surf-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .surf-name { font-size: 12.5px; font-weight: 650; color: #5fd8f5; text-shadow: 1px 1px 0 #000; line-height: 1.1; }
+  .surf-cue { font-size: 10.5px; color: #b7c8d2; font-style: italic; line-height: 1.1; }
+  .surf-msg {
+    font-size: 11.5px; line-height: 1.3; color: #eef5f8;
+    background: rgba(30, 36, 42, 0.85); border: 1px solid rgba(95, 216, 245, 0.14);
+    border-radius: 4px; padding: 4px 8px; margin: 2px 0;
+  }
+  .wow-surface.hud .surf-msg {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .surf-chips {
+    display: flex; gap: 6px; margin-bottom: 5px;
+  }
+  .surf-chip {
+    font-size: 10.5px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(28, 36, 43, 0.9); border: 1px solid rgba(95, 216, 245, 0.22);
+    color: #cde9f3;
+  }
+  .composer-row {
+    display: flex; align-items: flex-end; gap: 6px;
+  }
+  .mock-input {
+    flex: 1; height: 24px; line-height: 22px; padding: 0 8px;
+    font-size: 12px; color: #8da2b0;
+    background: rgba(22, 26, 31, 0.96); border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+  }
+  .theme-bz .mock-input {
+    background: rgba(10, 8, 6, 0.92); border: 1px solid #7d673d; color: #c7bba4;
+  }
+  .effort-btn-host {
+    position: relative; width: 24px; height: 24px; flex: 0 0 24px;
+    cursor: pointer; overflow: visible;
+  }
+  .effort-btn-canvas {
+    position: absolute; left: -12px; top: -18px; width: 48px; height: 54px;
+    pointer-events: none;
+  }
+  .wow-tooltip {
+    position: absolute; bottom: 32px; right: -4px; width: 228px;
+    background: rgba(8, 10, 14, 0.96); border: 1px solid #8a7b5c; border-radius: 4px;
+    padding: 7px 9px; font-size: 11.5px; line-height: 1.35;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.85);
+    pointer-events: none; display: none; z-index: 30;
+  }
+  .effort-btn-host:hover .wow-tooltip.armed { display: block; }
+  .wow-tooltip .tt-title { color: #ffffff; font-weight: 650; margin-bottom: 2px; }
+  .wow-tooltip .tt-desc { color: #ebe1cc; margin-bottom: 2px; }
+  .wow-tooltip .tt-hint { color: #ffd100; }
+
+  .mock-send {
+    width: 68px; height: 24px; flex: 0 0 68px;
+    border-radius: 3px; font-size: 12px; font-weight: 650;
+    border: 1px solid rgba(95, 216, 245, 0.45);
+    background: linear-gradient(180deg, #2794b3, #176982);
+    color: #f4feff; text-shadow: 1px 1px 0 rgba(0,0,0,0.6);
+    cursor: pointer;
+  }
+  .theme-bz .mock-send {
+    background: linear-gradient(180deg, #7e1912, #4d0d08);
+    border-color: #b4924c; color: #ffd100;
+  }
+
+  /* Right Stage: Visual Uplink */
+  .uplink-stage-wrap {
+    display: grid; grid-template-columns: 1fr 164px; gap: 12px;
+    padding: 14px; align-items: start;
+  }
+  @media (max-width: 680px) {
+    .uplink-stage-wrap { grid-template-columns: 1fr; }
+  }
+  .uplink-viewport {
+    position: relative;
+    border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(95, 216, 245, 0.22);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 336px;
+    background: radial-gradient(circle at 50% 50%, #131c26 0%, #090d12 72%, #05070a 100%);
+  }
+  .uplink-viewport.bg-snow { background: linear-gradient(180deg, #bfd3e4 0%, #dde9f3 55%, #9cb2c6 100%); }
+  .uplink-viewport.bg-forest { background: radial-gradient(circle at 40% 35%, #23402e 0%, #112218 65%, #08120c 100%); }
+  .uplink-viewport.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(255,190,90,0.16) 0 10px, rgba(50,110,190,0.22) 10px 20px),
+      radial-gradient(circle at 50% 50%, #4b3126 0%, #1d2638 62%, #130e17 100%);
+  }
+  #uplinkCanvas {
+    display: block; image-rendering: pixelated;
+    max-width: 100%; height: auto;
+  }
+  .gate-pill {
+    position: absolute; top: 8px; left: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(5, 8, 12, 0.78);
+    border: 1px solid rgba(95, 216, 245, 0.35); color: var(--cyan-bright);
+  }
+  .gate-pill.hold { border-color: var(--ok); color: var(--ok); }
+  .gate-pill.move { border-color: var(--amber); color: var(--amber); }
+
+  .loupe-card {
+    background: var(--panel-2); border: 1px solid var(--border-soft);
+    border-radius: 8px; padding: 9px;
+  }
+  .loupe-title { font-size: 11px; font-weight: 650; color: #e2f6ff; margin-bottom: 4px; }
+  .loupe-sub { font-size: 10px; color: var(--muted); line-height: 1.3; margin-bottom: 7px; }
+  #capstoneLoupe {
+    display: block; width: 144px; height: 112px;
+    border-radius: 5px; border: 1px solid rgba(95, 216, 245, 0.25);
+    background: #070a0e; image-rendering: pixelated; margin-bottom: 7px;
+  }
+  .timeline-bar {
+    height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08);
+    overflow: hidden; margin-top: 4px;
+  }
+  .timeline-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #00cee0, #98f3ff);
+    transition: width 35ms linear;
+  }
+
+  /* Info / Telemetry Footers */
+  .spec-strip {
+    padding: 12px 14px;
+    border-top: 1px solid var(--border-soft);
+    background: rgba(8, 12, 17, 0.55);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .variant-notes {
+    font-size: 12px; line-height: 1.48; color: #cfe2ec;
+  }
+  .variant-notes strong { color: #ffffff; }
+
+  .swatch-row {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px;
+  }
+  .swatch-chip {
+    border-radius: 6px; padding: 5px 4px; text-align: center;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.03);
+    transition: 140ms ease;
+  }
+  .swatch-chip.dimmed { opacity: 0.34; }
+  .swatch-color {
+    height: 22px; border-radius: 4px; margin-bottom: 4px;
+    border: 1px solid rgba(0,0,0,0.45);
+  }
+  .swatch-idx { font-size: 9.5px; font-family: var(--font-mono); color: #dceef7; font-weight: 700; }
+  .swatch-hex { font-size: 9px; font-family: var(--font-mono); color: var(--muted); }
+
+  .metrics-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 7px;
+  }
+  .metric-box {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-soft);
+    border-radius: 6px; padding: 6px 8px;
+  }
+  .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .metric-v { font-size: 12px; font-family: var(--font-mono); font-weight: 650; color: #effaff; margin-top: 2px; }
+  .metric-v.pass { color: var(--ok); }
+  .metric-v.fail { color: var(--danger); }
+
+  /* Floating Bottom Prototype Switcher (prototype/UI.md) */
+  .proto-switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 80;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(11, 16, 22, 0.96);
+    border: 1.5px solid rgba(95, 216, 245, 0.65);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.72), 0 0 24px rgba(95, 216, 245, 0.16);
+    backdrop-filter: blur(10px);
+  }
+  .sw-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid rgba(95, 216, 245, 0.45);
+    background: rgba(95, 216, 245, 0.12); color: #e8fcff;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sw-arrow:hover { background: rgba(95, 216, 245, 0.28); }
+  .sw-label {
+    min-width: 280px; text-align: center;
+    font-size: 12.5px; font-weight: 650; color: #ffffff;
+  }
+  .sw-label small { display: block; font-size: 10px; font-weight: 500; color: var(--cyan); }
+  .sw-mix {
+    display: flex; align-items: center; gap: 4px;
+    padding-left: 8px; border-left: 1px solid rgba(255,255,255,0.14);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .sw-mix select {
+    background: #141c24; color: #e2f5ff; border: 1px solid rgba(95,216,245,0.35);
+    border-radius: 4px; font-size: 11px; padding: 2px 5px;
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-head">
+    <div class="brand">
+      <span class="brand-badge">PROTOTYPE · #128</span>
+      <div>
+        <h1>Fizzi Sparkwrench — Paired Effort Look &amp; Visual Uplink Style Workbench</h1>
+        <div class="sub">Pocket Gnomish Communicator · Electric Cyan-Turquoise Unified 8-Swatch Palette · Use ← / → to flip structural variants</div>
+      </div>
+    </div>
+    <div id="texStatus" class="tex-status loading">Loading Gethe/wow-ui-textures…</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <button class="seg-btn active" data-theme="day">daylight</button>
+      <button class="seg-btn" data-theme="bz">blizzard</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface</span>
+      <button class="seg-btn active" data-surface="hud">Compact HUD</button>
+      <button class="seg-btn" data-surface="window">Companion Window</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Levels</span>
+      <button class="seg-btn active" data-preset="5m">5 (def Med)</button>
+      <button class="seg-btn" data-preset="4h">4 (def High)</button>
+      <button class="seg-btn" data-preset="3m">3 (def Med)</button>
+      <button class="seg-btn" data-preset="4u">4 (unknown def)</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <button class="seg-btn active" data-think="0">At Rest</button>
+      <button class="seg-btn" data-think="1">Thinking</button>
+      <button class="act-btn warn" id="btnBurst">Answer Burst</button>
+      <button class="act-btn" id="btnTogglePanel">Panel: Open</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Uplink</span>
+      <button class="seg-btn" data-depth="4">4c (2-bit)</button>
+      <button class="seg-btn active" data-depth="8">8c (3-bit)</button>
+      <button class="seg-btn active" data-cellpx="2">2px</button>
+      <button class="seg-btn" data-cellpx="3">3px</button>
+      <button class="seg-btn" data-cellpx="4">4px</button>
+      <button class="act-btn primary" id="btnPlayManual">▶ Manual</button>
+      <button class="act-btn" id="btnPlayAmbient">▶ Ambient</button>
+      <button class="act-btn" id="btnStepBeat">Step Beat</button>
+      <button class="seg-btn" id="btnMoveMode">Move Mode</button>
+      <button class="seg-btn" id="btnGateOverlay">Gate Debug</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <button class="seg-btn active" data-bg="dungeon">Dungeon</button>
+      <button class="seg-btn" data-bg="snow">Snow</button>
+      <button class="seg-btn" data-bg="forest">Forest</button>
+      <button class="seg-btn" data-bg="noisy">Noisy UI</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- LEFT COLUMN: EFFORT LOOK -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="effortCardTitle">Effort Look — Variant A: Gnomish Gear Train (Arc-Lamp)</div>
+        <div class="card-sub" id="effortCardSub">324×116 art panel · 24×24 button · Real WoW game textures + procedural shapes</div>
+      </div>
+      <span class="pill" id="effortMoodPill">prime · p=1.00 · s=0.00</span>
+    </div>
+
+    <div class="game-stage" id="effortStage">
+      <div class="stage-watermark" id="stageWatermark">Compact HUD (400×118) · daylight · 324×116 art</div>
+      <div class="rest-badge" id="restBadge">Button Rest: 0 redraws/s</div>
+
+      <div class="host-anchor">
+        <!-- Floating Effort Panel -->
+        <div class="effort-flyout theme-day" id="effortFlyout">
+          <div class="ef-header">
+            <div class="ef-header-left">
+              <span class="ef-title">Effort</span>
+              <span class="ef-chip" id="efChip"><span>Medium</span></span>
+            </div>
+            <button class="ef-reset static" id="efReset">Default</button>
+          </div>
+
+          <div class="ef-art-wrap">
+            <canvas class="ef-art-canvas" id="effortArtCanvas" width="648" height="232"></canvas>
+            <div class="ef-hit-layer" id="effortHitLayer"></div>
+          </div>
+
+          <div class="ef-sentence" id="efSentence"></div>
+          <ul class="ef-help-list" id="efHelpList" style="display:none"></ul>
+          <button class="ef-help-toggle" id="efHelpToggle">▸ How effort works</button>
+        </div>
+
+        <!-- Host Surface: Compact HUD or Companion Window -->
+        <div class="wow-surface hud theme-day" id="wowSurface">
+          <div class="surf-head">
+            <div class="surf-persona">
+              <div class="surf-avatar" id="surfAvatar">F</div>
+              <div>
+                <div class="surf-name">Fizzi Sparkwrench</div>
+                <div class="surf-cue" id="surfCue">Pocket Gnomish Communicator online</div>
+              </div>
+            </div>
+            <span class="pill" style="font-size:10px" id="surfModelPill">Claude Sonnet · Effort</span>
+          </div>
+
+          <div class="surf-msg" id="surfMsg">
+            "Aha! My calculations say: the Deadmines. Buuut that helm is at 60%. Repair it first!"
+          </div>
+
+          <div class="surf-chips" id="surfChips" style="display:none">
+            <span class="surf-chip">⚙ Gear check</span>
+            <span class="surf-chip">🗺 Best next quest</span>
+            <span class="surf-chip">🔧 Engineering tips</span>
+          </div>
+
+          <div class="composer-row">
+            <div class="mock-input">Ask Fizzi something...</div>
+            <div class="effort-btn-host" id="effortBtnHost">
+              <canvas class="effort-btn-canvas" id="effortBtnCanvas" width="96" height="108"></canvas>
+              <div class="wow-tooltip" id="effortTooltip">
+                <div class="tt-title" id="ttTitle">Effort: Medium</div>
+                <div class="tt-desc">How hard Fizzi thinks in this chat</div>
+                <div class="tt-hint">Click to change</div>
+              </div>
+            </div>
+            <button class="mock-send" id="mockSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="effortNotes"></div>
+      <div class="metrics-grid" id="effortMetrics"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: VISUAL UPLINK STYLE + CAPSTONE + UNIFIED PALETTE -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="uplinkCardTitle">Uplink Style — Variant A: Gnomish Blueprint Conduits</div>
+        <div class="card-sub" id="uplinkCardSub">160×140 envelope · Centered Capstone · 220/260 (4f)/100/280 ms Beat timing</div>
+      </div>
+      <span class="pill" id="uplinkBeatPill">Beat 1/3 · HOLD</span>
+    </div>
+
+    <div class="uplink-stage-wrap">
+      <div class="uplink-viewport" id="uplinkViewport">
+        <div class="gate-pill hold" id="gatePill">OPAQUE CORE GATE: HOLD (α=1.0)</div>
+        <canvas id="uplinkCanvas" width="380" height="336"></canvas>
+      </div>
+
+      <div class="loupe-card">
+        <div class="loupe-title" id="capstoneName">Riveted Relay Core</div>
+        <div class="loupe-sub" id="capstoneSplitSub">BG/BORDER bezel + fixed 11×8 OVERLAY wire core</div>
+        <canvas id="capstoneLoupe" width="144" height="112"></canvas>
+        <div style="font-size:10.5px; font-family:var(--font-mono); color:#bfe8f7" id="timelinePhaseText">HOLD · 260ms</div>
+        <div class="timeline-bar"><div class="timeline-fill" id="timelineFill"></div></div>
+        <div style="font-size:10px; color:var(--muted); margin-top:7px; line-height:1.35" id="headerReadout"></div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="uplinkNotes"></div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+          <span style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:650">
+            Unified 8-Swatch Palette — Electric Cyan-Turquoise (0..3 = 4c anchors · 4..7 = 8c ext)
+          </span>
+          <span class="pill" id="palCheckPill" style="color:var(--ok); border-color:rgba(70,224,146,0.4)">PASS · 39.6° wedge</span>
+        </div>
+        <div class="swatch-row" id="swatchRow"></div>
+      </div>
+
+      <div class="metrics-grid" id="uplinkMetrics"></div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING BOTTOM VARIANT SWITCHER (prototype/UI.md) -->
+<nav class="proto-switcher" aria-label="Prototype Variant Switcher">
+  <button class="sw-arrow" id="swPrev" title="Previous variant (←)">←</button>
+  <div class="sw-label" id="swLabel">
+    Variant A · Arc-Lamp Gear Train + Blueprint Conduits
+    <small>Soft-locked baseline, tuned to Fizzi cyan arc-lamp</small>
+  </div>
+  <button class="sw-arrow" id="swNext" title="Next variant (→)">→</button>
+  <div class="sw-mix" title="Optional mix &amp; match between variants">
+    <span>Effort</span>
+    <select id="mixEffort">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+    </select>
+    <span>Uplink</span>
+    <select id="mixUplink">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+    </select>
+  </div>
+</nav>
+
+<script>
+// PROTOTYPE: Three radically different paired variants (A, B, C) of Fizzi Sparkwrench's
+// Effort Look and Visual Uplink Style, switchable via ?variant=A|B|C (plus optional ?effort=&uplink=).
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = (u) => 1 - Math.pow(1 - u, 3);
+  const sm = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+  const jit = (t, k) => 0.5 * Math.sin(t * 3.1 + k * 1.7) + 0.32 * Math.sin(t * 5.3 + k * 4.1) + 0.18 * Math.sin(t * 8.9 + k * 2.9);
+
+  function keys(u, list) {
+    for (let i = 1; i < list.length; i++) {
+      const b = list[i];
+      if (u <= b[0]) {
+        const a = list[i - 1];
+        const span = b[0] - a[0];
+        return span <= 0 ? b[1] : a[1] + (b[1] - a[1]) * (u - a[0]) / span;
+      }
+    }
+    return list[list.length - 1][1];
+  }
+  function bez(x1, y1, x2, y2, x) {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    let lo = 0, hi = 1, t = x;
+    for (let i = 0; i < 16; i++) {
+      t = (lo + hi) / 2;
+      const v = 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t;
+      if (v < x) lo = t; else hi = t;
+    }
+    return 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t;
+  }
+  function hexToRgb(h) {
+    if (Array.isArray(h)) return h;
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixRgb(a, b, u) {
+    const ca = hexToRgb(a), cb = hexToRgb(b), t = clamp(u);
+    return [Math.round(lerp(ca[0], cb[0], t)), Math.round(lerp(ca[1], cb[1], t)), Math.round(lerp(ca[2], cb[2], t))];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  // ---- Shared Effort Mood / Strain Math (exact parity with ui/EffortDraw.lua) ----
+  const FK = [[0,1],[0.56,1],[0.60,0.62],[0.64,0.96],[0.78,1],[0.83,0.74],[0.88,1],[1,1]];
+  const FKK = [[0,1],[0.09,0.55],[0.16,0.92],[0.38,1],[0.47,0.42],[0.55,0.86],[0.72,1],[0.80,0.66],[1,1]];
+  const FL = [[0,0.75],[0.4,1],[0.7,0.82],[1,0.95]];
+  const SLIP = [[0,0],[0.30,122/360],[0.35,108/360],[0.66,246/360],[0.70,231/360],[1,1]];
+  const SP = [[0,0],[0.03,1],[0.24,0.9],[0.36,0],[1,0]];
+  const OX = [1.1,-0.9,1], OY = [-1.3,1.5,-1.7], OR = [2.4,-3,3.4];
+
+  function Dip(t, K) {
+    if (K <= 0) return 1;
+    const d = K === 1 ? 4.2 : K === 2 ? 2.5 : 2.1;
+    return keys((t / d) % 1, K === 3 ? FKK : FK);
+  }
+  function Flame(t) {
+    let u = (t / 1.7) % 2;
+    if (u > 1) u = 2 - u;
+    return keys(u, FL);
+  }
+  function Mood(l, n, d) {
+    if (l < 1) return { p: 1, s: 0, k: 'auto' };
+    if (!d) return { p: 0.45 + 0.3 * (n > 1 ? (l - 1) / (n - 1) : 1), s: 0, k: 'low' };
+    if (l < d) return { p: 0.35 + 0.4 * l / d, s: 0, k: 'low' };
+    if (l === d) return { p: 1, s: 0, k: 'prime' };
+    const a = l - d, b = n - d;
+    return { p: 1, s: b === 1 ? 0.8 : 0.35 + 0.65 * (a - 1) / (b - 1), k: 'over' };
+  }
+  const Past = (i, d) => d != null && i > d;
+  function Hot(i, L, n, d) {
+    if (i > L || !Past(i, d)) return 0;
+    if (i === L) return Mood(L, n, d).s;
+    return 0.9 * (0.6 * Mood(i, n, d).s + 0.4 * Mood(L, n, d).s);
+  }
+  function Worse(s, think) {
+    if (s <= 0) return 0;
+    return Math.min(3, (s < 0.5 ? 1 : s < 0.9 ? 2 : 3) + (think ? 1 : 0));
+  }
+  function WarnHex(s) {
+    return s > 0 ? rgbHex(mixRgb('#ffa03c', '#ff6040', Math.max(0, (s - 0.35) / 0.65))) : '#ffd75e';
+  }
+  function wobble(s, K, i, t, f) {
+    if (s <= 0) return [0, 0, 0];
+    const j = (i - 1) % 3;
+    const w = (s < 0.3 ? 2 * s : 0.5 + 1.3 * s) * f;
+    let env = 1;
+    if (K < 3) {
+      const u = (t / (K === 1 ? 3.4 : 1.7) + i * 0.17) % 1;
+      env = (u > 0.58 && u < 0.86) ? Math.sin((u - 0.58) / 0.28 * Math.PI) : 0;
+    }
+    if (K === 0) env = 0;
+    return [
+      OX[j] * s * f + w * env * jit(t * 4.2, i),
+      OY[j] * s * f + w * env * jit(t * 4.7, i + 7),
+      ((OR[j] * s * f + w * 1.3 * env * jit(t * 3.9, i + 13)) * Math.PI) / 180,
+    ];
+  }
+
+  // ---- Real WoW Textures from Gethe/wow-ui-textures (forever branch) ----
+  const TEX_BASE = 'https://raw.githubusercontent.com/Gethe/wow-ui-textures/forever/';
+  const GAME_TEX_SPECS = {
+    cog:     { url: 'UNITPOWERBARALT/Mechanical_Circular_Frame.PNG', uv: [0, 1, 0, 1] },
+    eng:     { url: 'Professions/ProfessionBackgroundArtEngineering.PNG', uv: [0.13965, 0.60938, 0.14355, 0.31152] },
+    gnome:   { url: 'Glues/Models/UI_Gnome/UI_GNOMEMETALBITSB.PNG', uv: [0, 1, 0, 1] },
+    smoke:   { url: 'Glues/Models/UI_MAINMENU_BURNINGCRUSADE/ToonSmoke16.PNG', uv: [0, 1, 0, 0.5] },
+    star4:   { url: 'Cooldown/star4.PNG', uv: [0, 1, 0, 1] },
+    rays:    { url: 'Azerite/HeartOfAzeroth.PNG', uv: [0.42969, 0.73926, 0.40625, 0.70215] },
+    rock:    { url: 'FrameGeneral/UI-Background-Rock.PNG', uv: [0, 0.68359, 0, 0.46875] },
+    fizzi:   { url: 'ICONS/INV_Misc_Gear_01.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+  };
+  const SUB_UV = {
+    lampoff: ['gnome', 0.55195, 0.69844, 0.03594, 0.18242],
+    lampon:  ['gnome', 0.55586, 0.70234, 0.29805, 0.44453],
+    screw:   ['gnome', 0.52187, 0.59492, 0.77187, 0.84492],
+  };
+
+  const IMG = {};
+  let loadedTex = 0, failedTex = 0;
+  const totalTex = Object.keys(GAME_TEX_SPECS).length;
+
+  function updateTexBadge() {
+    const el = document.getElementById('texStatus');
+    if (loadedTex + failedTex < totalTex) {
+      el.className = 'tex-status loading';
+      el.textContent = `Loading WoW textures (${loadedTex}/${totalTex})…`;
+    } else if (failedTex === 0) {
+      el.className = 'tex-status';
+      el.textContent = `${loadedTex}/${totalTex} real WoW textures loaded`;
+    } else {
+      el.className = 'tex-status loading';
+      el.textContent = `${loadedTex}/${totalTex} WoW textures (${failedTex} fallback)`;
+    }
+  }
+
+  for (const [key, spec] of Object.entries(GAME_TEX_SPECS)) {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      IMG[key] = im;
+      loadedTex++;
+      if (key === 'fizzi') {
+        const av = document.getElementById('surfAvatar');
+        av.innerHTML = '';
+        const imgEl = document.createElement('img');
+        imgEl.src = im.src;
+        av.appendChild(imgEl);
+      }
+      if (key === 'rock') applyBlizzardRockBg();
+      updateTexBadge();
+      requestFullRedraw();
+    };
+    im.onerror = () => { failedTex++; updateTexBadge(); requestFullRedraw(); };
+    im.src = TEX_BASE + spec.url;
+  }
+
+  function applyBlizzardRockBg() {
+    // Subtle real UI-Background-Rock tint on blizzard flyout
+    if (!IMG.rock) return;
+    const style = document.getElementById('bzRockStyle') || Object.assign(document.createElement('style'), { id: 'bzRockStyle' });
+    style.textContent = `.effort-flyout.theme-bz { background-image: linear-gradient(180deg, rgba(14,11,8,0.78), rgba(9,7,5,0.88)), url('${IMG.rock.src}'); background-size: cover; }`;
+    document.head.appendChild(style);
+  }
+
+  // ---- Repo-Generated Procedural Effort Assets (exact #102 & gen-effort-assets.mjs math) ----
+  const PROC = {};
+  function makeOffscreen(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
+  function buildPxTex(name, w, h, fn) {
+    const [c, g] = makeOffscreen(w, h);
+    const d = g.createImageData(w, h), p = d.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = fn(((x + 0.5) / w) * 2 - 1, ((y + 0.5) / h) * 2 - 1);
+      const o = (y * w + x) * 4;
+      p[o] = v[0]; p[o + 1] = v[1]; p[o + 2] = v[2];
+      p[o + 3] = Math.round(clamp(v[3]) * 255);
+    }
+    g.putImageData(d, 0, 0);
+    PROC[name] = c;
+  }
+
+  const band = (r) => sm(0.455, 0.475, r) * (1 - sm(0.64, 0.655, r));
+  const lpos = (x, y) => 0.5 + (0.5 * x * 64 + 0.866 * y * 64) / 113.65;
+  buildPxTex('glow', 128, 128, (x, y) => {
+    const r = Math.hypot(x, y);
+    return [255, 255, 255, r > 1 ? 0 : r < 0.42 ? lerp(1, 0.46, r / 0.42) : lerp(0.46, 0, (r - 0.42) / 0.58)];
+  });
+  buildPxTex('dot', 64, 64, (x, y) => [255, 255, 255, 1 - sm(0.9, 0.99, Math.hypot(x, y))]);
+  buildPxTex('shine', 128, 128, (x, y) => [255, 248, 205, band(Math.hypot(x, y)) * keys(lpos(x, y), [[0, 0.42], [0.38, 0.08], [0.55, 0], [1, 0]])]);
+  buildPxTex('shade', 128, 128, (x, y) => [20, 8, 0, band(Math.hypot(x, y)) * keys(lpos(x, y), [[0, 0], [0.38, 0], [0.55, 0.06], [1, 0.5]])]);
+  buildPxTex('cogshadow', 128, 128, (x, y) => {
+    const r = Math.hypot(x, y);
+    return [0, 0, 0, sm(0.36, 0.5, r) * (1 - sm(0.74, 1, r))];
+  });
+  // Procedural spokes + bezel (exact #102 recipe)
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    g.fillStyle = 'rgba(18,13,8,.6)'; g.beginPath(); g.arc(64, 64, 31, 0, TAU); g.fill();
+    for (const a of [0, 45, 90, 135]) {
+      g.save(); g.translate(64, 64); g.rotate((a + 22.5) * Math.PI / 180); g.translate(-64, -64);
+      g.beginPath(); g.moveTo(60, 32); g.lineTo(68, 32); g.lineTo(69, 96); g.lineTo(59, 96); g.closePath();
+      g.fillStyle = '#8a5f12'; g.fill(); g.strokeStyle = '#1c1204'; g.lineWidth = 2; g.stroke();
+      g.beginPath(); g.moveTo(61.5, 33); g.lineTo(61.5, 95); g.strokeStyle = '#e0b94e'; g.lineWidth = 1.6; g.stroke();
+      g.restore();
+    }
+    const d = (r, f, s) => { g.beginPath(); g.arc(64, 64, r, 0, TAU); g.fillStyle = f; g.fill(); if (s) { g.strokeStyle = '#1c1204'; g.lineWidth = 2.5; g.stroke(); } };
+    d(13, '#a87716', 1); d(8, '#dcb043'); d(4.5, '#1a1106');
+    PROC.spokes = c;
+  }
+  {
+    const [c, g] = makeOffscreen(64, 64);
+    const l = g.createLinearGradient(0, 0, 0, 64); l.addColorStop(0, '#c89a4c'); l.addColorStop(1, '#4d3010');
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(32, 35, 26, 0, TAU); g.fill();
+    g.fillStyle = '#0a0603'; g.beginPath(); g.arc(32, 32, 28, 0, TAU); g.fill();
+    g.fillStyle = l; g.beginPath(); g.arc(32, 32, 26, 0, TAU); g.fill();
+    PROC.bezel = c;
+  }
+  // Procedural fallback cog ring in case offline
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    g.translate(64, 64);
+    for (let i = 0; i < 8; i++) {
+      g.save(); g.rotate(i * TAU / 8);
+      g.fillStyle = '#b98834'; g.strokeStyle = '#241606'; g.lineWidth = 2;
+      g.fillRect(-8, -56, 16, 15); g.strokeRect(-8, -56, 16, 15);
+      g.restore();
+    }
+    g.beginPath(); g.arc(64 - 64, 64 - 64, 45, 0, TAU); g.arc(0, 0, 29, 0, TAU, true);
+    g.fillStyle = '#c8973e'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#2a1a08'; g.stroke();
+    PROC.cogFallback = c;
+  }
+
+  // Cached tinted glow sprite for super crisp additive rendering
+  const TINT_CACHE = new Map();
+  function getTintedGlow(hexOrRgb) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = rgb.join(',');
+    let c = TINT_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(128, 128);
+    const src = PROC.glow.getContext('2d').getImageData(0, 0, 128, 128);
+    const dst = og.createImageData(128, 128);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2];
+      dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    TINT_CACHE.set(key, oc);
+    return oc;
+  }
+
+  // Helper drawing functions on Effort 2D canvas
+  function drawGlow(ctx, x, y, w, h, alpha, col, add = true) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(getTintedGlow(col), x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  function drawSubTex(ctx, subKey, x, y, w, h, alpha = 1, rot = 0, add = false, filter = 'none') {
+    const [imgKey, u0, u1, v0, v1] = SUB_UV[subKey];
+    const im = IMG[imgKey];
+    if (!im) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    if (filter !== 'none') ctx.filter = filter;
+    const sx = u0 * im.width, sy = v0 * im.height, sw = (u1 - u0) * im.width, sh = (v1 - v0) * im.height;
+    ctx.drawImage(im, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function drawGameTex(ctx, key, x, y, w, h, alpha = 1, rot = 0, add = false, filter = 'none') {
+    const im = IMG[key];
+    if (!im) return false;
+    const [u0, u1, v0, v1] = GAME_TEX_SPECS[key].uv;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    if (filter !== 'none') ctx.filter = filter;
+    const sx = u0 * im.width, sy = v0 * im.height, sw = (u1 - u0) * im.width, sh = (v1 - v0) * im.height;
+    ctx.drawImage(im, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  // Exact #102 8-copy directional lighting cancellation cog + optional cyan rim tint
+  let cogTintBuf = null;
+  function drawCog(ctx, x, y, sz, ang, h, b, off, cyanRim = 0) {
+    const a = off ? 0.9 : 1;
+    if (!off) {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(PROC.cogshadow, x - sz * 0.515, y + 3 * sz / 71 - sz * 0.515, sz * 1.03, sz * 1.03);
+      ctx.restore();
+    }
+    const cogImg = IMG.cog || PROC.cogFallback;
+    const bright = off ? 0.42 : clamp(b, 0.25, 1.0);
+    const flt = off
+      ? `grayscale(1) brightness(${bright.toFixed(2)})`
+      : h > 0
+        ? `brightness(${bright.toFixed(2)}) sepia(${(0.45 * h).toFixed(2)}) saturate(${(1 + 2.2 * h).toFixed(2)}) hue-rotate(${(-18 * h).toFixed(1)}deg)`
+        : `brightness(${bright.toFixed(2)})`;
+
+    // 8 averaged rotational copies eliminate Blizzard's baked specular sweep
+    for (let k = 0; k < 8; k++) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang + k * TAU / 8);
+      ctx.globalAlpha = a / (k + 1);
+      ctx.filter = flt;
+      ctx.drawImage(cogImg, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    }
+    // Spokes
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.globalAlpha = a;
+    ctx.filter = flt;
+    ctx.drawImage(PROC.spokes, -sz / 2, -sz / 2, sz, sz);
+    ctx.restore();
+
+    if (b > 1) {
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(ang);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(b - 1);
+      ctx.drawImage(cogImg, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    }
+    // Fizzi subtle cyan workshop rim-light when at default / calm (never on strain!)
+    if (!off && cyanRim > 0.01 && h <= 0) {
+      drawGlow(ctx, x + sz * 0.14, y - sz * 0.12, sz * 0.72, sz * 0.72, cyanRim * 0.34, '#5ceeff', true);
+    }
+    // Red-hot additive strain overlay
+    if (h > 0) {
+      if (!cogTintBuf) cogTintBuf = makeOffscreen(128, 128);
+      const [tc, tg] = cogTintBuf;
+      tg.clearRect(0, 0, 128, 128);
+      tg.globalCompositeOperation = 'source-over';
+      tg.filter = 'grayscale(1)';
+      tg.drawImage(cogImg, 0, 0, 128, 128);
+      tg.filter = 'none';
+      tg.globalCompositeOperation = 'source-atop';
+      tg.fillStyle = rgbCss(mixRgb('#e05408', '#ff2202', h), 1);
+      tg.fillRect(0, 0, 128, 128);
+
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(ang);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(0.15 + 0.85 * h);
+      ctx.drawImage(tc, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    }
+    // Static shade & shine (never rotate)
+    ctx.save(); ctx.globalAlpha = a; ctx.drawImage(PROC.shade, x - sz / 2, y - sz / 2, sz, sz); ctx.restore();
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = off ? 0.4 : 1;
+    ctx.drawImage(PROC.shine, x - sz / 2, y - sz / 2, sz, sz); ctx.restore();
+  }
+
+  function drawSmoke(ctx, x, y, size, a, off, t) {
+    if (a <= 0.01) return;
+    if (IMG.smoke) {
+      const f = Math.floor(((t + off) % 2.8) / 0.0875) % 32;
+      const col = f % 8, row = Math.floor(f / 8);
+      const sw = IMG.smoke.width / 8, sh = (IMG.smoke.height * 0.5) / 4;
+      for (let k = 0; k < 2; k++) {
+        ctx.save();
+        ctx.globalAlpha = clamp(k === 0 ? a : a * 0.6);
+        if (k === 1) ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(IMG.smoke, col * sw, row * sh, sw, sh, x - size / 2, y - size / 2, size, size);
+        ctx.restore();
+      }
+    } else {
+      const u = ((t + off) % 2.2) / 2.2;
+      drawGlow(ctx, x, y - u * 14, size * (0.6 + u * 0.5), size * (0.6 + u * 0.5), a * Math.sin(u * Math.PI) * 0.55, '#c4ccd4', false);
+    }
+  }
+
+  function drawSparks(ctx, x, y, count, s, k, t, colHex = '#ff7a20', coreHex = '#fff0b8') {
+    for (let i = 0; i < count; i++) {
+      const a = (i * 2.4 + k) % 6.28;
+      const r = 9 + ((i * 7 + k * 5) % 9) * 1.5 * (0.6 + s);
+      const d = 2.3 - 1.2 * s + ((i * 0.31) % 0.7);
+      const u = ((t + ((i * 0.53 + k * 0.29) % 2.3)) / d) % 1;
+      const o = keys(u, SP);
+      if (o > 0) {
+        const v = ease(Math.min(1, u / 0.36));
+        const px = x + Math.cos(a) * r * v;
+        const py = y + (Math.sin(a) * r - 6) * v;
+        drawGlow(ctx, px, py, 9, 9, o * 0.8, colHex, true);
+        ctx.save();
+        ctx.globalAlpha = o;
+        ctx.fillStyle = coreHex;
+        ctx.beginPath(); ctx.arc(px, py, 1.15, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawArcBolt(ctx, x0, y0, x1, y1, seed, amp, alpha, outerHex, innerHex) {
+    if (alpha <= 0.01) return;
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+    const pts = [];
+    for (let i = 0; i <= 7; i++) {
+      const u = i / 7;
+      const o = (hash(seed + i * 1.7) - 0.5) * 2 * amp * Math.sin(u * Math.PI);
+      pts.push([x0 + dx * u - (dy / len) * o, y0 + dy * u + (dx / len) * o]);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = rgbCss(hexToRgb(outerHex), 0.55 * alpha);
+    ctx.lineWidth = 4.2;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.strokeStyle = rgbCss(hexToRgb(innerHex), alpha);
+    ctx.lineWidth = 1.45;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawScrews(ctx, s, t) {
+    const pts = [[8.5, 8.5], [315.5, 8.5], [8.5, 107.5], [315.5, 107.5]];
+    pts.forEach(([x, y], idx) => {
+      const i = idx + 1;
+      const r = (s > 0.6 && i % 2 === 0) ? 0.2 * jit(t * 3, i) : 0;
+      ctx.save();
+      ctx.fillStyle = 'rgba(10,7,5,0.9)';
+      ctx.beginPath(); ctx.arc(x, y, 5.5, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, TAU); ctx.clip();
+      if (!drawSubTex(ctx, 'screw', x, y, 10, 10, 1, r)) {
+        ctx.fillStyle = '#9c804d'; ctx.fill();
+        ctx.strokeStyle = '#24180c'; ctx.lineWidth = 1.3;
+        ctx.translate(x, y); ctx.rotate(r);
+        ctx.beginPath(); ctx.moveTo(-3.2, 0); ctx.lineTo(3.2, 0); ctx.stroke();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawInnerVignette(ctx, w, h, d = 14, a = 0.7) {
+    const g1 = ctx.createLinearGradient(0, 0, 0, d); g1.addColorStop(0, `rgba(0,0,0,${a})`); g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, w, d);
+    const g2 = ctx.createLinearGradient(0, h - d, 0, h); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g2; ctx.fillRect(0, h - d, w, d);
+    const g3 = ctx.createLinearGradient(0, 0, d, 0); g3.addColorStop(0, `rgba(0,0,0,${a})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, d, h);
+    const g4 = ctx.createLinearGradient(w - d, 0, w, 0); g4.addColorStop(0, 'rgba(0,0,0,0)'); g4.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g4; ctx.fillRect(w - d, 0, d, h);
+  }
+
+  // Shared button plate + shared orange-to-red pips bar + burst (#125 invariant!)
+  function drawButtonPlate(ctx, lightHex, isBlizzard) {
+    if (lightHex) {
+      drawGlow(ctx, 12, 12, 44, 44, 0.55, lightHex, true);
+      ctx.fillStyle = lightHex; ctx.fillRect(-2, -2, 28, 28);
+    } else if (isBlizzard) {
+      ctx.fillStyle = '#7a6a48'; ctx.fillRect(-2, -2, 28, 28);
+    }
+    ctx.fillStyle = '#050403'; ctx.fillRect(-1, -1, 26, 26);
+  }
+  function drawButtonPips(ctx, L, n, d) {
+    ctx.fillStyle = 'rgba(0,0,0,0.86)'; ctx.fillRect(1, 18, 22, 5);
+    const w = (20 - (n - 1)) / n;
+    for (let i = 1; i <= n; i++) {
+      const s = Mood(i, n, d).s;
+      const on = i <= L;
+      const x = 2 + (i - 1) * (w + 1);
+      let top, low;
+      if (L < 1) { top = '#b98a43'; low = '#b98a43'; }
+      else if (on) {
+        top = s > 0 ? (s > 0.9 ? '#ff8a66' : s > 0.6 ? '#ff9c6c' : '#ffad74') : '#ffe48a';
+        low = s > 0 ? (s > 0.9 ? '#e01c08' : s > 0.6 ? '#ea4110' : '#f46419') : '#f39a2c';
+      } else {
+        top = s > 0 ? '#4c2b20' : '#4c443a'; low = top;
+      }
+      const g = ctx.createLinearGradient(x, 19, x, 22);
+      g.addColorStop(0, top); g.addColorStop(1, low);
+      ctx.fillStyle = g; ctx.fillRect(x, 19, w, 3);
+    }
+  }
+  function drawButtonBurst(ctx, u) {
+    if (u <= 0 || u >= 1) return;
+    const k = keys(u, [[0, 0.2], [0.4, 1.15], [1, 1.5]]);
+    const a = u < 0.4 ? 1 : 1 - (u - 0.4) / 0.6;
+    drawGlow(ctx, 12, 12, 62 * k, 62 * k, a, '#5eeeff', true);
+    drawGlow(ctx, 12, 12, 26 * k, 26 * k, a, '#f0feff', true);
+  }
+
+  // ---- 3 Structurally Different EFFORT LOOK Variants ----
+  const EFFORT_VARIANTS = {
+    A: {
+      name: 'Gnomish Gear Train (Arc-Lamp)',
+      short: 'Arc-Lamp Gear Train',
+      sub: 'Refined #102 horizontal gear train · Gnomish cyan-white pipe arc-lamp at default · red-hot overheat strain',
+      notes: '<strong>Effort A — Gnomish Gear Train (Soft-Locked Direction):</strong> Preserves the proven #102 horizontal meshing brass gear train on the engineering workshop wall, tuned for Fizzi with a cool <strong>cyan-white Gnomish arc-lamp</strong> on the right pipe at default (casting subtle cyan rim-light across active brass cogs + slow cyan rays &amp; star glint). Above default, the entire rig shifts dramatically to <strong>molten orange-red overheat</strong>: crooked twitching cogs, grinding sparks, pipe steam, and loose vibrating corner screws.',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Game Textures', v: '6 verified paths' },
+        { k: 'Procedural TGA', v: '7 small shapes' },
+        { k: 'Default Glow', v: 'Cyan-White Arc' },
+      ],
+      geom(n) {
+        const sz = n > 4 ? 71 : n > 3 ? 80 : 86;
+        const g = sz * 91 / 128;
+        return { sz, g, x0: (324 - 46 - (n - 1) * g) / 2 + 3 };
+      },
+      cols(n) {
+        const { g, x0 } = this.geom(n);
+        return Array.from({ length: n }, (_, i) => ({ x: x0 + i * g, w: g }));
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, F, dt, t, think, hv, phase } = o;
+        const m = Mood(L, n, d);
+        const { p, s } = m;
+        const low = m.k === 'low', auto = m.k === 'auto', prime = m.k === 'prime';
+        const K = Worse(s, think);
+        const dip = Dip(t, K);
+        const { sz, g, x0 } = this.geom(n);
+        const Y = 43, lx = 297, ly = 36;
+
+        // Workshop wall
+        ctx.fillStyle = '#0d0b09'; ctx.fillRect(0, 0, 324, 116);
+        drawGameTex(ctx, 'eng', 162, 58, 324, 116, 1);
+        const wg = ctx.createLinearGradient(0, 0, 0, 116);
+        wg.addColorStop(0, 'rgba(8,12,16,0.28)'); wg.addColorStop(1, 'rgba(8,10,12,0.75)');
+        ctx.fillStyle = wg; ctx.fillRect(0, 0, 324, 116);
+
+        // Fizzi Arc-Lamp wall wash (cyan-white at prime/low/auto -> amber-red on strain)
+        const z = low ? p * 0.72 : 0.94;
+        const lampCol = s > 0 ? mixRgb('#ffbe50', '#ff3414', s) : hexToRgb('#5ceeff');
+        drawGlow(ctx, lx, ly, s > 0 ? 400 : 340, s > 0 ? 400 : 340, (low ? z * 0.36 : 0.44 + 0.18 * s) * dip, lampCol, false);
+        if (s > 0) {
+          drawGlow(ctx, x0 + (L - 1) * g, 116, 200, 130, 0.6 * s * s * dip, '#ff3c0a', true);
+        } else if (prime) {
+          drawGlow(ctx, x0 + (L - 1) * g / 2, Y, 2 * (L * g * 0.62 + 34), 140, 0.36, '#4de4ff', true);
+        }
+
+        drawScrews(ctx, s, t);
+
+        // Pipe under arc-lamp
+        ctx.fillStyle = '#0c0704'; ctx.fillRect(lx - 4, ly + 10, 8, 70);
+        ctx.fillStyle = rgbCss(mixRgb('#8a5a2c', '#a8431c', s)); ctx.fillRect(lx - 2.75, ly + 10, 5.5, 70);
+        ctx.fillStyle = rgbCss(mixRgb('#d9a25c', '#ff8a4a', s)); ctx.fillRect(lx - 1.65, ly + 10, 1.3, 70);
+        for (const v of [62, 88]) {
+          ctx.fillStyle = '#0c0704'; ctx.fillRect(lx - 6.5, v - 0.5, 13, 7);
+          ctx.fillStyle = '#a87436'; ctx.fillRect(lx - 5.5, v + 0.5, 11, 5);
+          ctx.fillStyle = '#e8bd78'; ctx.fillRect(lx - 5, v + 1, 10, 1);
+        }
+
+        // Meshing gear train
+        let f = phase % 1;
+        if (s > 0.6) f = keys(f, SLIP);
+        for (let i = 1; i <= n; i++) {
+          const on = i <= L || auto;
+          const h = Hot(i, L, n, d);
+          let x = x0 + (i - 1) * g + (on ? 0 : 8);
+          let y = Y + (on ? 0 : 10);
+          if (on && !auto && i > F && F > 0) {
+            const v = 1 - bez(0.3, 1.9, 0.5, 1, (dt - (i - F - 1) * 0.09) / 0.42);
+            x += 8 * v; y += 10 * v;
+          } else if (!on && i <= F) {
+            const v = 1 - bez(0.42, 0, 1, 1, dt / 0.3);
+            x -= 8 * v; y -= 10 * v;
+          }
+          if (h > 0) drawGlow(ctx, x, y, sz * 1.24, sz * 1.24, (0.2 + 0.75 * h) * dip, mixRgb('#ff9618', '#ff3218', h), true);
+          const [wx, wy, wr] = (on && s > 0) ? wobble(Past(i, d) ? h : s * 0.2, K, i, t, 1.2) : [0, 0, 0];
+          const ang = on ? ((i % 2 === 1 ? f : -f) * TAU + (i % 2 === 0 ? TAU / 16 : 0)) : (i % 2 === 0 ? TAU / 16 : 0);
+          const bright = auto ? 0.85 : low ? 0.62 + 0.4 * p : prime ? 1.12 : 1;
+          drawCog(ctx, x + wx, y + wy, sz, ang + wr, h, bright, !on, (prime || auto) ? 0.85 : low ? 0.25 : 0);
+
+          const v = (dt - (i - F - 1) * 0.09 - 0.12) / 0.35;
+          if (on && i > F && F > 0 && v > 0 && v < 1) {
+            drawGlow(ctx, x - g / 2, Y, 46 * (1 + 0.5 * v), 46 * (1 + 0.5 * v), v < 0.2 ? v * 5 : (1 - v) / 0.8, h > 0 ? '#ff8a4a' : '#72f2ff', true);
+          }
+          if (i <= L && h > 0) {
+            drawSparks(ctx, x0 + (i - 1.5) * g, Y, Math.round((0.6 + 4.4 * h) * (think ? 1.6 : 1)), h * (think ? 1 : 0.7), i, t);
+          }
+        }
+        if (!auto && s === 0) {
+          drawGlow(ctx, x0 + (L - 1) * g, Y, sz * 0.72, sz * 0.72, (0.62 * p - 0.06) * Flame(t), '#6cf0ff', true);
+        }
+
+        // Gnomish Arc-Lamp (cyan-white at prime/auto, dim teal below, fiery orange-red under strain)
+        if (prime || auto) {
+          drawGameTex(ctx, 'rays', lx, ly, 176, 176, 0.55, t * TAU / 90, true, 'grayscale(1) sepia(1) hue-rotate(155deg) saturate(4.2)');
+          drawGlow(ctx, lx, ly, 110, 110, 0.28 * Flame(t), '#62efff', true);
+        }
+        ctx.drawImage(PROC.bezel, lx - 19.7, ly + 0.6 - 19.7, 39.4, 39.4);
+        ctx.save();
+        ctx.beginPath(); ctx.arc(lx, ly, 13, 0, TAU); ctx.clip();
+        if (!drawSubTex(ctx, 'lampoff', lx, ly, 26, 26, 1)) {
+          ctx.fillStyle = '#18242b'; ctx.fillRect(lx - 13, ly - 13, 26, 26);
+        }
+        if (s > 0) {
+          drawSubTex(ctx, 'lampon', lx, ly, 26, 26, 0.75 + 0.25 * dip, 0, false, `saturate(${(1.5 + s * 1.5).toFixed(2)}) hue-rotate(${(-18 * s).toFixed(0)}deg)`);
+        } else {
+          drawSubTex(ctx, 'lampon', lx, ly, 26, 26, z, 0, false, 'grayscale(1) sepia(1) hue-rotate(150deg) saturate(3.5) brightness(1.35)');
+        }
+        ctx.restore();
+        if (s > 0) {
+          drawGlow(ctx, lx, ly, 68, 68, 0.6 * (0.5 + 0.5 * dip), lampCol, true);
+          drawGlow(ctx, lx, ly, 26, 26, 0.7 * dip, '#ffd9a0', true);
+        } else {
+          drawGlow(ctx, lx, ly, 68, 68, z * (low ? 0.42 : 0.82) * Flame(t + 0.6), '#5beeff', true);
+          drawGlow(ctx, lx, ly, 20, 20, z * (low ? 0.35 : 0.85), '#e4feff', true);
+        }
+        if (prime || auto) {
+          const u = (t / 5) % 1, v = 0.5 - 0.5 * Math.cos(u * TAU);
+          drawGameTex(ctx, 'star4', lx - 7, ly - 9, 27 + 7 * v, 27 + 7 * v, 0.4 + 0.55 * v, 0.14 * v, true, 'hue-rotate(165deg) saturate(2)');
+        }
+
+        // Steam
+        if (s > 0.5) drawSmoke(ctx, lx - 15, 64, 24 + 10 * s, 0.3 + 0.35 * s, 0.4, t);
+        if (s > 0.9) { drawSmoke(ctx, lx + 12, 86, 30, 0.6, 1.7, t); drawSmoke(ctx, x0 + (L - 1.4) * g, 10, 50, 0.55, 0.9, t); }
+        if (think && !low) {
+          drawSmoke(ctx, x0 + g * 0.5, 16, 48 + 10 * s, 0.4 + 0.4 * s, 0, t);
+          if (s > 0) { drawSmoke(ctx, x0 + (n - 1.5) * g, 12, 66, 0.35 + 0.4 * s, 1.1, t); drawSmoke(ctx, lx - 4, 12, 44, 0.6 * s, 2, t); }
+        }
+        if (hv) drawGlow(ctx, x0 + (hv - 1) * g, 60, g * 1.5, 150, 0.16, '#90f2ff', true);
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const m = Mood(L, n, d);
+        const { p, s } = m;
+        const low = m.k === 'low';
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? rgbCss(mixRgb('#1a0e08', '#260502', s)) : low ? '#0d1114' : '#0d1b22';
+        ctx.fillRect(0, 0, 24, 24);
+        drawGlow(ctx, 12, 12, 34, 34, 0.85, s > 0 ? mixRgb('#a06a30', '#d83a10', s) : low ? '#2d4650' : '#26a8c8', false);
+        if (!low) {
+          drawGlow(ctx, 12, 9.5, 42, 42, (s > 0 ? 0.35 + 0.6 * s : 0.7) * (think ? Dip(t, Worse(s, true)) : 1), s > 0 ? mixRgb('#ff8c18', '#ff3218', s) : '#52ecff', true);
+        }
+        const dur = low ? 3.4 : s > 0 ? 2.1 - 1.1 * s : 2.2;
+        let f = think ? (t / dur) % 1 : 0;
+        if (think && s > 0.6) f = keys(f, SLIP);
+        const [wx, wy, wr] = wobble(s, think ? Worse(s, true) : 0, 3, t, think ? 0.9 : 1.1);
+        drawCog(ctx, 12 + wx, 9.5 + wy, 31, f * TAU + wr, s, low ? 0.5 + 0.5 * p : s > 0 ? 1 : 1.14, false, s > 0 ? 0 : 0.7);
+        if (think && !low) {
+          if (s > 0) {
+            drawSparks(ctx, 20, 1, 2 + Math.round(3 * s), s * 0.4, 1, t);
+            drawSparks(ctx, 3, 9, 1 + Math.round(3 * s), s * 0.4, 3, t);
+          } else {
+            drawGlow(ctx, 12, 9, 26, 26, 0.65 * Flame(t), '#7ef4ff', true);
+          }
+          drawSmoke(ctx, 19, -7, 20 + 8 * s, 0.4 + 0.45 * s, 0, t);
+          if (s > 0.5) drawSmoke(ctx, 5, -9, 22, 0.4 + 0.35 * s, 1.3, t);
+        }
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    B: {
+      name: 'Arc-Coil Dynamo Rack',
+      short: 'Arc-Coil Dynamo Rack',
+      sub: 'Staggered dynamo staircase · Live cyan arc bridges · Twin-coil glass vacuum bulb tower',
+      notes: '<strong>Effort B — Arc-Coil Dynamo Rack (High-Voltage Gnomeregan):</strong> Breaks the flat row into a <strong>staggered alternating high/low dynamo staircase</strong> along a copper busbar feeding a <strong>right-side Glass Vacuum Arc-Coil Tower</strong>. Engaged cogs pass hairline electric cyan arcs across meshing teeth at default (pure Gnomeregan electrical invention). Past default, the arcs overload into jagged orange-red plasma discharge, the vacuum tube flashes crimson, and twin manifold vents blast steam.',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Layout', v: 'Staggered Staircase' },
+        { k: 'Right Anchor', v: 'Glass Vacuum Coil' },
+        { k: 'Strain Tell', v: 'Red Plasma Arcs' },
+      ],
+      geom(n) {
+        const sz = n > 4 ? 62 : n > 3 ? 68 : 74;
+        const g = sz * 0.74;
+        const x0 = (324 - 60 - (n - 1) * g) / 2 + 6;
+        const ys = (i) => (i % 2 === 1 ? 52 : 34);
+        return { sz, g, x0, ys };
+      },
+      cols(n) {
+        const { g, x0 } = this.geom(n);
+        return Array.from({ length: n }, (_, i) => ({ x: x0 + i * g, w: g }));
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, F, dt, t, think, hv, phase } = o;
+        const m = Mood(L, n, d);
+        const { p, s } = m;
+        const low = m.k === 'low', auto = m.k === 'auto', prime = m.k === 'prime';
+        const K = Worse(s, think);
+        const dip = Dip(t, K);
+        const { sz, g, x0, ys } = this.geom(n);
+        const tx = 292, ty = 46;
+
+        // Dark slate workshop wall with copper busbar manifold
+        ctx.fillStyle = '#090d11'; ctx.fillRect(0, 0, 324, 116);
+        drawGameTex(ctx, 'eng', 162, 58, 324, 116, 0.82, 0, false, 'saturate(0.7) hue-rotate(15deg)');
+        const bg = ctx.createLinearGradient(0, 0, 0, 116);
+        bg.addColorStop(0, 'rgba(6,14,22,0.42)'); bg.addColorStop(1, 'rgba(5,8,12,0.82)');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, 324, 116);
+
+        // Horizontal copper dynamo rail behind cogs
+        ctx.fillStyle = '#080b0e'; ctx.fillRect(10, 41, 268, 9);
+        ctx.fillStyle = rgbCss(mixRgb('#7a5330', '#9c3618', s)); ctx.fillRect(12, 42.5, 264, 6);
+        ctx.fillStyle = rgbCss(mixRgb('#d6a468', '#ff8048', s)); ctx.fillRect(12, 43.2, 264, 1.4);
+
+        // Vacuum coil wall wash
+        const col = s > 0 ? mixRgb('#ff962c', '#ff260c', s) : hexToRgb('#3ce6ff');
+        drawGlow(ctx, tx, ty, s > 0 ? 320 : 280, 260, (low ? p * 0.25 : 0.44 + 0.2 * s) * dip, col, true);
+
+        drawScrews(ctx, s, t);
+
+        // Staggered meshing staircase cogs
+        let f = phase % 1;
+        if (s > 0.6) f = keys(f, SLIP);
+        const pos = [];
+        for (let i = 1; i <= n; i++) {
+          const on = i <= L || auto;
+          const h = Hot(i, L, n, d);
+          let x = x0 + (i - 1) * g;
+          let y = ys(i) + (on ? 0 : 14);
+          if (on && !auto && i > F && F > 0) {
+            const v = 1 - bez(0.3, 1.8, 0.5, 1, (dt - (i - F - 1) * 0.08) / 0.38);
+            y += 14 * v;
+          } else if (!on && i <= F) {
+            const v = 1 - bez(0.42, 0, 1, 1, dt / 0.28);
+            y -= 14 * v;
+          }
+          const [wx, wy, wr] = (on && s > 0) ? wobble(Past(i, d) ? h : s * 0.22, K, i, t, 1.15) : [0, 0, 0];
+          pos.push([x + wx, y + wy, on, h]);
+          if (h > 0) drawGlow(ctx, x, y, sz * 1.35, sz * 1.35, (0.25 + 0.72 * h) * dip, mixRgb('#ff8814', '#ff2810', h), true);
+          const ang = on ? ((i % 2 === 1 ? f : -f) * TAU + (i % 2 === 0 ? TAU / 16 : 0)) : (i % 2 === 0 ? TAU / 16 : 0);
+          drawCog(ctx, x + wx, y + wy, sz, ang + wr, h, auto ? 0.88 : low ? 0.62 + 0.38 * p : prime ? 1.12 : 1, !on, (prime || auto) ? 0.9 : 0.25);
+
+          if (i <= L && h > 0) {
+            drawSparks(ctx, x, y - 6, Math.round((1 + 4 * h) * (think ? 1.5 : 1)), h, i, t);
+          }
+        }
+
+        // Electric arc bridges between engaged cogs and into the Vacuum Coil Tower!
+        for (let i = 1; i < pos.length; i++) {
+          const [x1, y1, on1] = pos[i - 1];
+          const [x2, y2, on2, h2] = pos[i];
+          if (on1 && on2) {
+            const sparkPulse = Math.floor(t * (s > 0 ? 14 : 6) + i * 3);
+            const showArc = s > 0 || prime || think || (hash(sparkPulse) > 0.55);
+            if (showArc) {
+              const outC = h2 > 0 ? '#ff4a14' : '#00d8ff';
+              const inC = h2 > 0 ? '#ffe8a8' : '#e6feff';
+              drawArcBolt(ctx, x1 + 6, y1, x2 - 6, y2, sparkPulse, h2 > 0 ? 5.5 + 4 * h2 : 2.6, (low ? 0.35 : 0.82) * dip, outC, inC);
+            }
+          }
+        }
+        // Final arc feed from last active cog to the Vacuum Coil Tower
+        if (L > 0 || auto) {
+          const last = pos[auto ? n - 1 : L - 1];
+          if (last) {
+            const seed = Math.floor(t * (s > 0 ? 16 : 7));
+            drawArcBolt(ctx, last[0] + sz * 0.35, last[1], tx - 14, ty, seed, s > 0 ? 7 : 3, (low ? 0.32 : 0.88) * dip, s > 0 ? '#ff4414' : '#00d8ff', s > 0 ? '#fff0b8' : '#ecffff');
+          }
+        }
+
+        // Right-hand Twin-Brass Glass Vacuum Arc-Coil Tower
+        // Base plinth & manifold
+        ctx.fillStyle = '#0a0806'; ctx.fillRect(tx - 16, 76, 32, 26);
+        ctx.fillStyle = '#704b24'; ctx.fillRect(tx - 14, 78, 28, 22);
+        ctx.fillStyle = '#c8964a'; ctx.fillRect(tx - 14, 78, 28, 3);
+        // Glass cylinder
+        const tubeGrad = ctx.createLinearGradient(tx - 11, 0, tx + 11, 0);
+        tubeGrad.addColorStop(0, 'rgba(18,36,48,0.92)');
+        tubeGrad.addColorStop(0.45, 'rgba(42,88,108,0.52)');
+        tubeGrad.addColorStop(1, 'rgba(12,24,34,0.94)');
+        ctx.fillStyle = tubeGrad;
+        ctx.beginPath(); ctx.roundRect(tx - 11, 14, 22, 64, 10); ctx.fill();
+        ctx.strokeStyle = s > 0 ? '#ff7c3a' : '#7aefff'; ctx.lineWidth = 1.2; ctx.stroke();
+
+        // Inner copper coil rings
+        for (let ry = 24; ry <= 66; ry += 10) {
+          ctx.fillStyle = '#301d0e'; ctx.fillRect(tx - 13, ry - 1, 26, 4);
+          ctx.fillStyle = rgbCss(mixRgb('#b9823c', '#e65824', s)); ctx.fillRect(tx - 12, ry, 24, 2);
+        }
+        // Central glowing plasma filament inside vacuum tube
+        const filH = low ? 26 + 24 * p : 54;
+        const filTop = 72 - filH;
+        const filCol = s > 0 ? mixRgb('#ffaa38', '#ff2810', s) : '#5ef2ff';
+        drawGlow(ctx, tx, filTop + filH / 2, 46, filH + 26, (low ? 0.42 : 0.88) * dip * Flame(t), filCol, true);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = s > 0 ? '#ffe8b4' : '#eaffff';
+        ctx.lineWidth = low ? 2.2 : 3.6;
+        ctx.beginPath(); ctx.moveTo(tx, 72); ctx.lineTo(tx, filTop); ctx.stroke();
+        ctx.restore();
+        // Top brass finial cap + star glint
+        ctx.fillStyle = '#a87634'; ctx.beginPath(); ctx.arc(tx, 14, 7.5, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#1c1206'; ctx.lineWidth = 1.5; ctx.stroke();
+        if (prime || auto) {
+          const u = (t / 4.2) % 1, v = 0.5 - 0.5 * Math.cos(u * TAU);
+          drawGameTex(ctx, 'star4', tx - 4, 22, 26 + 8 * v, 26 + 8 * v, 0.45 + 0.5 * v, 0.2 * v, true, 'hue-rotate(165deg) saturate(2)');
+        }
+
+        // Steam vents under strain
+        if (s > 0.45) drawSmoke(ctx, tx - 14, 76, 26 + 12 * s, 0.35 + 0.35 * s, 0.3, t);
+        if (s > 0.85) { drawSmoke(ctx, tx + 14, 72, 34, 0.58, 1.5, t); drawSmoke(ctx, x0 + (L - 1) * g, 14, 48, 0.52, 0.8, t); }
+        if (think && !low) drawSmoke(ctx, tx, 8, 40 + 8 * s, 0.32 + 0.35 * s, 0.6, t);
+        if (hv) drawGlow(ctx, x0 + (hv - 1) * g, 60, g * 1.45, 145, 0.16, '#8cf4ff', true);
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const m = Mood(L, n, d);
+        const { p, s } = m;
+        const low = m.k === 'low';
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? rgbCss(mixRgb('#1e0d08', '#2a0502', s)) : '#0b141b';
+        ctx.fillRect(0, 0, 24, 24);
+        // Twin top corner copper arc prongs
+        ctx.strokeStyle = '#c88c42'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(2, 6); ctx.lineTo(5, 1); ctx.moveTo(22, 6); ctx.lineTo(19, 1); ctx.stroke();
+        const dur = low ? 3.2 : s > 0 ? 1.9 - 1.0 * s : 2.0;
+        let f = think ? (t / dur) % 1 : 0;
+        if (think && s > 0.6) f = keys(f, SLIP);
+        const [wx, wy, wr] = wobble(s, think ? Worse(s, true) : 0, 2, t, 1.0);
+        drawCog(ctx, 12 + wx, 10 + wy, 29, f * TAU + wr, s, low ? 0.55 + 0.45 * p : 1.12, false, s > 0 ? 0 : 0.85);
+        if (think && !low) {
+          drawArcBolt(ctx, 5, 1, 19, 1, Math.floor(t * 14), s > 0 ? 4 : 2.2, 0.9, s > 0 ? '#ff4412' : '#00dcff', s > 0 ? '#fff0b8' : '#ecffff');
+          if (s > 0) drawSparks(ctx, 12, 3, 2 + Math.round(3 * s), s * 0.5, 2, t);
+          drawSmoke(ctx, 18, -8, 20 + 8 * s, 0.35 + 0.4 * s, 0.2, t);
+        } else if (!low && s === 0) {
+          drawGlow(ctx, 12, 10, 18, 18, 0.45, '#5eeeff', true);
+        }
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    C: {
+      name: 'Clockwork Escapement & Arc-Dial Gauge',
+      short: 'Escapement & Arc-Dial',
+      sub: 'Variable-diameter watchmaker gear train · Calibrated brass telemetry rail · Live sweeping Arc-Dial gauge',
+      notes: '<strong>Effort C — Clockwork Escapement &amp; Arc-Dial Gauge (Precision Instrument):</strong> Treats the panel as the open interior of Fizzi\'s <strong>Pocket Gnomish Communicator</strong>. Variable-size meshing drive wheels &amp; pinions sit under a calibrated brass telemetry rail, driving a <strong>circular Gnomish Arc-Dial</strong> on the right whose live needle sweeps smoothly into the <strong>cyan sweet-spot</strong> at default — and slams, vibrates, and redlines with steam from the side relief valve above default.',
+      metrics: [
+        { k: 'Canvas', v: '324×116 + 24×24' },
+        { k: 'Layout', v: 'Pinion Train + Dial' },
+        { k: 'Right Anchor', v: 'Live Sweeping Needle' },
+        { k: 'Strain Tell', v: 'Redline + Relief Valve' },
+      ],
+      geom(n) {
+        // Variable diameter drive wheels & pinions (exact meshing spacing!)
+        const base = n > 4 ? 58 : n > 3 ? 66 : 74;
+        const sizes = Array.from({ length: n }, (_, i) => Math.round(base * (i % 2 === 0 ? 1.06 : 0.86)));
+        const xs = [0];
+        for (let i = 1; i < n; i++) {
+          const pitch = (sizes[i - 1] + sizes[i]) * 0.5 * (91 / 128);
+          xs.push(xs[i - 1] + pitch);
+        }
+        const span = xs[n - 1];
+        const x0 = (252 - span) / 2 + 6;
+        return { sizes, xs: xs.map((v) => x0 + v) };
+      },
+      cols(n) {
+        const { xs } = this.geom(n);
+        const w = n > 1 ? xs[1] - xs[0] : 80;
+        return xs.map((x) => ({ x, w }));
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, F, dt, t, think, hv, phase } = o;
+        const m = Mood(L, n, d);
+        const { p, s } = m;
+        const low = m.k === 'low', auto = m.k === 'auto', prime = m.k === 'prime';
+        const K = Worse(s, think);
+        const dip = Dip(t, K);
+        const { sizes, xs } = this.geom(n);
+        const Y = 49, dx = 285, dy = 48, dr = 25;
+
+        // Blueprint slate-brass communicator interior
+        ctx.fillStyle = '#0a0e12'; ctx.fillRect(0, 0, 324, 116);
+        drawGameTex(ctx, 'eng', 162, 58, 324, 116, 0.72, 0, false, 'contrast(1.1) brightness(0.75)');
+        // Subtle blueprint grid lines in cyan
+        ctx.save();
+        ctx.strokeStyle = s > 0 ? `rgba(255,90,40,${0.08 + 0.08 * s})` : 'rgba(95,216,245,0.09)';
+        ctx.lineWidth = 1;
+        for (let gx = 16; gx < 324; gx += 18) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 116); ctx.stroke(); }
+        for (let gy = 14; gy < 116; gy += 18) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(324, gy); ctx.stroke(); }
+        ctx.restore();
+
+        // Top calibrated brass telemetry rail
+        ctx.fillStyle = '#090705'; ctx.fillRect(16, 6, 232, 7);
+        ctx.fillStyle = '#8d6632'; ctx.fillRect(17, 7, 230, 5);
+        ctx.fillStyle = '#dfb56b'; ctx.fillRect(17, 7, 230, 1.2);
+        for (let tx = 22; tx <= 242; tx += 10) {
+          ctx.fillStyle = '#24180a'; ctx.fillRect(tx, 7, 1, tx % 20 === 2 ? 4 : 2.5);
+        }
+
+        // Glow under dial
+        const dialCol = s > 0 ? mixRgb('#ff9c34', '#ff280e', s) : '#4beaff';
+        drawGlow(ctx, dx, dy, 175, 165, (low ? 0.25 : 0.45 + 0.2 * s) * dip, dialCol, true);
+        drawScrews(ctx, s, t);
+
+        // Variable-size meshing escapement train
+        let f = phase % 1;
+        if (s > 0.6) f = keys(f, SLIP);
+        for (let i = 1; i <= n; i++) {
+          const sz = sizes[i - 1];
+          const on = i <= L || auto;
+          const h = Hot(i, L, n, d);
+          let x = xs[i - 1];
+          let y = Y + (on ? 0 : 11);
+          if (on && !auto && i > F && F > 0) {
+            const v = 1 - bez(0.3, 1.8, 0.5, 1, (dt - (i - F - 1) * 0.08) / 0.38);
+            y += 11 * v;
+          } else if (!on && i <= F) {
+            const v = 1 - bez(0.42, 0, 1, 1, dt / 0.28);
+            y -= 11 * v;
+          }
+          if (h > 0) drawGlow(ctx, x, y, sz * 1.28, sz * 1.28, (0.24 + 0.72 * h) * dip, mixRgb('#ff9018', '#ff2a10', h), true);
+          const [wx, wy, wr] = (on && s > 0) ? wobble(Past(i, d) ? h : s * 0.18, K, i, t, 1.1) : [0, 0, 0];
+          const speedRatio = sizes[0] / sz;
+          const ang = on ? ((i % 2 === 1 ? f : -f) * speedRatio * TAU + (i % 2 === 0 ? TAU / 16 : 0)) : (i % 2 === 0 ? TAU / 16 : 0);
+          drawCog(ctx, x + wx, y + wy, sz, ang + wr, h, auto ? 0.86 : low ? 0.64 + 0.36 * p : prime ? 1.12 : 1, !on, (prime || auto) ? 0.85 : 0.25);
+          // Cyan jewel pin in center of active cogs
+          if (on) {
+            ctx.fillStyle = h > 0 ? '#ff6428' : '#7ef4ff';
+            ctx.beginPath(); ctx.arc(x + wx, y + wy, 2.2, 0, TAU); ctx.fill();
+          }
+          if (i <= L && h > 0) {
+            drawSparks(ctx, x + sz * 0.28, y - 4, Math.round((0.8 + 4 * h) * (think ? 1.5 : 1)), h, i, t);
+          }
+        }
+
+        // Right-side Gnomish Arc-Dial Pressure Gauge
+        ctx.save();
+        // Outer brass bezel
+        ctx.drawImage(PROC.bezel, dx - (dr + 5), dy - (dr + 5), (dr + 5) * 2, (dr + 5) * 2);
+        // Dark dial face
+        const fg = ctx.createRadialGradient(dx, dy - 4, 2, dx, dy, dr);
+        fg.addColorStop(0, s > 0 ? 'rgba(65,16,8,0.96)' : 'rgba(12,34,44,0.96)');
+        fg.addColorStop(1, '#070b0f');
+        ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(dx, dy, dr - 1, 0, TAU); ctx.fill();
+
+        // Colored calibration arcs (left dim teal, top cyan sweet-spot, right crimson redline)
+        ctx.lineWidth = 3.2; ctx.lineCap = 'butt';
+        // Low zone (-140° to -105°)
+        ctx.strokeStyle = 'rgba(0,150,170,0.5)';
+        ctx.beginPath(); ctx.arc(dx, dy, dr - 5.5, -Math.PI * 0.78, -Math.PI * 0.58); ctx.stroke();
+        // Default cyan sweet-spot (-105° to -75°)
+        ctx.strokeStyle = '#5ef4ff';
+        ctx.beginPath(); ctx.arc(dx, dy, dr - 5.5, -Math.PI * 0.58, -Math.PI * 0.42); ctx.stroke();
+        // Strain redline (-75° to -25°)
+        ctx.strokeStyle = s > 0 ? '#ff441c' : 'rgba(220,76,36,0.45)';
+        ctx.beginPath(); ctx.arc(dx, dy, dr - 5.5, -Math.PI * 0.42, -Math.PI * 0.12); ctx.stroke();
+
+        // Tick marks
+        ctx.strokeStyle = 'rgba(225,245,255,0.45)'; ctx.lineWidth = 1;
+        for (let k = 0; k <= 8; k++) {
+          const a = lerp(-Math.PI * 0.78, -Math.PI * 0.12, k / 8);
+          ctx.beginPath();
+          ctx.moveTo(dx + Math.cos(a) * (dr - 9), dy + Math.sin(a) * (dr - 9));
+          ctx.lineTo(dx + Math.cos(a) * (dr - 3.5), dy + Math.sin(a) * (dr - 3.5));
+          ctx.stroke();
+        }
+
+        // Live sweeping needle
+        let targetAngle;
+        if (auto) targetAngle = -Math.PI * 0.5;
+        else if (!d) targetAngle = lerp(-Math.PI * 0.75, -Math.PI * 0.48, (L - 1) / Math.max(1, n - 1));
+        else if (L < d) targetAngle = lerp(-Math.PI * 0.76, -Math.PI * 0.60, L / d);
+        else if (L === d) targetAngle = -Math.PI * 0.5;
+        else targetAngle = lerp(-Math.PI * 0.36, -Math.PI * 0.13, s);
+
+        const needleJitter = s > 0 ? jit(t * (6 + 5 * s), 9) * (0.05 + 0.11 * s) : (think ? Math.sin(t * 4.5) * 0.035 : 0);
+        const na = targetAngle + needleJitter;
+        ctx.strokeStyle = s > 0 ? '#ff8e52' : '#e6feff';
+        ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(dx - Math.cos(na) * 5, dy - Math.sin(na) * 5);
+        ctx.lineTo(dx + Math.cos(na) * (dr - 6), dy + Math.sin(na) * (dr - 6));
+        ctx.stroke();
+        // Center hub cap
+        ctx.fillStyle = '#d9a44a'; ctx.beginPath(); ctx.arc(dx, dy, 4, 0, TAU); ctx.fill();
+        ctx.fillStyle = s > 0 ? '#ff4618' : '#74f4ff'; ctx.beginPath(); ctx.arc(dx, dy, 1.8, 0, TAU); ctx.fill();
+        ctx.restore();
+
+        if (prime || auto) {
+          const u = (t / 4.8) % 1, v = 0.5 - 0.5 * Math.cos(u * TAU);
+          drawGameTex(ctx, 'star4', dx - 7, dy - 10, 24 + 6 * v, 24 + 6 * v, 0.4 + 0.5 * v, 0.16 * v, true, 'hue-rotate(165deg) saturate(2)');
+        }
+        // Relief valve steam on strain
+        if (s > 0.45) drawSmoke(ctx, dx + 18, dy + 16, 26 + 10 * s, 0.38 + 0.32 * s, 0.5, t);
+        if (s > 0.85) drawSmoke(ctx, dx - 16, dy - 18, 34, 0.55, 1.4, t);
+        if (think && !low) drawSmoke(ctx, xs[0], 14, 38 + 8 * s, 0.3 + 0.35 * s, 0.2, t);
+        if (hv) drawGlow(ctx, xs[hv - 1], 60, 62, 145, 0.16, '#8cf4ff', true);
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const m = Mood(L, n, d);
+        const { p, s } = m;
+        const low = m.k === 'low';
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? rgbCss(mixRgb('#1e0e08', '#2a0502', s)) : '#0a141c';
+        ctx.fillRect(0, 0, 24, 24);
+        const dur = low ? 3.4 : s > 0 ? 2.0 - 1.0 * s : 2.2;
+        let f = think ? (t / dur) % 1 : 0;
+        if (think && s > 0.6) f = keys(f, SLIP);
+        const [wx, wy, wr] = wobble(s, think ? Worse(s, true) : 0, 1, t, 1.0);
+        drawCog(ctx, 12 + wx, 9.5 + wy, 30, f * TAU + wr, s, low ? 0.55 + 0.45 * p : 1.14, false, s > 0 ? 0 : 0.8);
+        // Bright cyan crystal jewel hub (turns molten red on strain)
+        const hubC = s > 0 ? '#ff4618' : low ? '#2c889c' : '#7ef6ff';
+        drawGlow(ctx, 12 + wx, 9.5 + wy, 14, 14, (low ? 0.4 : 0.88) * (think ? Flame(t) : 1), hubC, true);
+        ctx.fillStyle = s > 0 ? '#ffd0a0' : '#e6feff';
+        ctx.beginPath(); ctx.arc(12 + wx, 9.5 + wy, 2.5, 0, TAU); ctx.fill();
+        if (think && !low) {
+          if (s > 0) drawSparks(ctx, 19, 2, 2 + Math.round(3 * s), s * 0.45, 1, t);
+          drawSmoke(ctx, 18, -7, 20 + 8 * s, 0.35 + 0.4 * s, 0.1, t);
+        }
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+  };
+
+  // ============================================================================
+  // VISUAL UPLINK ENGINE (Unified 8-Swatch Palette + 3 Verified Geometries)
+  // ============================================================================
+  const ENV_X0 = -75, ENV_X1 = 85, ENV_Y0 = -66, ENV_Y1 = 74;
+  const RUNE_DARK = [8, 9, 11];
+  const TIMINGS = { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 };
+
+  // Unified 8-Swatch Electric Cyan-Turquoise Palette (verified: 4c calD=105.8, 8c minD=74.0, 39.6° wedge!)
+  const FIZZI_PALETTE = {
+    id: 'fizzi',
+    name: 'Electric Cyan-Turquoise',
+    glow: [72, 224, 248],
+    swatches: [
+      { rgb: [0, 118, 148],   name: 'Deep Gnomish Teal' },    // 0 (4c anchor)
+      { rgb: [0, 206, 224],   name: 'Electric Turquoise' },   // 1 (4c anchor)
+      { rgb: [96, 238, 255],  name: 'Bright Arc-Cyan' },      // 2 (4c anchor)
+      { rgb: [224, 250, 255], name: 'Arc-White Ice (W)' },    // 3 (4c anchor / W)
+      { rgb: [0, 192, 148],   name: 'Dynamo Sea-Teal' },      // 4 (8c ext)
+      { rgb: [0, 128, 224],   name: 'Conduit Azure-Cyan' },   // 5 (8c ext)
+      { rgb: [80, 184, 160],  name: 'Blueprint Mint-Teal' },  // 6 (8c ext)
+      { rgb: [68, 164, 236],  name: 'Capacitor Sky-Cyan' },   // 7 (8c ext)
+    ],
+  };
+
+  const CAPSTONE_HDR = [
+    [1,2],[9,2],
+    [0,3],[1,3],[5,3],[9,3],[10,3],
+    [0,4],[1,4],[4,4],[5,4],[6,4],[9,4],[10,4],
+    [0,5],[1,5],[5,5],[9,5],[10,5],
+    [1,6],[2,6],[8,6],[9,6],
+    [2,7],[5,7],[8,7],
+  ];
+
+  const distRgb = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lumRgb = (c) => (c[0] + c[1] + c[2]) / 3;
+  const hueRgb = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 188;
+    let h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+
+  function evaluatePalette(swatches) {
+    let calD = Infinity, min8 = Infinity;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) calD = Math.min(calD, distRgb(swatches[i].rgb, swatches[j].rgb));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) min8 = Math.min(min8, distRgb(swatches[i].rgb, swatches[j].rgb));
+    const minLum4 = Math.min(...swatches.slice(0, 4).map((s) => lumRgb(s.rgb)));
+    const minLum8 = Math.min(...swatches.map((s) => lumRgb(s.rgb)));
+    const wl = Math.max(...swatches.map((s) => lumRgb(s.rgb)));
+    const hs = swatches.map((s) => hueRgb(s.rgb));
+    const hueSpan = Math.max(...hs) - Math.min(...hs);
+    const pass4 = calD >= 70 && minLum4 >= 80 && wl >= 180;
+    const pass8 = calD >= 60 && min8 >= 56 && minLum8 >= 75 && wl >= 180;
+    return { calD, min8, minLum4, minLum8, wl, hueSpan, minH: Math.min(...hs), maxH: Math.max(...hs), pass4, pass8 };
+  }
+  const PAL_EVAL = evaluatePalette(FIZZI_PALETTE.swatches);
+
+  // Integer grid builder shared by all 3 Uplink Style variants
+  function makeCellGrid() {
+    const seen = new Set();
+    const cells = [];
+    return {
+      put(x, y) {
+        x = Math.round(x); y = Math.round(y);
+        const k = `${x},${y}`;
+        if (seen.has(k)) return false;
+        seen.add(k); cells.push([x, y]); return true;
+      },
+      putMirrored(qx, qy) {
+        this.put(5 + qx, 4 + qy);
+        this.put(5 - qx, 4 + qy);
+        this.put(5 + qx, 3 - qy);
+        this.put(5 - qx, 3 - qy);
+      },
+      traceQ(x0, y0, x1, y1, w = 2) {
+        const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+        const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        for (let s = 0; s <= steps; s++) {
+          const x = x0 + dx * s, y = y0 + dy * s;
+          if (w === 1) this.putMirrored(x, y);
+          else if (dx !== 0 && dy !== 0) { this.putMirrored(x, y); this.putMirrored(x + dx, y); }
+          else if (dx !== 0) { this.putMirrored(x, y); this.putMirrored(x, y + 1); }
+          else { this.putMirrored(x, y); this.putMirrored(x + 1, y); }
+        }
+      },
+      diamondQ(cx, cy, R, core = true) {
+        for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+          const m = Math.abs(dx) + Math.abs(dy);
+          if (m === R || m === R - 1) this.putMirrored(cx + dx, cy + dy);
+          if (core && m <= 1) this.putMirrored(cx + dx, cy + dy);
+        }
+      },
+      cells,
+    };
+  }
+
+  const TINKER_MODULES = [
+    ['.....####.....','.....####.....','..###....###..','.####.##.####.','###..####..###','##..##..##..##','##.##....##.##','##.##....##.##','##..##..##..##','###..####..###','.####.##.####.','..###....###..','.....####.....','.....####.....'],
+    ['..##########..','..##########..','.....####.....','..##########..','..##########..','.....####.....','..##########..','..##########..','.....####.....','..##########..','..##########..','.....####.....','....######....','....######....'],
+    ['....##..##....','....##..##....','..##########..','..##########..','####......####','####..##..####','..##..##..##..','..##..##..##..','####..##..####','####......####','..##########..','..##########..','....##..##....','....##..##....'],
+    ['....######....','..##########..','.###..##..###.','###...##...###','##....##....##','##..######..##','##..##..##..##','##..##..##..##','##..######..##','##....##....##','###...##...###','.###..##..###.','..##########..','....######....'],
+    ['############..','############..','##........##..','##..####..##..','##..####..##..','##........##..','..##....##....','..########....','..########....','..##....##....','..##....##....','############..','############..','..............'],
+    ['###..####..###','###..####..###','###..####..###','###..####..###','###........###','##############','##############','##############','###........###','###..####..###','###..####..###','###..####..###','###..####..###','..............'],
+    ['###........###','###........###','###..####..###','###..####..###','####.####.####','.############.','..##########..','....######....','....######....','....######....','....######....','..##########..','..##########..','..............'],
+    ['...########...','..##########..','.###......###.','###...##...###','##....##....##','##....##....##','##....####..##','##....######..','##......####..','###.......##.#','.###......###.','..##########..','...########...','..............'],
+  ];
+
+  const UPLINK_VARIANTS = {
+    A: {
+      styleId: 1,
+      name: 'Gnomish Blueprint Conduits',
+      short: 'Blueprint Conduits',
+      capstoneName: 'Riveted Relay Core',
+      capstoneSub: 'Bevelled tech bezel + 4 corner bolt-dots + cyan capacitor aura',
+      sub: '4-way symmetrical 45° blueprint circuit matrix · 12 diamond capacitor nodes · travelling current pulses',
+      notes: '<strong>Uplink A — Gnomish Blueprint Conduits (Soft-Locked Direction):</strong> 4-way symmetrical 45°/90° circuit matrix radiating from the centered <em>Riveted Relay Core</em> into <strong>12 diamond capacitor pads</strong>. Current pulses travel outward along the exact 45° lanes in <code>BACKGROUND</code> while 4 phase-cycled jumper pads toggle cleanly per Beat. <strong>Phase 1 Atlas Rig:</strong> 1 mirrored <code>84×74</code> quadrant outline/ghost + 4 tiny jumper quads fit in a single <code>256×256</code> TGA (<code>~8 BORDER quads</code> total, <code>0</code> per-frame <code>SetPoint</code>!).',
+      atlasPlan: '1× 256×256 TGA (mirrored quadrant + 4 jumpers) · 8 BORDER quads · 0 SetPoint/Beat',
+      buildCells(phase, seed) {
+        const g = makeCellGrid();
+        g.traceQ(11, 2, 11, 5, 2); g.traceQ(11, 5, 6, 10, 2); g.traceQ(6, 10, 2, 10, 2);
+        g.traceQ(13, 3, 27, 3, 2); g.traceQ(27, 3, 36, 12, 2); g.traceQ(36, 12, 52, 12, 2); g.diamondQ(59, 12, 6, true);
+        g.traceQ(11, 11, 26, 26, 2); g.diamondQ(33, 33, 6, true); g.traceQ(40, 33, 49, 33, 2); g.traceQ(49, 33, 55, 39, 2);
+        g.traceQ(4, 12, 4, 24, 2); g.traceQ(4, 24, 14, 34, 2); g.traceQ(14, 34, 14, 46, 2); g.diamondQ(14, 53, 5, true);
+        const p = phase % 4;
+        const bridges = [
+          () => { g.traceQ(20, 12, 25, 17, 2); g.traceQ(23, 45, 29, 45, 2); },
+          () => { g.traceQ(18, 26, 24, 26, 2); g.traceQ(44, 20, 50, 20, 2); },
+          () => { g.traceQ(10, 38, 10, 44, 2); g.traceQ(37, 22, 43, 22, 2); },
+          () => { g.traceQ(24, 11, 30, 11, 2); g.traceQ(24, 39, 30, 45, 2); },
+        ];
+        bridges[p]();
+        return g.cells;
+      },
+      // Travelling current pulse paths in quadrant coordinates (mirrored 4x in BACKGROUND)
+      motePaths: [
+        [[11, 3], [27, 3], [36, 12], [59, 12]],
+        [[11, 11], [33, 33], [49, 33], [55, 39]],
+        [[4, 12], [4, 24], [14, 34], [14, 53]],
+      ],
+      drawCapstoneArt(ctx, ox, oy, s, t, glowRgb) {
+        // Riveted Relay Core: bevelled chamfered dark gunmetal & brass bezel in BACKGROUND/BORDER
+        const x0 = ox - 3 * s, y0 = oy - 3 * s, w = 17 * s, h = 14 * s, ch = 3 * s;
+        const pulse = 0.55 + 0.3 * Math.sin(t * 3.8);
+        drawGlow(ctx, ox + 5.5 * s, oy + 4 * s, 26 * s, 22 * s, 0.42 * pulse, glowRgb, true);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x0 + ch, y0); ctx.lineTo(x0 + w - ch, y0); ctx.lineTo(x0 + w, y0 + ch);
+        ctx.lineTo(x0 + w, y0 + h - ch); ctx.lineTo(x0 + w - ch, y0 + h); ctx.lineTo(x0 + ch, y0 + h);
+        ctx.lineTo(x0, y0 + h - ch); ctx.lineTo(x0, y0 + ch); ctx.closePath();
+        ctx.fillStyle = '#0c1319'; ctx.fill();
+        ctx.lineWidth = Math.max(1.5, s * 0.75);
+        ctx.strokeStyle = '#73b8cc'; ctx.stroke();
+        // Inner brass bevel ring
+        ctx.strokeStyle = 'rgba(205, 162, 86, 0.75)';
+        ctx.lineWidth = Math.max(1, s * 0.45);
+        ctx.strokeRect(ox - 1.4 * s, oy - 1.4 * s, 13.8 * s, 10.8 * s);
+        // 4 tiny cyan-rimmed corner bolt-dots
+        const bolts = [[x0 + ch * 0.85, y0 + ch * 0.85], [x0 + w - ch * 0.85, y0 + ch * 0.85], [x0 + ch * 0.85, y0 + h - ch * 0.85], [x0 + w - ch * 0.85, y0 + h - ch * 0.85]];
+        for (const [bx, by] of bolts) {
+          ctx.fillStyle = '#5eeeff'; ctx.beginPath(); ctx.arc(bx, by, s * 0.75, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#091016'; ctx.beginPath(); ctx.arc(bx, by, s * 0.35, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      },
+    },
+
+    B: {
+      styleId: 1,
+      name: 'Octagonal Dynamo Relay Array',
+      short: 'Octagonal Dynamo Grid',
+      capstoneName: 'Octa-Flange Relay Hub',
+      capstoneSub: 'Octagonal brass-slate flange + 8 micro-rivets + 4 busbar stubs',
+      sub: 'Inner octagonal busbar ring · 8 power spokes · 8 discrete 14×14 Gnomish Dynamo schematic modules',
+      notes: '<strong>Uplink B — Octagonal Dynamo Relay Array (High-Voltage Grid):</strong> Surrounds the centered <em>Octa-Flange Relay Hub</em> with a crisp <strong>chamfered octagonal busbar</strong> and <strong>8 radiating power spokes</strong> terminating in <strong>8 discrete 14×14 Tinker schematic modules</strong> (cogwheels, arc coils, chips, capacitors, gauges) that cycle per Beat. Counter-travelling cyan electron pulses orbit the octagonal busbar in <code>BACKGROUND</code>. <strong>Phase 1 Atlas Rig:</strong> 1 mirrored busbar quadrant + 8 `14×14` module tiles in a single <code>256×128</code> TGA.',
+      atlasPlan: '1× 256×128 TGA (bus quad + 8 module tiles) · 12 BORDER quads · 8 Frame:SetPoint/Beat',
+      buildCells(phase, seed) {
+        const g = makeCellGrid();
+        g.traceQ(0, 20, 9, 20, 2); g.traceQ(9, 20, 20, 9, 2); g.traceQ(20, 9, 20, 0, 2);
+        g.traceQ(24, 0, 39, 0, 2); g.traceQ(0, 24, 0, 38, 2); g.traceQ(17, 17, 28, 28, 2);
+        const ports = [
+          [5 + 43, 4 - 7], [5 + 31, 4 + 31], [5 - 7, 4 + 42], [5 - 31 - 13, 4 + 31],
+          [5 - 43 - 13, 4 - 7], [5 - 31 - 13, 3 - 31 - 13], [5 - 7, 3 - 42 - 13], [5 + 31, 3 - 31 - 13],
+        ];
+        for (let i = 0; i < 8; i++) {
+          const modIdx = (seed + i * 3 + Math.floor(phase / 8)) % TINKER_MODULES.length;
+          const rows = TINKER_MODULES[modIdx];
+          const [ox, oy] = ports[i];
+          for (let r = 0; r < 14; r++) for (let c = 0; c < 14; c++) if (rows[r][c] === '#') g.put(ox + c, oy + r);
+        }
+        return g.cells;
+      },
+      motePaths: [
+        [[0, 20], [9, 20], [20, 9], [20, 0]],
+        [[17, 17], [34, 34]],
+        [[24, 0], [45, 0]],
+      ],
+      drawCapstoneArt(ctx, ox, oy, s, t, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 4 * s;
+        const rx = 9.2 * s, ry = 7.6 * s, ch = 3.2 * s;
+        drawGlow(ctx, cx, cy, 28 * s, 26 * s, 0.45 * (0.65 + 0.35 * Math.sin(t * 4.4)), glowRgb, true);
+        ctx.save();
+        // 4 cardinal copper busbar stubs extending strictly in BACKGROUND
+        ctx.fillStyle = '#9c6e32';
+        ctx.fillRect(cx - 1.5 * s, cy - ry - 2.6 * s, 3 * s, 2 * ry + 5.2 * s);
+        ctx.fillRect(cx - rx - 2.6 * s, cy - 1.5 * s, 2 * rx + 5.2 * s, 3 * s);
+        // Octagonal dark slate plate
+        ctx.beginPath();
+        ctx.moveTo(cx - rx + ch, cy - ry); ctx.lineTo(cx + rx - ch, cy - ry);
+        ctx.lineTo(cx + rx, cy - ry + ch); ctx.lineTo(cx + rx, cy + ry - ch);
+        ctx.lineTo(cx + rx - ch, cy + ry); ctx.lineTo(cx - rx + ch, cy + ry);
+        ctx.lineTo(cx - rx, cy + ry - ch); ctx.lineTo(cx - rx, cy - ry + ch); ctx.closePath();
+        ctx.fillStyle = '#0d141b'; ctx.fill();
+        ctx.strokeStyle = '#c89b4e'; ctx.lineWidth = Math.max(1.5, s * 0.7); ctx.stroke();
+        // 8 micro-rivets at octagon vertices
+        const rv = [
+          [cx - rx + ch, cy - ry + s * 0.6], [cx + rx - ch, cy - ry + s * 0.6],
+          [cx + rx - s * 0.6, cy - ry + ch], [cx + rx - s * 0.6, cy + ry - ch],
+          [cx + rx - ch, cy + ry - s * 0.6], [cx - rx + ch, cy + ry - s * 0.6],
+          [cx - rx + s * 0.6, cy + ry - ch], [cx - rx + s * 0.6, cy - ry + ch],
+        ];
+        ctx.fillStyle = '#74f4ff';
+        for (const [bx, by] of rv) { ctx.beginPath(); ctx.arc(bx, by, s * 0.55, 0, TAU); ctx.fill(); }
+        ctx.restore();
+      },
+    },
+
+    C: {
+      styleId: 1,
+      name: 'Interlocking Gear-Circuit Lattice',
+      short: 'Gear-Circuit Lattice',
+      capstoneName: 'Pocket Communicator Core',
+      capstoneSub: 'Wide transceiver bezel + twin antenna nubs + cyan lens aura',
+      sub: '4 corner toothed gear-circuit medallions · cardinal blueprint rails · outer transceiver wing fins',
+      notes: '<strong>Uplink C — Interlocking Gear-Circuit Lattice (Pocket Communicator Blueprint):</strong> Unifies Fizzi\'s clockwork gears and cyan blueprint circuits into one wide, unmistakable horizontal silhouette: <strong>4 corner toothed gear medallions</strong> (stepping <code>0° ↔ 22.5°</code> per Beat via <code>phase % 2</code>) linked by cardinal blueprint rails and outer transceiver wing fins around the centered <em>Pocket Communicator Core</em>. <strong>Phase 1 Atlas Rig:</strong> 2 medallion phases + 1 mirrored bus quad in a single <code>256×256</code> TGA (<code>8 BORDER quads</code>, <code>0</code> <code>SetPoint</code>/Beat!).',
+      atlasPlan: '1× 256×256 TGA (2 gear phases + mirrored rail) · 8 BORDER quads · 0 SetPoint/Beat',
+      buildCells(phase, seed) {
+        const g = makeCellGrid();
+        const mcx = 38, mcy = 28;
+        const toothPhase = (phase % 2) * (Math.PI / 8);
+        for (let dy = -15; dy <= 15; dy++) for (let dx = -15; dx <= 15; dx++) {
+          const r = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx) + toothPhase;
+          const tooth = Math.cos(8 * ang) > 0.25;
+          const inRing = r >= 9.6 && r <= 11.7;
+          const inTooth = tooth && r > 11.7 && r <= 14.4;
+          const inHub = (r >= 2.8 && r <= 4.4);
+          const onSpoke = r > 4.4 && r < 9.6 && (
+            phase % 2 === 0 ? (Math.abs(dx) <= 0.8 || Math.abs(dy) <= 0.8) : (Math.abs(Math.abs(dx) - Math.abs(dy)) <= 0.9)
+          );
+          if (inRing || inTooth || inHub || onSpoke) g.putMirrored(mcx + dx, mcy + dy);
+        }
+        g.traceQ(0, 27, 20, 27, 2); g.traceQ(4, 12, 4, 24, 2);
+        g.traceQ(37, 0, 37, 10, 2); g.traceQ(13, 3, 34, 3, 2);
+        g.traceQ(42, 3, 56, 3, 2); g.traceQ(56, 3, 62, 9, 2); g.traceQ(62, 9, 62, 16, 2);
+        return g.cells;
+      },
+      motePaths: [
+        [[13, 3], [37, 3], [56, 3], [62, 15]],
+        [[4, 12], [4, 27], [22, 27]],
+      ],
+      drawCapstoneArt(ctx, ox, oy, s, t, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 4 * s;
+        drawGlow(ctx, cx, cy, 32 * s, 20 * s, 0.44 * (0.65 + 0.35 * Math.sin(t * 3.2)), glowRgb, true);
+        ctx.save();
+        // Twin tiny antenna/transceiver nubs at left & right of Capstone
+        ctx.fillStyle = '#c89b4e';
+        ctx.fillRect(ox - 5 * s, cy - 1.2 * s, 2.5 * s, 2.4 * s);
+        ctx.fillRect(ox + 13.5 * s, cy - 1.2 * s, 2.5 * s, 2.4 * s);
+        ctx.fillStyle = '#6cf4ff';
+        ctx.beginPath(); ctx.arc(ox - 5.2 * s, cy, s * 0.9, 0, TAU); ctx.arc(ox + 16.2 * s, cy, s * 0.9, 0, TAU); ctx.fill();
+        // Horizontal chamfered transceiver body
+        const x0 = ox - 3.2 * s, y0 = oy - 2.6 * s, w = 17.4 * s, h = 13.2 * s, ch = 2.4 * s;
+        ctx.beginPath();
+        ctx.moveTo(x0 + ch, y0); ctx.lineTo(x0 + w - ch, y0); ctx.lineTo(x0 + w, y0 + ch);
+        ctx.lineTo(x0 + w, y0 + h - ch); ctx.lineTo(x0 + w - ch, y0 + h); ctx.lineTo(x0 + ch, y0 + h);
+        ctx.lineTo(x0, y0 + h - ch); ctx.lineTo(x0, y0 + ch); ctx.closePath();
+        ctx.fillStyle = '#0c141c'; ctx.fill();
+        ctx.strokeStyle = '#5fd8f5'; ctx.lineWidth = Math.max(1.5, s * 0.7); ctx.stroke();
+        ctx.restore();
+      },
+    },
+  };
+
+  // Exhaustive verification cache for each Uplink Style (samples all 64x64 states once!)
+  const VERIFY_CACHE = {};
+  function getUplinkVerification(key) {
+    if (VERIFY_CACHE[key]) return VERIFY_CACHE[key];
+    const uv = UPLINK_VARIANTS[key];
+    let minC = Infinity, maxC = 0, badBounds = 0, badCap = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    // Note: Variants A & C depend on phase%4/phase%2; Variant B depends on (seed, phase>>3).
+    // Check ALL 64 phases x 8 seeds (complete coverage of every distinct state) — <15 ms!
+    for (let ph = 0; ph < 64; ph++) {
+      for (let sd = 0; sd < 8; sd++) {
+        const cells = uv.buildCells(ph, sd);
+        if (cells.length < minC) minC = cells.length;
+        if (cells.length > maxC) maxC = cells.length;
+        for (let i = 0; i < cells.length; i++) {
+          const x = cells[i][0], y = cells[i][1];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) badBounds++;
+          if (x >= -1 && x <= 11 && y >= -1 && y <= 8) badCap++;
+        }
+      }
+    }
+    const res = {
+      minC, maxC, badBounds, badCap,
+      w: maxX - minX + 1, h: maxY - minY + 1,
+      b4: Math.floor((minC * 2) / 8),
+      b8: Math.floor((minC * 3) / 8),
+      ok: minC >= 1280 && badBounds === 0 && badCap === 0,
+    };
+    VERIFY_CACHE[key] = res;
+    return res;
+  }
+
+  // v2 Self-Describing Capstone Wire Core (per #126)
+  function digits4(n, k) {
+    const out = new Array(k);
+    for (let i = k - 1; i >= 0; i--) { out[i] = n % 4; n = Math.floor(n / 4); }
+    return out;
+  }
+  function buildV2CapstoneCells(depth, styleId, phase, seed, moveMode = false) {
+    const bitsCode = depth === 8 ? 2 : 1;
+    const hdr = [
+      bitsCode, 3,
+      ...digits4(styleId, 3),
+      0, // styleRev
+      ...digits4(phase % 64, 3),
+      ...digits4(seed % 64, 3),
+      ...digits4(0, 4), // paramA
+      ...digits4(0, 4), // paramB
+      0, 0, 0, 0, 0, 0, // reserved
+    ];
+    const key = [];
+    for (let c = 0; c < 11; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
+    key.push([0, 1, 'D'], [0, 2, 'W']);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % depth]);
+    if (moveMode) {
+      // Signature cells broken to 'D' in Move Mode preview so capture ignores it!
+      key.push([9, 1, 'D'], [10, 1, 'D'], [10, 2, 'D']);
+    } else {
+      key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]);
+    }
+    for (let i = 0; i < CAPSTONE_HDR.length; i++) key.push([CAPSTONE_HDR[i][0], CAPSTONE_HDR[i][1], hdr[i]]);
+    return { key, hdr };
+  }
+
+  // Pre-baked single-quad outline & ghost bitmap cache per (uplinkKey, phase, seed)
+  const ATLAS_CACHE = new Map();
+  function getPrebakedAtlas(uKey, phase, seed, cells) {
+    const k = `${uKey}:${phase % 64}:${seed % 8}`;
+    let hit = ATLAS_CACHE.get(k);
+    if (hit) return hit;
+    const W = ENV_X1 - ENV_X0 + 3, H = ENV_Y1 - ENV_Y0 + 3; // 163 x 143 texels
+    const [outC, outG] = makeOffscreen(W, H);
+    const [ghC, ghG] = makeOffscreen(W, H);
+    const outImg = outG.createImageData(W, H), ghImg = ghG.createImageData(W, H);
+    const od = outImg.data, gd = ghImg.data;
+    const gCol = FIZZI_PALETTE.glow;
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i][0] - ENV_X0 + 1, cy = cells[i][1] - ENV_Y0 + 1;
+      const gi = (cy * W + cx) * 4;
+      gd[gi] = gCol[0]; gd[gi + 1] = gCol[1]; gd[gi + 2] = gCol[2]; gd[gi + 3] = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const ox = cx + dx, oy = cy + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        const oi = (oy * W + ox) * 4;
+        od[oi] = RUNE_DARK[0]; od[oi + 1] = RUNE_DARK[1]; od[oi + 2] = RUNE_DARK[2]; od[oi + 3] = 255;
+      }
+    }
+    outG.putImageData(outImg, 0, 0);
+    ghG.putImageData(ghImg, 0, 0);
+    hit = { outC, ghC, W, H };
+    ATLAS_CACHE.set(k, hit);
+    return hit;
+  }
+
+  // ============================================================================
+  // APPLICATION STATE & PRESETS
+  // ============================================================================
+  const PRESETS = {
+    '5m': { levels: ['Low', 'Medium', 'High', 'Xhigh', 'Max'], d: 2, startL: 2 },
+    '4h': { levels: ['Low', 'Medium', 'High', 'Extra'], d: 3, startL: 3 },
+    '3m': { levels: ['Low', 'Medium', 'High'], d: 2, startL: 2 },
+    '4u': { levels: ['Low', 'Medium', 'High', 'Extra'], d: null, startL: 0 },
+  };
+  const PAIR_META = {
+    A: { title: 'Variant A · Arc-Lamp Gear Train + Blueprint Conduits', sub: 'Soft-locked baseline, tuned to Fizzi cyan-white arc-lamp' },
+    B: { title: 'Variant B · Arc-Coil Dynamo Rack + Octagonal Dynamo Grid', sub: 'High-voltage Gnomeregan dynamo staircase & 8-module relay array' },
+    C: { title: 'Variant C · Escapement & Arc-Dial + Gear-Circuit Lattice', sub: 'Precision Pocket Communicator dial & corner gear-circuit schematic' },
+  };
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const initVar = ['A', 'B', 'C'].includes((urlParams.get('variant') || '').toUpperCase()) ? urlParams.get('variant').toUpperCase() : 'A';
+  const initEff = ['A', 'B', 'C'].includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
+  const initUp  = ['A', 'B', 'C'].includes((urlParams.get('uplink') || '').toUpperCase()) ? urlParams.get('uplink').toUpperCase() : initVar;
+
+  const S = {
+    variant: initVar,
+    effortKey: initEff,
+    uplinkKey: initUp,
+    theme: 'day',
+    surface: 'hud',
+    preset: '5m',
+    L: 2,
+    F: 2,
+    changedAt: 0,
+    hovered: null,
+    panelOpen: true,
+    helpOpen: false,
+    think: false,
+    burstAt: -10,
+    phaseAcc: 0,
+    btnDrawsLastSec: 0,
+    btnDrawWindowStart: performance.now(),
+    btnDrawCountWindow: 0,
+    btnNeedsDraw: true,
+    // Uplink state
+    depth: 8,
+    cellPx: 2,
+    moveMode: false,
+    gateOverlay: false,
+    bg: 'dungeon',
+    burstBeats: 3,
+    burstStartMs: performance.now() - 260,
+    paused: false,
+    manualBeatIdx: 0,
+  };
+
+  function syncUrl() {
+    const p = new URLSearchParams(window.location.search);
+    p.set('variant', S.variant);
+    if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) {
+      p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey);
+    } else {
+      p.delete('effort'); p.delete('uplink');
+    }
+    const qs = p.toString();
+    try { history.replaceState(null, '', `${window.location.pathname}?${qs}`); } catch {}
+  }
+
+  function sentenceFor(L, n, d) {
+    if (L < 1) return 'The usual amount of thinking for this AI model. Pick a level to set it yourself.';
+    if (!d) return 'Fizzi thinks harder at higher levels. Answers then take longer and use up your AI subscription faster.';
+    if (L < d) return 'Less thinking and quicker answers. This also uses less of your AI subscription.';
+    if (L === d) return 'The normal amount of thinking for this AI model. New chats start here.';
+    const m = Mood(L, n, d);
+    if (m.s >= 0.999) return 'Far more than most questions need. Slowest, and uses the most of your AI subscription.';
+    if (L - d === 1) return 'A bit more thinking than most questions need. Slower, and uses more of your AI subscription.';
+    return 'Much more thinking than most questions need. Slow, and uses a lot of your AI subscription.';
+  }
+
+  function helpBullets(d) {
+    if (!d) {
+      return [
+        'New chats start on Automatic.',
+        'Each chat keeps its own level.',
+        'Higher levels take longer and use more.',
+        'If you switch to an AI model without your level, its default is used.',
+        'The same name can mean more or less on another AI model.',
+      ];
+    }
+    return [
+      'New chats start at the default level.',
+      'Each chat keeps its own level.',
+      'Past the default you still get a normal answer. It just takes longer and uses more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ];
+  }
+
+  // ---- DOM Sync & Hit Columns ----
+  function refreshDOM() {
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+    const ef = EFFORT_VARIANTS[S.effortKey];
+    const up = UPLINK_VARIANTS[S.uplinkKey];
+    const ver = getUplinkVerification(S.uplinkKey);
+
+    // Theme & Surface classes
+    const isBz = S.theme === 'bz';
+    const fly = document.getElementById('effortFlyout');
+    fly.className = `effort-flyout theme-${S.theme}${S.panelOpen ? '' : ' hidden'}`;
+    // Exact addon flyout placement above Compact HUD vs Companion Window
+    if (S.surface === 'hud') {
+      fly.style.right = isBz ? '4px' : '0px';
+      fly.style.bottom = isBz ? '129px' : '123px';
+    } else {
+      fly.style.right = '10px';
+      fly.style.bottom = '39px';
+    }
+
+    const surf = document.getElementById('wowSurface');
+    surf.className = `wow-surface ${S.surface} theme-${S.theme}`;
+    document.getElementById('surfChips').style.display = S.surface === 'window' ? 'flex' : 'none';
+    document.getElementById('surfCue').textContent = S.think ? 'Recalibrating arc-coils…' : 'Pocket Gnomish Communicator online';
+    document.getElementById('mockSendBtn').textContent = S.think ? 'Stop' : 'Send';
+    document.getElementById('btnTogglePanel').textContent = `Panel: ${S.panelOpen ? 'Open' : 'Closed'}`;
+
+    const stage = document.getElementById('effortStage');
+    stage.className = `game-stage${S.bg !== 'dungeon' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('uplinkViewport').className = `uplink-viewport${S.bg !== 'dungeon' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('stageWatermark').textContent = `${S.surface === 'hud' ? 'Compact HUD (400×118)' : 'Companion Window'} · ${isBz ? 'blizzard' : 'daylight'} · 324×116 art`;
+
+    // Header chip & reset link
+    const lvlName = L > 0 ? pr.levels[L - 1] : 'Automatic';
+    const chipEl = document.getElementById('efChip');
+    chipEl.innerHTML = `<span>${lvlName}</span>`;
+    chipEl.style.color = m.s > 0 ? WarnHex(m.s) : (m.k === 'prime' ? '#ffd75e' : (isBz ? '#ffffff' : '#ffb866'));
+    if (!isBz) {
+      chipEl.style.borderColor = m.s > 0 ? WarnHex(m.s) : 'rgba(240,160,69,0.5)';
+      chipEl.style.background = m.s > 0 ? 'rgba(255,96,64,0.16)' : 'rgba(240,160,69,0.14)';
+    } else {
+      chipEl.style.borderColor = 'transparent'; chipEl.style.background = 'transparent';
+    }
+
+    const resetBtn = document.getElementById('efReset');
+    if (d && L === d) {
+      resetBtn.textContent = 'Default'; resetBtn.className = 'ef-reset static'; resetBtn.style.visibility = 'visible';
+    } else if (d) {
+      resetBtn.textContent = `Reset to ${pr.levels[d - 1]}`; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible';
+    } else if (L > 0) {
+      resetBtn.textContent = 'Reset to Automatic'; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible';
+    } else {
+      resetBtn.style.visibility = 'hidden';
+    }
+
+    // Sentence / Help
+    const sentEl = document.getElementById('efSentence');
+    const helpEl = document.getElementById('efHelpList');
+    const helpBtn = document.getElementById('efHelpToggle');
+    if (S.helpOpen) {
+      sentEl.style.display = 'none';
+      helpEl.style.display = 'block';
+      helpEl.innerHTML = helpBullets(d).map((b) => `<li>${b}</li>`).join('');
+      helpBtn.textContent = '▾ Hide help';
+    } else {
+      sentEl.style.display = 'block';
+      helpEl.style.display = 'none';
+      sentEl.textContent = sentenceFor(L, n, d);
+      helpBtn.textContent = '▸ How effort works';
+    }
+
+    // Tooltip
+    document.getElementById('ttTitle').textContent = `Effort: ${lvlName}`;
+    document.getElementById('effortTooltip').className = `wow-tooltip${S.panelOpen ? '' : ' armed'}`;
+
+    // Hit columns on 324x116 art canvas
+    const hitLayer = document.getElementById('effortHitLayer');
+    hitLayer.innerHTML = '';
+    const cols = ef.cols(n);
+    cols.forEach((col, idx) => {
+      const i = idx + 1;
+      const btn = document.createElement('button');
+      btn.className = 'ef-col-btn';
+      btn.style.left = `${Math.round(col.x - col.w / 2)}px`;
+      btn.style.width = `${Math.round(col.w)}px`;
+      const picked = i === L;
+      const isDef = d === i;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ef-col-name';
+      nameSpan.textContent = pr.levels[idx];
+      nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#c2b59e');
+      const defSpan = document.createElement('span');
+      defSpan.className = 'ef-col-def';
+      defSpan.textContent = isDef ? 'default' : '';
+      defSpan.style.color = isBz ? '#ffd100' : '#f0a045';
+      btn.append(nameSpan, defSpan);
+      btn.onmouseenter = () => { S.hovered = i; nameSpan.style.color = '#ffffff'; };
+      btn.onmouseleave = () => { if (S.hovered === i) S.hovered = null; nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#c2b59e'); };
+      btn.onclick = () => pickLevel(i);
+      hitLayer.appendChild(btn);
+    });
+
+    // Cards & Notes
+    document.getElementById('effortCardTitle').textContent = `Effort Look — Variant ${S.effortKey}: ${ef.name}`;
+    document.getElementById('effortCardSub').textContent = ef.sub;
+    document.getElementById('effortMoodPill').textContent = `${m.k} · p=${m.p.toFixed(2)} · s=${m.s.toFixed(2)}`;
+    document.getElementById('effortNotes').innerHTML = ef.notes;
+    document.getElementById('effortMetrics').innerHTML = ef.metrics.map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v">${x.v}</div></div>`).join('');
+
+    document.getElementById('uplinkCardTitle').textContent = `Uplink Style — Variant ${S.uplinkKey}: ${up.name}`;
+    document.getElementById('uplinkCardSub').textContent = up.sub;
+    document.getElementById('capstoneName').textContent = up.capstoneName;
+    document.getElementById('capstoneSplitSub').textContent = up.capstoneSub;
+    document.getElementById('uplinkNotes').innerHTML = up.notes;
+
+    // Swatch strip
+    const swRow = document.getElementById('swatchRow');
+    swRow.innerHTML = FIZZI_PALETTE.swatches.map((sw, idx) => {
+      const dim = S.depth === 4 && idx >= 4;
+      return `<div class="swatch-chip${dim ? ' dimmed' : ''}" title="${sw.name} rgb(${sw.rgb.join(',')})">
+        <div class="swatch-color" style="background:${rgbHex(sw.rgb)}"></div>
+        <div class="swatch-idx">${idx}${idx === 3 ? ' W' : ''}</div>
+        <div class="swatch-hex">${rgbHex(sw.rgb)}</div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('palCheckPill').textContent = `PASS · 4c calD=${PAL_EVAL.calD.toFixed(0)} · 8c minD=${PAL_EVAL.min8.toFixed(0)} · ${PAL_EVAL.hueSpan.toFixed(1)}° wedge`;
+
+    // Uplink verification metrics
+    const bPerBeat = S.depth === 8 ? ver.b8 : ver.b4;
+    const manBeats = Math.max(1, Math.ceil(1100 / Math.max(1, bPerBeat - 18)));
+    const ambBeats = Math.max(1, Math.ceil(4700 / Math.max(1, bPerBeat - 18)));
+    const manSec = ((TIMINGS.preMs + manBeats * TIMINGS.holdMs + (manBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+    const ambSec = ((TIMINGS.preMs + ambBeats * TIMINGS.holdMs + (ambBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+
+    document.getElementById('uplinkMetrics').innerHTML = [
+      { k: 'Data Cells (min–max)', v: `${ver.minC}–${ver.maxC}`, cls: ver.minC >= 1280 ? 'pass' : 'fail' },
+      { k: `Payload (${S.depth}c)`, v: `${bPerBeat} B/Beat`, cls: 'pass' },
+      { k: 'Manual 1.1KB / Amb 4.7KB', v: `${manBeats}B (${manSec}s) / ${ambBeats}B (${ambSec}s)` },
+      { k: 'Clips / Cap Touches', v: `${ver.badBounds} / ${ver.badCap}`, cls: (ver.badBounds === 0 && ver.badCap === 0) ? 'pass' : 'fail' },
+      { k: 'Footprint (≤160×140)', v: `${ver.w}×${ver.h} cells`, cls: 'pass' },
+      { k: 'Phase 1 Atlas Rig', v: up.atlasPlan.split(' · ')[0] },
+    ].map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v ${x.cls || ''}">${x.v}</div></div>`).join('');
+
+    // Floating Switcher label
+    const swLbl = document.getElementById('swLabel');
+    if (S.effortKey === S.uplinkKey) {
+      const meta = PAIR_META[S.variant];
+      swLbl.innerHTML = `${meta.title}<small>${meta.sub}</small>`;
+    } else {
+      swLbl.innerHTML = `Mixed · Effort ${S.effortKey} (${ef.short}) + Uplink ${S.uplinkKey} (${up.short})<small>Custom mix-and-match preview</small>`;
+    }
+    document.getElementById('mixEffort').value = S.effortKey;
+    document.getElementById('mixUplink').value = S.uplinkKey;
+
+    S.btnNeedsDraw = true;
+    syncUrl();
+  }
+
+  function pickLevel(i) {
+    S.F = S.L; S.L = i; S.changedAt = performance.now() / 1000;
+    refreshDOM();
+  }
+
+  function setVariant(v) {
+    S.variant = v; S.effortKey = v; S.uplinkKey = v;
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  }
+
+  function requestFullRedraw() { S.btnNeedsDraw = true; }
+
+  // ---- Wire Controls ----
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => {
+    S.theme = b.dataset.theme;
+    document.querySelectorAll('[data-theme]').forEach((x) => x.classList.toggle('active', x === b));
+    refreshDOM();
+  });
+  document.querySelectorAll('[data-surface]').forEach((b) => b.onclick = () => {
+    S.surface = b.dataset.surface;
+    document.querySelectorAll('[data-surface]').forEach((x) => x.classList.toggle('active', x === b));
+    refreshDOM();
+  });
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => {
+    S.preset = b.dataset.preset;
+    const pr = PRESETS[S.preset];
+    S.F = pr.startL; S.L = pr.startL; S.changedAt = performance.now() / 1000;
+    document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b));
+    refreshDOM();
+  });
+  document.querySelectorAll('[data-think]').forEach((b) => b.onclick = () => {
+    S.think = b.dataset.think === '1';
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', x === b));
+    refreshDOM();
+  });
+  document.getElementById('btnBurst').onclick = () => { S.burstAt = performance.now() / 1000; S.btnNeedsDraw = true; };
+  document.getElementById('btnTogglePanel').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('effortBtnHost').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('mockSendBtn').onclick = () => {
+    S.think = !S.think;
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', (x.dataset.think === '1') === S.think));
+    if (!S.think) S.burstAt = performance.now() / 1000;
+    refreshDOM();
+  };
+  document.getElementById('efReset').onclick = () => {
+    const pr = PRESETS[S.preset];
+    if (pr.d && S.L !== pr.d) pickLevel(pr.d);
+    else if (!pr.d && S.L !== 0) pickLevel(0);
+  };
+  document.getElementById('efHelpToggle').onclick = () => { S.helpOpen = !S.helpOpen; refreshDOM(); };
+
+  document.querySelectorAll('[data-depth]').forEach((b) => b.onclick = () => {
+    S.depth = Number(b.dataset.depth);
+    document.querySelectorAll('[data-depth]').forEach((x) => x.classList.toggle('active', x === b));
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  });
+  document.querySelectorAll('[data-cellpx]').forEach((b) => b.onclick = () => {
+    S.cellPx = Number(b.dataset.cellpx);
+    document.querySelectorAll('[data-cellpx]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+  document.getElementById('btnPlayManual').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 3 : 4; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnPlayAmbient').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 7 : 11; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnStepBeat').onclick = () => { S.paused = true; S.moveMode = false; S.manualBeatIdx = (S.manualBeatIdx + 1) % 16; document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnMoveMode').onclick = (e) => { S.moveMode = !S.moveMode; e.target.classList.toggle('active', S.moveMode); };
+  document.getElementById('btnGateOverlay').onclick = (e) => { S.gateOverlay = !S.gateOverlay; e.target.classList.toggle('active', S.gateOverlay); };
+  document.querySelectorAll('[data-bg]').forEach((b) => b.onclick = () => {
+    S.bg = b.dataset.bg;
+    document.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('active', x === b));
+    refreshDOM();
+  });
+
+  const VAR_ORDER = ['A', 'B', 'C'];
+  const cycleVar = (dir) => {
+    const idx = (VAR_ORDER.indexOf(S.variant) + dir + VAR_ORDER.length) % VAR_ORDER.length;
+    setVariant(VAR_ORDER[idx]);
+  };
+  document.getElementById('swPrev').onclick = () => cycleVar(-1);
+  document.getElementById('swNext').onclick = () => cycleVar(1);
+  document.getElementById('mixEffort').onchange = (e) => { S.effortKey = e.target.value; refreshDOM(); };
+  document.getElementById('mixUplink').onchange = (e) => { S.uplinkKey = e.target.value; refreshDOM(); };
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVar(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVar(1); }
+  });
+
+  // ============================================================================
+  // VISUAL UPLINK RENDERER (Exact Opaque Core Gate + Capstone Loupe)
+  // ============================================================================
+  const upCanvas = document.getElementById('uplinkCanvas');
+  const upCtx = upCanvas.getContext('2d');
+  const loupeCanvas = document.getElementById('capstoneLoupe');
+  const loupeCtx = loupeCanvas.getContext('2d');
+
+  function burstTimelineAt(nowMs) {
+    if (S.moveMode) return { phase: 'move', beat: 0, k: 1, local: 0, dur: 260, total: 1000, pct: 1 };
+    if (S.paused) return { phase: 'hold', beat: S.manualBeatIdx, k: 0.5, local: 130, dur: 260, total: 1000, pct: 0.5 };
+    const { preMs, holdMs, gapMs, postMs } = TIMINGS;
+    const idleMs = 280;
+    const total = preMs + S.burstBeats * holdMs + (S.burstBeats - 1) * gapMs + postMs + idleMs;
+    let t = ((nowMs - S.burstStartMs) % total + total) % total;
+    if (t < preMs) return { phase: 'pre', beat: 0, k: t / preMs, local: t, dur: preMs, pct: t / (total - idleMs) };
+    let cur = preMs;
+    for (let b = 0; b < S.burstBeats; b++) {
+      if (t < cur + holdMs) return { phase: 'hold', beat: b, k: (t - cur) / holdMs, local: t - cur, dur: holdMs, pct: t / (total - idleMs) };
+      cur += holdMs;
+      if (b < S.burstBeats - 1) {
+        if (t < cur + gapMs) return { phase: 'gap', beat: b + 1, k: (t - cur) / gapMs, local: t - cur, dur: gapMs, pct: t / (total - idleMs) };
+        cur += gapMs;
+      }
+    }
+    if (t < cur + postMs) return { phase: 'post', beat: S.burstBeats - 1, k: (t - cur) / postMs, local: t - cur, dur: postMs, pct: t / (total - idleMs) };
+    return { phase: 'idle', beat: S.burstBeats - 1, k: 1, local: t - cur - postMs, dur: idleMs, pct: 1 };
+  }
+
+  function renderUplink(nowMs) {
+    const t = nowMs / 1000;
+    const tl = burstTimelineAt(nowMs);
+    const uv = UPLINK_VARIANTS[S.uplinkKey];
+    const s = S.cellPx;
+
+    // Fit canvas cleanly to viewport (160x140 envelope + margin)
+    const cw = Math.min(680, Math.max(380, 176 * s));
+    const ch = Math.min(580, Math.max(336, 156 * s));
+    if (upCanvas.width !== cw || upCanvas.height !== ch) { upCanvas.width = cw; upCanvas.height = ch; }
+    upCtx.clearRect(0, 0, cw, ch);
+    upCtx.imageSmoothingEnabled = false;
+
+    // Exact integer physical pixel origin of Capstone (0, 0) centered on (5, 4)
+    const ox = Math.floor(cw / 2 - 5.5 * s);
+    const oy = Math.floor(ch / 2 - 4 * s);
+
+    const beatIdx = tl.beat;
+    const phase = (2 + 3 * beatIdx) % 64;
+    const seed = (11 + 7 * beatIdx) % 64;
+    const cells = uv.buildCells(phase, seed);
+    const atlas = getPrebakedAtlas(S.uplinkKey, phase, seed, cells);
+    const cap = buildV2CapstoneCells(S.depth, uv.styleId, phase, seed, S.moveMode);
+
+    const activeAlpha = tl.phase === 'pre' ? ease(tl.k)
+      : tl.phase === 'post' ? 1 - ease(tl.k)
+      : tl.phase === 'idle' ? 0.14
+      : 1;
+
+    // 1. BACKGROUND LAYER: Ambient radial glow + travelling current motes + style Capstone bezel art
+    if (activeAlpha > 0.01) {
+      drawGlow(upCtx, ox + 5.5 * s, oy + 4 * s, 140 * s, 118 * s, 0.24 * activeAlpha, FIZZI_PALETTE.glow, true);
+      // Travelling current motes along mirrored quadrant paths
+      const mPaths = uv.motePaths || [];
+      mPaths.forEach((pts, pIdx) => {
+        for (let m = 0; m < 2; m++) {
+          const u = ((t * 0.62 + pIdx * 0.27 + m * 0.5) % 1);
+          const segF = u * (pts.length - 1);
+          const si = Math.min(pts.length - 2, Math.floor(segF));
+          const su = segF - si;
+          const qx = lerp(pts[si][0], pts[si + 1][0], su);
+          const qy = lerp(pts[si][1], pts[si + 1][1], su);
+          const ma = Math.sin(u * Math.PI) * 0.85 * activeAlpha;
+          for (const [mx, my] of [[5 + qx, 4 + qy], [5 - qx, 4 + qy], [5 + qx, 3 - qy], [5 - qx, 3 - qy]]) {
+            drawGlow(upCtx, ox + (mx + 0.5) * s, oy + (my + 0.5) * s, 10 * s, 10 * s, ma * 0.72, '#48e8ff', true);
+            upCtx.fillStyle = `rgba(232,254,255,${ma})`;
+            upCtx.fillRect(ox + mx * s, oy + my * s, s, s);
+          }
+        }
+      });
+      // Style-matched Capstone bezel art strictly in BACKGROUND/BORDER!
+      uv.drawCapstoneArt(upCtx, ox, oy, s, t, FIZZI_PALETTE.glow);
+    }
+
+    // 2. BORDER LAYER: Pre-baked single-quad dark outline + transition ghosts during pre/gap/post
+    const atlasX = ox + (ENV_X0 - 1) * s;
+    const atlasY = oy + (ENV_Y0 - 1) * s;
+    const atlasW = atlas.W * s;
+    const atlasH = atlas.H * s;
+    const isHold = tl.phase === 'hold' || tl.phase === 'move';
+
+    if (isHold) {
+      // Single-quad dark engraved outline under data strokes
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      // Dark ruler backing strictly underneath the 11x8 Capstone OVERLAY core
+      upCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+      upCtx.fillRect(ox - s, oy - s, 13 * s, 10 * s);
+    } else if (activeAlpha > 0.02) {
+      // Pre/Gap/Post transition ghost (ZERO OVERLAY cells shown!)
+      upCtx.save();
+      upCtx.globalAlpha = 0.55 * activeAlpha;
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.globalAlpha = (tl.phase === 'gap' ? 0.52 : 0.78) * activeAlpha;
+      upCtx.drawImage(atlas.ghC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.restore();
+    }
+
+    // 3. OVERLAY LAYER (STRICT OPAQUE CORE GATE: alpha === 1.0, exact integer physical pixels, HOLD ONLY!)
+    if (isHold) {
+      const sw = FIZZI_PALETTE.swatches;
+      const whiteRgb = sw[3].rgb;
+      const keyColor = (v) => v === 'W' ? whiteRgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+      for (const [c, r, v] of cap.key) {
+        const rgb = keyColor(v);
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+      // Deterministic realistic FAIN payload symbols per cell (changes every Beat!)
+      let rnd = ((beatIdx + 1) * 2654435761 ^ (seed * 97)) >>> 0 || 1;
+      for (let i = 0; i < cells.length; i++) {
+        rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5;
+        const sym = (rnd >>> 0) % S.depth;
+        const rgb = sw[sym].rgb;
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + cells[i][0] * s, oy + cells[i][1] * s, s, s);
+      }
+    }
+
+    // Optional Opaque Core Gate Debug Overlay
+    if (S.gateOverlay) {
+      upCtx.save();
+      // 160x140 envelope box
+      upCtx.strokeStyle = 'rgba(70, 224, 146, 0.7)'; upCtx.lineWidth = 1; upCtx.setLineDash([4, 3]);
+      upCtx.strokeRect(ox + ENV_X0 * s + 0.5, oy + ENV_Y0 * s + 0.5, 161 * s, 141 * s);
+      // Capstone reserved block [-1..11] x [-1..8]
+      upCtx.strokeStyle = 'rgba(255, 160, 60, 0.95)'; upCtx.setLineDash([]);
+      upCtx.strokeRect(ox - s + 0.5, oy - s + 0.5, 13 * s, 10 * s);
+      upCtx.restore();
+    }
+
+    // Render 8x Magnified Capstone Loupe
+    loupeCtx.clearRect(0, 0, 144, 112);
+    loupeCtx.imageSmoothingEnabled = false;
+    const ls = 8;
+    const lox = Math.floor((144 - 11 * ls) / 2);
+    const loy = Math.floor((112 - 8 * ls) / 2);
+    uv.drawCapstoneArt(loupeCtx, lox, loy, ls, t, FIZZI_PALETTE.glow);
+    loupeCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+    loupeCtx.fillRect(lox - ls, loy - ls, 13 * ls, 10 * ls);
+    const sw = FIZZI_PALETTE.swatches;
+    const keyColor = (v) => v === 'W' ? sw[3].rgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+    for (const [c, r, v] of cap.key) {
+      const rgb = keyColor(v);
+      loupeCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      loupeCtx.fillRect(lox + c * ls, loy + r * ls, ls, ls);
+    }
+
+    // Live UI telemetry pills
+    const gPill = document.getElementById('gatePill');
+    if (S.moveMode) {
+      gPill.className = 'gate-pill move';
+      gPill.textContent = 'MOVE MODE: sig broken → D';
+    } else if (isHold) {
+      gPill.className = 'gate-pill hold';
+      gPill.textContent = 'OPAQUE CORE GATE: HOLD (α=1.0)';
+    } else {
+      gPill.className = 'gate-pill';
+      gPill.textContent = `OPAQUE CORE GATE: ${tl.phase.toUpperCase()} (GHOST ONLY)`;
+    }
+    document.getElementById('uplinkBeatPill').textContent = S.moveMode ? 'Move Mode Preview' : `Beat ${beatIdx + 1}/${S.burstBeats} · ${tl.phase.toUpperCase()}`;
+    document.getElementById('timelinePhaseText').textContent = `${tl.phase.toUpperCase()} · ${Math.round(tl.local)}/${tl.dur}ms`;
+    document.getElementById('timelineFill').style.width = `${Math.round(clamp(tl.pct) * 100)}%`;
+    document.getElementById('headerReadout').innerHTML =
+      `v2 hdr: <code>d[0]=${S.depth === 8 ? 2 : 1} (${S.depth}c)</code> · <code>d[1]=3</code><br>` +
+      `<code>styleId=${uv.styleId}</code> · <code>ph=${phase}</code> · <code>sd=${seed}</code><br>` +
+      `swatches: <code>(1..${S.depth},1)</code> · arch hollow`;
+  }
+
+  // ============================================================================
+  // MAIN ANIMATION LOOP (Proves 0 button redraws at rest!)
+  // ============================================================================
+  const artCanvas = document.getElementById('effortArtCanvas');
+  const artCtx = artCanvas.getContext('2d');
+  const btnCanvas = document.getElementById('effortBtnCanvas');
+  const btnCtx = btnCanvas.getContext('2d');
+  let lastMs = performance.now();
+
+  function frame(nowMs) {
+    const dtFrame = Math.min(0.1, (nowMs - lastMs) / 1000);
+    lastMs = nowMs;
+    const t = nowMs / 1000;
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+
+    // Advance Effort phase clock (exact #102 speed curve)
+    const speedDur = (m.k === 'auto' ? 14 : m.k === 'low' ? 11 : m.s > 0 ? 6.4 - 4 * m.s : 7.5) / (S.think ? 2.6 : 1);
+    S.phaseAcc = (S.phaseAcc + dtFrame / speedDur) % 1000;
+
+    const burstU = (t - S.burstAt) / 0.65;
+    const burstActive = burstU > 0 && burstU < 1;
+    const ef = EFFORT_VARIANTS[S.effortKey];
+
+    // 1. Draw Effort Panel ONLY when open
+    if (S.panelOpen) {
+      artCtx.save();
+      artCtx.setTransform(2, 0, 0, 2, 0, 0); // 2x HiDPI crispness on 324x116 logical units
+      artCtx.clearRect(0, 0, 324, 116);
+      ef.drawArt(artCtx, { n, L, d, F: S.F, dt: Math.max(0, t - S.changedAt), t, think: S.think, hv: S.hovered, phase: S.phaseAcc });
+      artCtx.restore();
+    }
+
+    // 2. Draw 24x24 Button ONLY when thinking, bursting, or invalidated (0 redraws/s at rest!)
+    const btnActive = S.think || burstActive;
+    if (btnActive || S.btnNeedsDraw) {
+      btnCtx.save();
+      btnCtx.setTransform(2, 0, 0, 2, 24, 36); // origin (0,0) = top-left of 24x24 button inside 48x54 canvas
+      btnCtx.clearRect(-12, -18, 48, 54);
+      ef.drawBtn(btnCtx, {
+        n, L, d, t, think: S.think, boom: burstActive ? burstU : 0,
+        light: S.panelOpen ? (S.theme === 'bz' ? '#ffd100' : '#f0a045') : null,
+        isBlizzard: S.theme === 'bz',
+      });
+      btnCtx.restore();
+      S.btnNeedsDraw = false;
+      S.btnDrawCountWindow++;
+    }
+
+    // Update Rest/Ticking telemetry every 500ms
+    if (nowMs - S.btnDrawWindowStart >= 500) {
+      const rate = Math.round((S.btnDrawCountWindow * 1000) / (nowMs - S.btnDrawWindowStart));
+      const rb = document.getElementById('restBadge');
+      if (btnActive) {
+        rb.className = 'rest-badge ticking';
+        rb.textContent = `Button Active: ${rate} redraws/s`;
+      } else {
+        rb.className = 'rest-badge';
+        rb.textContent = `Button Rest: ${rate} redraws/s (0 OnUpdate)`;
+      }
+      S.btnDrawWindowStart = nowMs;
+      S.btnDrawCountWindow = 0;
+    }
+
+    // 3. Render Visual Uplink Stage & Capstone Loupe
+    renderUplink(nowMs);
+
+    requestAnimationFrame(frame);
+  }
+
+  refreshDOM();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
