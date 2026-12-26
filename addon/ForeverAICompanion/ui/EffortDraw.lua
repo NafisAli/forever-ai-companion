@@ -561,6 +561,22 @@ local function place(self, t, x, y, w, h)
   end
 end
 
+-- Writes the four corner offsets, only when they differ from what the texture has.
+local function offsets(t, ax, ay, bx, by, cx, cy, dx, dy)
+  local o = t._o
+  if not o then o = {}; t._o = o end
+  if t._v and o[1] == ax and o[2] == ay and o[3] == bx and o[4] == by
+    and o[5] == cx and o[6] == cy and o[7] == dx and o[8] == dy then
+    return
+  end
+  o[1], o[2], o[3], o[4], o[5], o[6], o[7], o[8] = ax, ay, bx, by, cx, cy, dx, dy
+  t:SetVertexOffset(1, ax, ay)
+  t:SetVertexOffset(2, bx, by)
+  t:SetVertexOffset(3, cx, cy)
+  t:SetVertexOffset(4, dx, dy)
+  t._v = true
+end
+
 local function flat(t)
   if t._v and t.SetVertexOffset then
     for v = 1, 4 do t:SetVertexOffset(v, 0, 0) end
@@ -579,11 +595,8 @@ local function corners(self, t, x, y, ux, uy, vx_, vy_)
   local hw, hh = max(0.05, sqrt(ux * ux + uy * uy)), max(0.05, sqrt(vx_ * vx_ + vy_ * vy_))
   place(self, t, x, y, 2 * hw, 2 * hh)
   if not t.SetVertexOffset then return end
-  t:SetVertexOffset(1, -ux - vx_ + hw, uy + vy_ - hh)
-  t:SetVertexOffset(2, -ux + vx_ + hw, uy - vy_ + hh)
-  t:SetVertexOffset(3, ux - vx_ - hw, -uy + vy_ - hh)
-  t:SetVertexOffset(4, ux + vx_ - hw, -uy - vy_ + hh)
-  t._v = true
+  offsets(t, -ux - vx_ + hw, uy + vy_ - hh, -ux + vx_ + hw, uy - vy_ + hh,
+    ux - vx_ - hw, -uy + vy_ - hh, ux + vx_ - hw, -uy - vy_ + hh)
 end
 
 function Canvas:tilt(rot, k, x, y)
@@ -684,11 +697,9 @@ function Canvas:quad(slot, key, x1, y1, x2, y2, x3, y3, x4, y4, a, c, add)
   end
   local x, y = (x1 + x2 + x3 + x4) / 4, (y1 + y2 + y3 + y4) / 4
   place(self, t, x, y, 2, 2)
-  t:SetVertexOffset(1, x1 - x + 1, -(y1 - y) - 1)
-  t:SetVertexOffset(2, x4 - x + 1, -(y4 - y) + 1)
-  t:SetVertexOffset(3, x2 - x - 1, -(y2 - y) - 1)
-  t:SetVertexOffset(4, x3 - x - 1, -(y3 - y) + 1)
-  t._v = true
+  offsets(t, x1 - x + 1, -(y1 - y) - 1, x4 - x + 1, -(y4 - y) + 1,
+    x2 - x - 1, -(y2 - y) - 1, x3 - x - 1, -(y3 - y) + 1)
+  return t
 end
 
 function Canvas:line()

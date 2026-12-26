@@ -5,14 +5,27 @@
 //   Row 1 (y = 22..37): 14x14 stroke masks centered in 16x16 (1..14)       -> pre/gap/post ghosts
 // Pure white RGB + alpha mask so SetVertexColor tints cleanly to any persona palette or dark ink.
 //
+//
+// Also the strip of the five runes Bram's Uldaman Rune Circle carves into its stones (#118):
+// 512x64, one 64x64 slot per rune, each a 14x14 glyph at 4 texels per cell.
+//
 // Run with: node companion/scripts/gen-rune-assets.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TITAN_GLYPHS } from '../src/uplink/rune-halo.js';
+import { encodeTga32 } from './gen-effort-assets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT_FILE = path.join(ROOT, 'addon', 'ForeverAICompanion', 'assets', 'glyphs.tga');
+
+const STRIP_FILE = path.join(ROOT, 'addon', 'ForeverAICompanion', 'assets', 'effort', 'uldaman_rune_circle_runes.tga');
+
+// TITAN_GLYPHS behind the stones of levels 1-5: Earthen Crest, Vault Arch,
+// Astral Diamond, Vault Anvil, Titan Sigil.
+export const EFFORT_GLYPHS = [8, 0, 4, 2, 10];
+export const STRIP_W = 512;
+export const STRIP_H = 64;
 
 export const ATLAS_W = 256;
 export const ATLAS_H = 64;
@@ -66,6 +79,16 @@ export function buildGlyphAtlasTga() {
   return Buffer.concat([header, body]);
 }
 
+export function buildRuneStripTga() {
+  const CELL = 4, SLOT = STRIP_H, MARGIN = (SLOT - 14 * CELL) / 2;
+  return encodeTga32(STRIP_W, STRIP_H, (u, v) => {
+    const x = Math.floor(((u + 1) / 2) * STRIP_W), y = Math.floor(((v + 1) / 2) * STRIP_H);
+    const glyph = TITAN_GLYPHS[EFFORT_GLYPHS[Math.floor(x / SLOT)]];
+    const cx = Math.floor(((x % SLOT) - MARGIN) / CELL), cy = Math.floor((y - MARGIN) / CELL);
+    return [255, 255, 255, glyph?.rows[cy]?.[cx] === '#' ? 1 : 0];
+  });
+}
+
 export function generateRuneAssets(outFile = OUT_FILE) {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const buf = buildGlyphAtlasTga();
@@ -76,4 +99,7 @@ export function generateRuneAssets(outFile = OUT_FILE) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { file, bytes } = generateRuneAssets();
   console.log(`wrote ${path.relative(ROOT, file)} (${bytes} bytes)`);
+  fs.mkdirSync(path.dirname(STRIP_FILE), { recursive: true });
+  fs.writeFileSync(STRIP_FILE, buildRuneStripTga());
+  console.log(`wrote ${path.relative(ROOT, STRIP_FILE)}`);
 }

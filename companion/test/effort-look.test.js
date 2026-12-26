@@ -27,7 +27,6 @@ const NOT_BUILT_YET = [
   // #153
   'rizzik',
   // #118
-  'bram',
   // #154
   'sylvara',
   // #155
@@ -69,8 +68,8 @@ const OTHER_LOOK = `
   })
 `;
 
-const OPEN_PANEL = (spec = SPEC[5]) => `
-  ns.db = { ui = { theme = "blizzard" }, prefs = {} }
+const OPEN_PANEL = (spec = SPEC[5], theme = 'blizzard') => `
+  ns.db = { ui = { theme = "${theme}" }, prefs = {} }
   ns.Personas:Set("fizzi")
   ns.Chats:Init()
   ns.Live:SetEffort(${spec})
@@ -92,6 +91,8 @@ const OPEN_PANEL = (spec = SPEC[5]) => `
     return E.panel.artBox:IsShown() and not E.panel.listBox:IsShown()
   end
 `;
+
+const THEMES = ['blizzard', 'daylight']; // the Theme Modes; daylight needs the DaylightUI mock
 
 // Runs named checks in one Lua state and reports the ones that are not true.
 function check(body, opts = {}) {
@@ -237,11 +238,12 @@ test('removing a look breaks nothing: unregistered while open, or its file left 
 
   // The state after a /reload without a WoW restart: the .toc is not re-read, so
   // a newly shipped look file never loads while the Persona already names it.
-  for (const daylight of [false, true]) {
+  for (const theme of THEMES) {
     check(`
       ns.Personas.list.fizzi.effortLook = "test_look"
-      ${OPEN_PANEL()}
+      ${OPEN_PANEL(SPEC[5], theme)}
       E:Open()
+      ok("${theme} mode", ns.Theme.mode == "${theme}")
       ok("plain picker", plain() and drawn(E.btnCanvas) > 0 and #E:RegisteredLooks() == 0)
       E:PickLevel(5)
       E:ToggleHelp()
@@ -251,7 +253,7 @@ test('removing a look breaks nothing: unregistered while open, or its file left 
       E:Close()
       E:Open()
       ok("reopens", plain())
-    `, { files: SHELL_FILES, daylight });
+    `, { files: SHELL_FILES, daylight: theme === 'daylight' });
   }
 });
 
@@ -373,10 +375,11 @@ test('every ui/effort/ file is listed in the .toc after Effort.lua and registers
 test('every look draws at 3, 4 and 5 levels in both Theme Modes, and leaving its file out keeps the picker working', () => {
   // { level count, default }: the default first, in the middle and near the top.
   const shapes = '{ 3, 1 }, { 3, 2 }, { 4, 2 }, { 4, 3 }, { 5, 1 }, { 5, 3 }, { 5, 4 }';
-  for (const daylight of [false, true]) {
+  for (const theme of THEMES) {
     check(`
-      ${OPEN_PANEL()}
+      ${OPEN_PANEL(SPEC[5], theme)}
       E:Open()
+      ok("${theme} mode", ns.Theme.mode == "${theme}")
       for _, item in ipairs(E:RegisteredLooks()) do
         ns.Personas.list.fizzi.effortLook = item.id
         ns.Personas:Set("fizzi")
@@ -394,7 +397,7 @@ test('every look draws at 3, 4 and 5 levels in both Theme Modes, and leaving its
           end
         end
       end
-    `, { daylight });
+    `, { daylight: theme === 'daylight' });
   }
 
   for (const file of LOOK_FILES) {

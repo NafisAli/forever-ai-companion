@@ -1,11 +1,14 @@
 // Generates procedural 32-bit RGBA TGA textures for the in-game effort picker.
 // Pure mathematical shapes — zero Blizzard art.
+// The shared pictures are here. A look's own pictures are one module per look,
+// scripts/effort/<look id>.mjs, exporting `ASSETS`; this script finds them by itself.
 // Run with: node companion/scripts/gen-effort-assets.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const LOOK_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'effort');
 const OUT_DIR = path.join(ROOT, 'addon', 'ForeverAICompanion', 'assets', 'effort');
 
 const sm = (a, b, v) => {
@@ -53,19 +56,35 @@ export const SHARED_ASSETS = {
   },
 };
 
-export function generateSharedEffortAssets(outDir = OUT_DIR) {
+function writeAssets(assets, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
-  const written = [];
-  for (const [name, spec] of Object.entries(SHARED_ASSETS)) {
+  return Object.entries(assets).map(([name, spec]) => {
     const file = path.join(outDir, `${name}.tga`);
     fs.writeFileSync(file, encodeTga32(spec.w, spec.h, spec.fn));
-    written.push(file);
+    return file;
+  });
+}
+
+export function generateSharedEffortAssets(outDir = OUT_DIR) {
+  return writeAssets(SHARED_ASSETS, outDir);
+}
+
+// Every look module's pictures, as { '<name>': { w, h, fn } }. Names start with the look id.
+export async function lookAssets(dir = LOOK_DIR) {
+  const all = {};
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort()) {
+    const look = path.basename(file, '.mjs');
+    const { ASSETS } = await import(pathToFileURL(path.join(dir, file)));
+    for (const [name, spec] of Object.entries(ASSETS)) {
+      if (!name.startsWith(`${look}_`)) throw new Error(`${file}: ${name} does not start with "${look}_"`);
+      all[name] = spec;
+    }
   }
-  return written;
+  return all;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const files = generateSharedEffortAssets();
+  const files = [...generateSharedEffortAssets(), ...writeAssets(await lookAssets(), OUT_DIR)];
   for (const f of files) {
     console.log(`wrote ${path.relative(ROOT, f)} (${fs.statSync(f).size} bytes)`);
   }

@@ -27,6 +27,7 @@ ui\Theme.lua
 ui\RichText.lua
 ui\EffortDraw.lua
 ui\Effort.lua
+ui\effort\uldaman_rune_circle.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua

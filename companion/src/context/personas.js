@@ -53,6 +53,7 @@ export const PERSONAS = Object.freeze({
   bram: Object.freeze({
     id: 'bram',
     palette: 'gold',
+    effortLook: 'uldaman_rune_circle',
     names: Object.freeze({
       en: 'Bram Ironquill',
     }),

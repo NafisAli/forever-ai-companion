@@ -249,6 +249,7 @@ local BUILTINS = {
     fullName = L.BRAM_FULLNAME,
     role = L.BRAM_ROLE,
     palette = "gold",
+    effortLook = "uldaman_rune_circle",
     portraits = {
       { atlas = "raceicon128-dwarf-male" },
       { atlas = "raceicon-dwarf-male" },
