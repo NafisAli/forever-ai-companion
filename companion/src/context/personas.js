@@ -19,7 +19,7 @@ const ALLEGIANCE_BY_LOWER = Object.freeze({
 export const PERSONAS = Object.freeze({
   fizzi: Object.freeze({
     id: 'fizzi',
-    palette: 'fizzi4',
+    palette: 'cyan',
     names: Object.freeze({
       en: 'Fizzi Sparkwrench',
       es: 'Fizzi Chispatuerca',
@@ -35,7 +35,7 @@ export const PERSONAS = Object.freeze({
   }),
   rizzik: Object.freeze({
     id: 'rizzik',
-    palette: 'rizzik4',
+    palette: 'crimson',
     names: Object.freeze({
       en: 'Rizzik Fastfuse',
       es: 'Rizzik Bujíaveloz',
@@ -51,7 +51,7 @@ export const PERSONAS = Object.freeze({
   }),
   bram: Object.freeze({
     id: 'bram',
-    palette: 'gold4',
+    palette: 'gold',
     names: Object.freeze({
       en: 'Bram Ironquill',
     }),
@@ -63,7 +63,7 @@ export const PERSONAS = Object.freeze({
   }),
   sylvara: Object.freeze({
     id: 'sylvara',
-    palette: 'verdant4',
+    palette: 'emerald',
     names: Object.freeze({
       en: 'Sylvara Starwhisper',
     }),
@@ -75,7 +75,7 @@ export const PERSONAS = Object.freeze({
   }),
   veyra: Object.freeze({
     id: 'veyra',
-    palette: 'storm4',
+    palette: 'sapphire',
     names: Object.freeze({
       en: 'Veyra Windcaller',
     }),
@@ -92,7 +92,7 @@ export const PERSONAS = Object.freeze({
   }),
   korgath: Object.freeze({
     id: 'korgath',
-    palette: 'rizzik4',
+    palette: 'forge',
     names: Object.freeze({
       en: 'Korgath Ironbrow',
     }),
@@ -104,7 +104,7 @@ export const PERSONAS = Object.freeze({
   }),
   vespera: Object.freeze({
     id: 'vespera',
-    palette: 'violet4',
+    palette: 'amethyst',
     names: Object.freeze({
       en: 'Vespera Ashveil',
     }),
@@ -116,7 +116,7 @@ export const PERSONAS = Object.freeze({
   }),
   torga: Object.freeze({
     id: 'torga',
-    palette: 'gold4',
+    palette: 'beadwork',
     names: Object.freeze({
       en: 'Torga Earthspeaker',
     }),

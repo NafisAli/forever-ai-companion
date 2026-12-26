@@ -324,7 +324,7 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
     function SET_PERSONA(id, pal)
       if not REAL_PERSONAS and ns.Personas and ns.Personas.list then REAL_PERSONAS = ns.Personas end
       local real = REAL_PERSONAS and REAL_PERSONAS.list and REAL_PERSONAS.list[id]
-      local resolvedPal = pal or (real and real.palette) or (id == "rizzik" and "rizzik4" or "fizzi4")
+      local resolvedPal = pal or (real and real.palette) or (id == "rizzik" and "crimson" or "cyan")
       ns.Personas = { Current = function() return { id = id, palette = resolvedPal } end }
     end
   `;

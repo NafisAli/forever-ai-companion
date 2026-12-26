@@ -285,7 +285,7 @@ test('a burst in flight keeps its own cell size when the size changes mid-play',
 // ------------------------------------- 3. layering, pixels and frame invariants
 
 test('Opaque Core Gate: strata, level, click-through, layers, alpha 1.0 and integer physical pixels', () => {
-  for (const [persona, pal] of [['fizzi', PALETTES.fizzi4], ['rizzik', PALETTES.rizzik4]]) {
+  for (const [persona, pal] of [['fizzi', PALETTES.cyan], ['rizzik', PALETTES.crimson]]) {
     const s = session();
     s.run(`SET_PERSONA(${luaStr(persona)})`);
     s.run('ns.RuneHalo:Play({ ns.RuneHalo:BuildBeat(FROM_HEX("46414e01"), 0) }, {})');
@@ -312,7 +312,7 @@ test('Opaque Core Gate: strata, level, click-through, layers, alpha 1.0 and inte
     // 16 glyph atlas outlines + Capstone backing (collapsed from ~1,467 overlapping 3x3 rects, #136).
     assert.ok(overlay.length >= KEY_CELLS + 4 && border.length >= 16 + 1 && border.length <= 60 && back.length >= 16 * 2 + 18);
 
-    const swatches = new Set(pal.swatches.map((c) => c.join(',')));
+    const swatches = new Set(pal.swatches.slice(0, 4).map((c) => c.join(',')));
     const white = pal.swatches[3].join(',');
     for (const r of overlay) {
       assert.equal(r.a, 1, 'read cells at alpha exactly 1.0');
@@ -356,55 +356,41 @@ test('cellPx is 2, or 3 once the physical screen height reaches 2160', () => {
   assert.equal(sizes(2880), '3');
 });
 
-test('all 6 curated 4c palettes match JS, follow persona.palette across all 8 personas, and pass Lua -> TGA -> Node round-trip', () => {
+test('each of the eight Personas casts 4c in its own colours and passes the Lua -> TGA -> Node round-trip', () => {
   const s = session({ files: ['core/Locale.lua', 'core/Json.lua', 'core/CharKey.lua', 'core/Personas.lua', 'ui/Theme.lua', 'transport/RuneHalo.lua'] });
   s.run('UnitName = function() return "Sharp" end; GetRealmName = function() return "Forever" end; UnitFactionGroup = function() return "Alliance" end; ns.db = {}');
 
-  // 1. All 6 palettes in Lua match JS PALETTES byte-for-byte.
-  const pals = JSON.parse(s.run(`
-    local out = {}
-    for id, p in pairs(ns.RuneHalo.PALETTES) do out[id] = { s = p.swatches, g = p.glow } end
-    RESULT = ns.Json.Encode(out)
-  `));
-  const expectedPalIds = ['fizzi4', 'rizzik4', 'gold4', 'verdant4', 'violet4', 'storm4'];
-  assert.deepEqual(Object.keys(pals).sort(), [...expectedPalIds].sort());
-  for (const id of expectedPalIds) {
-    assert.deepEqual(pals[id].s, PALETTES[id].swatches, `${id} swatches`);
-    assert.deepEqual(pals[id].g, PALETTES[id].glow, `${id} glow`);
-  }
-
-  // 2. Every built-in persona resolves its declared palette; missing/unknown palette falls back to fizzi4.
+  const sampleBeat = VECTORS.cases.find((c) => c.cellPx === 2).beats[0];
+  const sampleFrame = Buffer.from(sampleBeat.frameHex, 'hex');
   const expectedByPersona = {
-    fizzi: 'fizzi4', rizzik: 'rizzik4', bram: 'gold4', sylvara: 'verdant4',
-    veyra: 'storm4', korgath: 'rizzik4', vespera: 'violet4', torga: 'gold4',
+    fizzi: 'cyan', rizzik: 'crimson', bram: 'gold', sylvara: 'emerald',
+    veyra: 'sapphire', korgath: 'forge', vespera: 'amethyst', torga: 'beadwork',
   };
   for (const [pid, palId] of Object.entries(expectedByPersona)) {
     assert.equal(s.run(`ns.Personas:Set(${luaStr(pid)}); RESULT = ns.RuneHalo:Palette().id`), palId, `${pid} -> ${palId}`);
-  }
-  assert.equal(s.run('SET_PERSONA("custom", "nonexistent"); RESULT = ns.RuneHalo:Palette().id'), 'fizzi4');
-
-  // 3. Full Lua Play() -> composite -> TGA -> decodeRuneHalo round-trip across all 6 palettes!
-  const sampleBeat = VECTORS.cases.find((c) => c.cellPx === 2).beats[0];
-  const sampleFrame = Buffer.from(sampleBeat.frameHex, 'hex');
-  for (const palId of expectedPalIds) {
     s.run(`
-      SET_PERSONA("test", ${luaStr(palId)})
       DONE = {}
-      local ok = ns.RuneHalo:Play({ ns.RuneHalo:BuildBeat(FROM_HEX(${luaStr(sampleBeat.frameHex)}), ${sampleBeat.index}) }, {
-        onDone = function(ok2) DONE[#DONE + 1] = tostring(ok2) end,
+      ns.RuneHalo:Play({ ns.RuneHalo:BuildBeat(FROM_HEX(${luaStr(sampleBeat.frameHex)}), ${sampleBeat.index}) }, {
+        onDone = function(ok) DONE[#DONE + 1] = tostring(ok) end,
       })
-      RESULT = tostring(ok)
     `);
     const { dumps } = playAndCapture(s);
-    assert.equal(dumps.length, 1, `${palId}: 1 hold captured`);
+    assert.equal(dumps.length, 1, `${pid}: 1 hold captured`);
     const rects = parseRects(dumps[0]);
-    const img = decodeTGA(encodeTGA(compositeRects(rects, 1920, 1080)));
-    const dec = decodeRuneHalo(img);
-    assert.ok(dec, `${palId}: Capstone located & decoded`);
-    assert.equal(dec.cell, 2, `${palId}: cellPx`);
-    assert.deepEqual(Buffer.from(dec.bytes.subarray(0, sampleFrame.length)), sampleFrame, `${palId}: frame bytes`);
-    assert.deepEqual(parseFrame(dec.bytes), parseFrame(sampleFrame), `${palId}: payload`);
+    const painted = new Set(rects.filter((r) => r.layer === 4).map((r) => [r.r, r.g, r.b].map((v) => Math.round(v * 255)).join(',')));
+    const own = [...PALETTES[palId].swatches.slice(0, 4).map((c) => c.join(',')), '8,9,11'];
+    assert.deepEqual([...painted].sort(), own.sort(), `${pid}: read cells use slots 0..3 of ${palId}`);
+    const dec = decodeRuneHalo(decodeTGA(encodeTGA(compositeRects(rects, 1920, 1080))));
+    assert.ok(dec, `${pid}: Capstone located & decoded`);
+    assert.equal(dec.cell, 2, `${pid}: cellPx`);
+    assert.deepEqual(Buffer.from(dec.bytes.subarray(0, sampleFrame.length)), sampleFrame, `${pid}: frame bytes`);
+    assert.deepEqual(parseFrame(dec.bytes), parseFrame(sampleFrame), `${pid}: payload`);
   }
+
+  // A missing or unknown palette falls back to cyan.
+  assert.equal(s.run('RESULT = ns.Personas:Register({ id = "custom", name = "Custom" }).palette'), 'cyan');
+  assert.equal(s.run('SET_PERSONA("custom", "nonexistent"); RESULT = ns.RuneHalo:Palette().id'), 'cyan');
+  assert.equal(s.run('ns.Personas = { Current = function() return { id = "custom" } end }; RESULT = ns.RuneHalo:Palette().id'), 'cyan');
 });
 
 // ------------------------------------------------------------- 4. envelope

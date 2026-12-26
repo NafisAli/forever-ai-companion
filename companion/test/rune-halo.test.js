@@ -40,6 +40,8 @@ import {
 import { renderGrid, runLua } from './helpers.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'rune-halo');
+// The golden vectors were painted with these. No Persona uses them any more (ADR-0023).
+const GOLDEN_PALETTES = JSON.parse(fs.readFileSync(path.join(DIR, 'golden-palettes.json'), 'utf8'));
 const VECTORS = JSON.parse(fs.readFileSync(path.join(DIR, 'vectors.json'), 'utf8'));
 const BURST_ID = 0xa5c3;
 const loadTga = (name) => decodeTGA(zlib.gunzipSync(fs.readFileSync(path.join(DIR, name))));
@@ -62,10 +64,6 @@ test('contract constants', () => {
   assert.deepEqual(beatLayout(0), { ...HALO_LAYOUT, seed: 11 });
   assert.deepEqual([beatLayout(1).phase, beatLayout(1).seed], [5, 18]);
   assert.deepEqual([beatLayout(21).phase, beatLayout(21).seed], [(2 + 63) % 64, (11 + 147) % 64]);
-  assert.deepEqual(PALETTES.fizzi4.swatches, [[20, 191, 204], [64, 215, 255], [128, 207, 255], [217, 234, 255]]);
-  assert.deepEqual(PALETTES.fizzi4.glow, [95, 214, 245]);
-  assert.deepEqual(PALETTES.rizzik4.swatches, [[204, 36, 20], [255, 105, 64], [255, 176, 128], [255, 238, 217]]);
-  assert.deepEqual(PALETTES.rizzik4.glow, [255, 96, 52]);
 });
 
 test('bounds at phase 2 / seed 11 match the contract', () => {
@@ -125,7 +123,7 @@ for (const c of VECTORS.cases) {
 
   if (c.beats[0].cells) {
     test(`golden ${c.name}: buildBeatCells matches painted cells`, () => {
-      const pal = PALETTES[c.palette];
+      const pal = GOLDEN_PALETTES[c.palette];
       for (const beat of c.beats) {
         const frame = Buffer.from(beat.frameHex, 'hex');
         const h = beatLayout(beat.index);
@@ -197,33 +195,76 @@ test('capacity per Beat is within 350..370 bytes for j = 0..13', () => {
   assert.equal(capacityBytes(0), 359);
 });
 
-test('palettes keep swatches apart and satisfy all Capstone contrast invariants', () => {
-  assert.deepEqual(
-    Object.keys(PALETTES).sort(),
-    ['fizzi4', 'gold4', 'rizzik4', 'storm4', 'verdant4', 'violet4'],
-    'all 6 curated 4c palettes registered',
-  );
-  const darkLum = (RUNE_DARK[0] + RUNE_DARK[1] + RUNE_DARK[2]) / 3;
-  for (const [id, pal] of Object.entries(PALETTES)) {
-    assert.equal(pal.swatches.length, 4, id);
-    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-    let min = Infinity;
-    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) {
-      min = Math.min(min, dist(pal.swatches[a], pal.swatches[b]));
-    }
-    assert.ok(min >= 48, `${id} min swatch distance ${min} >= 48 (safety margin >= 45)`);
-    const white = runeWhite(pal);
-    assert.deepEqual(white, pal.swatches[3], `${id} brightest swatch is index 3`);
-    const whiteLum = (white[0] + white[1] + white[2]) / 3;
-    assert.ok(whiteLum >= 50, `${id} white luminance ${whiteLum} >= 50`);
-    assert.ok(darkLum < whiteLum / 4, `${id} RUNE_DARK lum ${darkLum} < white / 4 (${whiteLum / 4})`);
-    assert.ok(min >= whiteLum / 6, `${id} calibration min ${min} >= white / 6 (${whiteLum / 6})`);
+// Slots 0..7 of each Persona's palette and its ornament glow, as approved in #140.
+const APPROVED = {
+  cyan: ['#007694 #00cee0 #60eeff #e0faff #00c094 #0080e0 #50b8a0 #44a4ec', '#48e0f8'],
+  crimson: ['#d80e18 #ff6c68 #ffb2ae #ffeeec #b80a54 #fc420c #f23082 #ac4a34', '#f84c3e'],
+  gold: ['#ac6c0e #f8b012 #ffdc76 #fff8d6 #867642 #ea7226 #f8f222 #ceae76', '#f8bc3a'],
+  emerald: ['#109654 #24e094 #90f8c8 #e2fff2 #4c8066 #14de4a #1af8d4 #8ebaa2', '#48e090'],
+  sapphire: ['#0e3ab2 #18a2ff #8accff #eaf4ff #425470 #5052ff #5490c6 #a2b2cc', '#52a8ff'],
+  forge: ['#b53a04 #ff7804 #ffb270 #ffefde #7a4831 #e9472e #d78846 #af937c', '#ff701c'],
+  amethyst: ['#7020c4 #d343ff #d59fff #f8f4ff #5d3786 #bb16d2 #895bf4 #a486c5', '#a848ff'],
+  beadwork: ['#159aa3 #dc5b53 #e1cc5a #f8f6ec #6f3658 #59d7c8 #d09c1f #baaaa0', '#f0d6ac'],
+};
+const rgbList = (s) => s.split(' ').map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+
+test('the palettes are the eight approved ones, colour for colour', () => {
+  assert.deepEqual(Object.keys(PALETTES), Object.keys(APPROVED));
+  for (const [id, [slots, glow]] of Object.entries(APPROVED)) {
+    assert.deepEqual({ ...PALETTES[id] }, { id, swatches: rgbList(slots), glow: rgbList(glow)[0] }, id);
   }
 });
 
+const lum = (c) => (c[0] + c[1] + c[2]) / 3;
+const closestPair = (sw) => Math.min(...sw.flatMap((a, i) => sw.slice(i + 1).map((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]))));
+const darkest = (sw) => Math.min(...sw.map(lum));
+const hueOf = ([r, g, b]) => {
+  const max = Math.max(r, g, b);
+  const chroma = max - Math.min(r, g, b);
+  if (!chroma) return 0;
+  const sector = max === r ? ((g - b) / chroma) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+  return (sector * 60 + 360) % 360;
+};
+// The smallest arc of the colour wheel that holds every swatch: 360 minus the widest gap.
+const hueSpan = (sw) => {
+  const hues = sw.map(hueOf).sort((a, b) => a - b);
+  let gap = hues[0] + 360 - hues.at(-1);
+  for (let i = 1; i < hues.length; i++) gap = Math.max(gap, hues[i] - hues[i - 1]);
+  return 360 - gap;
+};
+// Torga's multi-colour beadwork is the one accepted exception to the hue rule (ADR-0023).
+const HUE_EXCEPTIONS = ['beadwork'];
+
+test('every palette passes the 4c and 8c contrast limits and stays within a 40 degree hue span', () => {
+  const over = [];
+  for (const [id, pal] of Object.entries(PALETTES)) {
+    const { swatches } = pal;
+    assert.equal(swatches.length, 8, id);
+    const white = swatches[3];
+    assert.equal(swatches.filter((c) => lum(c) >= lum(white)).length, 1, `${id}: slot 3 is the brightest, so the ruler W`);
+    assert.deepEqual(runeWhite(pal), white, id);
+    assert.ok(lum(white) >= 180, `${id}: white ${lum(white)} >= 180`);
+
+    const four = swatches.slice(0, 4);
+    assert.ok(closestPair(four) >= 70, `${id}: 4c closest pair ${closestPair(four)} >= 70`);
+    assert.ok(darkest(four) >= 80, `${id}: 4c darkest ${darkest(four)} >= 80`);
+    assert.ok(closestPair(swatches) >= 56, `${id}: 8c closest pair ${closestPair(swatches)} >= 56`);
+    assert.ok(darkest(swatches) >= 75, `${id}: 8c darkest ${darkest(swatches)} >= 75`);
+
+    // Capstone locator: `D` must read dark against the ruler, and the four calibration cells apart.
+    assert.ok(lum(RUNE_DARK) < lum(white) / 4, `${id}: RUNE_DARK against white`);
+    assert.ok(closestPair(four) >= lum(white) / 6, `${id}: calibration distance against white`);
+
+    if (hueSpan(swatches) > 40) over.push(id);
+  }
+  assert.deepEqual(over, HUE_EXCEPTIONS, 'only beadwork may exceed the hue span');
+});
+
 test('buildKeystoneCells layout', () => {
-  const key = buildKeystoneCells(beatLayout(0), PALETTES.fizzi4);
+  const key = buildKeystoneCells(beatLayout(0), PALETTES.cyan);
   assert.equal(key.length, 11 + 2 + 8 + 3 + 26);
+  // At 4c the calibration row repeats slots 0..3, even though the palette has eight colours.
+  assert.deepEqual(key.filter(([c, r]) => r === 1 && c >= 1 && c <= 8).map(([, , v]) => v), [0, 1, 2, 3, 0, 1, 2, 3]);
   assert.deepEqual(key.filter(([, r]) => r === 0).map(([, , v]) => v), ['W', 'D', 'W', 'D', 'W', 'D', 'W', 'D', 'W', 'D', 'W']);
 });
 

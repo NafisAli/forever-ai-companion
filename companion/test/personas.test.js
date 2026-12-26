@@ -327,7 +327,7 @@ test('cross-runtime parity: addon Personas.lua and companion personas.js match o
         }
       end
       for palId, pal in pairs(ns.RuneHalo.PALETTES) do
-        out.palettes[palId] = { swatches = pal.swatches, glow = pal.glow }
+        out.palettes[palId] = pal
       end
       RESULT = ns.Json.Encode(out)
     `, {}, ['core/Locale.lua', 'core/Json.lua', 'core/CharKey.lua', 'core/Personas.lua', 'transport/RuneHalo.lua'], `GetLocale = function() return "${wowLocale}" end`);
@@ -348,11 +348,12 @@ test('cross-runtime parity: addon Personas.lua and companion personas.js match o
       assert.match(lp.gadget, /^Interface\\Icons\\/, `${lang}: ${id} gadget is a WoW icon path`);
     }
     if (lang === 'en') {
-      assert.deepEqual(Object.keys(lua.palettes).sort(), Object.keys(PALETTES).sort(), 'addon and companion expose identical palette IDs');
-      for (const [palId, pal] of Object.entries(PALETTES)) {
-        assert.deepEqual(lua.palettes[palId].swatches, pal.swatches, `${palId} swatches parity`);
-        assert.deepEqual(lua.palettes[palId].glow, pal.glow, `${palId} glow parity`);
-      }
+      assert.deepEqual(lua.palettes, { ...PALETTES }, 'addon and companion expose identical palettes');
+      const ids = PERSONA_IDS.map((id) => PERSONAS[id].palette);
+      assert.equal(new Set(ids).size, PERSONA_IDS.length, 'no two Personas share a palette');
+      assert.equal(new Set(ids.map((id) => JSON.stringify(PALETTES[id].swatches))).size, PERSONA_IDS.length, 'nor its colours');
+      assert.equal(lua.list.korgath.gadget, 'Interface\\Icons\\INV_Misc_Horn_03');
+      assert.equal(lua.list.torga.gadget, 'Interface\\Icons\\INV_Relics_TotemofRebirth');
     }
   }
 });

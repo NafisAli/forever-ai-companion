@@ -115,12 +115,14 @@ The decoder quantizes each cell to the nearest of the 4 calibration swatches rea
 
 ### Palettes (exact RGB)
 
+Each **Persona** has its own 8-colour palette (ADR-0023), listed in `src/uplink/rune-halo.js` and `transport/RuneHalo.lua`. The active persona picks it, and a missing or unknown one falls back to `cyan`. The 4c format on this page uses slots `0..3` only.
+
+The golden vectors were painted with two older palettes, kept in `golden-palettes.json` for the tests:
+
 | Palette | Swatches 0..3 | Glow |
 |---|---|---|
-| `fizzi4` (Fizzi) | `(20,191,204)` `(64,215,255)` `(128,207,255)` `(217,234,255)` | `(95,214,245)` |
-| `rizzik4` (Rizzik) | `(204,36,20)` `(255,105,64)` `(255,176,128)` `(255,238,217)` | `(255,96,52)` |
-
-The active persona picks the palette.
+| `fizzi4` | `(20,191,204)` `(64,215,255)` `(128,207,255)` `(217,234,255)` | `(95,214,245)` |
+| `rizzik4` | `(204,36,20)` `(255,105,64)` `(255,176,128)` `(255,238,217)` | `(255,96,52)` |
 
 ## 3. Rendering: the Opaque Core Gate
 

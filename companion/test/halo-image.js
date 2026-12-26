@@ -7,7 +7,7 @@ import { frameV1, splitBeats, beatLayout, buildBeatCells, runeBounds, runeKeyRgb
 
 const SNOW = [212, 220, 228];
 
-export function paintBeat(frameBytes, h, { palette = 'fizzi4', cell = 2, margin = 20, fillSeed = 1 } = {}) {
+export function paintBeat(frameBytes, h, { palette = 'cyan', cell = 2, margin = 20, fillSeed = 1 } = {}) {
   const pal = PALETTES[palette];
   const b = buildBeatCells(frameBytes, h, pal, { fillSeed });
   const bb = runeBounds(h);

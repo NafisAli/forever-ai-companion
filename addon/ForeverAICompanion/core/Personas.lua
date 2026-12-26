@@ -105,7 +105,7 @@ end
 
 function Personas:Register(spec)
   if type(spec) ~= "table" or type(spec.id) ~= "string" or spec.id == "" then return nil end
-  spec.palette = (type(spec.palette) == "string" and spec.palette ~= "") and spec.palette or "fizzi4"
+  spec.palette = (type(spec.palette) == "string" and spec.palette ~= "") and spec.palette or "cyan"
   for field in pairs(FALLBACK_SCALARS) do
     if type(spec[field]) ~= "string" or spec[field] == "" then
       spec[field] = resolveField(spec, field)
@@ -124,7 +124,7 @@ local BUILTINS = {
     name = "Fizzi",
     fullName = L.FIZZI_FULLNAME,
     role = L.FIZZI_ROLE,
-    palette = "fizzi4",
+    palette = "cyan",
     -- Best first: race icons of the character creator, then icon files.
     portraits = {
       { atlas = "raceicon128-gnome-female" },
@@ -185,7 +185,7 @@ local BUILTINS = {
     name = "Rizzik",
     fullName = L.RIZZIK_FULLNAME,
     role = L.RIZZIK_ROLE,
-    palette = "rizzik4",
+    palette = "crimson",
     portraits = {
       { atlas = "raceicon128-goblin-male" },
       { atlas = "raceicon-goblin-male" },
@@ -246,7 +246,7 @@ local BUILTINS = {
     name = "Bram",
     fullName = L.BRAM_FULLNAME,
     role = L.BRAM_ROLE,
-    palette = "gold4",
+    palette = "gold",
     portraits = {
       { atlas = "raceicon128-dwarf-male" },
       { atlas = "raceicon-dwarf-male" },
@@ -286,7 +286,7 @@ local BUILTINS = {
     name = "Sylvara",
     fullName = L.SYLVARA_FULLNAME,
     role = L.SYLVARA_ROLE,
-    palette = "verdant4",
+    palette = "emerald",
     portraits = {
       { atlas = "raceicon128-nightelf-female" },
       { atlas = "raceicon-nightelf-female" },
@@ -326,7 +326,7 @@ local BUILTINS = {
     name = "Veyra",
     fullName = L.VEYRA_FULLNAME,
     role = L.VEYRA_ROLE,
-    palette = "storm4",
+    palette = "sapphire",
     portraits = {
       { atlas = "raceicon128-skyborne-female" },
       { atlas = "raceicon-skyborne-female" },
@@ -367,14 +367,14 @@ local BUILTINS = {
     name = "Korgath",
     fullName = L.KORGATH_FULLNAME,
     role = L.KORGATH_ROLE,
-    palette = "rizzik4",
+    palette = "forge",
     portraits = {
       { atlas = "raceicon128-orc-male" },
       { atlas = "raceicon-orc-male" },
       { file = "Interface\\Icons\\Achievement_Character_Orc_Male" },
       { file = "Interface\\Icons\\INV_Banner_02" },
     },
-    gadget = "Interface\\Icons\\INV_Banner_02",
+    gadget = "Interface\\Icons\\INV_Misc_Horn_03",
     device = L.KORGATH_DEVICE,
     nameColor = "|cffe8704a",
     pitch = L.KORGATH_PITCH,
@@ -407,7 +407,7 @@ local BUILTINS = {
     name = "Vespera",
     fullName = L.VESPERA_FULLNAME,
     role = L.VESPERA_ROLE,
-    palette = "violet4",
+    palette = "amethyst",
     portraits = {
       { atlas = "raceicon128-undead-female" },
       { atlas = "raceicon-undead-female" },
@@ -449,14 +449,14 @@ local BUILTINS = {
     name = "Torga",
     fullName = L.TORGA_FULLNAME,
     role = L.TORGA_ROLE,
-    palette = "gold4",
+    palette = "beadwork",
     portraits = {
       { atlas = "raceicon128-tauren-male" },
       { atlas = "raceicon-tauren-male" },
       { file = "Interface\\Icons\\Achievement_Character_Tauren_Male" },
       { file = "Interface\\Icons\\Spell_Nature_Rejuvenation" },
     },
-    gadget = "Interface\\Icons\\Spell_Nature_Rejuvenation",
+    gadget = "Interface\\Icons\\INV_Relics_TotemofRebirth",
     device = L.TORGA_DEVICE,
     nameColor = "|cffe6b86a",
     pitch = L.TORGA_PITCH,

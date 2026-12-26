@@ -314,7 +314,7 @@ test('geometry parity: Lua RuneHalo.Cells equals the companion runeCells for eve
 test('geometry parity: per-Beat Capstone cells, data-bearing stroke symbols and CapacityBytes match the JS twin', () => {
   const s = new LuaSession(['core/Locale.lua', 'core/Json.lua', 'transport/RuneHalo.lua'], wowMock());
   // A deterministic frame of the full capacity of each Beat, so every stroke cell is data.
-  const pal = PALETTES.fizzi4;
+  const pal = PALETTES.cyan;
   const lines = s.run(`
     local out = {}
     for j = 0, 127 do

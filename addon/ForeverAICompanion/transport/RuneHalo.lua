@@ -9,7 +9,7 @@
 --
 -- Ported from the live-verified prototype (origin/prototype/visual-uplink,
 -- ForeverAICompanionRuneLab/{Glyphs,Renderer}.lua), keeping only the production
--- layout: Titan glyphs, capstone keystone, Twin Halo (step 10), fizzi4 / rizzik4
+-- layout: Titan glyphs, capstone keystone, Twin Halo (step 10), the Persona
 -- palettes and the fast timing envelope. The integer maths, the pool/texture
 -- choreography and the Opaque Core Gate are intentionally unchanged:
 --   * BACKGROUND: feathered glow.tga discs + dual counter-rotating motes;
@@ -326,33 +326,66 @@ for b = 0, 255 do
   BYTE_SYMS[b] = { floor(b / 64), floor(b / 16) % 4, floor(b / 4) % 4, b % 4 }
 end
 
--- Curated 4c Visual Uplink palettes (ADR-0015, ADR-0021): swatches 1..4 are the
--- 2-bit symbols 0..3; the brightest (4) is the ruler `W`. `glow` tints the
--- BACKGROUND ornaments (never read). Kept in lockstep with src/uplink/rune-halo.js.
+-- One Visual Uplink palette per Persona (ADR-0023). Swatches 1..4 are the 4c
+-- symbols 0..3 and the Capstone swatches, 5..8 complete 8c, and swatch 4 is the
+-- ruler `W`. `glow` tints the BACKGROUND ornaments (never read). Kept in lockstep
+-- with src/uplink/rune-halo.js.
 RuneHalo.PALETTES = {
-  fizzi4 = {
-    id = "fizzi4", bits = 2, glow = { 95, 214, 245 },
-    swatches = { { 20, 191, 204 }, { 64, 215, 255 }, { 128, 207, 255 }, { 217, 234, 255 } },
+  cyan = {
+    id = "cyan", glow = { 72, 224, 248 },
+    swatches = {
+      { 0, 118, 148 }, { 0, 206, 224 }, { 96, 238, 255 }, { 224, 250, 255 },
+      { 0, 192, 148 }, { 0, 128, 224 }, { 80, 184, 160 }, { 68, 164, 236 },
+    },
   },
-  rizzik4 = {
-    id = "rizzik4", bits = 2, glow = { 255, 96, 52 },
-    swatches = { { 204, 36, 20 }, { 255, 105, 64 }, { 255, 176, 128 }, { 255, 238, 217 } },
+  crimson = {
+    id = "crimson", glow = { 248, 76, 62 },
+    swatches = {
+      { 216, 14, 24 }, { 255, 108, 104 }, { 255, 178, 174 }, { 255, 238, 236 },
+      { 184, 10, 84 }, { 252, 66, 12 }, { 242, 48, 130 }, { 172, 74, 52 },
+    },
   },
-  gold4 = {
-    id = "gold4", bits = 2, glow = { 248, 188, 58 },
-    swatches = { { 196, 118, 16 }, { 245, 176, 36 }, { 255, 214, 118 }, { 255, 244, 204 } },
+  gold = {
+    id = "gold", glow = { 248, 188, 58 },
+    swatches = {
+      { 172, 108, 14 }, { 248, 176, 18 }, { 255, 220, 118 }, { 255, 248, 214 },
+      { 134, 118, 66 }, { 234, 114, 38 }, { 248, 242, 34 }, { 206, 174, 118 },
+    },
   },
-  verdant4 = {
-    id = "verdant4", bits = 2, glow = { 72, 218, 134 },
-    swatches = { { 20, 148, 72 }, { 48, 208, 116 }, { 132, 236, 168 }, { 216, 252, 224 } },
+  emerald = {
+    id = "emerald", glow = { 72, 224, 144 },
+    swatches = {
+      { 16, 150, 84 }, { 36, 224, 148 }, { 144, 248, 200 }, { 226, 255, 242 },
+      { 76, 128, 102 }, { 20, 222, 74 }, { 26, 248, 212 }, { 142, 186, 162 },
+    },
   },
-  violet4 = {
-    id = "violet4", bits = 2, glow = { 182, 108, 245 },
-    swatches = { { 126, 44, 188 }, { 178, 96, 238 }, { 212, 162, 255 }, { 242, 222, 255 } },
+  sapphire = {
+    id = "sapphire", glow = { 82, 168, 255 },
+    swatches = {
+      { 14, 58, 178 }, { 24, 162, 255 }, { 138, 204, 255 }, { 234, 244, 255 },
+      { 66, 84, 112 }, { 80, 82, 255 }, { 84, 144, 198 }, { 162, 178, 204 },
+    },
   },
-  storm4 = {
-    id = "storm4", bits = 2, glow = { 122, 186, 248 },
-    swatches = { { 42, 108, 196 }, { 86, 164, 240 }, { 156, 206, 252 }, { 226, 240, 255 } },
+  forge = {
+    id = "forge", glow = { 255, 112, 28 },
+    swatches = {
+      { 181, 58, 4 }, { 255, 120, 4 }, { 255, 178, 112 }, { 255, 239, 222 },
+      { 122, 72, 49 }, { 233, 71, 46 }, { 215, 136, 70 }, { 175, 147, 124 },
+    },
+  },
+  amethyst = {
+    id = "amethyst", glow = { 168, 72, 255 },
+    swatches = {
+      { 112, 32, 196 }, { 211, 67, 255 }, { 213, 159, 255 }, { 248, 244, 255 },
+      { 93, 55, 134 }, { 187, 22, 210 }, { 137, 91, 244 }, { 164, 134, 197 },
+    },
+  },
+  beadwork = {
+    id = "beadwork", glow = { 240, 214, 172 },
+    swatches = {
+      { 21, 154, 163 }, { 220, 91, 83 }, { 225, 204, 90 }, { 248, 246, 236 },
+      { 111, 54, 88 }, { 89, 215, 200 }, { 208, 156, 31 }, { 186, 170, 160 },
+    },
   },
 }
 
@@ -641,14 +674,14 @@ function RuneHalo:CycleSize()
   return self:GetSize()
 end
 
--- The active persona's palette (via persona.palette, falling back to fizzi4).
+-- The active persona's palette (via persona.palette, falling back to cyan).
 function RuneHalo:Palette()
   local persona = ns.Personas and ns.Personas:Current()
   local palId = persona and persona.palette
   if type(palId) == "string" and self.PALETTES[palId] then
     return self.PALETTES[palId]
   end
-  return self.PALETTES.fizzi4
+  return self.PALETTES.cyan
 end
 
 local function clamp01(v)

@@ -14,3 +14,7 @@ On `next`, built-in **Personas** move from hardcoded `fizzi`/`rizzik` branches t
 - Adding a new built-in **Persona** becomes a purely data-driven addition to the addon and companion registries, enforced by automated parity, ADR-0012 coverage, and **Rune Halo** round-trip tests.
 - Switching **Persona** or faction allegiance updates the **ACP Session** anchored prefix and triggers an automatic session rollover without manual resets; unknown **Persona** IDs (e.g., when switching between upstream and `next`) fall back safely to `Personas:Suggested()` in the addon and `DEFAULT_PERSONA` in the companion.
 - The interpolated fallback layer, decoupled faction stance, and curated 4c palette library establish the exact contract that #81 (player-created custom **Personas**) will build on later.
+
+## Amendment (2026-12): One palette per Persona
+
+ADR-0023 replaces the six shared palettes with eight, one per **Persona**. This reverses the rejection of 1:1 palettes above: with eight **Personas**, two pairs shared the same colours, and an automated contrast test now covers the regression risk.

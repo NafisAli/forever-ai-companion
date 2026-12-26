@@ -34,16 +34,43 @@ export const HALO_LAYOUT = Object.freeze({ N: 16, step: 10, R: 44, cx: 5, cy: 4,
 // Playback envelope (contract section 3).
 export const TIMINGS = Object.freeze({ preMs: 140, holdMs: 200, holdMinFrames: 4, gapMs: 50, postMs: 200 });
 
-// Curated 4c Visual Uplink palettes (ADR-0015, ADR-0021): swatches 0..3 are the
-// 2-bit symbols; the brightest (3) is the ruler `W`. `glow` tints the ornament
-// layer (not read by the decoder). Kept in lockstep with transport/RuneHalo.lua.
+// One Visual Uplink palette per Persona (ADR-0023). Slots 0..3 are the 4c symbols
+// and the Capstone swatches, 4..7 complete 8c, and slot 3 is the ruler `W`.
+// `glow` tints the ornament layer (not read by the decoder). Kept in lockstep
+// with transport/RuneHalo.lua.
 export const PALETTES = Object.freeze({
-  fizzi4: Object.freeze({ id: 'fizzi4', bits: 2, swatches: [[20, 191, 204], [64, 215, 255], [128, 207, 255], [217, 234, 255]], glow: [95, 214, 245] }),
-  rizzik4: Object.freeze({ id: 'rizzik4', bits: 2, swatches: [[204, 36, 20], [255, 105, 64], [255, 176, 128], [255, 238, 217]], glow: [255, 96, 52] }),
-  gold4: Object.freeze({ id: 'gold4', bits: 2, swatches: [[196, 118, 16], [245, 176, 36], [255, 214, 118], [255, 244, 204]], glow: [248, 188, 58] }),
-  verdant4: Object.freeze({ id: 'verdant4', bits: 2, swatches: [[20, 148, 72], [48, 208, 116], [132, 236, 168], [216, 252, 224]], glow: [72, 218, 134] }),
-  violet4: Object.freeze({ id: 'violet4', bits: 2, swatches: [[126, 44, 188], [178, 96, 238], [212, 162, 255], [242, 222, 255]], glow: [182, 108, 245] }),
-  storm4: Object.freeze({ id: 'storm4', bits: 2, swatches: [[42, 108, 196], [86, 164, 240], [156, 206, 252], [226, 240, 255]], glow: [122, 186, 248] }),
+  cyan: Object.freeze({ id: 'cyan', glow: [72, 224, 248], swatches: [
+    [0, 118, 148], [0, 206, 224], [96, 238, 255], [224, 250, 255],
+    [0, 192, 148], [0, 128, 224], [80, 184, 160], [68, 164, 236],
+  ] }),
+  crimson: Object.freeze({ id: 'crimson', glow: [248, 76, 62], swatches: [
+    [216, 14, 24], [255, 108, 104], [255, 178, 174], [255, 238, 236],
+    [184, 10, 84], [252, 66, 12], [242, 48, 130], [172, 74, 52],
+  ] }),
+  gold: Object.freeze({ id: 'gold', glow: [248, 188, 58], swatches: [
+    [172, 108, 14], [248, 176, 18], [255, 220, 118], [255, 248, 214],
+    [134, 118, 66], [234, 114, 38], [248, 242, 34], [206, 174, 118],
+  ] }),
+  emerald: Object.freeze({ id: 'emerald', glow: [72, 224, 144], swatches: [
+    [16, 150, 84], [36, 224, 148], [144, 248, 200], [226, 255, 242],
+    [76, 128, 102], [20, 222, 74], [26, 248, 212], [142, 186, 162],
+  ] }),
+  sapphire: Object.freeze({ id: 'sapphire', glow: [82, 168, 255], swatches: [
+    [14, 58, 178], [24, 162, 255], [138, 204, 255], [234, 244, 255],
+    [66, 84, 112], [80, 82, 255], [84, 144, 198], [162, 178, 204],
+  ] }),
+  forge: Object.freeze({ id: 'forge', glow: [255, 112, 28], swatches: [
+    [181, 58, 4], [255, 120, 4], [255, 178, 112], [255, 239, 222],
+    [122, 72, 49], [233, 71, 46], [215, 136, 70], [175, 147, 124],
+  ] }),
+  amethyst: Object.freeze({ id: 'amethyst', glow: [168, 72, 255], swatches: [
+    [112, 32, 196], [211, 67, 255], [213, 159, 255], [248, 244, 255],
+    [93, 55, 134], [187, 22, 210], [137, 91, 244], [164, 134, 197],
+  ] }),
+  beadwork: Object.freeze({ id: 'beadwork', glow: [240, 214, 172], swatches: [
+    [21, 154, 163], [220, 91, 83], [225, 204, 90], [248, 246, 236],
+    [111, 54, 88], [89, 215, 200], [208, 156, 31], [186, 170, 160],
+  ] }),
 });
 
 // Capstone header digit cells (26 base-4 digits, in header order).
@@ -354,7 +381,7 @@ export function buildKeystoneCells(h, pal) {
   const key = [];
   for (let c = 0; c < KEY_CORE_W; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
   key.push([0, 1, 'D'], [0, 2, 'W']);
-  for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % pal.swatches.length]);
+  for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % 4]);
   key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]); // Capstone signature
   const hdr = packHeader26(h);
   for (let i = 0; i < CAPSTONE_HDR.length; i++) key.push([CAPSTONE_HDR[i][0], CAPSTONE_HDR[i][1], hdr[i]]);
