@@ -49,6 +49,7 @@ ui\effort\cartel_poker_hand.lua
 ui\effort\sentinel_moonglaive.lua
 ui\effort\war_forge_braziers.lua
 ui\effort\drowned_seance.lua
+ui\effort\skywall_wind_prisms.lua
 ui\Window.lua
 ui\Bubble.lua
 ui\Button.lua
