@@ -33,6 +33,7 @@ transport\styles\skywall_shards.lua
 # #151
 transport\styles\crossed_war_axes.lua
 # #152
+transport\styles\eldritch_mandala.lua
 core\CharKey.lua
 core\Chats.lua
 core\Personas.lua

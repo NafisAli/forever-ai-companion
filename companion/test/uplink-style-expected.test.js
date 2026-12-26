@@ -93,6 +93,17 @@ const EXPECTED = {
     moving: ['crossed_war_axes_ring', 'crossed_war_axes_mote'],
   },
   // #152
+  eldritch_mandala: {
+    cells: [2708, 2756],
+    size: [129, 129],
+    bytes: { 8: 1015, 4: 677 },
+    capstone: 93,
+    // Beats 0 to 3: the hexagram and its rune-ticks, 15 degrees further each.
+    poses: [[2, -52], [16, -51], [-20, -46], [-7, -51]],
+    // The wide glow and the Capstone's; the two rings of arcs and the ash motes.
+    pictures: { glow: 2, eldritch_mandala_inner_arcs: 1, eldritch_mandala_outer_arcs: 1, eldritch_mandala_mote: 12 },
+    moving: ['eldritch_mandala_inner_arcs', 'eldritch_mandala_outer_arcs', 'eldritch_mandala_mote'],
+  },
 };
 
 const CELL_PX = 2;

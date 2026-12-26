@@ -22,7 +22,6 @@ const NOT_BUILT_YET = [
   // #150
   // #151
   // #152
-  'vespera',
 ];
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'uplink');

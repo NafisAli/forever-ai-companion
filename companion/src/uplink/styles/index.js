@@ -13,3 +13,4 @@ export { default as skywall_shards } from './skywall_shards.js';
 // #151
 export { default as crossed_war_axes } from './crossed_war_axes.js';
 // #152
+export { default as eldritch_mandala } from './eldritch_mandala.js';
