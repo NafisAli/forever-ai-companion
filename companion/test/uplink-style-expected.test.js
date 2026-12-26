@@ -14,6 +14,8 @@ import { LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from
 //   capstone   Capstone cells, belt and silhouette
 //   poses      one per pose, in the order the prototype shows them from Beat 0 on: a data cell
 //              that only this pose has
+//   lacks      instead of `poses`, where no pose has a cell of its own: per pose a data cell that
+//              only this pose has not
 //   pictures   every picture behind the cells of a hold, and how often it is there
 //   moving     those of them that change during a cast
 const EXPECTED = {
@@ -79,6 +81,17 @@ const EXPECTED = {
     moving: ['skywall_shards_wave', 'skywall_shards_mote'],
   },
   // #151
+  crossed_war_axes: {
+    cells: [2696, 2890],
+    size: [133, 132],
+    bytes: { 8: 1011, 4: 674 },
+    capstone: 83,
+    // Beats 0 to 3: each is one winding step of the haft wrapping, which leaves its own gaps.
+    lacks: [[16, 25], [-11, 29], [21, 26], [19, 25]],
+    // The wide glow and the Capstone's; the two forge rings and the embers that rise.
+    pictures: { glow: 2, crossed_war_axes_ring: 2, crossed_war_axes_mote: 12 },
+    moving: ['crossed_war_axes_ring', 'crossed_war_axes_mote'],
+  },
   // #152
 };
 
@@ -158,14 +171,15 @@ for (const [style, expected] of Object.entries(EXPECTED)) {
   });
 }
 
-for (const [style, { poses }] of Object.entries(EXPECTED)) {
+for (const [style, { poses, lacks }] of Object.entries(EXPECTED)) {
+  const marks = poses ?? lacks;
   test(`${style}: every pose comes up, in the prototype's order, over one long cast`, () => {
-    const beats = 2 * poses.length + 1;
+    const beats = 2 * marks.length + 1;
     const seen = holds(session(style), beats).map((shown) => {
       const read = new Set(shown.filter((t) => t.layer === OVERLAY).map((t) => at([t.x, t.y])));
-      return poses.flatMap((cell, pose) => (read.has(at(cell)) ? [pose] : []));
+      return marks.flatMap((cell, pose) => (read.has(at(cell)) === !lacks ? [pose] : []));
     });
-    assert.deepEqual(seen, Array.from({ length: beats }, (_, j) => [j % poses.length]));
+    assert.deepEqual(seen, Array.from({ length: beats }, (_, j) => [j % marks.length]));
   });
 }
 

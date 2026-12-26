@@ -11,4 +11,5 @@ export { default as moonglaive_star } from './moonglaive_star.js';
 // #150
 export { default as skywall_shards } from './skywall_shards.js';
 // #151
+export { default as crossed_war_axes } from './crossed_war_axes.js';
 // #152

@@ -379,6 +379,7 @@ local BUILTINS = {
     fullName = L.KORGATH_FULLNAME,
     role = L.KORGATH_ROLE,
     palette = "forge",
+    uplinkStyle = "crossed_war_axes",
     portraits = {
       { atlas = "raceicon128-orc-male" },
       { atlas = "raceicon-orc-male" },

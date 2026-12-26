@@ -31,6 +31,7 @@ transport\styles\moonglaive_star.lua
 # #150
 transport\styles\skywall_shards.lua
 # #151
+transport\styles\crossed_war_axes.lua
 # #152
 core\CharKey.lua
 core\Chats.lua
