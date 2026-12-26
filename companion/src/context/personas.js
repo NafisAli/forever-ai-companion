@@ -115,6 +115,7 @@ export const PERSONAS = Object.freeze({
   vespera: Object.freeze({
     id: 'vespera',
     palette: 'amethyst',
+    effortLook: 'drowned_seance',
     uplinkStyle: 'eldritch_mandala',
     names: Object.freeze({
       en: 'Vespera Ashveil',

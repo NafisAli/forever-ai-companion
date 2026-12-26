@@ -40,6 +40,27 @@ export function encodeTga32(w, h, fn) {
   return Buffer.concat([header, body]);
 }
 
+// Uncompressed 24-bit BGR TGA, stored bottom-up (descriptor 0), as tested in #142:
+// for a large sheet that needs no transparency. `fn` as above; its alpha is left out.
+export function encodeTga24(w, h, fn) {
+  const header = Buffer.alloc(18);
+  header[2] = 2;
+  header.writeUInt16LE(w, 12);
+  header.writeUInt16LE(h, 14);
+  header[16] = 24;
+  const body = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = fn(((x + 0.5) / w) * 2 - 1, ((y + 0.5) / h) * 2 - 1);
+      const o = ((h - 1 - y) * w + x) * 3;
+      body[o] = Math.max(0, Math.min(255, Math.round(b)));
+      body[o + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      body[o + 2] = Math.max(0, Math.min(255, Math.round(r)));
+    }
+  }
+  return Buffer.concat([header, body]);
+}
+
 export const SHARED_ASSETS = {
   glow: {
     w: 128,
@@ -60,7 +81,7 @@ function writeAssets(assets, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
   return Object.entries(assets).map(([name, spec]) => {
     const file = path.join(outDir, `${name}.tga`);
-    fs.writeFileSync(file, encodeTga32(spec.w, spec.h, spec.fn));
+    fs.writeFileSync(file, (spec.bits === 24 ? encodeTga24 : encodeTga32)(spec.w, spec.h, spec.fn));
     return file;
   });
 }
@@ -84,7 +105,10 @@ export async function lookAssets(dir = LOOK_DIR) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const files = [...generateSharedEffortAssets(), ...writeAssets(await lookAssets(), OUT_DIR)];
+  const looks = await lookAssets();
+  // A picture that takes long to make may bake ahead, on threads of its own.
+  for (const spec of Object.values(looks)) await spec.prepare?.();
+  const files = [...generateSharedEffortAssets(), ...writeAssets(looks, OUT_DIR)];
   for (const f of files) {
     console.log(`wrote ${path.relative(ROOT, f)} (${fs.statSync(f).size} bytes)`);
   }

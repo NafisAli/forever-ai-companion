@@ -420,6 +420,7 @@ local BUILTINS = {
     fullName = L.VESPERA_FULLNAME,
     role = L.VESPERA_ROLE,
     palette = "amethyst",
+    effortLook = "drowned_seance",
     uplinkStyle = "eldritch_mandala",
     portraits = {
       { atlas = "raceicon128-undead-female" },
