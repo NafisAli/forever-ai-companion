@@ -102,6 +102,7 @@ export const PERSONAS = Object.freeze({
   korgath: Object.freeze({
     id: 'korgath',
     palette: 'forge',
+    effortLook: 'war_forge_braziers',
     uplinkStyle: 'crossed_war_axes',
     names: Object.freeze({
       en: 'Korgath Ironbrow',

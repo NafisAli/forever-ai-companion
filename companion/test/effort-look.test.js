@@ -31,7 +31,6 @@ const NOT_BUILT_YET = [
   // #155
   'veyra',
   // #156
-  'korgath',
   // #157
   // #119
 ];
