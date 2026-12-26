@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — Korgath Ironbrow: Effort Look &amp; Visual Uplink Style (#133)</title>
+<style>
+  :root {
+    --bg: #0d0907;
+    --panel: #17110e;
+    --panel-2: #221814;
+    --border: rgba(239, 155, 112, 0.28);
+    --border-soft: rgba(252, 214, 176, 0.12);
+    --text: #feefe0;
+    --muted: #c19c8a;
+    --accent: #ef9b70;
+    --accent-bright: #fcd5ae;
+    --silver: #fdead7;
+    --storm: #faac85;
+    --ok: #52e2a4;
+    --warn: #ffa03c;
+    --danger: #ff5638;
+    --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-bz: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 24% 0%, #322118 0%, #1a110c 55%, #0d0806 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    padding-bottom: 92px;
+  }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(17, 12, 9, 0.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+  }
+  .topbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(239, 155, 112, 0.16); color: var(--accent-bright);
+    border: 1px solid rgba(239, 155, 112, 0.50);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; color: #fef1e4; }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .tex-status {
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(82, 226, 164, 0.1); color: var(--ok);
+    border: 1px solid rgba(82, 226, 164, 0.3);
+  }
+  .tex-status.loading { color: #fcd5ae; background: rgba(239, 155, 112, 0.12); border-color: rgba(239, 155, 112, 0.35); }
+
+  .controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-group {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(252, 214, 176, 0.03);
+    border: 1px solid var(--border-soft);
+    padding: 4px 7px; border-radius: 7px;
+  }
+  .ctrl-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); margin-right: 3px; font-weight: 650;
+  }
+  .seg-btn, .act-btn {
+    appearance: none; border: 1px solid rgba(252, 214, 176, 0.15);
+    background: rgba(252, 214, 176, 0.04); color: #f3dbc3;
+    font-size: 11.5px; font-weight: 550; padding: 4px 8px; border-radius: 5px;
+    cursor: pointer; transition: 120ms ease; font-family: var(--font-ui);
+  }
+  .seg-btn:hover, .act-btn:hover { background: rgba(239, 155, 112, 0.20); border-color: rgba(239, 155, 112, 0.58); color: #fff; }
+  .seg-btn.active {
+    background: rgba(220, 109, 54, 0.34); border-color: var(--accent);
+    color: #fff; box-shadow: 0 0 10px rgba(239, 155, 112, 0.28);
+  }
+  .act-btn.primary { background: rgba(220, 109, 54, 0.28); border-color: rgba(250, 173, 135, 0.58); color: #fef0e2; }
+  .act-btn.warn { background: rgba(249, 159, 115, 0.20); border-color: rgba(250, 198, 146, 0.55); color: #fdebd9; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.04fr) minmax(480px, 1fr);
+    gap: 16px;
+    padding: 16px 18px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.56);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, rgba(239, 155, 112, 0.12), rgba(239, 155, 112, 0.02));
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .card-title { font-size: 13.5px; font-weight: 650; color: #fef1e4; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); color: #fcdbb9;
+    border: 1px solid rgba(239, 155, 112, 0.36);
+    white-space: nowrap;
+  }
+
+  .game-stage {
+    position: relative;
+    min-height: 500px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 24px 18px 26px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 18%, rgba(216, 109, 56, 0.34), transparent 62%),
+      radial-gradient(ellipse at 22% 84%, rgba(130, 69, 39, 0.28), transparent 56%),
+      linear-gradient(180deg, #18100b 0%, #281a14 45%, #130d09 100%);
+  }
+  .game-stage.bg-snow { background: linear-gradient(180deg, #dabfb1 0%, #eadbcb 55%, #b4998b 100%); }
+  .game-stage.bg-storm { background: radial-gradient(circle at 42% 24%, #35271f 0%, #211712 54%, #100b08 100%); }
+  .game-stage.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(250, 166, 124,0.12) 0 12px, rgba(165, 99, 66,0.18) 12px 24px),
+      radial-gradient(circle at 60% 40%, #53301e 0%, #261a15 60%, #160f0c 100%);
+  }
+  .stage-watermark {
+    position: absolute; top: 10px; left: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    color: rgba(253, 227, 202, 0.64);
+    background: rgba(0, 0, 0, 0.54); padding: 3px 7px; border-radius: 4px;
+    pointer-events: none;
+  }
+  .rest-badge {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.64);
+    border: 1px solid rgba(82, 226, 164, 0.36);
+    color: var(--ok);
+  }
+  .rest-badge.ticking { border-color: rgba(250, 172, 133, 0.62); color: var(--accent-bright); }
+
+  .host-anchor { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+
+  .effort-flyout {
+    position: absolute; width: 350px; padding: 13px;
+    z-index: 25; user-select: none; transition: opacity 120ms ease;
+  }
+  .effort-flyout.hidden { display: none; }
+  .effort-flyout.theme-day {
+    background: rgba(17, 14, 13, 0.97);
+    border: 1px solid rgba(239, 155, 112, 0.28);
+    border-top: 2px solid #ef9b70;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.82);
+    font-family: var(--font-ui);
+  }
+  .effort-flyout.theme-bz {
+    background: linear-gradient(180deg, rgba(16, 13, 10, 0.84), rgba(10, 8, 6, 0.92)), #1b1611;
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.32), 0 14px 36px rgba(0, 0, 0, 0.85);
+    font-family: var(--font-bz);
+  }
+  .ef-header { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 7px; }
+  .ef-header-left { display: flex; align-items: center; gap: 8px; }
+  .ef-title { font-size: 15px; font-weight: 650; text-shadow: 1px 1px 0 #000; }
+  .theme-day .ef-title { color: #ffffff; }
+  .theme-bz .ef-title { color: #ffd100; }
+  .ef-chip { font-size: 12px; font-weight: 650; text-shadow: 1px 1px 0 #000; padding: 1px 7px; }
+  .theme-day .ef-chip {
+    background: rgba(239, 155, 112, 0.15); border: 1px solid rgba(239, 155, 112, 0.48);
+    transform: skewX(-10deg);
+  }
+  .theme-day .ef-chip span { display: inline-block; transform: skewX(10deg); }
+  .theme-bz .ef-chip { background: transparent; border: none; padding: 0; }
+  .ef-reset { font-size: 12px; text-shadow: 1px 1px 0 #000; background: none; border: none; padding: 0; font-family: inherit; }
+  .ef-reset.clickable { cursor: pointer; }
+  .theme-day .ef-reset.clickable { color: #faad87; }
+  .theme-bz .ef-reset.clickable { color: #ffd100; }
+  .ef-reset.clickable:hover { text-decoration: underline; filter: brightness(1.18); }
+  .theme-day .ef-reset.static { color: #c6a595; cursor: default; }
+  .theme-bz .ef-reset.static { color: #d1ccbf; cursor: default; }
+
+  .ef-art-wrap {
+    position: relative; width: 324px; height: 116px;
+    border: 1px solid rgba(239, 155, 112, 0.28);
+    overflow: hidden; background: #0e0a07; margin-bottom: 8px;
+  }
+  .theme-bz .ef-art-wrap { border: 1px solid #6b5632; box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.85); }
+  .ef-art-canvas { display: block; width: 324px; height: 116px; }
+  .ef-hit-layer { position: absolute; inset: 0; }
+  .ef-col-btn {
+    position: absolute; top: 0; height: 116px;
+    background: transparent; border: none; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 4px; font-family: inherit;
+  }
+  .ef-col-name {
+    font-size: 12.5px; font-weight: 600; line-height: 1.1;
+    text-shadow: 1px 1px 0 #000, 0 0 5px rgba(0, 0, 0,0.98); white-space: nowrap;
+  }
+  .ef-col-def { font-size: 10.5px; line-height: 1.05; height: 12px; text-shadow: 1px 1px 0 #000; }
+
+  .ef-sentence { font-size: 13px; line-height: 1.35; min-height: 36px; text-shadow: 1px 1px 0 #000; margin-bottom: 7px; }
+  .theme-day .ef-sentence { color: #fdecdb; }
+  .theme-bz .ef-sentence { color: #ffe9b0; }
+  .ef-help-list { margin: 0 0 8px; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.35; text-shadow: 1px 1px 0 #000; }
+  .ef-help-list li { position: relative; padding-left: 14px; margin-bottom: 4px; }
+  .ef-help-list li::before { content: '-'; position: absolute; left: 2px; top: 0; font-weight: 700; }
+  .theme-day .ef-help-list { color: #ead3bc; }
+  .theme-day .ef-help-list li::before { color: #ef9b70; }
+  .theme-bz .ef-help-list { color: #f3e4c3; }
+  .theme-bz .ef-help-list li::before { color: #ffd100; }
+  .ef-help-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-family: inherit; text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-help-toggle { color: #faad87; }
+  .theme-bz .ef-help-toggle { color: #ffd100; }
+  .ef-help-toggle:hover { filter: brightness(1.18); text-decoration: underline; }
+
+  .wow-surface { position: relative; transition: width 150ms ease, height 150ms ease; }
+  .wow-surface.hud { width: 400px; height: 118px; padding: 8px 10px 9px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.window { width: 480px; height: 224px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.theme-day {
+    background: rgba(17, 14, 13, 0.97);
+    border: 1px solid rgba(239, 155, 112, 0.28);
+    border-top: 2px solid #ef9b70;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.80);
+    font-family: var(--font-ui);
+  }
+  .wow-surface.theme-bz {
+    background: linear-gradient(180deg, rgba(20, 16, 12, 0.94), rgba(12, 10, 8, 0.97));
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.3), 0 10px 28px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-bz);
+  }
+  .surf-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(239, 155, 112, 0.24); padding-bottom: 4px;
+  }
+  .surf-persona { display: flex; align-items: center; gap: 7px; }
+  .surf-avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid #faad87; background: #2a1d16;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #fcdbb9;
+  }
+  .surf-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .surf-name { font-size: 12.5px; font-weight: 650; color: #faad87; text-shadow: 1px 1px 0 #000; line-height: 1.1; }
+  .surf-cue { font-size: 10.5px; color: #daae98; font-style: italic; line-height: 1.1; }
+  .surf-msg {
+    font-size: 11.5px; line-height: 1.3; color: #feeddd;
+    background: rgba(36, 31, 28, 0.95); border: 1px solid rgba(239, 155, 112, 0.20);
+    border-radius: 4px; padding: 4px 8px; margin: 2px 0;
+  }
+  .wow-surface.hud .surf-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .surf-chips { display: flex; gap: 6px; margin-bottom: 5px; }
+  .surf-chip {
+    font-size: 10.5px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(37, 31, 28, 0.94); border: 1px solid rgba(239, 155, 112, 0.30);
+    color: #fcddbd;
+  }
+  .composer-row { display: flex; align-items: flex-end; gap: 6px; }
+  .mock-input {
+    flex: 1; height: 24px; line-height: 22px; padding: 0 8px;
+    font-size: 12px; color: #c19c8a;
+    background: rgba(27, 22, 20, 0.96); border: 1px solid rgba(252, 214, 176, 0.16);
+    border-radius: 3px;
+  }
+  .theme-bz .mock-input { background: rgba(10, 8, 6, 0.92); border: 1px solid #7d673d; color: #c7bba4; }
+  .effort-btn-host { position: relative; width: 24px; height: 24px; flex: 0 0 24px; cursor: pointer; overflow: visible; }
+  .effort-btn-canvas { position: absolute; left: -12px; top: -18px; width: 48px; height: 54px; pointer-events: none; }
+  .wow-tooltip {
+    position: absolute; bottom: 32px; right: -4px; width: 234px;
+    background: rgba(15, 11, 9, 0.97); border: 1px solid #cf7a50; border-radius: 4px;
+    padding: 7px 9px; font-size: 11.5px; line-height: 1.35;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.85); pointer-events: none; display: none; z-index: 30;
+  }
+  .effort-btn-host:hover .wow-tooltip.armed { display: block; }
+  .wow-tooltip .tt-title { color: #ffffff; font-weight: 650; margin-bottom: 2px; }
+  .wow-tooltip .tt-desc { color: #fde4cc; margin-bottom: 2px; }
+  .wow-tooltip .tt-hint { color: #ffd100; }
+
+  .mock-send {
+    width: 68px; height: 24px; flex: 0 0 68px;
+    border-radius: 3px; font-size: 12px; font-weight: 650;
+    border: 1px solid rgba(250, 173, 135, 0.58);
+    background: linear-gradient(180deg, #e4885a, #ad5a31);
+    color: #1a100b; text-shadow: 0 1px 0 rgba(253, 227, 202, 0.48); cursor: pointer;
+  }
+  .theme-bz .mock-send { background: linear-gradient(180deg, #7e1912, #4d0d08); border-color: #b4924c; color: #ffd100; text-shadow: 1px 1px 0 rgba(0, 0, 0,0.7); }
+
+  .uplink-stage-wrap { display: grid; grid-template-columns: 1fr 164px; gap: 12px; padding: 14px; align-items: start; }
+  @media (max-width: 680px) { .uplink-stage-wrap { grid-template-columns: 1fr; } }
+  .uplink-viewport {
+    position: relative; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(239, 155, 112, 0.26);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 336px;
+    background: radial-gradient(circle at 50% 50%, #322118 0%, #18100b 72%, #0b0705 100%);
+  }
+  .uplink-viewport.bg-snow { background: linear-gradient(180deg, #dfcbb8 0%, #eee1d4 55%, #c0a597 100%); }
+  .uplink-viewport.bg-storm { background: radial-gradient(circle at 45% 30%, #4a2d1e 0%, #211712 58%, #100b08 100%); }
+  .uplink-viewport.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(250, 166, 124,0.14) 0 10px, rgba(159, 93, 61,0.22) 10px 20px),
+      radial-gradient(circle at 50% 50%, #53301e 0%, #261a15 62%, #160f0b 100%);
+  }
+  #uplinkCanvas { display: block; image-rendering: pixelated; max-width: 100%; height: auto; }
+  .gate-pill {
+    position: absolute; top: 8px; left: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(13, 9, 7, 0.86);
+    border: 1px solid rgba(239, 155, 112, 0.46); color: var(--accent-bright);
+  }
+  .gate-pill.hold { border-color: var(--ok); color: var(--ok); }
+  .gate-pill.move { border-color: var(--storm); color: #fcdfc2; }
+
+  .loupe-card { background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 8px; padding: 9px; }
+  .loupe-title { font-size: 11px; font-weight: 650; color: #feefe0; margin-bottom: 4px; }
+  .loupe-sub { font-size: 10px; color: var(--muted); line-height: 1.3; margin-bottom: 7px; }
+  #capstoneLoupe {
+    display: block; width: 144px; height: 112px;
+    border-radius: 5px; border: 1px solid rgba(239, 155, 112, 0.30);
+    background: #0e0a08; image-rendering: pixelated; margin-bottom: 7px;
+  }
+  .timeline-bar { height: 7px; border-radius: 999px; background: rgba(255, 255, 255,0.08); overflow: hidden; margin-top: 4px; }
+  .timeline-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #b65221, #fcd5ae); transition: width 35ms linear; }
+
+  .spec-strip {
+    padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    background: rgba(14, 10, 8, 0.68); display: flex; flex-direction: column; gap: 10px;
+  }
+  .variant-notes { font-size: 12px; line-height: 1.48; color: #f1dac4; }
+  .variant-notes strong { color: #ffffff; }
+  .variant-notes code { background: rgba(255, 255, 255,0.07); padding: 1px 4px; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; color: #fcd5ae; }
+
+  .swatch-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .swatch-chip {
+    border-radius: 6px; padding: 5px 4px; text-align: center;
+    border: 1px solid rgba(255, 255, 255,0.12); background: rgba(255, 255, 255,0.03); transition: 140ms ease;
+  }
+  .swatch-chip.dimmed { opacity: 0.34; }
+  .swatch-color { height: 22px; border-radius: 4px; margin-bottom: 4px; border: 1px solid rgba(0, 0, 0,0.45); }
+  .swatch-idx { font-size: 9.5px; font-family: var(--font-mono); color: #fde7d2; font-weight: 700; }
+  .swatch-hex { font-size: 9px; font-family: var(--font-mono); color: var(--muted); }
+
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 7px; }
+  .metric-box { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 8px; }
+  .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .metric-v { font-size: 12px; font-family: var(--font-mono); font-weight: 650; color: #fef1e4; margin-top: 2px; }
+  .metric-v.pass { color: var(--ok); }
+  .metric-v.fail { color: var(--danger); }
+
+  .strain-gallery-wrap {
+    border-top: 1px solid var(--border-soft);
+    background: rgba(14, 10, 7, 0.78);
+    padding: 10px 14px 12px;
+  }
+  .strain-gallery-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .strain-gallery-title {
+    font-size: 11px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--accent-bright);
+  }
+  .strain-gallery-sub { font-size: 11px; color: var(--muted); }
+  .strain-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .strain-card {
+    background: rgba(28, 19, 15, 0.9);
+    border: 1px solid rgba(239, 155, 112, 0.22);
+    border-radius: 7px; padding: 6px;
+    cursor: pointer; transition: 120ms ease; text-align: left;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .strain-card:hover { border-color: rgba(250, 173, 135, 0.65); background: rgba(42, 30, 23, 0.95); }
+  .strain-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px rgba(239, 155, 112, 0.45), 0 4px 16px rgba(197, 91, 38, 0.28);
+    background: rgba(49, 34, 26, 0.96);
+  }
+  .strain-card canvas {
+    display: block; width: 100%; height: auto; aspect-ratio: 324 / 116;
+    border-radius: 4px; border: 1px solid rgba(239, 155, 112, 0.18); background: #0e0a07;
+  }
+  .strain-card-name { font-size: 11.5px; font-weight: 650; color: #feefe0; }
+  .strain-card-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+
+  .proto-switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 80;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(19, 13, 10, 0.96);
+    border: 1.5px solid rgba(239, 155, 112, 0.70);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78), 0 0 24px rgba(239, 155, 112, 0.20);
+    backdrop-filter: blur(10px);
+  }
+  .sw-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid rgba(239, 155, 112, 0.50);
+    background: rgba(239, 155, 112, 0.16); color: #feeddd;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sw-arrow:hover { background: rgba(239, 155, 112, 0.36); }
+  .sw-label { min-width: 345px; text-align: center; font-size: 12.5px; font-weight: 650; color: #ffffff; }
+  .sw-label small { display: block; font-size: 10px; font-weight: 500; color: var(--accent-bright); }
+  .sw-mix {
+    display: flex; align-items: center; gap: 4px;
+    padding-left: 8px; border-left: 1px solid rgba(255, 255, 255,0.14);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .sw-mix select {
+    background: #251913; color: #feeddd; border: 1px solid rgba(239, 155, 112,0.44);
+    border-radius: 4px; font-size: 11px; padding: 2px 5px;
+  }
+  #effortGrid { grid-template-columns: repeat(2, 1fr); }
+  html { background: #0d0705; } body { min-height: 100vh; background-attachment: fixed; }
+  .workspace { align-items: start; }
+  .game-stage { min-height: 560px; }
+  .surf-avatar { font-size: 0; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-head">
+    <div class="brand">
+      <span class="brand-badge">PROTOTYPE · #133</span>
+      <div>
+        <h1>Korgath Ironbrow — War-Forge Workbench</h1>
+        <div class="sub">Effort Look A or C (← / →) · Uplink locked: Crossed War-Axes, Twin-Bit Axehead, Molten Forge-Orange</div>
+      </div>
+    </div>
+    <div id="texStatus" class="tex-status loading">Loading Gethe/wow-ui-textures…</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <button class="seg-btn active" data-theme="day">daylight</button>
+      <button class="seg-btn" data-theme="bz">blizzard</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface</span>
+      <button class="seg-btn active" data-surface="hud">Compact HUD</button>
+      <button class="seg-btn" data-surface="window">Companion Window</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Levels</span>
+      <button class="seg-btn active" data-preset="5m">5 (def Med)</button>
+      <button class="seg-btn" data-preset="4h">4 (def High)</button>
+      <button class="seg-btn" data-preset="3m">3 (def Med)</button>
+      <button class="seg-btn" data-preset="4u">4 (unknown def)</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <button class="seg-btn active" data-think="0">At Rest</button>
+      <button class="seg-btn" data-think="1">Thinking</button>
+      <button class="act-btn warn" id="btnBurst">Answer Burst</button>
+      <button class="act-btn" id="btnTogglePanel">Panel: Open</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Uplink</span>
+      <button class="seg-btn" data-depth="4">4c (2-bit)</button>
+      <button class="seg-btn active" data-depth="8">8c (3-bit)</button>
+      <button class="seg-btn active" data-cellpx="2">2px</button>
+      <button class="seg-btn" data-cellpx="3">3px</button>
+      <button class="seg-btn" data-cellpx="4">4px</button>
+      <button class="act-btn primary" id="btnPlayManual">▶ Manual</button>
+      <button class="act-btn" id="btnPlayAmbient">▶ Ambient</button>
+      <button class="act-btn" id="btnStepBeat">Step Beat</button>
+      <button class="seg-btn" id="btnMoveMode">Move Mode</button>
+      <button class="seg-btn" id="btnGateOverlay">Gate Debug</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <button class="seg-btn active" data-bg="durotar">Durotar</button>
+      <button class="seg-btn" data-bg="snow">Winterspring</button>
+      <button class="seg-btn" data-bg="storm">Night</button>
+      <button class="seg-btn" data-bg="noisy">Noisy UI</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- LEFT COLUMN: EFFORT LOOK -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="effortCardTitle">Effort Look — Variant A</div>
+        <div class="card-sub" id="effortCardSub">324×116 art panel · 24×24 button · Real WoW textures</div>
+      </div>
+      <span class="pill" id="effortMoodPill">prime · p=1.00 · s=0.00</span>
+    </div>
+
+    <div class="game-stage" id="effortStage">
+      <div class="stage-watermark" id="stageWatermark">Compact HUD (400×118) · daylight · 324×116 art</div>
+      <div class="rest-badge" id="restBadge">Button Rest: 0 redraws/s</div>
+
+      <div class="host-anchor">
+        <div class="effort-flyout theme-day" id="effortFlyout">
+          <div class="ef-header">
+            <div class="ef-header-left">
+              <span class="ef-title">Effort</span>
+              <span class="ef-chip" id="efChip"><span>Medium</span></span>
+            </div>
+            <button class="ef-reset static" id="efReset">Default</button>
+          </div>
+
+          <div class="ef-art-wrap">
+            <canvas class="ef-art-canvas" id="effortArtCanvas" width="648" height="232"></canvas>
+            <div class="ef-hit-layer" id="effortHitLayer"></div>
+          </div>
+
+          <div class="ef-sentence" id="efSentence"></div>
+          <ul class="ef-help-list" id="efHelpList" style="display:none"></ul>
+          <button class="ef-help-toggle" id="efHelpToggle">▸ How effort works</button>
+        </div>
+
+        <div class="wow-surface hud theme-day" id="wowSurface">
+          <div class="surf-head">
+            <div class="surf-persona">
+              <div class="surf-avatar" id="surfAvatar">K</div>
+              <div>
+                <div class="surf-name">Korgath Ironbrow</div>
+                <div class="surf-cue" id="surfCue">Signal Horn at the ready</div>
+              </div>
+            </div>
+            <span class="pill" style="font-size:10px" id="surfModelPill">Claude Sonnet · Effort</span>
+          </div>
+
+          <div class="surf-msg" id="surfMsg">
+            "Upgrade that main-hand first and stock bandages. Clear the left flank before you pull the boss."
+          </div>
+
+          <div class="surf-chips" id="surfChips" style="display:none">
+            <span class="surf-chip">⚔ Kill order</span>
+            <span class="surf-chip">⛨ Repair and restock</span>
+            <span class="surf-chip">✹ Clear the left flank</span>
+          </div>
+
+          <div class="composer-row">
+            <div class="mock-input">Ask Korgath something...</div>
+            <div class="effort-btn-host" id="effortBtnHost">
+              <canvas class="effort-btn-canvas" id="effortBtnCanvas" width="96" height="108"></canvas>
+              <div class="wow-tooltip" id="effortTooltip">
+                <div class="tt-title" id="ttTitle">Effort: Medium</div>
+                <div class="tt-desc">How hard Korgath thinks in this chat</div>
+                <div class="tt-hint">Click to change</div>
+              </div>
+            </div>
+            <button class="mock-send" id="mockSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="strain-gallery-wrap">
+      <div class="strain-gallery-head">
+        <span class="strain-gallery-title">Both Effort Looks · live at your current level</span>
+        <span class="strain-gallery-sub">Click one to load it above</span>
+      </div>
+      <div class="strain-grid" id="effortGrid"></div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="effortNotes"></div>
+      <div class="metrics-grid" id="effortMetrics"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: VISUAL UPLINK STYLE -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="uplinkCardTitle">Uplink Style — Variant A</div>
+        <div class="card-sub" id="uplinkCardSub">160×140 envelope · Borderless Equator-Belt Capstone · wireId = 5</div>
+      </div>
+      <span class="pill" id="uplinkBeatPill">Beat 1/2 · HOLD</span>
+    </div>
+
+    <div class="uplink-stage-wrap">
+      <div class="uplink-viewport" id="uplinkViewport">
+        <div class="gate-pill hold" id="gatePill">OPAQUE CORE GATE: HOLD (α=1.0)</div>
+        <canvas id="uplinkCanvas" width="380" height="336"></canvas>
+      </div>
+
+      <div class="loupe-card">
+        <div class="loupe-title" id="capstoneName">Iron War-Buckler (⛨)</div>
+        <div class="loupe-sub" id="capstoneSplitSub">Non-square equator-belt Capstone · Row 0..2 belt · Tight 1-cell dark contour</div>
+        <canvas id="capstoneLoupe" width="144" height="112"></canvas>
+        <div style="font-size:10.5px; font-family:var(--font-mono); color:#ffd0a4" id="timelinePhaseText">HOLD · 260ms</div>
+        <div class="timeline-bar"><div class="timeline-fill" id="timelineFill"></div></div>
+        <div style="font-size:10px; color:var(--muted); margin-top:7px; line-height:1.35" id="headerReadout"></div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="uplinkNotes"></div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:8px; flex-wrap:wrap;">
+          <span id="palHeading" style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:650">
+            Unified 8-Swatch Palette — Molten Forge-Orange (0..3 = 4c anchors · 4..7 = 8c ext)
+          </span>
+          <span class="pill" id="palCheckPill" style="color:var(--ok); border-color:rgba(82,226,164,0.4)">PASS</span>
+        </div>
+        <div class="swatch-row" id="swatchRow"></div>
+      </div>
+
+      <div class="metrics-grid" id="uplinkMetrics"></div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING BOTTOM VARIANT SWITCHER -->
+<nav class="proto-switcher" aria-label="Prototype Variant Switcher">
+  <button class="sw-arrow" id="swPrev" title="Previous variant (←)">←</button>
+  <div class="sw-label" id="swLabel">
+    Variant A<small></small>
+  </div>
+  <button class="sw-arrow" id="swNext" title="Next variant (→)">→</button>
+  <div class="sw-mix" style="display:none" title="Mix &amp; match between variants">
+    <span>Effort</span>
+    <select id="mixEffort">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+    <span>Uplink</span>
+    <select id="mixUplink">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+  </div>
+</nav>
+
+<script>
+// PROTOTYPE (#133): Korgath Ironbrow. Effort Look A (War-Forge Braziers) or C (Signal Horn & Rallied Banners), with the
+// LOCKED Visual Uplink: wireId 5, B Crossed War-Axes + Twin-Bit Axehead + Molten Forge-Orange. Uplinks A/C/D stay in the
+// source only as a record. Throwaway: never merge to next.
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = (u) => 1 - Math.pow(1 - u, 3);
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+  const jit = (t, k) => 0.5 * Math.sin(t * 3.1 + k * 1.7) + 0.32 * Math.sin(t * 5.3 + k * 4.1) + 0.18 * Math.sin(t * 8.9 + k * 2.9);
+
+  function hexToRgb(h) {
+    if (Array.isArray(h)) return h;
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixRgb(a, b, u) {
+    const ca = hexToRgb(a), cb = hexToRgb(b), t = clamp(u);
+    return [Math.round(lerp(ca[0], cb[0], t)), Math.round(lerp(ca[1], cb[1], t)), Math.round(lerp(ca[2], cb[2], t))];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  // ---- Shared Effort Mood / Strain Math (exact #102 & ui/EffortDraw.lua parity) ----
+  function Mood(l, n, d) {
+    if (l < 1) return { p: 1, s: 0, k: 'auto' };
+    if (!d) return { p: 0.45 + 0.3 * (n > 1 ? (l - 1) / (n - 1) : 1), s: 0, k: 'low' };
+    if (l < d) return { p: 0.35 + 0.4 * l / d, s: 0, k: 'low' };
+    if (l === d) return { p: 1, s: 0, k: 'prime' };
+    const a = l - d, b = n - d;
+    return { p: 1, s: b === 1 ? 0.8 : 0.35 + 0.65 * (a - 1) / (b - 1), k: 'over' };
+  }
+  const Past = (i, d) => d != null && i > d;
+  function Hot(i, L, n, d) {
+    if (i > L || !Past(i, d)) return 0;
+    if (i === L) return Mood(L, n, d).s;
+    return 0.9 * (0.6 * Mood(i, n, d).s + 0.4 * Mood(L, n, d).s);
+  }
+  function flick(t, s, seed) {
+    if (s <= 0) return 1;
+    const f = 0.5 + 0.5 * jit(t * (2.6 + 2.4 * s), seed);
+    return clamp(1 - s * 0.40 * (1 - f) + s * 0.14 * f, 0.40, 1.16);
+  }
+  function WarnHex(s) {
+    return s > 0 ? rgbHex(mixRgb('#ffa03c', '#ff5436', Math.max(0, (s - 0.35) / 0.65))) : '#e6c09a';
+  }
+
+  // ---- Real WoW Textures from Gethe/wow-ui-textures (forever branch) ----
+  const TEX_BASE = 'https://raw.githubusercontent.com/Gethe/wow-ui-textures/forever/';
+  const GAME_TEX_SPECS = {
+    portrait:  { url: 'ICONS/Achievement_Character_Orc_Male.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    tower1:    { url: 'Glues/CREDITS/OrcTower1.PNG', uv: [0, 1, 0, 1] },
+    tower2:    { url: 'Glues/CREDITS/OrcTower2.PNG', uv: [0, 1, 0, 1] },
+    tower3:    { url: 'Glues/CREDITS/OrcTower3.PNG', uv: [0, 1, 0, 1] },
+    tower5:    { url: 'Glues/CREDITS/OrcTower5.PNG', uv: [0, 1, 0, 1] },
+    tower6:    { url: 'Glues/CREDITS/OrcTower6.PNG', uv: [0, 1, 0, 1] },
+    tower7:    { url: 'Glues/CREDITS/OrcTower7.PNG', uv: [0, 1, 0, 1] },
+    durotar:   { url: 'Garrison/_GarrMissionLocation-Durotar-Mid.PNG', uv: [0.29, 0.99, 0, 1] },
+    cloud:     { url: 'Glues/Models/UI_OrcClan/orc_cloud1.PNG', uv: [0, 1, 0, 1] },
+    hbanner:   { url: 'Glues/Models/UI_MAINMENU_BattleForAzeroth/UI_BattleForAzeroth_HordeBanner01B.PNG', uv: [0, 0.5, 0, 1] },
+    smoke:     { url: 'Glues/Models/UI_OrcClan/Smoke_Puffy_Mask.PNG', uv: [0, 1, 0, 1] },
+    star4:     { url: 'Cooldown/star4.PNG', uv: [0, 1, 0, 1] },
+    rock:      { url: 'FrameGeneral/UI-Background-Rock.PNG', uv: [0, 0.68359, 0, 0.46875] },
+  };
+
+  const IMG = {};
+  let loadedTex = 0, failedTex = 0;
+  const totalTex = Object.keys(GAME_TEX_SPECS).length;
+  function updateTexBadge() {
+    const el = document.getElementById('texStatus');
+    if (loadedTex + failedTex < totalTex) {
+      el.className = 'tex-status loading';
+      el.textContent = `Loading WoW textures (${loadedTex}/${totalTex})…`;
+    } else if (failedTex === 0) {
+      el.className = 'tex-status';
+      el.textContent = `${loadedTex}/${totalTex} real WoW textures loaded`;
+    } else {
+      el.className = 'tex-status loading';
+      el.textContent = `${loadedTex}/${totalTex} WoW textures (${failedTex} fallback)`;
+    }
+  }
+  for (const [key, spec] of Object.entries(GAME_TEX_SPECS)) {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      IMG[key] = im; loadedTex++;
+      if (key === 'portrait') {
+        const av = document.getElementById('surfAvatar'); av.innerHTML = '';
+        const imgEl = document.createElement('img'); imgEl.src = im.src; av.appendChild(imgEl);
+      }
+      if (key === 'rock') applyBlizzardRockBg();
+      updateTexBadge(); requestFullRedraw();
+    };
+    im.onerror = () => { failedTex++; updateTexBadge(); requestFullRedraw(); };
+    im.src = TEX_BASE + spec.url;
+  }
+  function applyBlizzardRockBg() {
+    if (!IMG.rock) return;
+    const style = document.getElementById('bzRockStyle') || Object.assign(document.createElement('style'), { id: 'bzRockStyle' });
+    style.textContent = `.effort-flyout.theme-bz { background-image: linear-gradient(180deg, rgba(14,11,8,0.78), rgba(9,7,5,0.88)), url('${IMG.rock.src}'); background-size: cover; }`;
+    document.head.appendChild(style);
+  }
+
+  // ---- Procedural Shared Sprites & Offscreen Tinting ----
+  const PROC = {};
+  function makeOffscreen(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
+  // Soft radial glow
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    const d = g.createImageData(128, 128), p = d.data;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const r = Math.hypot(((x + 0.5) / 128) * 2 - 1, ((y + 0.5) / 128) * 2 - 1);
+      const a = r > 1 ? 0 : r < 0.42 ? lerp(1, 0.46, r / 0.42) : lerp(0.46, 0, (r - 0.42) / 0.58);
+      const o = (y * 128 + x) * 4;
+      p[o] = 255; p[o + 1] = 255; p[o + 2] = 255; p[o + 3] = Math.round(clamp(a) * 255);
+    }
+    g.putImageData(d, 0, 0);
+    PROC.glow = c;
+  }
+  const TINT_CACHE = new Map();
+  function getTintedCanvas(srcCanvas, hexOrRgb, cacheKeyPrefix) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = `${cacheKeyPrefix}:${rgb[0] >> 2},${rgb[1] >> 2},${rgb[2] >> 2}`;
+    let c = TINT_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(srcCanvas.width, srcCanvas.height);
+    const src = srcCanvas.getContext('2d').getImageData(0, 0, srcCanvas.width, srcCanvas.height);
+    const dst = og.createImageData(srcCanvas.width, srcCanvas.height);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2]; dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    if (TINT_CACHE.size > 420) TINT_CACHE.clear();
+    TINT_CACHE.set(key, oc);
+    return oc;
+  }
+
+  function drawGlow(ctx, x, y, w, h, alpha, col, add = true) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(getTintedCanvas(PROC.glow, col, 'glow'), x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  const SPRITE_TINT_CACHE = new Map();
+  function getTintedGameSprite(texKey, uv, tintRgb, desat = true) {
+    const im = IMG[texKey];
+    if (!im) return null;
+    const tr = Math.round(tintRgb[0] / 8) * 8, tg = Math.round(tintRgb[1] / 8) * 8, tb = Math.round(tintRgb[2] / 8) * 8;
+    const k = `${texKey}:${uv.join(',')}:${tr},${tg},${tb}:${desat ? 1 : 0}`;
+    let c = SPRITE_TINT_CACHE.get(k);
+    if (c) return c;
+    const sw = Math.max(1, Math.round((uv[1] - uv[0]) * im.width));
+    const sh = Math.max(1, Math.round((uv[3] - uv[2]) * im.height));
+    const ow = Math.min(768, sw), oh = Math.min(384, sh);
+    const [oc, og] = makeOffscreen(ow, oh);
+    og.drawImage(im, uv[0] * im.width, uv[2] * im.height, sw, sh, 0, 0, ow, oh);
+    try {
+      const imgd = og.getImageData(0, 0, ow, oh), d = imgd.data;
+      const rf = tr / 255, gf = tg / 255, bf = tb / 255;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        if (desat) {
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          d[i] = g * rf; d[i + 1] = g * gf; d[i + 2] = g * bf;
+        } else {
+          d[i] = d[i] * rf; d[i + 1] = d[i + 1] * gf; d[i + 2] = d[i + 2] * bf;
+        }
+      }
+      og.putImageData(imgd, 0, 0);
+    } catch {}
+    if (SPRITE_TINT_CACHE.size > 480) SPRITE_TINT_CACHE.clear();
+    SPRITE_TINT_CACHE.set(k, oc);
+    return oc;
+  }
+
+  function drawTintedTex(ctx, texKey, x, y, w, h, alpha, tintHex, add = false, rot = 0, desat = true, customUv = null) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return false;
+    const uv = customUv || GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function drawInnerVignette(ctx, w, h, d = 12, a = 0.68) {
+    const g1 = ctx.createLinearGradient(0, 0, 0, d); g1.addColorStop(0, `rgba(0,0,0,${a})`); g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, w, d);
+    const g2 = ctx.createLinearGradient(0, h - d, 0, h); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g2; ctx.fillRect(0, h - d, w, d);
+    const g3 = ctx.createLinearGradient(0, 0, d, 0); g3.addColorStop(0, `rgba(0,0,0,${a})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, d, h);
+    const g4 = ctx.createLinearGradient(w - d, 0, w, 0); g4.addColorStop(0, 'rgba(0,0,0,0)'); g4.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g4; ctx.fillRect(w - d, 0, d, h);
+  }
+
+  function drawButtonPlate(ctx, lightHex, isBlizzard) {
+    ctx.save();
+    if (lightHex) {
+      ctx.fillStyle = lightHex;
+      ctx.fillRect(-1.5, -1.5, 27, 27);
+    }
+    ctx.fillStyle = isBlizzard ? '#3f3422' : '#3a2a20';
+    ctx.fillRect(-0.5, -0.5, 25, 25);
+    ctx.fillStyle = '#0f0907';
+    ctx.fillRect(0, 0, 24, 24);
+    ctx.restore();
+  }
+
+  function drawButtonPips(ctx, L, n, d) {
+    const m = Mood(L, n, d);
+    const auto = L < 1;
+    const pipW = (20 - (n - 1) * 1.4) / n;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(1, 19.6, 22, 3.8);
+    for (let i = 1; i <= n; i++) {
+      const x = 2 + (i - 1) * (pipW + 1.4);
+      const on = auto || i <= L;
+      const past = Past(i, d);
+      // Calm pips are bone and bronze, NOT orange: Korgath's hue would otherwise read as strain
+      let col = '#3c2e26';
+      if (auto) col = '#d2ab84';
+      else if (on) {
+        if (past) {
+          const hs = Mood(i, n, d).s;
+          col = rgbHex(mixRgb('#ffa03c', '#ff4c32', Math.max(0, (hs - 0.35) / 0.65)));
+        } else {
+          col = m.k === 'prime' ? '#fff0d8' : '#c29a74';
+        }
+      }
+      ctx.fillStyle = col;
+      ctx.fillRect(x, 20.5, pipW, 2.0);
+    }
+    ctx.restore();
+  }
+
+  function drawButtonBurst(ctx, boom) {
+    if (boom <= 0 || boom >= 1) return;
+    const b = 1 - boom;
+    drawGlow(ctx, 12, 12, 36 * (0.4 + 0.8 * boom), 36 * (0.4 + 0.8 * boom), b * 0.92, '#ff9a44', true);
+    drawTintedTex(ctx, 'star4', 12, 12, 42 * b + 2, 42 * b + 2, b, '#fff0d8', true, boom * 0.6, false);
+  }
+
+  // ============================================================================
+  // KORGATH'S FORGE: deferred-shaded sprites. Every PROC canvas below is a 1:1 buildable TGA.
+  // Parts write normals + albedo, then one pass bakes: cold (key light), Fire (light from the flames,
+  // tinted with SetVertexColor + ADD), Hot (red-hot metal mask) and Emit (vents, eyes, runes).
+  // ============================================================================
+  const INK = '#0b0807';
+  const poly = (g, pts, fill, stroke, lw = 2) => {
+    g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.lineJoin = 'round'; g.stroke(); }
+  };
+  const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+  // Value noise; py > 0 makes it tile vertically (for seamless flipbooks)
+  const lat = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vnoise = (x, y, py = 0) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, w = (k) => py ? ((k % py) + py) % py : k;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    return lerp(lerp(lat(xi, w(yi)), lat(xi + 1, w(yi)), u), lerp(lat(xi, w(yi + 1)), lat(xi + 1, w(yi + 1)), u), v);
+  };
+  const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * 0.3 + vnoise(x * 4.3 + 1, y * 4.3 + 9) * 0.15;
+
+  // ---- Surface buffer ----
+  const surf = (W, H) => ({ W, H, n: new Float32Array(W * H * 3), c: new Float32Array(W * H * 3), a: new Uint8Array(W * H), g: new Float32Array(W * H), e: new Float32Array(W * H), h: new Float32Array(W * H) });
+  const put = (S, x, y, nx, ny, nz, m) => {
+    if (x < 0 || y < 0 || x >= S.W || y >= S.H || !m) return;
+    const i = y * S.W + x, b = m.bump || 0;
+    if (b) { const k = 0.32; nx += (fbm((x + 1) * k, y * k) - fbm((x - 1) * k, y * k)) * b; ny += (fbm(x * k, (y + 1) * k) - fbm(x * k, (y - 1) * k)) * b; }
+    const l = Math.hypot(nx, ny, nz) || 1;
+    S.n.set([nx / l, ny / l, nz / l], i * 3); S.c.set(m.c, i * 3); S.a[i] = 1; S.g[i] = m.g || 0; S.e[i] = m.e || 0; S.h[i] = m.h || 0;
+  };
+  const ellipsoid = (S, cx, cy, rx, ry, mat) => {
+    for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
+      const u = (x - cx) / rx, v = (y - cy) / ry, q = u * u + v * v; if (q < 1) put(S, x, y, u, v, Math.sqrt(1 - q), mat(u, v, x, y));
+    }
+  };
+  const lathe = (S, cx, y0, y1, r, mat) => {
+    for (let y = y0; y <= y1; y++) {
+      const R = r(y), dr = (r(y + 1) - r(y - 1)) / 2;
+      for (let x = Math.ceil(cx - R); x <= cx + R; x++) { const u = (x - cx) / R; put(S, x, y, u, -dr * 0.9, Math.sqrt(Math.max(0, 1 - u * u)), mat(u, (y - y0) / (y1 - y0), x, y)); }
+    }
+  };
+  const bez = (B) => (u) => { const v = 1 - u; return [0, 1].map((k) => v * v * v * B[0][k] + 3 * v * v * u * B[1][k] + 3 * v * u * u * B[2][k] + u * u * u * B[3][k]); };
+  const tube = (S, P, R, mat, N = 90, flat = false) => {
+    const pts = []; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, [x, y] = P(u), [a, b] = P(Math.min(1, u + 0.01)), [c, d] = P(Math.max(0, u - 0.01)), l = Math.hypot(a - c, b - d) || 1, r = R(u);
+      pts.push([x, y, r, (a - c) / l, (b - d) / l, u]); x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r);
+    }
+    for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) {
+      let best = 1, bp = null;
+      for (const p of pts) { const dx = x - p[0], dy = y - p[1], q = (dx * dx + dy * dy) / (p[2] * p[2]); if (q < best) { best = q; bp = p; } }
+      if (!bp || (flat && bp[5] === 1 && (x - bp[0]) * bp[3] + (y - bp[1]) * bp[4] > 0)) continue;
+      const v = ((x - bp[0]) * -bp[4] + (y - bp[1]) * bp[3]) / bp[2];
+      put(S, x, y, -bp[4] * v, bp[3] * v, Math.sqrt(Math.max(0.02, 1 - v * v)), mat(bp[5], v, x, y));
+    }
+  };
+  const bake = (S, key, fx, fy, fz, reach) => {
+    const { W, H } = S, names = ['', 'Fire', 'Hot', 'Emit'], out = names.map(() => { const [c, g] = makeOffscreen(W, H); return [c, g, g.createImageData(W, H)]; });
+    const nrm = (v) => { const l = Math.hypot(...v); return v.map((q) => q / l); };
+    const K = nrm([-0.5, -0.72, 0.6]), Hk = nrm([K[0], K[1], K[2] + 1]);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, o = i * 4;
+      if (!S.a[i]) { // soft contact outline
+        let near = 9; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const X = x + a, Y = y + b; if (X >= 0 && Y >= 0 && X < W && Y < H && S.a[Y * W + X]) near = Math.min(near, Math.hypot(a, b)); }
+        if (near < 3.4) out[0][2].data.set([10, 6, 5, 255 * clamp(3.6 - near) * 0.95], o);
+        continue;
+      }
+      const n = [S.n[i * 3], S.n[i * 3 + 1], S.n[i * 3 + 2]], c = [S.c[i * 3], S.c[i * 3 + 1], S.c[i * 3 + 2]], gl = S.g[i];
+      const dot = (v) => Math.max(0, n[0] * v[0] + n[1] * v[1] + n[2] * v[2]);
+      const df = dot(K), sp = Math.pow(dot(Hk), 26) * gl, rim = Math.pow(1 - n[2], 2.4) * 0.5 * clamp(0.5 + n[0]);
+      out[0][2].data.set([...[0, 1, 2].map((k) => c[k] * (0.26 + 0.98 * df) + sp * [255, 236, 214][k] + rim * [88, 70, 98][k]), 255], o);
+      const lv = [fx - x, fy - y, fz], ld = Math.hypot(...lv), Lf = lv.map((q) => q / ld), at = 1 / (1 + Math.pow(ld / reach, 2.2));
+      const fl = dot(Lf) * at * 1.5, fs = Math.pow(dot(nrm([Lf[0], Lf[1], Lf[2] + 1])), 14) * gl * at * 1.6;
+      out[1][2].data.set([...[0, 1, 2].map((k) => Math.min(255, (26 + c[k] * 1.35) * fl + fs * 210)), 255], o);
+      const sh = Math.min(255, 120 + 150 * df + 70 * n[2]); out[2][2].data.set([sh, sh, sh, 255 * S.h[i]], o);
+      out[3][2].data.set([255, 255, 255, 255 * S.e[i]], o);
+    }
+    names.forEach((s, k) => { out[k][1].putImageData(out[k][2], 0, 0); PROC[key + s] = out[k][0]; });
+  };
+  // ---- Materials ----
+  const mixc = (a, b, u) => a.map((v, k) => lerp(v, b[k], clamp(u)));
+  const iron = (x, y, o = {}) => {
+    const f = 0.62 + 0.8 * fbm(x * 0.11 + 5, y * 0.11), r = smooth(0.56, 0.74, fbm(x * 0.05 + 40, y * 0.06 + 9));
+    return { c: mixc([84 * f, 74 * f, 70 * f], [104, 52, 30], r * 0.6), g: 0.75 - r * 0.4, bump: 1.05, h: 0.75, ...o };
+  };
+  const bone = (x, y, d = 0, o = {}) => ({ c: mixc([226, 204, 164], [104, 66, 38], d + 0.35 * fbm(x * 0.16, y * 0.16)), g: 0.35, bump: 0.7, h: 0, ...o });
+  const gold = (o = {}) => ({ c: [172, 106, 50], g: 0.95, h: 0.5, ...o });
+
+  // 1. Five ranks of war-brazier (260x220 each): from a plain watch-fire up to the Warchief's horned pyre
+  for (let tier = 1; tier <= 5; tier++) {
+    const S = surf(260, 220), cx = 130, k = (tier - 1) / 4, Rb = lerp(54, 76, k), ry = 114;
+    for (const s of [-1, 1]) tube(S, bez([[cx + s * Rb * 0.55, 158], [cx + s * Rb * 0.95, 166], [cx + s * Rb * 0.62, 190], [cx + s * Rb * 0.92, 206]]), (u) => lerp(7, 4.5, u), (u, v, x, y) => iron(x, y));
+    lathe(S, cx, 162, 208, (y) => y > 200 ? 30 : 11 + 13 * Math.pow((y - 162) / 40, 2) + (y > 178 && y < 185 ? 5 : 0), (u, v, x, y) => iron(x, y));
+    lathe(S, cx, ry, 168, (y) => Rb * Math.pow(Math.max(0.02, 1 - Math.pow(Math.max(0, y - ry) / 58, 2.3)), 0.62), (u, v, x, y) => {
+      const th = Math.asin(clamp(u, -1, 1)) / Math.PI * 7 + 0.5, f = Math.abs(th - Math.floor(th) - 0.5), w = lerp(0.3, 0.16, smooth(132, 158, y));
+      if (y > 131 && y < 158 && f < w && Math.abs(u) < 0.93) { const e = smooth(w, w - 0.13, f) * smooth(131, 137, y) * smooth(158, 150, y); return { c: [16, 9, 7], e: Math.max(0.25, e), h: 0 }; }
+      return iron(x, y, f < w + 0.07 && y > 128 && y < 161 ? { c: [44, 37, 33] } : {});
+    });
+    for (const s of [-1, 1]) { // side horns
+      const top = lerp(70, 12, k), W = Rb + lerp(14, 28, k);
+      tube(S, bez([[cx + s * (Rb - 4), ry + 3], [cx + s * (W + 18), ry + 6], [cx + s * (W + 14), lerp(90, 58, k)], [cx + s * (Rb + lerp(6, 12, k)), top]]), (u) => lerp(lerp(9, 13, k), 1.2, Math.pow(u, 0.85)), (u, v, x, y) => {
+        const ring = (u > 0.16 && u < 0.22) || (tier > 3 && u > 0.42 && u < 0.47); return ring ? gold() : iron(x, y, { h: 0.35 + 0.65 * u, g: 0.9 });
+      });
+    }
+    const spikes = [[], [-0.5, 0.5], [-0.72, -0.4, 0.4, 0.72], [-0.74, -0.44, 0.44, 0.74], [-0.78, -0.5, 0.5, 0.78]][tier - 1];
+    spikes.forEach((q) => tube(S, bez([[cx + q * Rb, ry - 2], [cx + q * Rb * 1.03, ry - 12], [cx + q * Rb * 1.05, ry - 18], [cx + q * Rb * 1.02, ry - lerp(24, 36, k)]]), (u) => lerp(7, 1, u), (u, v, x, y) => iron(x, y, { h: 0.5 + 0.5 * u })));
+    lathe(S, cx, ry - 9, ry + 9, (y) => Rb + 3 + 6 * Math.sqrt(Math.max(0, 1 - Math.pow((y - ry) / 10, 2))), (u, v, x, y) => iron(x, y, { g: 0.95, h: 0.85 }));
+    lathe(S, cx, ry - 2, ry + 1, () => Rb + 9, () => gold({ h: 0.7 }));
+    for (let r = -4; r <= 4; r++) { const a = r * 0.33; if (tier >= 3 && r === 0) continue; ellipsoid(S, cx + Math.sin(a) * (Rb + 5), ry + 1, 5 * Math.cos(a) + 1, 5, () => ({ c: [150, 132, 116], g: 1, h: 0.6 })); }
+    if (tier >= 3) { // tusked skull of office
+      const q = lerp(0.84, 1.16, (tier - 3) / 2), sy = 126;
+      ellipsoid(S, cx, sy - 5 * q, 21 * q, 19 * q, (u, v, x, y) => bone(x, y, 0.1 + 0.45 * smooth(0.5, 1, Math.hypot(u, v))));
+      ellipsoid(S, cx, sy + 10 * q, 14 * q, 12 * q, (u, v, x, y) => (Math.abs(u) < 0.62 && v > 0.1 && v < 0.6 && Math.abs((u * 4) % 1) < 0.2) ? { c: [40, 22, 14] } : bone(x, y, 0.22));
+      for (const s of [-1, 1]) {
+        ellipsoid(S, cx + s * 9 * q, sy - 2 * q, 6.4 * q, 5.4 * q, (u, v) => ({ c: [18, 9, 6], e: smooth(1, 0.1, Math.hypot(u, v)) }));
+        tube(S, bez([[cx + s * 8 * q, sy + 16 * q], [cx + s * 18 * q, sy + 18 * q], [cx + s * 21 * q, sy + 7 * q], [cx + s * 19 * q, sy - 3 * q]]), (u) => lerp(4.6, 1, u) * q, (u, v, x, y) => bone(x, y, 0.12 - 0.1 * u, { g: 0.6 }), 40);
+      }
+      tube(S, (u) => [cx + (u - 0.5) * 30 * q, sy - (9 + 3 * Math.sin(u * Math.PI)) * q], () => 2.6 * q, (u, v, x, y) => bone(x, y, 0.3), 30);
+      ellipsoid(S, cx, sy + 4 * q, 2.6 * q, 3.6 * q, () => ({ c: [26, 14, 9] }));
+    } else ellipsoid(S, cx, ry + 1, 12, 14, (u, v) => ({ c: Math.hypot(u, v) > 0.7 ? [176, 122, 60] : [110, 96, 88], g: 1, h: 0.6 }));
+    bake(S, 'brazier' + tier, cx, 88, 46, 72);
+  }
+
+  // 2. Hanging war-chain (240x64): one brazier-to-brazier span
+  {
+    const S = surf(240, 64), y = (x) => 10 + 38 * (1 - Math.pow((x - 120) / 120, 2)), N = 11;
+    for (const pass of [0, 1]) for (let i = 0; i < N; i++) if (i % 2 === pass) {
+      const x = 14 + i * (212 / (N - 1)), a = Math.atan2(y(x + 2) - y(x - 2), 4), L = 13, W = pass ? 2.4 : 7.4;
+      tube(S, (u) => { const p = u * TAU, X = Math.cos(p) * L, Y = Math.sin(p) * W; return [x + X * Math.cos(a) - Y * Math.sin(a), y(x) + X * Math.sin(a) + Y * Math.cos(a)]; }, () => 3.2, (u, v, X, Y) => iron(X, Y, { h: 0.95, g: 0.95 }), 44);
+    }
+    bake(S, 'chain', 120, -30, 40, 80);
+  }
+
+  // 3. War-Carved Signal Horn (330x240): Korgath's own device
+  {
+    const S = surf(330, 240), P = bez([[22, 74], [26, 214], [168, 226], [252, 84]]), R = (u) => 7 + 25 * Math.pow(u, 1.15) + 24 * Math.pow(u, 7);
+    tube(S, bez([[40, 128], [44, 246], [160, 262], [192, 164]]), () => 4.2, () => ({ c: [92, 38, 22], g: 0.2, bump: 1, h: 0 })); // leather sling
+    tube(S, P, R, (u, v, x, y) => {
+      const band = (a, b) => u > a && u < b, edge = (a, b) => band(a, b) && (u < a + 0.012 || u > b - 0.012);
+      for (const [a, b] of [[-0.01, 0.075], [0.335, 0.425], [0.7, 0.785]]) {
+        if (edge(a, b)) return gold();
+        if (band(a, b)) return Math.abs(((v * 1.6 + 8) % 0.8) - 0.4) < 0.1 && Math.abs(u - (a + b) / 2) < 0.014 ? { c: [178, 158, 138], g: 1, h: 0.5 } : iron(x, y, { h: 0.6 });
+      }
+      if (u > 0.955) return gold({ h: 0.9 });
+      if (band(0.1, 0.31)) { const w = (u * 46 + v * 0.8 + 4) % 1; return { c: mixc([128, 44, 26], [58, 20, 14], w < 0.18 ? 1 : 0.2 + 0.4 * w), g: 0.25, bump: 1, h: 0 }; }
+      // carved war-runes: a zigzag line and wedge marks that glow with the call
+      const zz = Math.abs(((u * 26) % 1) - 0.5) * 2, run = band(0.455, 0.675) ? smooth(0.13, 0.05, Math.abs(v + 0.12 - (zz - 0.5) * 0.62)) : 0;
+      const run2 = band(0.815, 0.93) ? smooth(0.12, 0.05, Math.abs(Math.abs(((v * 2.4 + 9) % 1) - 0.5) - (u - 0.815) * 2.6)) : 0, r = Math.max(run, run2);
+      const grain = 0.5 * fbm(u * 60, v * 3 + 20) + 0.25 * smooth(0.6, 1, Math.abs(v)), m = bone(x, y, 0.43 * (1 - u) + grain * 0.55);
+      return r > 0.05 ? { ...m, c: mixc(m.c, [44, 18, 10], r), e: r } : m;
+    }, 420, true);
+    const a = -0.98, [bx, by] = P(1); // flared bell, seen three-quarter
+    for (let y = 0; y < 240; y++) for (let x = 0; x < 330; x++) {
+      const X = (x - bx) * Math.cos(a) + (y - by) * Math.sin(a), Y = -(x - bx) * Math.sin(a) + (y - by) * Math.cos(a), q = Math.hypot(X / 22, Y / 58);
+      if (q < 0.84) put(S, x, y, -0.4 * X / 22, -Y / 58, 0.5, { c: mixc([20, 9, 6], [122, 72, 40], smooth(0.35, 0.84, q)), g: 0.1, bump: 0.4, e: 0.9 * smooth(0.8, 0.05, q), h: 0 });
+      else if (q < 1.06) { const w = (q - 0.95) / 0.11; put(S, x, y, w * X / 22, w * Y / 58, Math.sqrt(Math.max(0.05, 1 - w * w)), gold({ h: 1 })); }
+    }
+    bake(S, 'horn', bx + 14, by - 8, 40, 60);
+  }
+
+  // 4. War-standard (150x330): lashed pole, horned crossbar, barbed spearhead
+  {
+    const S = surf(150, 330), cx = 75;
+    tube(S, (u) => [cx, 40 + u * 288], () => 5, (u, v, x, y) => (y % 58 < 13) ? { c: [120, 44, 26], g: 0.2, bump: 1.4, h: 0 } : { c: mixc([112, 76, 48], [58, 36, 22], fbm(x * 0.5, y * 0.05)), g: 0.15, bump: 0.8, h: 0 }, 160);
+    tube(S, (u) => [lerp(16, 134, u), 74 - 5 * Math.sin(u * Math.PI)], () => 5.2, (u, v, x, y) => Math.abs(u - 0.5) < 0.1 || Math.abs(Math.abs(u - 0.5) - 0.4) < 0.025 ? gold() : iron(x, y), 60);
+    for (const s of [-1, 1]) tube(S, bez([[cx + s * 56, 74], [cx + s * 74, 74], [cx + s * 72, 56], [cx + s * 64, 40]]), (u) => lerp(6, 1, u), (u, v, x, y) => bone(x, y, 0.25 - 0.2 * u, { g: 0.6 }), 40);
+    for (const s of [-1, 1]) tube(S, bez([[cx, 56], [cx + s * 16, 58], [cx + s * 22, 48], [cx + s * 21, 34]]), (u) => lerp(5, 1, u), (u, v, x, y) => iron(x, y, { h: 1 }), 40);
+    for (let y = 2; y < 50; y++) { const w = y < 32 ? (y - 2) * 0.42 : 12.6 - (y - 32) * 0.45; for (let x = Math.ceil(cx - w); x <= cx + w; x++) put(S, x, y, x < cx ? -0.62 : 0.62, -0.2, 0.7, iron(x, y, { g: 1, bump: 0.6, h: 1 })); }
+    ellipsoid(S, cx, 54, 9, 8, () => gold());
+    bake(S, 'standard', cx, 120, 60, 90);
+  }
+
+  // 5. The host: three warbands (240x130) in silhouette, plus a mask for their ember eyes
+  for (let band = 0; band < 3; band++) {
+    const [c, g] = makeOffscreen(240, 130), [e, ge] = makeOffscreen(240, 130); g.fillStyle = g.strokeStyle = ge.fillStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
+    const orc = (x, y, q, k) => {
+      const r = (j) => hash(k * 17.3 + band * 53 + j);
+      if (r(1) > 0.25) { // raised steel
+        const sd = r(2) > 0.5 ? 1 : -1, wx = x + sd * 21 * q, X = wx + sd * (2 + r(3) * 7), top = y - (24 + r(4) * 26) * q; g.lineWidth = 3.6;
+        g.beginPath(); g.moveTo(x + sd * 14 * q, y + 24 * q); g.lineTo(wx, y + 6 * q); g.lineWidth = 8 * q; g.stroke(); g.lineWidth = 3.4; g.beginPath(); g.moveTo(wx - sd * 2, y + 18 * q); g.lineTo(X, top); g.stroke();
+        if (r(5) > 0.45) for (const z of [-1, 1]) { g.beginPath(); g.moveTo(X, top + 4); g.quadraticCurveTo(X + z * 9 * q, top + 3, X + z * 15 * q, top - 6 * q); g.quadraticCurveTo(X + z * 20 * q, top + 8, X + z * 13 * q, top + 19 * q); g.quadraticCurveTo(X + z * 8 * q, top + 12, X, top + 12); g.fill(); }
+        else poly(g, [[X, top - 18 * q], [X + 6 * q, top], [X, top + 6], [X - 6 * q, top]], '#fff');
+      }
+      g.beginPath(); g.moveTo(x - 27 * q, 130); g.quadraticCurveTo(x - 30 * q, y + 16 * q, x - 12 * q, y + 9 * q); g.lineTo(x + 12 * q, y + 9 * q); g.quadraticCurveTo(x + 30 * q, y + 16 * q, x + 27 * q, 130); g.fill(); // hunched shoulders
+      for (const z of [-1, 1]) poly(g, [[x + z * 14 * q, y + 14 * q], [x + z * 27 * q, y - 2 * q], [x + z * 26 * q, y + 22 * q]], '#fff'); // spiked pauldrons
+      g.beginPath(); g.ellipse(x, y, 10.5 * q, 11.5 * q, 0, 0, TAU); g.fill(); g.beginPath(); g.ellipse(x, y + 7 * q, 9 * q, 6 * q, 0, 0, TAU); g.fill(); // head, heavy jaw
+      const hm = r(6);
+      if (hm > 0.45) for (const z of [-1, 1]) { g.beginPath(); g.moveTo(x + z * 6 * q, y - 8 * q); g.quadraticCurveTo(x + z * 21 * q, y - 6 * q, x + z * 18 * q, y - 25 * q); g.quadraticCurveTo(x + z * 13 * q, y - 13 * q, x + z * 2 * q, y - 11 * q); g.fill(); }
+      else if (hm > 0.2) poly(g, [[x - 5 * q, y - 8 * q], [x, y - 27 * q], [x + 5 * q, y - 8 * q]], '#fff');
+      else { g.beginPath(); g.ellipse(x + 2 * q, y - 13 * q, 4 * q, 7 * q, 0.5, 0, TAU); g.fill(); } // topknot
+      for (const z of [-1, 1]) { ge.beginPath(); ge.ellipse(x + z * 4.2 * q, y + 0.5 * q, 2.3 * q, 1.5 * q, z * 0.35, 0, TAU); ge.fill(); }
+    };
+    [[52, 74, 0.8], [96, 66, 0.86], [142, 68, 0.84], [188, 75, 0.8]].forEach(([x, y, q], k) => orc(x + (hash(band * 9 + k) - 0.5) * 10, y, q, k));
+    ge.globalCompositeOperation = 'destination-out'; // front rank hides eyes behind it
+    const front = [[34, 98, 0.95], [80, 92, 1.05], [126, 95, 1.0], [170, 92, 1.06], [210, 99, 0.92]];
+    front.forEach(([x, y, q]) => { ge.beginPath(); ge.ellipse(x, y + 14, 30 * q, 26 * q, 0, 0, TAU); ge.fill(); }); ge.globalCompositeOperation = 'source-over';
+    front.forEach(([x, y, q], k) => orc(x, y, q, k + 7));
+    PROC['host' + band] = c; PROC['host' + band + 'Eyes'] = e;
+  }
+
+  // 6. Fire flipbook: 16 seamless frames (4x4, 96x160 each) of noise-advected flame, in a hearth and a white-hot grade
+  const FW = 96, FH = 160;
+  {
+    const RAMP = { fireCalm: ['#4a0c04', '#b8280a', '#f4560c', '#ff9428', '#ffcf7c'], fireHot: ['#7a1606', '#f04a0e', '#ff8e2c', '#ffd890', '#fffaf0'] };
+    const sheets = Object.entries(RAMP).map(([k, r]) => { const [c, g] = makeOffscreen(FW * 4, FH * 4); PROC[k] = c; return [g, g.createImageData(FW * 4, FH * 4), r.map(hexToRgb)]; });
+    for (let f = 0; f < 16; f++) {
+      const T = f / 16;
+      for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
+        const v = 1 - (y + 0.5) / FH, u = (x + 0.5) / FW * 2 - 1;
+        const U = u + (vnoise(u * 1.6 + 3, v * 2 - T * 2, 2) - 0.5) * 0.7 * v + (vnoise(u * 4 + 8, v * 4 - T * 8, 4) - 0.5) * 0.3 * v;
+        const n = vnoise(U * 4.6 + 11, v * 2 - T * 4, 2) * 0.46 + vnoise(U * 9.5 + 5, v * 5 - T * 15, 5) * 0.32 + vnoise(U * 19 + 2, v * 11 - T * 22, 11) * 0.22;
+        const w = 0.80 * Math.pow(1 - v, 0.75) * (0.30 + 0.70 * Math.sqrt(smooth(0, 0.22, v))) + 0.05, core = 1 - Math.pow(Math.abs(U) / w, 1.9);
+        const I = (Math.max(-1, core) * 0.62 + 0.40 - v * 0.92 + (n - 0.46) * (0.7 + 2.3 * v)) * smooth(1, 0.84, v) * smooth(1, 0.82, Math.abs(u));
+        if (I <= 0.02) continue;
+        const o = (((f >> 2) * FH + y) * FW * 4 + (f % 4) * FW + x) * 4, A = 255 * smooth(0.02, 0.17, I) * smooth(0, 0.07, v), k = clamp(I * 1.05) * 4, i = Math.min(3, Math.floor(k));
+        for (const [, img, r] of sheets) img.data.set([...mixRgb(r[i], r[i + 1], k - i), A], o);
+      }
+    }
+    sheets.forEach(([g, img]) => g.putImageData(img, 0, 0));
+  }
+
+  // 7. War-blast crescent (160x256): hard pressure front with torn dust behind it
+  {
+    const [c, g] = makeOffscreen(160, 256), d = g.createImageData(160, 256);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 160; x++) {
+      const X = x / 160, Y = (y - 128) / 160, r = Math.hypot(X, Y), a = Math.atan2(Y, X), n = fbm(a * 9 + 20, r * 5), q = r - 0.955 - (n - 0.5) * 0.025;
+      const front = Math.exp(-Math.pow(q / 0.011, 2)), tail = q < 0 ? Math.exp(q / 0.085) * smooth(0.36, 0.72, fbm(a * 26 + 40, r * 3)) * 0.62 : 0;
+      d.data.set([255, 255, 255, 255 * clamp(front + tail) * Math.pow(Math.abs(a) < 0.73 ? Math.cos(a * 2.15) : 0, 1.3)], (y * 160 + x) * 4);
+    }
+    g.putImageData(d, 0, 0); PROC.blast = c;
+  }
+
+  // ---- Draw helpers ----
+  const MUL_CACHE = new Map();
+  function getMulCanvas(key, hex) { // multiply tint = exactly what SetVertexColor does in game
+    const c = hexToRgb(hex).map((v) => Math.min(255, Math.round(v / 6) * 6)), k = `${key}:${c}`;
+    let o = MUL_CACHE.get(k); if (o) return o;
+    const src = PROC[key], [oc, og] = makeOffscreen(src.width, src.height);
+    og.drawImage(src, 0, 0); og.globalCompositeOperation = 'multiply'; og.fillStyle = rgbCss(c); og.fillRect(0, 0, src.width, src.height);
+    og.globalCompositeOperation = 'destination-in'; og.drawImage(src, 0, 0);
+    if (MUL_CACHE.size > 300) MUL_CACHE.clear();
+    MUL_CACHE.set(k, oc); return oc;
+  }
+  const HEAT = ['#4a1208', '#9c260c', '#f2560e', '#ff9226', '#ffd27a', '#fff6e2'];
+  function heatHex(u) { const k = clamp(u) * (HEAT.length - 1), i = Math.min(HEAT.length - 2, Math.floor(k)); return rgbHex(mixRgb(HEAT[i], HEAT[i + 1], k - i)); }
+  const mixHex = (a, b, u) => rgbHex(mixRgb(a, b, u));
+  function drawProc(ctx, key, x, y, w, h, { tint = null, alpha = 1, add = false, rot = 0, px = 0.5, py = 0.5 } = {}) {
+    if (alpha <= 0.004) return;
+    ctx.save(); ctx.imageSmoothingQuality = 'high'; ctx.translate(x, y); if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha); if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(tint ? getMulCanvas(key, tint) : PROC[key], -w * px, -h * py, w, h); ctx.restore();
+  }
+  // Base-anchored flame from the flipbook. heat 0 = disciplined hearth fire, 1 = white-hot battle fire.
+  function drawFire(ctx, x, yBase, w, h, heat, t, seed, alpha = 1, rot = 0) {
+    if (alpha <= 0.004 || h < 1) return;
+    drawGlow(ctx, x, yBase - h * 0.36, w * 2.5, h * 1.9, (0.34 + 0.02 * heat) * alpha, mixHex('#ff5a12', '#ff5e18', heat));
+    ctx.save(); ctx.translate(x, yBase); if (rot) ctx.rotate(rot);
+    const layer = (off, sw, sh, a, add) => {
+      const fr = (((t * (15 + heat * 7) + seed * 5.3 + off) % 16) + 16) % 16, i = Math.floor(fr), m = (Math.floor(seed) + off) % 2 ? -1 : 1;
+      if (add) ctx.globalCompositeOperation = 'lighter';
+      for (const [j, q] of [[i, 1 - (fr - i)], [(i + 1) % 16, fr - i]]) for (const [k, z] of [['fireCalm', 1 - heat], ['fireHot', heat]]) {
+        if (q * z < 0.02) continue;
+        ctx.globalAlpha = clamp(a * alpha * Math.pow(q, 0.6) * Math.pow(z, 0.7)); ctx.save(); ctx.scale(m, 1);
+        ctx.drawImage(PROC[k], (j % 4) * FW, (j >> 2) * FH, FW, FH, -w * sw / 2, -h * sh, w * sw, h * sh); ctx.restore();
+      }
+    };
+    layer(7, 1.2, 0.9, 0.7, false); layer(0, 1, 1, 1, false); layer(3, 0.7, 0.6, 0.3 + 0.15 * heat, true);
+    ctx.restore();
+  }
+  function drawCinders(ctx, x0, x1, yb, yt, count, t, heat, seed = 0) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const sp = 0.16 + 0.34 * hash(i + seed) + heat * 0.3, u = (t * sp + hash(i * 3.1 + seed)) % 1;
+      const at = (q) => [lerp(x0, x1, hash(i * 7.7 + seed)) + Math.sin(q * 8 + i * 2) * (3 + heat * 5) + q * (6 + heat * 22), lerp(yb, yt, q)];
+      const [x, y] = at(u), [px, py] = at(Math.max(0, u - 0.012 - heat * 0.016)), a = Math.pow(Math.sin(u * Math.PI), 0.7), z = hash(i * 1.7);
+      ctx.strokeStyle = rgbCss(mixRgb('#ff6a18', '#ffe0a4', z * (0.4 + heat * 0.6)), a); ctx.lineWidth = 0.5 + z * (0.5 + heat * 0.45);
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
+      if (z > 0.72) drawGlow(ctx, x, y, 7, 7, 0.4 * a, '#ff7a24');
+    }
+    ctx.restore();
+  }
+  function drawSparkFan(ctx, x, y, u, count, reach, seed, hot) {
+    if (u <= 0 || u >= 1) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const a = -Math.PI * (0.06 + 0.88 * hash(i * 2.3 + seed)), v = reach * (0.45 + 0.55 * hash(i * 4.1 + seed)), p = (k) => [x + Math.cos(a) * v * k, y + Math.sin(a) * v * k + 30 * k * k];
+      const [ax, ay] = p(Math.max(0, u - 0.12)), [bx, by] = p(u);
+      ctx.strokeStyle = rgbCss(mixRgb('#ff8a28', '#fff2cc', hot * hash(i) + 0.3), (1 - u) * 0.95); ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawSmoke(ctx, x, yb, t, seed, alpha, rise = 46, tint = '#5a3a2c') {
+    for (let k = 0; k < 3; k++) {
+      const u = (t * 0.16 + k / 3 + hash(seed)) % 1, q = (k + Math.floor(seed)) % 4, z = 16 + 34 * u;
+      drawTintedTex(ctx, 'smoke', x + Math.sin(u * 4 + seed) * 5 + u * 9, yb - u * rise, z, z, Math.sin(u * Math.PI) * alpha, tint, false, u * 1.4, true, [(q % 2) * 0.5, (q % 2) * 0.5 + 0.5, (q >> 1) * 0.5, (q >> 1) * 0.5 + 0.5]);
+    }
+  }
+  // Bottom shade that keeps the level names readable without turning the ground into a black bar
+  function drawLabelShade(ctx, y0, a) {
+    const b = ctx.createLinearGradient(0, y0, 0, 116); b.addColorStop(0, 'rgba(8,4,3,0)'); b.addColorStop(0.5, `rgba(8,4,3,${a * 0.86})`); b.addColorStop(1, `rgba(8,4,3,${a})`);
+    ctx.fillStyle = b; ctx.fillRect(0, y0, 324, 116 - y0);
+  }
+  // Molten seam cut into the ground: runs up to the chosen level
+  function drawSeam(ctx, y, x0, xEnd, s, t) {
+    ctx.fillStyle = 'rgba(6,3,2,0.85)'; ctx.fillRect(0, y - 1.5, 324, 3); ctx.fillStyle = 'rgba(190,140,104,0.22)'; ctx.fillRect(0, y + 1.5, 324, 0.6);
+    if (xEnd <= x0) return;
+    const g = ctx.createLinearGradient(x0, 0, xEnd, 0); g.addColorStop(0, '#8e2208'); g.addColorStop(0.6, '#ff6412'); g.addColorStop(1, mixHex('#ff9a38', '#fff4dc', s));
+    drawGlow(ctx, (x0 + xEnd) / 2, y, (xEnd - x0) * 1.25, 15, 0.3 + 0.2 * s, '#ff5a14');
+    ctx.fillStyle = g; ctx.fillRect(x0, y - 1, xEnd - x0, 2);
+    for (let k = 0; k < 3; k++) { const u = (t * (0.16 + 0.3 * s) + k / 3) % 1; drawGlow(ctx, lerp(x0, xEnd, u), y, 26, 6, 0.75 * Math.sin(u * Math.PI), '#ffc074'); }
+    drawGlow(ctx, xEnd, y, 24, 11, 0.55 + 0.3 * s, '#ff8226');
+  }
+
+  // ============================================================================
+  // THE 2 REMAINING EFFORT LOOKS (324x116 Art + 24x24 Button)
+  // ============================================================================
+  const GAP = { 5: 60, 4: 74, 3: 96 };
+  const colX = (i, n) => 162 + (i - (n + 1) / 2) * GAP[n];
+  const FLOW_GAP = { 5: 46.5, 4: 60, 3: 80 }, FLOW_X0 = { 5: 112, 4: 119, 3: 135 };
+  const flowColX = (i, n) => FLOW_X0[n] + (i - 1) * FLOW_GAP[n];
+  const tierOf = (i, n) => n < 2 ? 5 : Math.round(lerp(1, 5, (i - 1) / (n - 1)));
+  const shakeOf = (t, s) => s > 0.5 ? [jit(t * 9, 1) * (s - 0.5) * 1.3, jit(t * 9, 7) * (s - 0.5)] : [0, 0];
+  // 0..1 progress of a level being switched on (staggered left to right) or off
+  const wake = (i, L, F, dt, auto, gap = 0.1, dur = 0.42) => {
+    const on = auto || i <= L, was = F < 1 || i <= F;
+    if (on) return was ? 1 : clamp((dt - (i - F - 1) * gap) / dur);
+    return was ? 1 - clamp(dt / 0.3) : 0;
+  };
+
+  const EFFORT_VARIANTS = {
+    A: {
+      name: 'War-Forge Braziers',
+      short: 'War-Forge Braziers',
+      sub: 'Five ranks of war-brazier, from watch-fire to Warchief\'s pyre, before the painted Orc fortress',
+      notes: '<strong>Effort A — War-Forge Braziers:</strong> Blizzard\'s own painted Orc fortress (<code>CREDITS\\OrcTower</code>) burns behind the line. Each level is now <strong>a higher rank of brazier</strong>: a plain watch-fire, then spikes, then a tusked skull, then the Warchief\'s horned pyre. Picking a level <strong>lights them one after another</strong> with a flare and sparks. Up to the default, every flame breathes <em>in lockstep</em>. Past it the ranks break: fire goes white-hot, horns and chains glow red, and the fortress gate blazes.',
+      metrics: [
+        { k: 'Game Textures', v: 'CREDITS/OrcTower ×6, Smoke_Puffy' },
+        { k: 'Procedural TGAs', v: 'brazier rank 1–5, war_chain, fire flipbook ×2' },
+        { k: 'Strain Language', v: 'Ranks break · white-hot fire · molten chains' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, dt, F } = o;
+        const auto = L < 1, s = auto ? 0 : Mood(L, n, d).s, [sx, sy] = shakeOf(t, s), lit = auto ? 0.7 : L / n;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, 116); ctx.clip();
+        ctx.fillStyle = '#120b0a'; ctx.fillRect(0, 0, 324, 116);
+        // Painted fortress, brighter the more fires are lit
+        const tint = mixHex(mixHex('#a89490', '#dcc4b8', lit), '#f0b89c', s), T = 128;
+        [1, 2, 3, 5, 6, 7].forEach((k, i) => drawTintedTex(ctx, 'tower' + k, -15 + sx * 0.4 + (i % 3) * T + T / 2, -131 + sy * 0.4 + (i / 3 | 0) * T + T / 2, T + 0.6, T + 0.6, 1, tint, false, 0, false));
+        const gate = 0.16 + 0.12 * lit + 0.34 * s + 0.05 * (0.5 + 0.5 * Math.sin(t * 1.7));
+        drawGlow(ctx, 80, 58, 60 + 40 * s, 120, gate, '#ff5a14'); drawGlow(ctx, 37, 77, 40, 34, gate, '#ff6a1c'); drawGlow(ctx, 120, 84, 40, 34, gate, '#ff6a1c');
+        if (s > 0) { drawGlow(ctx, 250, 20, 280, 120, 0.26 * s, '#b01c06'); drawGlow(ctx, 162, 100, 400, 70, 0.2 * s, '#e03c0a'); }
+
+        const g0 = 83, W = (i) => lerp(51, 63, (tierOf(i, n) - 1) / 4) * (i === L ? 1.06 : 1), rimOf = (i) => g0 - W(i) * 0.362;
+        const lv = {}; for (let i = 1; i <= n; i++) lv[i] = wake(i, L, F, dt, auto);
+        // Light pooling on the cobbles
+        for (let i = 1; i <= n; i++) if (lv[i] > 0) { const h = Hot(i, L, n, d); drawGlow(ctx, colX(i, n), g0 + 5, W(i) * 1.9, 32, (0.42 + 0.22 * h) * lv[i], mixHex('#ff5a14', '#ff8a3a', h)); }
+        drawLabelShade(ctx, 79, 0.86);
+        const last = auto ? n : L;
+        drawSeam(ctx, g0 + 1.2, 0, last > 0 ? colX(last, n) : 0, s, t);
+        // War-chains slung from brazier to brazier
+        for (let i = 1; i < n; i++) {
+          const x = (colX(i, n) + colX(i + 1, n)) / 2 + sx * 0.7, w = GAP[n] - 30, y = (rimOf(i) + rimOf(i + 1)) / 2 + 1, on = Math.min(lv[i], lv[i + 1]), h = Hot(i + 1, L, n, d), op = { py: 0.12, rot: Math.sin(t * 1.3 + i) * 0.012 };
+          drawProc(ctx, 'chain', x, y, w, 17, { ...op, tint: on ? '#d8c4b4' : '#7c7078' });
+          if (on > 0) drawProc(ctx, 'chainFire', x, y, w, 17, { ...op, tint: '#ff8a3c', alpha: 0.8 * on, add: true });
+          if (h > 0) drawProc(ctx, 'chainHot', x, y, w, 17, { ...op, tint: mixHex('#ff3808', '#ffa050', h), alpha: (0.5 + 0.5 * h) * on, add: true });
+        }
+        for (let i = 1; i <= n; i++) {
+          const x = colX(i, n) + sx, u = lv[i], picked = i === L, h = Hot(i, L, n, d), hov = hv === i, key = 'brazier' + tierOf(i, n), w = W(i), hh = w * 220 / 260, y = g0 + sy, op = { py: 0.945 };
+          const rank = h > 0 ? i * 1.7 : 0; // in lockstep, until the ranks break
+          if (u > 0) {
+            const pop = u < 1 ? 0.35 + 1.05 * Math.sin(u * Math.PI * 0.72) : 1, breathe = 1 + 0.05 * Math.sin(t * 2.4 + rank * 2) + (think ? 0.07 * Math.sin(t * 6) : 0);
+            const fh = lerp(32, 41, (tierOf(i, n) - 1) / 4) * (picked ? 1.1 : 0.94) * (1 + 0.22 * h) * pop * breathe;
+            if (h > 0) drawSmoke(ctx, x, rimOf(i) - fh * 0.75, t, i * 3.1, 0.3 * h, 34);
+            drawFire(ctx, x, rimOf(i) + 4 + sy, w * (0.84 + 0.08 * h), fh * 1.14, h, t * (think ? 1.35 : 1), rank, Math.min(1, u * 3));
+          }
+          const li = u * (0.86 + 0.14 * Math.sin(t * 7 + rank * 3));
+          drawProc(ctx, key, x, y, w, hh, { ...op, tint: u > 0 ? '#ffffff' : hov ? '#c8b8ac' : '#8a7f84' });
+          drawProc(ctx, key + 'Fire', x, y, w, hh, { ...op, tint: mixHex('#ff7c30', '#ff9a50', h), alpha: hov && !u ? 0.25 : li * (1 - 0.2 * h), add: true });
+          drawProc(ctx, key + 'Emit', x, y, w, hh, { ...op, tint: u > 0 ? (h > 0 ? mixHex('#ffb050', '#fff2d0', h) : '#ff7a1c') : '#ff5a14', alpha: Math.max(li, hov ? 0.5 : 0) });
+          if (h > 0) drawProc(ctx, key + 'Hot', x, y, w, hh, { ...op, tint: mixHex('#d82404', '#ff4a14', h), alpha: (0.35 + 0.4 * h) * u, add: true });
+          if (u > 0 && u < 1 && F > 0 && i > F) { drawGlow(ctx, x, rimOf(i), 90 * (0.5 + u), 70 * (0.5 + u), (1 - u) * 0.9, '#ffb060'); drawSparkFan(ctx, x, rimOf(i), u, 18, 38, i * 9, h); }
+          if (picked) { drawGlow(ctx, x, g0 + 2, 44, 12, 0.75, '#ff8a30'); poly(ctx, [[x - 4.5, g0 + 3.6], [x, g0 - 0.8], [x + 4.5, g0 + 3.6]], h > 0 ? '#fff0d0' : '#ffbe70', INK, 0.8); }
+        }
+        drawCinders(ctx, 0, 316, 88, -6, s > 0 ? Math.round(26 + 48 * s) : think ? 20 : 12, t, s);
+        drawInnerVignette(ctx, 324, 116, 14, 0.62);
+        ctx.restore();
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o, s = L < 1 ? 0 : Mood(L, n, d).s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        drawFire(ctx, 12, 12.6, 20 + s * 3, 15.5 + s * 4 + (think ? 1.5 * Math.sin(t * 6) : 0), s, t, 0);
+        const op = { py: 0.945 }, y = 20.4, w = 25, h = w * 220 / 260;
+        drawProc(ctx, 'brazier3', 12, y, w, h, op);
+        drawProc(ctx, 'brazier3Fire', 12, y, w, h, { ...op, tint: '#ff9a50', add: true });
+        drawProc(ctx, 'brazier3Emit', 12, y, w, h, { ...op, tint: s > 0 ? '#fff0c8' : '#ff8a28' });
+        if (s > 0) drawProc(ctx, 'brazier3Hot', 12, y, w, h, { ...op, tint: '#ff4010', alpha: 0.35 + 0.5 * s, add: true });
+        drawButtonPips(ctx, L, n, d); drawButtonBurst(ctx, boom);
+      },
+    },
+
+    C: {
+      name: 'War-Carved Signal Horn & Rallied Banners',
+      short: 'Signal Horn & Banners',
+      sub: "Korgath's own device sounds across painted Durotar, and the host rises under Horde banners",
+      notes: '<strong>Effort C — Signal Horn &amp; Rallied Banners:</strong> Korgath\'s <strong>War-Carved Signal Horn</strong>, re-forged in bone, leather, iron and gold, sounds across Blizzard\'s painted <strong>Durotar</strong> at dusk (<code>GarrMissionLocation-Durotar</code>). Each blast <strong>raises the next tattered Horde war-banner</strong> (<code>HordeBanner01B</code>), and <strong>a rank of Orcs stands up beneath it</strong>, so more effort literally means a bigger host. The cloth snaps as each wave passes. Past the default the runes and bell burn white, the sky turns to firestorm and the banners fly on fire.',
+      metrics: [
+        { k: 'Game Textures', v: 'Durotar-Mid, orc_cloud1, HordeBanner01B, Smoke_Puffy' },
+        { k: 'Procedural TGAs', v: 'signal_horn, war_standard, orc_host, war_blast, fire' },
+        { k: 'Strain Language', v: 'White-hot runes · firestorm sky · burning banners' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: flowColX(k + 1, n), w: FLOW_GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, dt, F } = o;
+        const auto = L < 1, s = auto ? 0 : Mood(L, n, d).s, [sx, sy] = shakeOf(t, s);
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, 116); ctx.clip();
+        ctx.fillStyle = '#1a0c08'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'durotar', 162 + sx * 0.3, 55 + sy * 0.3, 330, 124, 1, mixHex('#b89290', '#e0785c', s), false, 0, false);
+        // Low sun behind the mesas, storm rolling over it
+        drawGlow(ctx, 236, 34, 250, 110, 0.34 + 0.2 * s, s > 0 ? '#ff5a18' : '#ff8a40'); drawGlow(ctx, 236, 34, 70, 44, 0.4 + 0.2 * s, '#ffc070');
+        const drift = (t * (4 + 14 * s)) % 420;
+        for (const k of [0, 1]) drawTintedTex(ctx, 'cloud', 210 - drift + k * 420, 14, 421, 92, 0.8, mixHex('#8c7a94', '#e8643e', s), false, 0, false);
+        const sky = ctx.createLinearGradient(0, 0, 0, 60); sky.addColorStop(0, `rgba(${s > 0 ? '34,6,8' : '20,12,30'},0.78)`); sky.addColorStop(1, `rgba(${s > 0 ? '34,6,8' : '20,12,30'},0)`); ctx.fillStyle = sky; ctx.fillRect(0, 0, 324, 60);
+
+        const hx = 77 + sx, hy = 36 + sy, end = auto || L > 0 ? flowColX(auto ? n : L, n) + FLOW_GAP[n] * 0.5 : 96, g0 = 83;
+        const speed = 0.34 + 0.34 * s + (think ? 0.16 : 0), waves = s > 0 ? 4 : 3, R = (k) => 14 + ((t * speed + k / waves) % 1) * (end - hx + 6);
+        const U = {}; for (let i = 1; i <= n; i++) U[i] = wake(i, L, F, dt, auto, 0.13, 0.5);
+
+        // The host: one warband per called level, back-lit by the sunset
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, g0); ctx.clip();
+        for (let i = n; i >= 1; i--) if (U[i] > 0) {
+          const h = Hot(i, L, n, d), k = 'host' + (i % 3), w = Math.min(FLOW_GAP[n] * 1.32, 76), hh = w * 130 / 240, bob = h > 0 || think ? Math.abs(Math.sin(t * (3 + 2 * h) + i)) * (0.8 + 1.4 * h) : 0;
+          const put2 = (dx, key, tint, add, a) => drawProc(ctx, key, flowColX(i, n) + dx + sx * 0.6, lerp(g0 + hh, g0 + 1, ease(U[i])) - bob, w, hh, { py: 1, tint, add, alpha: a });
+          for (const dx of FLOW_GAP[n] > 70 ? [-22, 22, 0] : [0]) { put2(dx + 0.8, k, mixHex('#e07a3a', '#ffa654', h), false, 1); put2(dx, k, '#1a0d0e', false, 1); put2(dx, k + 'Eyes', h > 0 ? '#ffd890' : '#ff6a1c', false, 0.55 + 0.4 * h); }
+        }
+        ctx.restore();
+
+        for (let i = 1; i <= n; i++) {
+          const x = flowColX(i, n) + sx * 0.6, u = U[i], on = u > 0, picked = i === L, h = Hot(i, L, n, d), hov = hv === i, D = x - hx;
+          let hit = 0; if (on) for (let k = 0; k < waves; k++) { const q = R(k) - D; if (q > -4) hit = Math.max(hit, Math.exp(-Math.max(0, q) / 11)); }
+          const e = ease(u) * (u < 1 ? 1 + 0.16 * Math.sin(u * Math.PI) * u : 1), top = lerp(44, picked ? 1.5 : 8, e) - (hov ? 2 : 0), sc = picked ? 1.1 : 1, w = 29.5 * sc, ch = lerp(28, 48 * sc, e), sw = 36 * sc, sh = sw * 330 / 150;
+          ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 324, g0); ctx.clip(); ctx.translate(x, g0); ctx.rotate(Math.sin(t * 1.4 + (h > 0 ? i : 0)) * 0.012 + hit * 0.03); ctx.translate(-x, -g0);
+          if (on) drawGlow(ctx, x, top + 34, 60, 80, 0.16 + 0.2 * h + 0.16 * hit, '#ff6a20');
+          drawProc(ctx, 'standard', x, top, sw, sh, { py: 0, tint: on ? '#ffffff' : hov ? '#b0a098' : '#6e6468' });
+          if (on) drawProc(ctx, 'standardFire', x, top, sw, sh, { py: 0, tint: '#ff9048', alpha: (0.5 + 0.4 * hit) * e, add: true });
+          if (h > 0) drawProc(ctx, 'standardHot', x, top, sw, sh, { py: 0, tint: mixHex('#ff3a08', '#ffa060', h), alpha: 0.5 + 0.5 * h, add: true });
+          // Cloth: 10 strips, lit by the slope of the wind wave
+          const sp = getTintedGameSprite('hbanner', GAME_TEX_SPECS.hbanner.uv, hexToRgb(on ? mixHex('#ff6a50', '#ff8258', h) : hov ? '#c8a8a0' : '#807074'), !on);
+          if (sp) {
+            const by = top + sw * 0.5, N = 10, wind = (on ? 0.8 + 1.2 * h + (think ? 0.4 : 0) : 0.15) + 1.7 * hit, sp0 = 3 + 3.5 * h, ph = h > 0 ? i * 1.3 : 0;
+            for (let j = 0; j < N; j++) {
+              const v = j / N, a = t * sp0 - j * 0.87 + ph, st = [0, v * sp.height, sp.width, sp.height / N, x - w / 2 + Math.sin(a) * wind * v * 1.9, by + v * ch, w, ch / N + 0.45];
+              ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.drawImage(sp, ...st);
+              if (on) {
+                const lum = 0.86 + 0.5 * Math.cos(a) * Math.min(1, wind) + 0.5 * hit; ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = clamp(lum); ctx.drawImage(sp, ...st); ctx.globalAlpha = clamp(lum * 0.85); ctx.drawImage(sp, ...st);
+              }
+            }
+            ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+            if (h > 0) for (let f = 0; f < 2; f++) drawFire(ctx, x + (f - 0.5) * w * 0.46 + Math.sin(t * sp0 - 8 + ph) * wind, by + ch * [0.92, 1.03][f], 25 * sc, (24 + 15 * h) * [0.88, 1.05][f] * e, 0.25 + 0.7 * h, t, i * 2.3 + f * 1.9, 0.92);
+          }
+          ctx.restore();
+          if (u > 0 && u < 1 && F > 0 && i > F) drawSparkFan(ctx, x, g0 - 2, u, 14, 30, i * 7, h);
+        }
+
+        // The call: pressure fronts rolling out of the bell
+        ctx.save(); ctx.beginPath(); ctx.rect(hx, 0, 324 - hx, g0); ctx.clip();
+        for (let k = 0; k < waves; k++) {
+          const r = R(k), a = Math.sin(Math.min(1, (r - 14) / (end - hx + 6) * 1.1 + 0.06) * Math.PI);
+          drawProc(ctx, 'blast', hx, hy, r, r * 1.6, { px: 0, tint: mixHex('#ffa25a', '#fff2dc', s), alpha: a * (0.62 + 0.36 * s), add: true });
+          drawGlow(ctx, hx + r * 0.98, g0 - 2, 34, 12, a * 0.35, '#e08a50');
+        }
+        ctx.restore();
+
+        drawLabelShade(ctx, 78, 0.86);
+        drawSeam(ctx, g0 + 1, 0, auto || L > 0 ? flowColX(auto ? n : L, n) : 0, s, t);
+        if (L > 0) { const x = flowColX(L, n); poly(ctx, [[x - 4.5, g0 + 3.6], [x, g0 - 0.8], [x + 4.5, g0 + 3.6]], s > 0 ? '#fff0d0' : '#ffbe70', INK, 0.8); }
+
+        // The horn
+        const sound = Math.pow(1 - ((t * speed * waves) % 1), 2), rot = -0.03 + Math.sin(t * 1.3) * 0.012 - sound * 0.02 * (1 + s), hw = 96, hh = hw * 240 / 330, X = 50 + sx - sound * 0.8, Y = 48 + sy, op = { rot };
+        const bright = auto ? 0.6 : 0.4 + 0.3 * L / n;
+        drawGlow(ctx, hx, hy, 76 + 40 * s, 76 + 40 * s, 0.26 + 0.2 * sound + 0.3 * s, '#ff7a28');
+        drawProc(ctx, 'horn', X, Y, hw, hh, op);
+        drawProc(ctx, 'hornFire', X, Y, hw, hh, { ...op, tint: mixHex('#ff8238', '#ffc890', s), alpha: 0.45 + 0.3 * sound + 0.25 * s, add: true });
+        if (s > 0) drawProc(ctx, 'hornHot', X, Y, hw, hh, { ...op, tint: mixHex('#ff3a08', '#ff9a4a', s), alpha: 0.3 + 0.55 * s, add: true });
+        drawProc(ctx, 'hornEmit', X, Y, hw, hh, { ...op, tint: heatHex(0.38 + 0.14 * bright + 0.46 * s), alpha: 0.62 + 0.25 * sound + 0.13 * s });
+        if (s > 0) drawProc(ctx, 'hornEmit', X, Y, hw, hh, { ...op, tint: '#ffb060', alpha: 0.8 * s, add: true });
+        if (s > 0) { drawFire(ctx, hx - 3, hy + 5, 32, 34 + 16 * s, 0.35 + 0.6 * s, t, 5, 0.95, 0.6); drawSmoke(ctx, hx + 14, 18, t, 2, 0.22 * s, 26); }
+        drawCinders(ctx, 30, 316, 90, -4, s > 0 ? Math.round(22 + 40 * s) : 9, t, s, 80);
+        drawInnerVignette(ctx, 324, 116, 14, 0.6);
+        ctx.restore();
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o, s = L < 1 ? 0 : Mood(L, n, d).s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        drawGlow(ctx, 17, 6, 24, 22, 0.5 + 0.35 * s, '#ff7a28');
+        ctx.save(); ctx.beginPath(); ctx.rect(1, 1, 22, 18.5); ctx.clip();
+        for (let k = 0; k < 2; k++) { const u = ((think ? t * 1.3 : 0.42) + k * 0.5) % 1; drawProc(ctx, 'blast', 15.5, 7.5, 3 + u * 9, (3 + u * 9) * 1.6, { px: 0, rot: -0.3, tint: mixHex('#ffb070', '#fff4e0', s), add: true, alpha: 1.1 - u * 0.6 }); }
+        ctx.restore();
+        const w = 23.5, h = w * 240 / 330;
+        drawProc(ctx, 'horn', 11, 11.4, w, h); drawProc(ctx, 'hornFire', 11, 11.4, w, h, { tint: '#ffa468', alpha: 0.8, add: true });
+        if (s > 0) drawProc(ctx, 'hornHot', 11, 11.4, w, h, { tint: '#ff5a18', alpha: 0.3 + 0.5 * s, add: true });
+        drawProc(ctx, 'hornEmit', 11, 11.4, w, h, { tint: heatHex(0.5 + 0.42 * s) }); drawProc(ctx, 'hornEmit', 11, 11.4, w, h, { tint: '#ff9a40', add: true, alpha: 0.35 + 0.6 * s });
+        drawButtonPips(ctx, L, n, d); drawButtonBurst(ctx, boom);
+      },
+    },
+  };
+
+  // ============================================================================
+  // VISUAL UPLINK ENGINE (wireId = 5 · Equator-Belt Capstones)
+  // ============================================================================
+  /*GEOM-BEGIN*/
+  const ENV_X0 = -75, ENV_X1 = 85, ENV_Y0 = -66, ENV_Y1 = 74;
+  const RUNE_DARK = [8, 9, 11];
+  const TIMINGS = { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 };
+
+  // Two verified 8-swatch forge palettes (both PASS #126 4c & 8c, and clear Rizzik's crimson + Bram's gold)
+  const KORGATH_PALETTES = {
+    forge: {
+      id: 'forge', name: 'Molten Forge-Orange', glow: [255, 112, 28], moteHex: '#ffc48a',
+      swatches: [
+        { rgb: [181, 58, 4],    name: 'Deep Burnt Ember' },
+        { rgb: [255, 120, 4],   name: 'Molten Forge-Orange' },
+        { rgb: [255, 178, 112], name: 'Hammered Hot Copper' },
+        { rgb: [255, 239, 222], name: 'White-Hot Iron (W)' },
+        { rgb: [122, 72, 49],   name: 'Blackrock Rust-Iron' },
+        { rgb: [233, 71, 46],   name: 'Red-Hot Spike' },
+        { rgb: [215, 136, 70],  name: 'Durotar Clay' },
+        { rgb: [175, 147, 124], name: 'Ash-Worn Iron' },
+      ],
+    },
+    warsteel: {
+      id: 'warsteel', name: 'Warsong War-Steel', glow: [248, 120, 48], moteHex: '#ffd2a8',
+      swatches: [
+        { rgb: [157, 71, 15],   name: 'Tempered Umber' },
+        { rgb: [248, 120, 12],  name: 'Hearth Blaze' },
+        { rgb: [250, 186, 130], name: 'Drawn Copper' },
+        { rgb: [255, 242, 228], name: 'Quenched White (W)' },
+        { rgb: [104, 78, 66],   name: 'Cold War-Steel' },
+        { rgb: [223, 57, 24],   name: 'War-Paint Red' },
+        { rgb: [196, 122, 72],  name: 'Saddle Leather' },
+        { rgb: [172, 150, 134], name: 'Whetstone Grey' },
+      ],
+    },
+  };
+
+  // Non-square Equator-Belt Capstones (Row 0..2 = belt; (0,-1) strictly dark '.'; < 8 flips/row; >= 17 extra cells)
+  const CUSTOM_CAP_SHAPES = {
+    buckler: {
+      name: 'Iron War-Buckler (⛨)', yMin: -5, yMax: 7, // round shield, four plates under a cross-strap
+      above: ['....#.#....', '..###.###..', '.####.####.', '.####.####.', '.#########.'],
+      below: ['.#########.', '.####.####.', '.####.####.', '..###.###..', '....#.#....'],
+    },
+    axe: {
+      name: 'Twin-Bit Axehead (⚒)', yMin: -5, yMax: 7, // two crescent bits on a full-height haft
+      above: ['.....#.....', '.#...#...#.', '.##..#..##.', '.###.#.###.', '.#########.'],
+      below: ['.#########.', '.###.#.###.', '.##..#..##.', '.#...#...#.', '.....#.....'],
+    },
+    wheel: {
+      name: 'Spiked Siege-Hub (✹)', yMin: -5, yMax: 7, // eight-point spiked hub
+      above: ['.....#.....', '.#...#...#.', '..#.###.#..', '..#######..', '.#########.'],
+      below: ['.#########.', '..#######..', '..#.###.#..', '.#...#...#.', '.....#.....'],
+    },
+    helm: {
+      name: 'Tusked War-Helm (☗)', yMin: -5, yMax: 7, // swept horns above, tusks below
+      above: ['##.......##', '.##.....##.', '..##.#.##..', '..#######..', '.#########.'],
+      below: ['.#########.', '..#######..', '.#..###..#.', '.#...#...#.', '.....#.....'],
+    },
+  };
+
+  const distRgb = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lumRgb = (c) => (c[0] + c[1] + c[2]) / 3;
+  const hueRgb = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    let h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  function circularHueSpan(hues) {
+    const s = [...hues].sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < s.length; i++) {
+      const nxt = i + 1 < s.length ? s[i + 1] : s[0] + 360;
+      maxGap = Math.max(maxGap, nxt - s[i]);
+    }
+    return 360 - maxGap;
+  }
+  function evaluatePalette(swatches) {
+    let calD = Infinity, min8 = Infinity;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) calD = Math.min(calD, distRgb(swatches[i].rgb, swatches[j].rgb));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) min8 = Math.min(min8, distRgb(swatches[i].rgb, swatches[j].rgb));
+    const minLum4 = Math.min(...swatches.slice(0, 4).map((s) => lumRgb(s.rgb)));
+    const minLum8 = Math.min(...swatches.map((s) => lumRgb(s.rgb)));
+    const wl = Math.max(...swatches.map((s) => lumRgb(s.rgb)));
+    const hueSpan = circularHueSpan(swatches.map((s) => hueRgb(s.rgb)));
+    const pass4 = calD >= 70 && minLum4 >= 80 && wl >= 180;
+    const pass8 = calD >= 60 && min8 >= 56 && minLum8 >= 75 && wl >= 180 && hueSpan <= 40;
+    return { calD, min8, minLum4, minLum8, wl, hueSpan, pass4, pass8 };
+  }
+  const PAL_EVALS = {
+    forge: evaluatePalette(KORGATH_PALETTES.forge.swatches),
+    warsteel: evaluatePalette(KORGATH_PALETTES.warsteel.swatches),
+  };
+
+  function makeGrid() {
+    const seen = new Set(), cells = [];
+    // Strict Capstone exclusion box covering all 4 borderless equator-belt shapes + 1-cell contour + 1-cell clear margin:
+    const CAP_X0 = -2, CAP_X1 = 12, CAP_Y0 = -7, CAP_Y1 = 9;
+    return {
+      put(x, y) {
+        x = Math.round(x); y = Math.round(y);
+        if (x >= CAP_X0 && x <= CAP_X1 && y >= CAP_Y0 && y <= CAP_Y1) return false;
+        if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) return false;
+        const k = `${x},${y}`;
+        if (seen.has(k)) return false;
+        seen.add(k); cells.push([x, y]); return true;
+      },
+      disc(cx, cy, r) {
+        const rr = r * r;
+        for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++)
+          for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++)
+            if (dx * dx + dy * dy <= rr) this.put(cx + dx, cy + dy);
+      },
+      seg(x0, y0, x1, y1, thick = 2) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.6));
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps, x = Math.round(x0 + (x1 - x0) * u), y = Math.round(y0 + (y1 - y0) * u);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      arc(cx, cy, rx, ry, a0, a1, thick = 2) {
+        const steps = Math.max(20, Math.ceil(Math.max(rx, ry) * Math.abs(a1 - a0) * 2.5));
+        for (let i = 0; i <= steps; i++) {
+          const a = a0 + (a1 - a0) * (i / steps);
+          const x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      diamond(cx, cy, rx, ry, thick = 2) {
+        this.seg(cx, cy - ry, cx + rx, cy, thick);
+        this.seg(cx + rx, cy, cx, cy + ry, thick);
+        this.seg(cx, cy + ry, cx - rx, cy, thick);
+        this.seg(cx - rx, cy, cx, cy - ry, thick);
+      },
+      cells,
+    };
+  }
+
+  // ---- Symmetric plate-iron drawing: every shape is put on both sides of the Capstone axis (x = 5) ----
+  const inPoly = (pts, x, y) => {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const edgeDist = (pts, x, y) => {
+    let m = Infinity;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [ax, ay] = pts[j], [bx, by] = pts[i], dx = bx - ax, dy = by - ay;
+      const u = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1));
+      m = Math.min(m, Math.hypot(x - ax - u * dx, y - ay - u * dy));
+    }
+    return m;
+  };
+  function forge() {
+    const g = makeGrid(), AX = 5;
+    const put = (x, y) => { x = Math.round(x); g.put(AX + x, y); g.put(AX - x, y); };
+    const mirror = (half) => [...half, ...half.slice().reverse().filter(([x]) => x !== 0).map(([x, y]) => [-x, y])];
+    // thick = null -> solid plate; otherwise a hollow bevelled plate with that wall thickness
+    const plate = (pts, thick = null, skip = null) => {
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) {
+        if (!inPoly(pts, x + 0.01, y + 0.01) || (thick != null && edgeDist(pts, x, y) > thick) || (skip && skip(x, y))) continue;
+        put(x, y);
+      }
+    };
+    // Tapered curve; `cut(s)` leaves dark iron-band gaps along its length
+    const sweep = (at, thick, cut = null) => {
+      let s = 0, [px, py] = at(0);
+      for (let i = 0; i <= 420; i++) {
+        const u = i / 420, [x, y] = at(u); s += Math.hypot(x - px, y - py);
+        const [x2, y2] = at(Math.min(1, u + 0.004)), [x1, y1] = at(Math.max(0, u - 0.004)), l = Math.hypot(x2 - x1, y2 - y1) || 1;
+        px = x; py = y;
+        if (cut && cut(s)) continue;
+        const h = thick(u) / 2;
+        for (let o = -h; o <= h; o += 0.5) put(x - ((y2 - y1) / l) * o, y + ((x2 - x1) / l) * o);
+      }
+    };
+    const bez = (p0, p1, p2, p3) => (u) => { const v = 1 - u, a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u; return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]]; };
+    const line = (p0, p1) => (u) => [lerp(p0[0], p1[0], u), lerp(p0[1], p1[1], u)];
+    return { g, put, mirror, plate, sweep, bez, line };
+  }
+  const memoCells = (period, fn) => { const m = new Map(); return (phase) => { const p = phase % period; if (!m.has(p)) m.set(p, fn(p)); return m.get(p); }; };
+  const near = (x, y, pts, r) => pts.some(([a, b]) => Math.hypot(x - a, y - b) < r);
+
+  const UPLINK_VARIANTS = {
+    A: {
+      styleId: 5, name: 'War-Crest Iron (Soft-Locked Anchor)', short: 'War-Crest Iron',
+      sub: 'wireId=5 · Three-spike war-crest, twin belled signal-horn arcs and a bolted rank chevron around the War-Buckler',
+      notes: '<strong>Uplink A — War-Crest Iron:</strong> A <strong>three-spiked iron crest</strong> stands over the Capstone, <strong>twin signal horns</strong> sweep up from below on both sides, and <strong>a heavy bolted chevron</strong> carries the weight like a rank insignia. Each Beat, the dark iron bands <strong>march one step up the horns</strong> (<code>phase % 4</code>), like a call travelling out of the bell.',
+      atlasPlan: '1× 256×256 TGA (4 band-march frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const f = forge();
+        f.plate(f.mirror([[0, -65], [8, -47], [15, -31], [9, -12]]), 2.5);
+        f.plate(f.mirror([[0, -48], [5, -34], [0, -20]]));
+        f.plate([[20, -11], [17, -33], [31, -59], [35, -36], [30, -11]], 2.5);
+        const bell = (u) => 1.6 + 5.8 * Math.pow(1 - u, 0.72) + 9 * Math.pow(Math.max(0, 1 - u / 0.09), 1.4);
+        f.sweep(f.bez([15, 25], [58, 44], [91, -4], [61, -62]), bell, (s) => s > 9 && (s + 12 - p * 3) % 12 < 2.4);
+        const lift = p % 2;
+        f.sweep(f.line([0, 68 - lift], [45, 45 - lift]), () => 4, (s) => Math.abs(s - 13) < 1.5 || Math.abs(s - 36) < 1.5);
+        f.plate(f.mirror([[0, 52 + lift], [8, 38], [5, 18]]), 1.6);
+        return f.g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 3; k++) for (const side of [0, 1]) {
+          const u = (t * 0.55 + k / 3) % 1; ctx.strokeStyle = rgbCss(glow, Math.sin(u * Math.PI) * 0.34 * a); ctx.lineWidth = Math.max(1.4, s * 0.9);
+          ctx.beginPath(); ctx.arc(cx, cy, (46 + u * 32) * s, side ? -0.75 : Math.PI - 0.35, side ? 0.35 : Math.PI + 0.75); ctx.stroke();
+        }
+        ctx.restore();
+      },
+    },
+    B: {
+      styleId: 5, name: 'Crossed War-Axes', short: 'Crossed War-Axes',
+      sub: 'wireId=5 · Two twin-bit great-axes crossed behind the Capstone, wrapped hafts and pommel spikes',
+      notes: '<strong>Uplink B — Crossed War-Axes:</strong> The plainest possible statement: <strong>two twin-bit great-axes crossed</strong> behind the Capstone with <strong>leather-wrapped hafts</strong> and spiked pommels, plus a blade point above and below. Each Beat the <strong>haft wrapping winds one step</strong> and the hot edge line bites deeper into the bits (<code>phase % 4</code>). It reads instantly even over a busy screen.',
+      atlasPlan: '1× 256×256 TGA (4 haft-wind frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const f = forge(), H = [38, -34], D = [0.66, -0.751], N = [0.751, 0.66];
+        const loc = (a, b) => [H[0] + a * D[0] + b * N[0], H[1] + a * D[1] + b * N[1]];
+        const at = (k) => loc(-k, 0);
+        const haft = (u) => at(lerp(-12, 130, u)), nearCap = (u) => { const [x, y] = haft(u); return Math.abs(x) < 12 && y > -12 && y < 15; };
+        for (const [u0, u1, s0] of [[0, 0.5, 0], [0.5, 1, 71]]) f.sweep((u) => { const v = lerp(u0, u1, u); return haft(v); }, (u) => nearCap(lerp(u0, u1, u)) ? -1 : 3, (s) => s + s0 > 24 && (s + s0 + p * 2) % 8 < 2);
+        for (const side of [1, -1]) {
+          const edge = [[-24, 14], [-19, 22], [-10, 27], [0, 29], [10, 27], [19, 22], [24, 14]].map(([a, b]) => loc(a, b * side));
+          const bit = [...edge, ...[[13, 13], [6, 9], [6, 4], [-6, 4], [-6, 9], [-13, 13]].map(([a, b]) => loc(a, b * side))];
+          const bite = 4 + (p % 2);
+          f.plate(bit, null, (x, y) => edgeDist(bit, x, y) > 1.4 && !edge.some((q, i) => i && edgeDist([edge[i - 1], q], x, y) < bite));
+        }
+        f.plate([loc(12, -4), loc(30, 0), loc(12, 4)]);
+        f.plate([loc(-126, -6), loc(-116, 0), loc(-126, 6), loc(-138, 0)]);
+        f.plate(f.mirror([[0, 68], [8, 50], [4, 24]]), 1.8);
+        f.plate([[36, -4], [58, 2], [36, 8], [42, 2]]);
+        return f.g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 2; k++) { const u = (t * 0.6 + k * 0.5) % 1; ctx.strokeStyle = rgbCss(glow, (1 - u) * 0.3 * a); ctx.lineWidth = Math.max(1.4, s); ctx.beginPath(); ctx.arc(cx, cy, (18 + u * 56) * s, 0, TAU); ctx.stroke(); }
+        ctx.restore();
+      },
+    },
+    C: {
+      styleId: 5, name: 'Spiked Siege-Wheel', short: 'Siege-Wheel',
+      sub: 'wireId=5 · Riveted iron war-wheel with eight hooked tusks, grinding round in 11.25° steps',
+      notes: '<strong>Uplink C — Spiked Siege-Wheel:</strong> The wheel of an Iron Horde war-machine. A <strong>riveted rim on eight spokes</strong> bristles with <strong>eight hooked tusks</strong> and <strong>grinds 11.25° per Beat</strong> (<code>phase % 4</code>, then the pattern repeats), so a burst reads as a heavy mechanism turning over. It has the clearest rotation of the four, but it also sits closest to Bram\'s ring silhouette.',
+      atlasPlan: '1× 256×256 TGA (4 × 11.25° rotations) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const g = makeGrid(), rot = (p * TAU) / 32;
+        for (let y = ENV_Y0; y <= ENV_Y1; y++) for (let x = ENV_X0; x <= ENV_X1; x++) {
+          const dx = x - 5, dy = y - 2, r = Math.hypot(dx, dy); if (r > 67 || r < 18) continue;
+          const a = Math.atan2(dy, dx) - rot, sec = TAU / 8, da = (((a + sec / 2) % sec) + sec) % sec - sec / 2;
+          let on = r >= 21 && r < 23.4;
+          if (r >= 42 && r < 47) { const rs = sec / 2, ra = (((a + rs / 2) % rs) + rs) % rs - rs / 2; on = Math.hypot(ra * 44.5, r - 44.5) > 1.7; }
+          if (r >= 23.6 && r < 42 && Math.abs(da) * r < 1.7) on = true;
+          if (r >= 47) {
+            const u = (r - 47) / 20, c = 0.30 * Math.pow(u, 1.5), db = (((a - c + sec / 2) % sec) + sec) % sec - sec / 2, w = lerp(11.5, 0.7, Math.pow(u, 0.8));
+            const q = Math.abs(db) * r; on = q < w && (q > w - 2.3 || u > 0.74);
+          }
+          if (on) g.put(x, y);
+        }
+        return g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = rgbCss(glow, 0.32 * a); ctx.lineWidth = Math.max(1.4, s * 0.9);
+        for (let k = 0; k < 4; k++) { const b = t * 0.9 + (k * TAU) / 4; ctx.beginPath(); ctx.arc(cx, cy, 32 * s, b, b + 0.8); ctx.stroke(); }
+        ctx.restore();
+      },
+    },
+    D: {
+      styleId: 5, name: 'Iron War-Helm', short: 'Iron War-Helm',
+      sub: "wireId=5 · A horned, tusked warlord's helm glaring from behind the Capstone",
+      notes: '<strong>Uplink D — Iron War-Helm:</strong> The most intimidating of the four. A <strong>horned Orcish warhelm</strong> stares straight out with the Capstone as its nose-guard: <strong>narrowed burning eyes</strong>, riveted cheek plates, <strong>upswept tusks</strong> and banded horns. Across a burst the <strong>eyes flare and the horn bands march</strong> (<code>phase % 4</code>), so it seems to bark the order.',
+      atlasPlan: '1× 256×256 TGA (4 eye-flare / band frames) · 2 BORDER quads',
+      buildCells: memoCells(4, (p) => {
+        const f = forge(), flare = [0, 1, 1.8, 0.6][p];
+        f.plate(f.mirror([[0, -66], [6, -50], [8, -12]]), 1.4);
+        f.plate([[12, -53], [26, -42], [36, -26], [41, -11], [13, 1]], 1.4);
+        f.plate([[13, 8 - flare], [41, -5 - flare], [39, 2], [30, 8 + flare * 0.5], [15, 12 + flare * 0.5]]);
+        f.plate([[17, 20], [40, 12], [38, 36], [27, 55], [17, 45]], 1.4, (x, y) => near(x, y, [[33, 20], [22, 40]], 2));
+        f.sweep(f.bez([9, 66], [34, 78], [54, 58], [47, 24]), (u) => 1.4 + 3.7 * Math.pow(1 - u, 0.7), (s) => Math.abs(s - 14) < 1.4);
+        f.sweep(f.bez([46, -7], [79, 3], [86, -34], [61, -64]), (u) => 1.4 + 4.9 * Math.pow(1 - u, 0.75), (s) => (s + 12 - p * 3) % 12 < 2.4);
+        f.plate(f.mirror([[0, 47], [9, 42], [11, 16]]), 1.4);
+        f.plate([[2, 52], [10, 48], [6, 62]]);
+        return f.g.cells;
+      }),
+      drawBackdropRings(ctx, ox, oy, s, t, a, glow) {
+        const cx = ox + 5.5 * s, cy = oy + 3 * s, k = 0.5 + 0.5 * Math.sin(t * 5);
+        for (const side of [-1, 1]) drawGlow(ctx, cx + side * 28 * s, cy, 44 * s, 26 * s, (0.4 + 0.3 * k) * a, glow);
+      },
+    },
+  };
+  // Forge embers rise behind every style (BACKGROUND layer only)
+  for (const v of Object.values(UPLINK_VARIANTS)) v.freeMotes = (t) => Array.from({ length: 12 }, (_, i) => {
+    const u = (t * (0.26 + 0.2 * hash(i)) + hash(i * 3.3)) % 1;
+    return [5 + (hash(i * 7.1) - 0.5) * 138 + Math.sin(u * 6 + i) * 4, 72 - u * 132, Math.sin(u * Math.PI) * 0.85];
+  });
+
+  // Exhaustive geometry verification cache across all 64 phases × 12 seeds
+  const VERIFY_CACHE = {};
+  function getUplinkVerification(key) {
+    if (VERIFY_CACHE[key]) return VERIFY_CACHE[key];
+    const uv = UPLINK_VARIANTS[key];
+    let minC = Infinity, maxC = 0, badBounds = 0, badCap = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let ph = 0; ph < 64; ph++) {
+      for (let sd = 0; sd < 12; sd++) {
+        const cells = uv.buildCells(ph, sd);
+        if (cells.length < minC) minC = cells.length;
+        if (cells.length > maxC) maxC = cells.length;
+        for (let i = 0; i < cells.length; i++) {
+          const x = cells[i][0], y = cells[i][1];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) badBounds++;
+          if (x >= -1 && x <= 11 && y >= -6 && y <= 8) badCap++;
+        }
+      }
+    }
+    const res = {
+      minC, maxC, badBounds, badCap,
+      w: maxX - minX + 1, h: maxY - minY + 1,
+      b4: Math.floor((minC * 2) / 8),
+      b8: Math.floor((minC * 3) / 8),
+      ok: minC >= 1280 && badBounds === 0 && badCap === 0,
+    };
+    VERIFY_CACHE[key] = res;
+    return res;
+  }
+
+  function digits4(n, k) {
+    const out = new Array(k);
+    for (let i = k - 1; i >= 0; i--) { out[i] = n % 4; n = Math.floor(n / 4); }
+    return out;
+  }
+  function buildV2CapstoneCells(depth, styleId, phase, seed, moveMode = false, capKey = 'buckler') {
+    const bitsCode = depth === 8 ? 2 : 1;
+    const hdr = [
+      bitsCode, 3,
+      ...digits4(styleId, 3), 0,
+      ...digits4(phase % 64, 3),
+      ...digits4(seed % 64, 3),
+      ...digits4(0, 4), ...digits4(0, 4),
+      0, 0, 0, 0, 0, 0,
+    ];
+    const key = [];
+    for (let c = 0; c < 11; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
+    key.push([0, 1, 'D'], [0, 2, 'W']);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % depth]);
+    if (moveMode) key.push([9, 1, 'D'], [10, 1, 'D'], [10, 2, 'D']);
+    else key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]);
+
+    const def = CUSTOM_CAP_SHAPES[capKey] || CUSTOM_CAP_SHAPES.buckler;
+    // Row 2: 9 Beat-identifying v2 digits (d[1]=3 at (9,2) for rune_locator.h CapstoneSignature!)
+    const row2Digits = [hdr[0], hdr[2], hdr[3], hdr[4], hdr[6], hdr[7], hdr[8], hdr[9], hdr[1]];
+    for (let i = 0; i < 9; i++) key.push([1 + i, 2, row2Digits[i]]);
+
+    const remDigits = [hdr[5], hdr[10], hdr[11], ...hdr.slice(12)];
+    let di = 0;
+    const emit = (c, r) => {
+      const val = di < remDigits.length ? remDigits[di] : ((c === 5 || Math.abs(r) >= 4) ? 2 : 1);
+      key.push([c, r, val]); di++;
+    };
+    def.above.forEach((row, idx) => {
+      const r = def.yMin + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    def.below.forEach((row, idx) => {
+      const r = 3 + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    return { key, hdr, tightOutline: true, yMin: def.yMin, yMax: def.yMax };
+  }
+
+  const ATLAS_CACHE = new Map();
+  function getPrebakedAtlas(uKey, palKey, phase, seed, cells) {
+    const k = `${uKey}:${palKey}:${phase % 64}:${seed % 12}`;
+    let hit = ATLAS_CACHE.get(k);
+    if (hit) return hit;
+    const W = ENV_X1 - ENV_X0 + 3, H = ENV_Y1 - ENV_Y0 + 3;
+    const [outC, outG] = makeOffscreen(W, H);
+    const [ghC, ghG] = makeOffscreen(W, H);
+    const outImg = outG.createImageData(W, H), ghImg = ghG.createImageData(W, H);
+    const od = outImg.data, gd = ghImg.data;
+    const gCol = KORGATH_PALETTES[palKey].glow;
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i][0] - ENV_X0 + 1, cy = cells[i][1] - ENV_Y0 + 1;
+      const gi = (cy * W + cx) * 4;
+      gd[gi] = gCol[0]; gd[gi + 1] = gCol[1]; gd[gi + 2] = gCol[2]; gd[gi + 3] = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const ox = cx + dx, oy = cy + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        const oi = (oy * W + ox) * 4;
+        od[oi] = RUNE_DARK[0]; od[oi + 1] = RUNE_DARK[1]; od[oi + 2] = RUNE_DARK[2]; od[oi + 3] = 255;
+      }
+    }
+    outG.putImageData(outImg, 0, 0);
+    ghG.putImageData(ghImg, 0, 0);
+    if (ATLAS_CACHE.size > 160) ATLAS_CACHE.clear();
+    hit = { outC, ghC, W, H };
+    ATLAS_CACHE.set(k, hit);
+    return hit;
+  }
+
+  /*GEOM-END*/
+
+  // ============================================================================
+  // APPLICATION STATE & PRESETS
+  // ============================================================================
+  const PRESETS = {
+    '5m': { levels: ['Low', 'Medium', 'High', 'Xhigh', 'Max'], d: 2, startL: 2 },
+    '4h': { levels: ['Low', 'Medium', 'High', 'Extra'], d: 3, startL: 3 },
+    '3m': { levels: ['Low', 'Medium', 'High'], d: 2, startL: 2 },
+    '4u': { levels: ['Low', 'Medium', 'High', 'Extra'], d: null, startL: 0 },
+  };
+  const PAIR_META = {
+    A: { title: 'Effort A · War-Forge Braziers', sub: 'Painted Orc fortress · five ranks of brazier · locked Crossed War-Axes uplink' },
+    C: { title: 'Effort C · Signal Horn & Rallied Banners', sub: 'Painted Durotar · Horde banners and a rising host · locked Crossed War-Axes uplink' },
+  };
+  const DEFAULT_CAP_FOR_VAR = { A: 'buckler', B: 'axe', C: 'wheel', D: 'helm' };
+
+  const VALID_VARS = ['A', 'C']; // Uplink is LOCKED: B Crossed War-Axes + Twin-Bit Axehead + Molten Forge-Orange
+  const urlParams = new URLSearchParams(window.location.search);
+  const initVar = VALID_VARS.includes((urlParams.get('variant') || '').toUpperCase()) ? urlParams.get('variant').toUpperCase() : 'A';
+  const initEff = VALID_VARS.includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
+  const initUp = 'B';
+  const initPal = ['forge', 'warsteel'].includes((urlParams.get('palette') || '').toLowerCase()) ? urlParams.get('palette').toLowerCase() : 'forge';
+  const initCap = ['buckler', 'axe', 'wheel', 'helm'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : DEFAULT_CAP_FOR_VAR[initUp];
+
+  const S = {
+    variant: initVar, effortKey: initEff, uplinkKey: initUp, paletteKey: initPal, capKey: initCap,
+    theme: 'day', surface: 'hud', preset: '5m',
+    L: 4, F: 4, changedAt: 0, hovered: null, panelOpen: true, helpOpen: false,
+    think: false, burstAt: -10,
+ lastFrameMs: performance.now(),
+    btnDrawWindowStart: performance.now(), btnDrawCountWindow: 0, btnNeedsDraw: true,
+    depth: 8, cellPx: 2, moveMode: false, gateOverlay: false, bg: 'durotar',
+    burstBeats: 2, burstStartMs: performance.now() - 260, paused: false, manualBeatIdx: 0,
+  };
+
+  function syncUrl() {
+    const p = new URLSearchParams(window.location.search);
+    p.set('variant', S.variant);
+    if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) { p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey); }
+    else { p.delete('effort'); p.delete('uplink'); }
+    if (S.paletteKey !== 'forge') p.set('palette', S.paletteKey); else p.delete('palette');
+    if (S.capKey !== DEFAULT_CAP_FOR_VAR[S.uplinkKey]) p.set('cap', S.capKey); else p.delete('cap');
+    try { history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`); } catch {}
+  }
+
+  function sentenceFor(L, n, d) {
+    if (L < 1) return 'The AI picks how hard to think for each question. Pick a level to set it yourself.';
+    if (!d) return 'Korgath thinks harder at higher levels. Answers then take longer and use up your AI subscription faster.';
+    if (L < d) return 'Less thinking and quicker answers. This also uses less of your AI subscription.';
+    if (L === d) return 'The normal amount of thinking for this AI model. New chats start here.';
+    const m = Mood(L, n, d);
+    if (m.s >= 0.999) return 'Far more than most questions need. Slowest, and uses the most of your AI subscription.';
+    if (L - d === 1) return 'A bit more thinking than most questions need. Slower, and uses more of your AI subscription.';
+    return 'Much more thinking than most questions need. Slow, and uses a lot of your AI subscription.';
+  }
+  function helpBullets(d) {
+    return d ? [
+      'New chats start at the default level.', 'Each chat keeps its own level.',
+      'Past the default you still get a normal answer. It just takes longer and uses more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ] : [
+      'New chats start on Automatic.', 'Each chat keeps its own level.',
+      'Higher levels take longer and use more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ];
+  }
+
+  function refreshDOM() {
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+    const ef = EFFORT_VARIANTS[S.effortKey];
+    const up = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = KORGATH_PALETTES[S.paletteKey];
+    const palEval = PAL_EVALS[S.paletteKey];
+    const ver = getUplinkVerification(S.uplinkKey);
+
+    const isBz = S.theme === 'bz';
+    const fly = document.getElementById('effortFlyout');
+    fly.className = `effort-flyout theme-${S.theme}${S.panelOpen ? '' : ' hidden'}`;
+    if (S.surface === 'hud') { fly.style.right = isBz ? '4px' : '0px'; fly.style.bottom = isBz ? '129px' : '123px'; }
+    else { fly.style.right = '10px'; fly.style.bottom = '39px'; }
+
+    document.getElementById('wowSurface').className = `wow-surface ${S.surface} theme-${S.theme}`;
+    document.getElementById('surfChips').style.display = S.surface === 'window' ? 'flex' : 'none';
+    document.getElementById('surfCue').textContent = S.think ? 'Sizing up the enemy…' : 'Signal Horn at the ready';
+    document.getElementById('mockSendBtn').textContent = S.think ? 'Stop' : 'Send';
+    document.getElementById('btnTogglePanel').textContent = `Panel: ${S.panelOpen ? 'Open' : 'Closed'}`;
+
+    document.getElementById('effortStage').className = `game-stage${S.bg !== 'durotar' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('uplinkViewport').className = `uplink-viewport${S.bg !== 'durotar' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('stageWatermark').textContent = `${S.surface === 'hud' ? 'Compact HUD (400×118)' : 'Companion Window'} · ${isBz ? 'blizzard' : 'daylight'} · 324×116 art`;
+
+    const lvlName = L > 0 ? pr.levels[L - 1] : 'Automatic';
+    const chipEl = document.getElementById('efChip');
+    chipEl.innerHTML = `<span>${lvlName}</span>`;
+    chipEl.style.color = m.s > 0 ? WarnHex(m.s) : (m.k === 'prime' ? '#fff0d8' : (isBz ? '#ffffff' : '#e6c09a'));
+    if (!isBz) {
+      chipEl.style.borderColor = m.s > 0 ? WarnHex(m.s) : 'rgba(230,192,154,0.52)';
+      chipEl.style.background = m.s > 0 ? 'rgba(255,96,64,0.16)' : 'rgba(230,192,154,0.12)';
+    } else { chipEl.style.borderColor = 'transparent'; chipEl.style.background = 'transparent'; }
+
+    const resetBtn = document.getElementById('efReset');
+    if (d && L === d) { resetBtn.textContent = 'Default'; resetBtn.className = 'ef-reset static'; resetBtn.style.visibility = 'visible'; }
+    else if (d) { resetBtn.textContent = `Reset to ${pr.levels[d - 1]}`; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else if (L > 0) { resetBtn.textContent = 'Reset to Automatic'; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else { resetBtn.style.visibility = 'hidden'; }
+
+    const sentEl = document.getElementById('efSentence'), helpEl = document.getElementById('efHelpList'), helpBtn = document.getElementById('efHelpToggle');
+    if (S.helpOpen) { sentEl.style.display = 'none'; helpEl.style.display = 'block'; helpEl.innerHTML = helpBullets(d).map((b) => `<li>${b}</li>`).join(''); helpBtn.textContent = '▾ Hide help'; }
+    else { sentEl.style.display = 'block'; helpEl.style.display = 'none'; sentEl.textContent = sentenceFor(L, n, d); helpBtn.textContent = '▸ How effort works'; }
+
+    document.getElementById('ttTitle').textContent = `Effort: ${lvlName}`;
+    document.getElementById('effortTooltip').className = `wow-tooltip${S.panelOpen ? '' : ' armed'}`;
+
+    const hitLayer = document.getElementById('effortHitLayer');
+    hitLayer.innerHTML = '';
+    ef.cols(n).forEach((col, idx) => {
+      const i = idx + 1;
+      const btn = document.createElement('button');
+      btn.className = 'ef-col-btn';
+      btn.style.left = `${Math.round(col.x - col.w / 2)}px`;
+      btn.style.width = `${Math.round(col.w)}px`;
+      const picked = i === L, isDef = d === i;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ef-col-name'; nameSpan.textContent = pr.levels[idx];
+      nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#c8b09c');
+      const defSpan = document.createElement('span');
+      defSpan.className = 'ef-col-def'; defSpan.textContent = isDef ? 'default' : '';
+      defSpan.style.color = isBz ? '#ffd100' : '#e8703c';
+      btn.append(nameSpan, defSpan);
+      btn.onmouseenter = () => { S.hovered = i; nameSpan.style.color = '#ffffff'; };
+      btn.onmouseleave = () => { if (S.hovered === i) S.hovered = null; nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#c8b09c'); };
+      btn.onclick = () => pickLevel(i);
+      hitLayer.appendChild(btn);
+    });
+
+    document.getElementById('effortCardTitle').textContent = `Effort Look ${S.effortKey}: ${ef.name}`;
+    document.getElementById('effortCardSub').textContent = ef.sub;
+    document.getElementById('effortMoodPill').textContent = `${m.k} · p=${m.p.toFixed(2)} · s=${m.s.toFixed(2)}`;
+    document.getElementById('effortNotes').innerHTML = ef.notes;
+    document.getElementById('effortMetrics').innerHTML = ef.metrics.map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v">${x.v}</div></div>`).join('');
+    document.querySelectorAll('[data-ecard]').forEach((x) => x.classList.toggle('active', x.dataset.ecard === S.effortKey));
+    document.querySelectorAll('[data-ucard]').forEach((x) => x.classList.toggle('active', x.dataset.ucard === S.uplinkKey));
+
+    document.getElementById('uplinkCardTitle').textContent = `Uplink Style (locked) ${S.uplinkKey}: ${up.name}`;
+    document.getElementById('uplinkCardSub').textContent = up.sub;
+    document.getElementById('capstoneName').textContent = CUSTOM_CAP_SHAPES[S.capKey].name;
+    document.getElementById('uplinkNotes').innerHTML = up.notes;
+
+    document.getElementById('palHeading').textContent = `Unified 8-Swatch Palette — ${pal.name} (0..3 = 4c anchors · 4..7 = 8c ext)`;
+    document.getElementById('swatchRow').innerHTML = pal.swatches.map((sw, idx) => {
+      const dim = S.depth === 4 && idx >= 4;
+      return `<div class="swatch-chip${dim ? ' dimmed' : ''}" title="${sw.name} rgb(${sw.rgb.join(',')})">
+        <div class="swatch-color" style="background:${rgbHex(sw.rgb)}"></div>
+        <div class="swatch-idx">${idx}${idx === 3 ? ' W' : ''}</div>
+        <div class="swatch-hex">${rgbHex(sw.rgb)}</div>
+      </div>`;
+    }).join('');
+
+    const palOk = palEval.pass4 && palEval.pass8;
+    const palPill = document.getElementById('palCheckPill');
+    palPill.textContent = `${palOk ? 'PASS' : 'CHECK'} · 4c calD=${palEval.calD.toFixed(1)} · 8c minD=${palEval.min8.toFixed(1)} · ${palEval.hueSpan.toFixed(1)}° wedge`;
+    palPill.style.color = palOk ? 'var(--ok)' : 'var(--danger)';
+
+    const bPerBeat = S.depth === 8 ? ver.b8 : ver.b4;
+    const manBeats = Math.max(1, Math.ceil(1100 / Math.max(1, bPerBeat - 18)));
+    const ambBeats = Math.max(1, Math.ceil(4700 / Math.max(1, bPerBeat - 18)));
+    const manSec = ((TIMINGS.preMs + manBeats * TIMINGS.holdMs + (manBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+    const ambSec = ((TIMINGS.preMs + ambBeats * TIMINGS.holdMs + (ambBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+
+    document.getElementById('uplinkMetrics').innerHTML = [
+      { k: 'Data Cells (min–max)', v: `${ver.minC}–${ver.maxC}`, cls: ver.minC >= 1280 ? 'pass' : 'fail' },
+      { k: `Payload (${S.depth}c)`, v: `${bPerBeat} B/Beat`, cls: 'pass' },
+      { k: 'Manual 1.1KB / Amb 4.7KB', v: `${manBeats}B (${manSec}s) / ${ambBeats}B (${ambSec}s)` },
+      { k: 'Clips / Cap Touches', v: `${ver.badBounds} / ${ver.badCap}`, cls: (ver.badBounds === 0 && ver.badCap === 0) ? 'pass' : 'fail' },
+      { k: 'Footprint (≤160×140)', v: `${ver.w}×${ver.h} cells`, cls: (ver.w <= 160 && ver.h <= 140) ? 'pass' : 'fail' },
+      { k: 'Phase 1 Atlas Rig', v: up.atlasPlan.split(' · ')[0] },
+    ].map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v ${x.cls || ''}">${x.v}</div></div>`).join('');
+
+    const swLbl = document.getElementById('swLabel');
+    S.variant = S.effortKey;
+    if (PAIR_META[S.variant]) {
+      const meta = PAIR_META[S.variant];
+      swLbl.innerHTML = `${meta.title}<small>${meta.sub}</small>`;
+    } else {
+      swLbl.innerHTML = `Mixed · Effort ${S.effortKey} (${ef.short}) + Uplink ${S.uplinkKey} (${up.short})<small>Custom mix-and-match preview</small>`;
+    }
+    document.getElementById('mixEffort').value = S.effortKey;
+    document.getElementById('mixUplink').value = S.uplinkKey;
+    document.querySelectorAll('[data-palette]').forEach((x) => x.classList.toggle('active', x.dataset.palette === S.paletteKey));
+    document.querySelectorAll('[data-cap]').forEach((x) => x.classList.toggle('active', x.dataset.cap === S.capKey));
+
+    S.btnNeedsDraw = true;
+    syncUrl();
+  }
+
+  function pickLevel(i) { S.F = S.L; S.L = i; S.changedAt = performance.now() / 1000; refreshDOM(); }
+  function setVariant(v) {
+    S.variant = v; S.effortKey = v; S.F = S.L; S.changedAt = performance.now() / 1000 - 9;
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  }
+  function requestFullRedraw() { S.btnNeedsDraw = true; }
+
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { S.theme = b.dataset.theme; document.querySelectorAll('[data-theme]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-surface]').forEach((b) => b.onclick = () => { S.surface = b.dataset.surface; document.querySelectorAll('[data-surface]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { S.preset = b.dataset.preset; const pr = PRESETS[S.preset]; S.F = pr.startL; S.L = pr.startL; S.changedAt = performance.now() / 1000; document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-think]').forEach((b) => b.onclick = () => { S.think = b.dataset.think === '1'; document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-palette]').forEach((b) => b.onclick = () => { S.paletteKey = b.dataset.palette; refreshDOM(); });
+  document.querySelectorAll('[data-cap]').forEach((b) => b.onclick = () => { S.capKey = b.dataset.cap; S.burstStartMs = performance.now(); refreshDOM(); });
+  // Side-by-side galleries: live Effort Looks, static hold-frame Uplink Styles
+  const pickUplink = (k) => { S.uplinkKey = k; S.capKey = DEFAULT_CAP_FOR_VAR[k]; S.burstStartMs = performance.now(); refreshDOM(); };
+  for (const k of VALID_VARS) {
+    const mk = (attr, cv, w, h, name, fn, host) => {
+      const b = document.createElement('button'); b.className = 'strain-card'; b.dataset[attr] = k;
+      b.innerHTML = `<canvas id="${cv}_${k}" width="${w}" height="${h}"></canvas><div class="strain-card-name">${k} · ${name}</div>`;
+      b.onclick = fn; document.getElementById(host).appendChild(b);
+    };
+    mk('ecard', 'eThumb', 486, 174, EFFORT_VARIANTS[k].short, () => { S.effortKey = k; refreshDOM(); }, 'effortGrid');
+  }
+  document.getElementById('btnBurst').onclick = () => { S.burstAt = performance.now() / 1000; S.btnNeedsDraw = true; };
+  document.getElementById('btnTogglePanel').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('effortBtnHost').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('mockSendBtn').onclick = () => {
+    S.think = !S.think;
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', (x.dataset.think === '1') === S.think));
+    if (!S.think) S.burstAt = performance.now() / 1000;
+    refreshDOM();
+  };
+  document.getElementById('efReset').onclick = () => { const pr = PRESETS[S.preset]; if (pr.d && S.L !== pr.d) pickLevel(pr.d); else if (!pr.d && S.L !== 0) pickLevel(0); };
+  document.getElementById('efHelpToggle').onclick = () => { S.helpOpen = !S.helpOpen; refreshDOM(); };
+
+  document.querySelectorAll('[data-depth]').forEach((b) => b.onclick = () => { S.depth = Number(b.dataset.depth); document.querySelectorAll('[data-depth]').forEach((x) => x.classList.toggle('active', x === b)); S.burstStartMs = performance.now(); refreshDOM(); });
+  document.querySelectorAll('[data-cellpx]').forEach((b) => b.onclick = () => { S.cellPx = Number(b.dataset.cellpx); document.querySelectorAll('[data-cellpx]').forEach((x) => x.classList.toggle('active', x === b)); });
+  document.getElementById('btnPlayManual').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 2 : 3; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnPlayAmbient').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 6 : 9; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnStepBeat').onclick = () => { S.paused = true; S.moveMode = false; S.manualBeatIdx = (S.manualBeatIdx + 1) % 16; document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnMoveMode').onclick = (e) => { S.moveMode = !S.moveMode; e.target.classList.toggle('active', S.moveMode); };
+  document.getElementById('btnGateOverlay').onclick = (e) => { S.gateOverlay = !S.gateOverlay; e.target.classList.toggle('active', S.gateOverlay); };
+  document.querySelectorAll('[data-bg]').forEach((b) => b.onclick = () => { S.bg = b.dataset.bg; document.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+
+  const cycleVar = (dir) => { const idx = (VALID_VARS.indexOf(S.variant) + dir + VALID_VARS.length) % VALID_VARS.length; setVariant(VALID_VARS[idx]); };
+  document.getElementById('swPrev').onclick = () => cycleVar(-1);
+  document.getElementById('swNext').onclick = () => cycleVar(1);
+  document.getElementById('mixEffort').onchange = (e) => { S.effortKey = e.target.value; refreshDOM(); };
+  document.getElementById('mixUplink').onchange = (e) => { pickUplink(e.target.value); };
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVar(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVar(1); }
+  });
+
+  // ============================================================================
+  // VISUAL UPLINK RENDERER (Opaque Core Gate + 8x Capstone Loupe)
+  // ============================================================================
+  const upCanvas = document.getElementById('uplinkCanvas');
+  const upCtx = upCanvas.getContext('2d');
+  const loupeCanvas = document.getElementById('capstoneLoupe');
+  const loupeCtx = loupeCanvas.getContext('2d');
+
+  function burstTimelineAt(nowMs) {
+    if (S.moveMode) return { phase: 'move', beat: 0, k: 1, local: 0, dur: 260, total: 1000, pct: 1 };
+    if (S.paused) return { phase: 'hold', beat: S.manualBeatIdx, k: 0.5, local: 130, dur: 260, total: 1000, pct: 0.5 };
+    const { preMs, holdMs, gapMs, postMs } = TIMINGS;
+    const idleMs = 280;
+    const total = preMs + S.burstBeats * holdMs + (S.burstBeats - 1) * gapMs + postMs + idleMs;
+    let t = ((nowMs - S.burstStartMs) % total + total) % total;
+    if (t < preMs) return { phase: 'pre', beat: 0, k: t / preMs, local: t, dur: preMs, pct: t / (total - idleMs) };
+    let cur = preMs;
+    for (let b = 0; b < S.burstBeats; b++) {
+      if (t < cur + holdMs) return { phase: 'hold', beat: b, k: (t - cur) / holdMs, local: t - cur, dur: holdMs, pct: t / (total - idleMs) };
+      cur += holdMs;
+      if (b < S.burstBeats - 1) {
+        if (t < cur + gapMs) return { phase: 'gap', beat: b + 1, k: (t - cur) / gapMs, local: t - cur, dur: gapMs, pct: t / (total - idleMs) };
+        cur += gapMs;
+      }
+    }
+    if (t < cur + postMs) return { phase: 'post', beat: S.burstBeats - 1, k: (t - cur) / postMs, local: t - cur, dur: postMs, pct: t / (total - idleMs) };
+    return { phase: 'idle', beat: S.burstBeats - 1, k: 1, local: t - cur - postMs, dur: idleMs, pct: 1 };
+  }
+
+  function drawUplinkThumbs() {
+    const pal = KORGATH_PALETTES[S.paletteKey], px = 2;
+    for (const k of VALID_VARS) {
+      const g = document.getElementById(`uThumb_${k}`).getContext('2d'), v = UPLINK_VARIANTS[k];
+      const ox = (1 - ENV_X0) * px, oy = (1 - ENV_Y0) * px, cells = v.buildCells(0, 11), cap = buildV2CapstoneCells(S.depth, v.styleId, 0, 11, false, DEFAULT_CAP_FOR_VAR[k]);
+      g.clearRect(0, 0, 328, 288); g.imageSmoothingEnabled = false;
+      drawGlow(g, ox + 11, oy + 4, 330, 300, 0.4, pal.glow);
+      const atlas = getPrebakedAtlas(k, S.paletteKey, 0, 11, cells);
+      g.drawImage(atlas.outC, ox + (ENV_X0 - 1) * px, oy + (ENV_Y0 - 1) * px, atlas.W * px, atlas.H * px);
+      g.fillStyle = rgbCss(RUNE_DARK); for (const [c, r] of cap.key) g.fillRect(ox + (c - 1) * px, oy + (r - 1) * px, 3 * px, 3 * px);
+      for (const [c, r, q] of cap.key) { g.fillStyle = rgbCss(q === 'W' ? pal.swatches[3].rgb : q === 'D' ? RUNE_DARK : pal.swatches[q].rgb); g.fillRect(ox + c * px, oy + r * px, px, px); }
+      cells.forEach(([x, y], i) => { g.fillStyle = rgbCss(pal.swatches[Math.floor(hash(i * 1.37) * S.depth)].rgb); g.fillRect(ox + x * px, oy + y * px, px, px); });
+    }
+  }
+
+  function renderUplink(nowMs) {
+    const t = nowMs / 1000;
+    const tl = burstTimelineAt(nowMs);
+    const uv = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = KORGATH_PALETTES[S.paletteKey];
+    const s = S.cellPx;
+
+    const cw = Math.min(680, Math.max(380, 176 * s));
+    const ch = Math.min(580, Math.max(336, 156 * s));
+    if (upCanvas.width !== cw || upCanvas.height !== ch) { upCanvas.width = cw; upCanvas.height = ch; }
+    upCtx.clearRect(0, 0, cw, ch);
+    upCtx.imageSmoothingEnabled = false;
+
+    const ox = Math.floor(cw / 2 - 5.5 * s);
+    const oy = Math.floor(ch / 2 - 4 * s);
+
+    const beatIdx = tl.beat;
+    const phase = beatIdx % 64;
+    const seed = (11 + 7 * beatIdx) % 64;
+    const cells = uv.buildCells(phase, seed);
+    const atlas = getPrebakedAtlas(S.uplinkKey, S.paletteKey, phase, seed, cells);
+    const cap = buildV2CapstoneCells(S.depth, uv.styleId, phase, seed, S.moveMode, S.capKey);
+
+    const activeAlpha = tl.phase === 'pre' ? ease(tl.k)
+      : tl.phase === 'post' ? 1 - ease(tl.k)
+      : tl.phase === 'idle' ? 0.14
+      : 1;
+
+    // 1. BACKGROUND LAYER (strictly beneath Opaque Core Gate!)
+    if (activeAlpha > 0.01) {
+      drawGlow(upCtx, ox + 5.5 * s, oy + 2 * s, 148 * s, 128 * s, 0.25 * activeAlpha, pal.glow, true);
+      if (uv.drawBackdropRings) uv.drawBackdropRings(upCtx, ox, oy, s, t, activeAlpha, pal.glow);
+      if (uv.freeMotes) {
+        for (const [mx, my, ma] of uv.freeMotes(t)) {
+          const a = ma * 0.85 * activeAlpha;
+          drawGlow(upCtx, ox + (mx + 0.5) * s, oy + (my + 0.5) * s, 10 * s, 10 * s, a * 0.72, pal.moteHex, true);
+          upCtx.fillStyle = `rgba(255,236,210,${a})`;
+          upCtx.fillRect(ox + mx * s, oy + my * s, s, s);
+        }
+      }
+      drawGlow(upCtx, ox + 5.5 * s, oy + 1.5 * s, 32 * s, 32 * s, 0.48 * (0.6 + 0.35 * Math.sin(t * 3.4)), pal.glow, true);
+    }
+
+    // 2. BORDER LAYER (Single-quad baked 1-cell RUNE_DARK contour + transition ghost)
+    const atlasX = ox + (ENV_X0 - 1) * s, atlasY = oy + (ENV_Y0 - 1) * s;
+    const atlasW = atlas.W * s, atlasH = atlas.H * s;
+    const isHold = tl.phase === 'hold' || tl.phase === 'move';
+
+    if (isHold) {
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+      for (const [c, r] of cap.key) upCtx.fillRect(ox + (c - 1) * s, oy + (r - 1) * s, 3 * s, 3 * s);
+    } else if (activeAlpha > 0.02) {
+      upCtx.save();
+      upCtx.globalAlpha = 0.55 * activeAlpha;
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.globalAlpha = (tl.phase === 'gap' ? 0.52 : 0.78) * activeAlpha;
+      upCtx.drawImage(atlas.ghC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.restore();
+    }
+
+    // 3. OVERLAY LAYER (OPAQUE CORE GATE: alpha === 1.0, HOLD ONLY!)
+    if (isHold) {
+      const sw = pal.swatches;
+      const whiteRgb = sw[3].rgb;
+      const keyColor = (v) => v === 'W' ? whiteRgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+      for (const [c, r, v] of cap.key) {
+        const rgb = keyColor(v);
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+      let rnd = ((beatIdx + 1) * 2654435761 ^ (seed * 97)) >>> 0 || 1;
+      for (let i = 0; i < cells.length; i++) {
+        rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5;
+        const sym = (rnd >>> 0) % S.depth;
+        const rgb = sw[sym].rgb;
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + cells[i][0] * s, oy + cells[i][1] * s, s, s);
+      }
+    }
+
+    if (S.gateOverlay) {
+      upCtx.save();
+      upCtx.strokeStyle = 'rgba(82, 226, 164, 0.72)'; upCtx.lineWidth = 1; upCtx.setLineDash([4, 3]);
+      upCtx.strokeRect(ox + ENV_X0 * s + 0.5, oy + ENV_Y0 * s + 0.5, 161 * s, 141 * s);
+      upCtx.strokeStyle = 'rgba(255, 190, 120, 0.95)'; upCtx.setLineDash([]);
+      upCtx.strokeRect(ox - 2 * s + 0.5, oy + (cap.yMin - 2) * s + 0.5, 15 * s, (cap.yMax - cap.yMin + 5) * s);
+      upCtx.restore();
+    }
+
+    // 8x Magnified Capstone Loupe
+    loupeCtx.clearRect(0, 0, 144, 112);
+    loupeCtx.imageSmoothingEnabled = false;
+    const capH = cap.yMax - cap.yMin + 1;
+    const ls = capH > 11 ? 6 : capH > 9 ? 7 : 8;
+    const lox = Math.floor((144 - 11 * ls) / 2);
+    const loy = Math.floor((112 - capH * ls) / 2 - cap.yMin * ls);
+    drawGlow(loupeCtx, lox + 5.5 * ls, loy + 1.5 * ls, 30 * ls, 30 * ls, 0.52, pal.glow, true);
+    loupeCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+    for (const [c, r] of cap.key) loupeCtx.fillRect(lox + (c - 1) * ls, loy + (r - 1) * ls, 3 * ls, 3 * ls);
+    const sw = pal.swatches;
+    const keyColor = (v) => v === 'W' ? sw[3].rgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+    for (const [c, r, v] of cap.key) {
+      const rgb = keyColor(v);
+      loupeCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      loupeCtx.fillRect(lox + c * ls, loy + r * ls, ls, ls);
+    }
+
+    const gPill = document.getElementById('gatePill');
+    if (S.moveMode) { gPill.className = 'gate-pill move'; gPill.textContent = 'MOVE MODE: sig broken → D'; }
+    else if (isHold) { gPill.className = 'gate-pill hold'; gPill.textContent = 'OPAQUE CORE GATE: HOLD (α=1.0)'; }
+    else { gPill.className = 'gate-pill'; gPill.textContent = `OPAQUE CORE GATE: ${tl.phase.toUpperCase()} (GHOST ONLY)`; }
+
+    document.getElementById('uplinkBeatPill').textContent = S.moveMode ? 'Move Mode Preview' : `Beat ${beatIdx + 1}/${S.burstBeats} · ${tl.phase.toUpperCase()}`;
+    document.getElementById('timelinePhaseText').textContent = `${tl.phase.toUpperCase()} · ${Math.round(tl.local)}/${tl.dur}ms`;
+    document.getElementById('timelineFill').style.width = `${Math.round(clamp(tl.pct) * 100)}%`;
+    document.getElementById('headerReadout').innerHTML =
+      `v2 hdr: <code>d[0]=${S.depth === 8 ? 2 : 1} (${S.depth}c)</code> · <code>d[1]=3</code><br>` +
+      `<code>styleId=${uv.styleId}</code> · <code>ph=${phase}</code> · <code>sd=${seed}</code><br>` +
+      `swatches: <code>(1..${S.depth},1)</code> · equator belt (${cap.key.length} cells)`;
+  }
+
+  // ============================================================================
+  // MAIN ANIMATION LOOP (Proves 0 button redraws at rest!)
+  // ============================================================================
+  const artCanvas = document.getElementById('effortArtCanvas');
+  const artCtx = artCanvas.getContext('2d');
+  const btnCanvas = document.getElementById('effortBtnCanvas');
+  const btnCtx = btnCanvas.getContext('2d');
+
+  function frame(nowMs) {
+    const dtFrame = Math.min(0.05, Math.max(0, (nowMs - S.lastFrameMs) / 1000));
+    S.lastFrameMs = nowMs;
+    const t = nowMs / 1000;
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const burstU = (t - S.burstAt) / 0.65;
+    const burstActive = burstU > 0 && burstU < 1;
+    const ef = EFFORT_VARIANTS[S.effortKey];
+
+    const scene = { n, L, d, F: S.F, dt: Math.max(0, t - S.changedAt), t, think: S.think, hv: S.hovered };
+
+    if (S.panelOpen) {
+      artCtx.save();
+      artCtx.setTransform(2, 0, 0, 2, 0, 0);
+      artCtx.clearRect(0, 0, 324, 116);
+      ef.drawArt(artCtx, scene);
+      artCtx.restore();
+    }
+
+    // Side-by-side Effort gallery at ~20 fps
+    if (nowMs - (S.thumbAt || 0) > 48) {
+      S.thumbAt = nowMs;
+      for (const k of VALID_VARS) {
+        const g = document.getElementById(`eThumb_${k}`).getContext('2d');
+        g.save(); g.setTransform(1.5, 0, 0, 1.5, 0, 0); g.clearRect(0, 0, 324, 116);
+        if (k === S.effortKey && S.panelOpen) g.drawImage(artCanvas, 0, 0, 324, 116); else EFFORT_VARIANTS[k].drawArt(g, { ...scene, hv: null });
+        g.restore();
+      }
+    }
+
+    const btnActive = S.think || burstActive;
+    if (btnActive || S.btnNeedsDraw) {
+      btnCtx.save();
+      btnCtx.setTransform(2, 0, 0, 2, 24, 36);
+      btnCtx.clearRect(-12, -18, 48, 54);
+      ef.drawBtn(btnCtx, {
+        n, L, d, t, think: S.think, boom: burstActive ? burstU : 0,
+        light: S.panelOpen ? (S.theme === 'bz' ? '#ffd100' : '#e8703c') : null,
+        isBlizzard: S.theme === 'bz',
+      });
+      btnCtx.restore();
+      S.btnNeedsDraw = false;
+      S.btnDrawCountWindow++;
+    }
+
+    if (nowMs - S.btnDrawWindowStart >= 500) {
+      const rate = Math.round((S.btnDrawCountWindow * 1000) / (nowMs - S.btnDrawWindowStart));
+      const rb = document.getElementById('restBadge');
+      if (btnActive) { rb.className = 'rest-badge ticking'; rb.textContent = `Button Active: ${rate} redraws/s`; }
+      else { rb.className = 'rest-badge'; rb.textContent = `Button Rest: ${rate} redraws/s (0 OnUpdate)`; }
+      S.btnDrawWindowStart = nowMs;
+      S.btnDrawCountWindow = 0;
+    }
+
+    renderUplink(nowMs);
+    requestAnimationFrame(frame);
+  }
+
+  refreshDOM();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
