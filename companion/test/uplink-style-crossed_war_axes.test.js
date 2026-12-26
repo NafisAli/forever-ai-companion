@@ -1,13 +1,12 @@
 // What Korgath's Uplink Style, Crossed War-Axes (#151), needs beyond the shared Uplink Style
-// tests: its four poses differ in how many cells they have (2,696 to 2,890), so every Beat of a
-// cast has room for another number of bytes, and no cell belongs to one pose alone.
+// tests: no cell belongs to one pose alone, so which pose is on screen is told by its whole set
+// of cells. (That every Beat carries its own pose's room is checked in uplink-style-expected.)
 // The numbers and digests here are from the prototype (archive/prototype/korgath-ironbrow,
 // variant B), not from the generator.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { parseFrame } from '../src/uplink/grid.js';
-import { buildCapstoneCells, capacityBytes, decodeRuneHalo, parseBeat } from '../src/uplink/rune-halo.js';
+import { buildCapstoneCells } from '../src/uplink/rune-halo.js';
 import { addon } from './halo-addon.js';
 
 const STYLE = 'crossed_war_axes';
@@ -60,28 +59,3 @@ test('over one long cast the screen shows the four poses of the prototype, one p
     assert.deepEqual({ cells: data.length, digest: digest(data) }, POSES[j % 4], `Beat ${j}`);
   });
 });
-
-for (const depth of [4, 8]) {
-  test(`a long message arrives whole at ${depth}c: every Beat carries what its own pose has room for, no more and no less`, () => {
-    const a = korgath(depth);
-    a.ask(QUESTION);
-    const holds = a.capture();
-    // Beats 0 and 1 are the smallest and the largest pose, so both take part.
-    assert.ok(holds.length >= 5, `${holds.length} Beats`);
-    const chunks = holds.map(({ img }, j) => {
-      const { header, bytes } = decodeRuneHalo(img);
-      assert.deepEqual([header.style, header.phase, header.depth], [STYLE, j, depth]);
-      const room = Math.floor((POSES[j % 4].cells * (depth === 8 ? 3 : 2)) / 8);
-      assert.equal(bytes.length, room, `Beat ${j}: the companion reads the pose's own room`);
-      assert.equal(capacityBytes(j, { style: STYLE, depth }), room, `Beat ${j}: and expects it`);
-      assert.equal(a.run(`RESULT = tostring(ns.RuneHalo:CapacityBytes(${j}))`), String(room), `Beat ${j}: as the addon does`);
-      const { chunk, count } = parseBeat(parseFrame(bytes));
-      assert.equal(count, holds.length);
-      // 12 bytes of framing and a 6-byte Beat header: every Beat but the last is full to the byte.
-      if (j < count - 1) assert.equal(chunk.length, room - 18, `Beat ${j} is full`);
-      else assert.ok(chunk.length > 0 && chunk.length <= room - 18, `the last Beat: ${chunk.length} of ${room - 18}`);
-      return chunk;
-    });
-    assert.equal(JSON.parse(parseFrame(Buffer.concat(chunks)).toString('utf8')).question, QUESTION);
-  });
-}

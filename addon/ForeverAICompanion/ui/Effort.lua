@@ -4,9 +4,9 @@
 -- Everything except look-specific art lives here and in ui/EffortDraw.lua.
 -- A look plugs in via `ns.Effort:RegisterLook(id, def)` as one removable file,
 -- ui/effort/<slug>.lua, and a Persona names it (`effortLook`, ADR-0023).
--- Outside 3..5 levels, when the Persona's look is unset or not registered, or
--- when its game textures are missing on this client, the picker shows the
--- plain level bar and list.
+-- Outside 3..5 levels, when the Persona's look is unset or not registered, has
+-- no `names`, or when its game textures are missing on this client, the picker
+-- shows the plain level bar and list.
 local _, ns = ...
 local L = ns.L
 
@@ -70,6 +70,8 @@ end
 
 -- ---- Look plugin registry --------------------------------------------------
 
+-- `def.names(i, n)` is required: where the shell puts level i of n, as
+-- cx, nameY, nameWidth, clickWidth in the art box.
 function Effort:RegisterLook(id, def)
   if type(id) ~= "string" or id == "" or type(def) ~= "table" then return nil end
   def.id = id
@@ -132,12 +134,13 @@ function Effort:IsLookTexturesAvailable(look)
 end
 
 -- The Persona's look, or nil for the plain bar and list: its id is unset or not
--- registered, or its game pictures don't exist. Never another Persona's look.
+-- registered, it has no `names`, or its game pictures don't exist. Never
+-- another Persona's look.
 function Effort:CurrentLookId()
   local p = ns.Personas and ns.Personas:Current()
   local id = p and p.effortLook
   local look = id and self.looks[id]
-  if look and self:IsLookTexturesAvailable(look) then return id end
+  if look and type(look.names) == "function" and self:IsLookTexturesAvailable(look) then return id end
   return nil
 end
 
@@ -593,9 +596,6 @@ local function ensureArtHit(artBox, i)
   hit.defFS = T:CreateEffortText(hit, 10.5, tok.accent, "CENTER")
   hit.defFS:SetText(L.EFFORT_DEFAULT_TAG)
   if hit.defFS.SetWordWrap then hit.defFS:SetWordWrap(false) end
-  hit.rankFS = T:CreateEffortText(hit, 10, tok.picked, "CENTER")
-  if hit.rankFS.SetWordWrap then hit.rankFS:SetWordWrap(false) end
-  hit.rankFS:Hide()
   hit:SetScript("OnEnter", function(s)
     Effort.hovered = s.levelIndex
     Effort:RefreshPanelVisuals()
@@ -886,7 +886,6 @@ function Effort:LayoutArtHits(look, spec, tok)
     hit.levelIndex = i
     T:ApplyEffortFontSize(hit.nameFS, 12.5)
     T:ApplyEffortFontSize(hit.defFS, 10.5)
-    T:ApplyEffortFontSize(hit.rankFS, 10)
 
     local isPicked = (i == L_idx)
     local isHovered = (i == self.hovered)
@@ -899,60 +898,24 @@ function Effort:LayoutArtHits(look, spec, tok)
     hit:ClearAllPoints()
     hit.nameFS:ClearAllPoints()
     hit.defFS:ClearAllPoints()
-    hit.rankFS:Hide()
 
-    local labelY, labelW
-    if type(look.slotLayout) == "function" then
-      local sl = look.slotLayout(i, n, ART_W, ART_H)
-      hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", sl.x or 0, -(sl.y or 0))
-      hit:SetSize(sl.w or 40, sl.h or 40)
-      hit.nameFS:SetJustifyH(sl.align or "CENTER")
-      labelY, labelW = sl.labelY or sl.y or 0, sl.labelW or (sl.w or 40)
-      hit.nameFS:SetWidth(labelW)
-      hit.nameFS:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", sl.labelX or sl.x or 0, -(sl.labelY or sl.y or 0))
-      if isDef then
-        hit.defFS:SetJustifyH(sl.align or "CENTER")
-        hit.defFS:SetWidth(sl.labelW or (sl.w or 40))
-        hit.defFS:SetPoint("TOP", hit.nameFS, "BOTTOM", 0, -1)
-        hit.defFS:Show()
-      else
-        hit.defFS:Hide()
-      end
-      if sl.rankX and sl.rankY then
-        hit.rankFS:SetText(tostring(i))
-        T.Ink(hit.rankFS, i <= L_idx and tok.picked or tok.label)
-        hit.rankFS:ClearAllPoints()
-        hit.rankFS:SetPoint("CENTER", artBox.hitOverlay, "TOPLEFT", sl.rankX, -sl.rankY)
-        hit.rankFS:Show()
-      end
+    local cx, ny, nameW, hitW = look.names(i, n)
+    hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", cx - hitW / 2, -2)
+    hit:SetSize(hitW, ART_H - 4)
+    hit.nameFS:SetJustifyH("CENTER")
+    hit.nameFS:SetWidth(nameW)
+    hit.nameFS:SetPoint("TOP", artBox.hitOverlay, "TOPLEFT", cx, -ny)
+    if isDef then
+      hit.defFS:SetJustifyH("CENTER")
+      hit.defFS:SetWidth(nameW)
+      hit.defFS:SetPoint("TOP", hit.nameFS, "BOTTOM", 0, -1)
+      hit.defFS:Show()
     else
-      local cx, ny, nameW, hitW
-      if type(look.names) == "function" then
-        cx, ny, nameW, hitW = look.names(i, n)
-      else
-        cx = ns.EffortDraw.ColX(i, n, ART_W / 2)
-        ny = ART_H - 29
-        hitW = ns.EffortDraw.GAP[n] or floor(ART_W / max(1, n))
-        nameW = hitW + 12
-      end
-      hit:SetPoint("TOPLEFT", artBox.hitOverlay, "TOPLEFT", cx - hitW / 2, -2)
-      hit:SetSize(hitW, ART_H - 4)
-      hit.nameFS:SetJustifyH("CENTER")
-      labelY, labelW = ny, nameW
-      hit.nameFS:SetWidth(nameW)
-      hit.nameFS:SetPoint("TOP", artBox.hitOverlay, "TOPLEFT", cx, -ny)
-      if isDef then
-        hit.defFS:SetJustifyH("CENTER")
-        hit.defFS:SetWidth(nameW)
-        hit.defFS:SetPoint("TOP", hit.nameFS, "BOTTOM", 0, -1)
-        hit.defFS:Show()
-      else
-        hit.defFS:Hide()
-      end
+      hit.defFS:Hide()
     end
     -- Room for the default tag under every name, so picking never changes the height.
-    bottom = max(bottom, labelY + measureTextHeight(hit.nameFS, lvl.name, labelW)
-      + 1 + measureTextHeight(hit.defFS, L.EFFORT_DEFAULT_TAG, labelW))
+    bottom = max(bottom, ny + measureTextHeight(hit.nameFS, lvl.name, nameW)
+      + 1 + measureTextHeight(hit.defFS, L.EFFORT_DEFAULT_TAG, nameW))
     hit:Show()
   end
   for i = n + 1, #artBox.hits do

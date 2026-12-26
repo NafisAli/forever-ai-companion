@@ -74,6 +74,9 @@ local function colX(i, n)
   return 162 + (i - (n + 1) / 2) * G.gap[n]
 end
 
+-- With motion off the picture is still: the clock stands here.
+local STILL = 2
+
 -- ---- Light -----------------------------------------------------------------
 
 local function flick(t, s, k)
@@ -245,11 +248,12 @@ local function sky(c, s, t)
 end
 
 local function art(c, o)
-  local n, L, d, t = o.n, o.L, o.d, o.t
+  local n, L, d = o.n, o.L, o.d
   if not G.gap[n] then return end
   local auto = L < 1
   local s = auto and 0 or ED.Mood(L, n, d).s
   local moving = E:MotionOn()
+  local t = moving and o.t or STILL
 
   sky(c, s, t)
   wind(c, t, s, o.think, colX(auto and n or max(1, L), n) + 18)
@@ -280,7 +284,8 @@ end
 local PIPS = { off = "#1c2b42", auto = "#75bdf5", prime = "#a4dcff", calm = "#4a98e8" }
 
 local function btn(c, o)
-  local n, L, t, think = o.n, o.L, o.t, o.think
+  local n, L, think = o.n, o.L, o.think
+  local t = E:MotionOn() and o.t or STILL
   local s = L < 1 and 0 or ED.Mood(L, n, o.d).s
   ED.Plate(c, o.light, o.isBlizzard)
   c:rect(3, -0.5, -0.5, 25, 25, o.isBlizzard and "#3f3422" or "#1b2c44")

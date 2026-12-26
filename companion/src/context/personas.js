@@ -16,8 +16,8 @@ const ALLEGIANCE_BY_LOWER = Object.freeze({
 // Built-in Personas are authored faction-agnostically; per-character faction
 // stance is injected at runtime via the optional `allegiance` parameter.
 // Kept in lockstep with addon/ForeverAICompanion/core/Personas.lua (ADR-0021).
-// `effortLook` is the Persona's Effort Look id (ADR-0023), left out until that look is built.
-// `uplinkStyle` is its Uplink Style id, left out until that style is built (then `titan_halo`).
+// `effortLook` is the Persona's Effort Look id (ADR-0023); without one the picker is the plain
+// list. `uplinkStyle` is its Uplink Style id; without one it is `titan_halo`.
 export const PERSONAS = Object.freeze({
   fizzi: Object.freeze({
     id: 'fizzi',

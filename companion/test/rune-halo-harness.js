@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { ADDON_NAME, ADDON_SRC } from '../src/config.js';
+import { MOCK_GUARDS } from './mock-guards.js';
 
 const require = createRequire(import.meta.url);
 
@@ -73,6 +74,7 @@ export const RUNE_HALO_FILES = ['core/Locale.lua', 'core/Json.lua', 'ui/Theme.lu
 // scale (physical pixels per UI unit; 0.7111 = a realistic Classic UI scale).
 export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}) {
   return `
+    ${MOCK_GUARDS}
     PHYS_W, PHYS_H, UI_SCALE = ${physW}, ${physH}, ${uiScale}
     UI_H = PHYS_H / UI_SCALE
     NOW = 1000
@@ -149,16 +151,23 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       end
       function t:GetDrawLayer() return self._layer, self._sub end
       function t:SetColorTexture(r, g, b, a) self._color = { r, g, b, a == nil and 1 or a }; counted(self) end
-      function t:SetVertexColor(r, g, b, a) self._vertex = { r, g, b, a == nil and 1 or a } end
+      function t:SetVertexColor(r, g, b, a) MOCK_GUARD.SetVertexColor(r, g, b, a); self._vertex = { r, g, b, a == nil and 1 or a } end
       function t:ClearAllPoints() self._rel = nil; counted(self) end
-      function t:SetPoint(pt, rel, relPt, x, y) self._rel = rel; self._x = x or 0; self._y = y or 0; counted(self) end
+      function t:SetPoint(pt, ...)
+        MOCK_GUARD.SetPoint(pt, ...)
+        local rel, _, x, y = ...
+        self._rel = rel; self._x = x or 0; self._y = y or 0; counted(self)
+      end
       function t:SetAllPoints() end
-      function t:SetSize(w, h) self._w = w; self._h = h; counted(self) end
-      function t:SetWidth(w) self._w = w end
-      function t:SetHeight(h) self._h = h end
-      function t:SetTexCoord(u0, u1, v0, v1) self._uv = { u0, u1, v0, v1 } end
+      function t:SetSize(w, h) MOCK_GUARD.SetSize(w, h); self._w = w; self._h = h; counted(self) end
+      function t:SetWidth(w) MOCK_GUARD.SetWidth(w); self._w = w end
+      function t:SetHeight(h) MOCK_GUARD.SetHeight(h); self._h = h end
+      function t:SetTexCoord(...)
+        MOCK_GUARD.SetTexCoord(...)
+        self._uv = { ... }
+      end
       function t:SetRotation(a) self._rot = a end
-      function t:SetAlpha(a) self._alpha = a end
+      function t:SetAlpha(a) MOCK_GUARD.SetAlpha(a); self._alpha = a end
       function t:SetShown(on) if on then self:Show() else self:Hide() end end
       function t:Show() self._shown = true; counted(self) end
       function t:Hide() self._shown = false; counted(self) end
@@ -226,7 +235,9 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
         if isHaloRoot(self) then ROOT_DIRTY_CALLS = ROOT_DIRTY_CALLS + 1
         elseif isUnderHaloRoot(self) then FRAME_LAYOUT_CALLS = FRAME_LAYOUT_CALLS + 1 end
       end
-      function f:SetPoint(pt, rel, relPt, x, y)
+      function f:SetPoint(pt, ...)
+        MOCK_GUARD.SetPoint(pt, ...)
+        local rel, relPt, x, y = ...
         local replaced = false
         for i, p in ipairs(self._points) do
           if p[1] == pt then self._points[i] = { pt, rel, relPt or pt, x or 0, y or 0 }; replaced = true; break end
@@ -243,19 +254,20 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       end
       function f:GetPoint(i) local p = self._points[i or 1]; if p then return p[1], p[2], p[3], p[4], p[5] end end
       function f:SetSize(w, h)
+        MOCK_GUARD.SetSize(w, h)
         self._w = w; self._h = h
         if isHaloRoot(self) then ROOT_DIRTY_CALLS = ROOT_DIRTY_CALLS + 1
         elseif isUnderHaloRoot(self) then FRAME_LAYOUT_CALLS = FRAME_LAYOUT_CALLS + 1 end
       end
-      function f:SetWidth(w) self._w = w end
-      function f:SetHeight(h) self._h = h end
+      function f:SetWidth(w) MOCK_GUARD.SetWidth(w); self._w = w end
+      function f:SetHeight(h) MOCK_GUARD.SetHeight(h); self._h = h end
       function f:GetWidth() return self._w end
       function f:GetHeight() return self._h end
       function f:GetCenter() return centerOf(self) end
       function f:GetScale() return self._scale end
       function f:SetScale(s) self._scale = s end
       function f:GetEffectiveScale() return effScale(self) end
-      function f:SetAlpha(a) self._alpha = a end
+      function f:SetAlpha(a) MOCK_GUARD.SetAlpha(a); self._alpha = a end
       function f:SetShown(on) self._shown = on and true or false end
       function f:Show() self._shown = true end
       function f:Hide() self._shown = false end

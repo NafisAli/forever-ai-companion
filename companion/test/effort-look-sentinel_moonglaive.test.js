@@ -128,7 +128,12 @@ test('3, 4 and 5 levels stand as a row of moons with their names under them, bes
           local x = X0[n] + (k - 1) * GAP[n]
           -- A strained moon shakes a little (at most 2.4 units).
           ok(where .. "moon " .. k .. " at " .. moon.x .. ", " .. moon.y, math.abs(moon.x - x) < 2.5 and math.abs(moon.y - 50) < 2.5)
-          ok(where .. "name under moon " .. k, math.abs(E.panel.artBox.hits[k].nameFS.points[1].x - x) < 0.01)
+          local name = E.panel.artBox.hits[k].nameFS
+          ok(where .. "name under moon " .. k, math.abs(name.points[1].x - x) < 0.01)
+          -- As wide as in the other looks, so that "Medium" isn't cut at large text
+          -- sizes, and still left of the glaive and inside the picture.
+          ok(where .. "name box " .. k .. ": " .. name:GetWidth(), name:GetWidth() == GAP[n] + 12
+            and x - name:GetWidth() / 2 >= 0 and x + name:GetWidth() / 2 <= 270 - 68 / 2)
         end
         local glaive = drawn(E.artCanvas, P .. "huntress_glaive.tga")
         ok(where .. "glaive and its shadow", #glaive >= 2)
@@ -412,6 +417,20 @@ test('with reduced motion the picture stands still: no spin and no shake', () =>
 });
 
 // ---- The sightline, and no lightning ----------------------------------------
+
+test('with reduced motion the button moon stands still while a question is pending, strain or not', () => {
+  check(`
+    DaylightUI.API.MotionOn = function() return false end
+    ${OPEN(levels(5, 2), 'daylight')}
+    E:Open()
+    ns.Chats:AddMessage(ns.Chats:Current(), { id = "q", question = "Hi?", status = "pending", t = EPOCH })
+    for L = 1, 5 do
+      settle(L)
+      local m = moons(E.btnCanvas)[1]
+      ok("in its place at " .. L .. ": " .. m.x .. "," .. m.y, math.abs(m.x - 12) < 0.001 and math.abs(m.y - 9.8) < 0.001)
+    end
+  `, { daylight: true });
+});
 
 test('the sightline is straight, then one tidal wave, then two, and no bolt is ever drawn', () => {
   check(`

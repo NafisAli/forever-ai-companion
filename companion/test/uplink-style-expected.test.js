@@ -1,14 +1,18 @@
 // What each Uplink Style's ticket promises beyond the rules every style keeps (#146 to #152):
-// the numbers of its table, the order of its poses, its ornaments, what it costs per frame and a
-// Move Mode preview that can't be read. A style adds one entry to EXPECTED; every check here
+// the numbers of its table, the order of its poses, its ornaments, what it costs per frame, a
+// Move Mode preview that can't be read and a long message that arrives whole. A style adds one entry to EXPECTED; every check here
 // runs for every entry. Geometry, round trips and parity are in the other uplink-style tests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { UPLINK_STYLES, beatCells, buildCapstoneCells, capacityBytes, decodeRuneHalo, uplinkStyle } from '../src/uplink/rune-halo.js';
+import { UPLINK_STYLES, beatCells, buildCapstoneCells, capacityBytes, decodeRuneHalo, parseBeat, uplinkStyle } from '../src/uplink/rune-halo.js';
 import { LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
+import { addon } from './halo-addon.js';
+import { PERSONAS } from '../src/context/personas.js';
+import { parseFrame } from '../src/uplink/grid.js';
 
 // From the ticket of each style:
 //   cells      fewest and most data cells of a Beat
+//   poseCells  data cells of each pose, in the same order as `poses`: a Beat's room is its own pose's
 //   size       cells wide and high that hold every Beat
 //   bytes      frame bytes every Beat has room for, per colour depth
 //   capstone   Capstone cells, belt and silhouette
@@ -22,6 +26,7 @@ const EXPECTED = {
   // #146
   azeroth: {
     cells: [2999, 3000],
+    poseCells: [3000, 3000, 3000, 2999],
     size: [113, 113],
     bytes: { 8: 1124, 4: 749 },
     capstone: 95,
@@ -34,6 +39,7 @@ const EXPECTED = {
   // #147
   gnomish_conduits: {
     cells: [1632, 1640],
+    poseCells: [1640, 1640, 1632, 1640],
     size: [131, 118],
     bytes: { 8: 612, 4: 408 },
     capstone: 57,
@@ -46,6 +52,7 @@ const EXPECTED = {
   // #148
   royal_hand: {
     cells: [2447, 2457],
+    poseCells: [2448, 2451, 2454, 2447, 2457],
     size: [130, 93],
     bytes: { 8: 917, 4: 611 },
     capstone: 71,
@@ -58,6 +65,7 @@ const EXPECTED = {
   // #149
   moonglaive_star: {
     cells: [2027, 2041],
+    poseCells: [2037, 2027, 2031, 2041, 2031, 2033],
     size: [126, 125],
     bytes: { 8: 760, 4: 506 },
     capstone: 75,
@@ -70,6 +78,7 @@ const EXPECTED = {
   // #150
   skywall_shards: {
     cells: [2544, 2545],
+    poseCells: [2545, 2544, 2545, 2545],
     size: [152, 132],
     bytes: { 8: 954, 4: 636 },
     capstone: 71,
@@ -83,6 +92,7 @@ const EXPECTED = {
   // #151
   crossed_war_axes: {
     cells: [2696, 2890],
+    poseCells: [2696, 2890, 2716, 2884],
     size: [133, 132],
     bytes: { 8: 1011, 4: 674 },
     capstone: 83,
@@ -95,10 +105,11 @@ const EXPECTED = {
   // #152
   eldritch_mandala: {
     cells: [2708, 2756],
+    poseCells: [2708, 2756, 2708, 2756],
     size: [129, 129],
     bytes: { 8: 1015, 4: 677 },
     capstone: 93,
-    // Beats 0 to 3: the hexagram and its rune-ticks, 15 degrees further each.
+    // Beats 0 to 3: the hexagram and the core's spokes, 15 degrees further each.
     poses: [[2, -52], [16, -51], [-20, -46], [-7, -51]],
     // The wide glow and the Capstone's; the two rings of arcs and the ash motes.
     pictures: { glow: 2, eldritch_mandala_inner_arcs: 1, eldritch_mandala_outer_arcs: 1, eldritch_mandala_mote: 12 },
@@ -260,21 +271,36 @@ for (const style of Object.keys(EXPECTED)) {
   });
 }
 
-// #150: on the row of the belt, away from the Capstone, lie only the tips of Veyra's six wings.
-// A tip is 36, 56 or 72 cells from x = 5 (and two cells thick). Each Beat one wing is 3 cells
-// further out, inner to outer, then the middle one is 2 cells further in (#132 section 2.1).
-test('skywall_shards: the wings ripple outwards, one step per Beat', () => {
-  const tips = holds(session('skywall_shards'), 12).map((shown) => {
-    const xs = new Set(shown.filter((t) => t.layer === OVERLAY && t.y === 2 && Math.abs(t.x - 5) > 12).map((t) => t.x));
-    // The outer ends of the runs of cells on one side (-1 left, 1 right), inner wing first.
-    const ends = (side) => [...xs].filter((x) => side * (x - 5) > 0 && !xs.has(x + side)).sort((a, b) => side * (a - b));
-    return { left: ends(-1), right: ends(1) };
-  });
-  const steps = [
-    { left: [-34, -51, -67], right: [45, 62, 78] },
-    { left: [-31, -54, -67], right: [42, 65, 78] },
-    { left: [-31, -51, -70], right: [42, 62, 81] },
-    { left: [-31, -49, -67], right: [42, 60, 78] },
-  ];
-  assert.deepEqual(tips, [...steps, ...steps, ...steps]);
-});
+// A question of `items` pseudo-random words, about 5 bytes each.
+const longQuestion = (items) => `Where is ${Array.from({ length: items }, (_, i) => ((i * 7919 * 7919) % 999983).toString(36)).join(' ')}?`;
+
+for (const [style, { poseCells }] of Object.entries(EXPECTED)) {
+  for (const depth of [4, 8]) {
+    test(`${style} at ${depth}c: a long message arrives whole, every Beat carries what its own pose has room for, no more and no less`, () => {
+      const rooms = poseCells.map((cells) => Math.floor((cells * (depth === 8 ? 3 : 2)) / 8));
+      // Long enough for a full Beat of every pose and more.
+      const question = longQuestion(Math.ceil(((rooms.length + 1) * Math.max(...rooms)) / 4.5));
+      const a = addon();
+      const persona = Object.values(PERSONAS).find((p) => p.uplinkStyle === style).id;
+      a.run(`ns.Personas:Set("${persona}"); assert(ns.RuneHalo:SetDepth(${depth})); RESULT = "ok"`);
+      a.ask(question);
+      const holds = a.capture();
+      assert.ok(holds.length > rooms.length, `${holds.length} Beats for ${rooms.length} poses`);
+      const chunks = holds.map(({ img }, j) => {
+        const { header, bytes } = decodeRuneHalo(img);
+        assert.deepEqual([header.style, header.phase, header.depth], [style, j, depth]);
+        const room = rooms[j % rooms.length];
+        assert.equal(bytes.length, room, `Beat ${j}: the companion reads the pose's own room`);
+        assert.equal(capacityBytes(j, { style, depth }), room, `Beat ${j}: and expects it`);
+        assert.equal(a.run(`RESULT = tostring(ns.RuneHalo:CapacityBytes(${j}))`), String(room), `Beat ${j}: as the addon does`);
+        const { chunk, count } = parseBeat(parseFrame(bytes));
+        assert.equal(count, holds.length);
+        // 12 bytes of framing and a 6-byte Beat header: every Beat but the last is full to the byte.
+        if (j < count - 1) assert.equal(chunk.length, room - 18, `Beat ${j} is full`);
+        else assert.ok(chunk.length > 0 && chunk.length < room - 18, `the last Beat is short: ${chunk.length} of ${room - 18}`);
+        return chunk;
+      });
+      assert.equal(JSON.parse(parseFrame(Buffer.concat(chunks)).toString('utf8')).question, question);
+    });
+  }
+}

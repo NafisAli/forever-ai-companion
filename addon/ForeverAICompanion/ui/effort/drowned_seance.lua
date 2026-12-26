@@ -239,9 +239,11 @@ local function art(c, o)
   local tm = still and t or floor(t * 15 + 0.001) / 15
   local auto = L < 1
   local s = auto and 0 or ED.Mood(L, n, d).s
-  local sF = o.F < 1 and 0 or ED.Mood(o.F, n, d).s
+  -- The level she comes from may be gone: the model can lose levels mid-way.
+  local F = min(o.F, n)
+  local sF = F < 1 and 0 or ED.Mood(F, n, d).s
   local T = auto and 3 or tierOf(L, n)
-  local T0 = o.F < 1 and 3 or tierOf(o.F, n) -- from Automatic she comes from its depth
+  local T0 = F < 1 and 3 or tierOf(F, n) -- from Automatic she comes from its depth
 
   -- She rises or sinks through every depth between the two levels.
   local far = math.abs(T - T0)

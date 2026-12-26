@@ -22,7 +22,8 @@ import { findVcvars64 } from './build-capture.mjs';
 import { renderGrid } from '../test/helpers.js';
 import { beatLayout, paintBeat } from '../test/halo-image.js';
 import { beltCells, paintCells, styleDigits, SWATCHES } from '../test/style-image.js';
-import { PALETTES, capstoneSignature, locate } from '../src/uplink/rune-halo.js';
+import { UPLINK_STYLES, capstoneSignature, locate, uplinkStyle } from '../src/uplink/rune-halo.js';
+import { PERSONAS } from '../src/context/personas.js';
 import { startScreenReader } from '../src/uplink/screen-reader.js';
 
 const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'rune-halo');
@@ -641,10 +642,13 @@ async function main() {
     });
   }
 
-  // ---- H. every Persona's colours, at both colour depths and every size ---------------------------
+  // ---- H. every Persona's Uplink Style in its own colours, at both colour depths and every size ----
   // The new header hashes only the nine row-2 digits, read against the palette's own swatches.
-  let paletteBeats = 0;
-  for (const palette of Object.keys(PALETTES)) {
+  let styleBeats = 0;
+  const personas = Object.values(PERSONAS);
+  assert.deepEqual(personas.map((p) => p.uplinkStyle).sort(), UPLINK_STYLES.map((s) => s.id).sort(), 'H: every style belongs to a Persona');
+  for (const { palette, uplinkStyle: style } of personas) {
+    const { wireId, rev } = uplinkStyle(style);
     for (const depth of [4, 8]) {
       for (const cell of [2, 3, 4]) {
         const cv = 'c1080bgra';
@@ -652,17 +656,18 @@ async function main() {
         const layers = [];
         script.push('reset 160');
         fill(cv);
-        for (let j = 0; j < 4; j++) {
-          const h = beatLayout(j, { depth });
-          const d = styleDigits({ bitsCode: depth === 8 ? 2 : 1, phase: j, seed: h.seed });
+        // Six Beats show every pose of every style; the larger sizes repeat the first four.
+        for (let j = 0; j < (cell === 2 ? 6 : 4); j++) {
+          const h = beatLayout(j, { style, depth });
+          const d = styleDigits({ bitsCode: depth === 8 ? 2 : 1, wireId, rev, phase: j, seed: h.seed });
           const img = paintBeat(Buffer.alloc(300, 0x35 + j * 40), h, { cell, palette });
           const o = locate(img);
           const paste = { x: anchor.x - o.x, y: anchor.y - o.y };
           layers.push({ halo: { w: img.width, h: img.height, rgb: img.data }, paste });
           // Every pixel of one Beat per palette and depth; the crop size and place for the rest.
           const crop = cell === 2 && j === 0 ? expectedCrop(CANVASES[cv], layers, { ...anchor, cell }) : null;
-          const id = `i_${palette}_${depth}_${cell}_${j}`;
-          const who = `H: ${palette} ${depth}c at ${cell} px, Beat ${j}`;
+          const id = `i_${style}_${depth}_${cell}_${j}`;
+          const who = `H: ${style} in ${palette}, ${depth}c at ${cell} px, Beat ${j}`;
           script.push(imageLine(id, img), `paste ${cv} ${id} ${paste.x} ${paste.y}`);
           poll(cv, j * 10, (r) => {
             eq(r.emit, 1, `${who}: emits at once`);
@@ -672,12 +677,12 @@ async function main() {
             eq(capstoneSignature(img, o.x, o.y, cell), r.csig, `${who}: same signature in JS`);
             if (crop) eq(r.hash, crop.hash, `${who}: crop pixels`);
           });
-          paletteBeats++;
+          styleBeats++;
         }
       }
     }
   }
-  log(`H. ${paletteBeats} Beats queued: ${Object.keys(PALETTES).length} palettes at 4c and 8c, 2 to 4 px per cell.`);
+  log(`H. ${styleBeats} Beats queued: ${personas.length} styles in their Persona's colours, at 4c and 8c, 2 to 4 px per cell.`);
 
   // ---- I. timings --------------------------------------------------------------------------------
   {

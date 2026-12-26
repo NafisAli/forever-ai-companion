@@ -13,17 +13,6 @@ import { LuaSession, RUNE_HALO_FILES, STYLE_FILES, TEST_STYLE_FILE, wowMock } fr
 
 registerUplinkStyle(TEST_BEACON);
 
-// Personas whose Uplink Style is still to be built. A style ticket deletes its name.
-const NOT_BUILT_YET = [
-  // #146
-  // #147
-  // #148
-  // #149
-  // #150
-  // #151
-  // #152
-];
-
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'uplink');
 const TEST_DIRS = { shapes: FIXTURES, js: FIXTURES, lua: FIXTURES };
 
@@ -40,11 +29,7 @@ test('every Persona has the same Uplink Style on both sides, one that exists the
   assert.deepEqual(Object.keys(lua).sort(), Object.keys(PERSONAS).sort());
   const taken = new Map();
   for (const [id, persona] of Object.entries(PERSONAS)) {
-    if (NOT_BUILT_YET.includes(id)) {
-      assert.equal(persona.uplinkStyle, undefined, `${id} has a style now: take it off NOT_BUILT_YET`);
-      assert.deepEqual(lua[id], ['titan_halo', true], id);
-      continue;
-    }
+    assert.ok(persona.uplinkStyle, `${id} needs an uplinkStyle`);
     assert.ok(uplinkStyle(persona.uplinkStyle), `${id}: the companion does not know ${persona.uplinkStyle}`);
     assert.deepEqual(lua[id], [persona.uplinkStyle, true], id);
     assert.equal(taken.get(persona.uplinkStyle), undefined, `${id} and ${taken.get(persona.uplinkStyle)} share a style`);

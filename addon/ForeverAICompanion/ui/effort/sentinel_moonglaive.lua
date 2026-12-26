@@ -347,7 +347,7 @@ local function btn(c, o)
   c:rect(3, 0, 0, 24, 24, s > 0 and mix("#08100d", "#160828", s) or "#050e0a")
 
   local x, y = 12, 9.8
-  if think and s > 0 then
+  if think and s > 0 and E:MotionOn() then
     x, y = x + jit(t * 7, 3) * 0.9 * s, y + jit(t * 6.3, 9) * 0.9 * s
   end
   local cell = AUTO_PHASE
@@ -380,6 +380,6 @@ E:RegisterLook(ID, {
   btn = btn,
   names = function(i, n)
     local gap = G.gap[n]
-    return G.x0[n] + (i - 1) * gap, 87, gap + 6, gap
+    return G.x0[n] + (i - 1) * gap, 87, gap + 12, gap
   end,
 })

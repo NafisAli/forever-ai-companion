@@ -117,7 +117,7 @@ end
 
 -- ---- A cog -----------------------------------------------------------------
 
--- Slots s0 + 1 .. s0 + 7. `h` is heat, `b` brightness, `off` a parked cog,
+-- Slots s0 + 1 .. s0 + 14. `h` is heat, `b` brightness, `off` a parked cog,
 -- `rim` the cyan light a calm cog catches.
 local function cog(c, s0, x, y, sz, ang, h, b, off, rim)
   local a = off and 0.9 or 1
@@ -130,25 +130,26 @@ local function cog(c, s0, x, y, sz, ang, h, b, off, rim)
     if h > 0 then col = mix(col, "#ffb026", h) end
   end
   -- The game art has light painted on it, which would turn with the cog. Eight
-  -- copies an eighth of a turn apart, averaged, take it out.
+  -- copies an eighth of a turn apart, averaged, take it out. Each has a slot of
+  -- its own: they average only when laid over each other in this order.
   for k = 0, 7 do
-    c:put(s0 + 2, key, x, y, sz, sz, a / (k + 1), col, false, ang + k * G.pitch)
+    c:put(s0 + 2 + k, key, x, y, sz, sz, a / (k + 1), col, false, ang + k * G.pitch)
   end
-  c:put(s0 + 3, spokes, x, y, sz, sz, a, col, false, ang)
+  c:put(s0 + 10, spokes, x, y, sz, sz, a, col, false, ang)
   if not off then
-    if b > 1 then c:put(s0 + 4, key, x, y, sz, sz, b - 1, WHITE, true, ang) end
+    if b > 1 then c:put(s0 + 11, key, x, y, sz, sz, b - 1, WHITE, true, ang) end
     if h > 0 then
       -- Red hot. The grey cog is only about half bright, so it is added twice.
       local red, ra = mix("#e05408", "#ff2202", h), clamp(0.15 + 0.85 * h)
-      c:put(s0 + 5, T.cog .. "~", x, y, sz, sz, ra, red, true, ang)
-      c:put(s0 + 5, T.cog .. "~", x, y, sz, sz, ra * 0.8, red, true, ang)
-      c:put(s0 + 4, spokes, x, y, sz, sz, h * 0.45, red, true, ang)
+      c:put(s0 + 12, T.cog .. "~", x, y, sz, sz, ra, red, true, ang)
+      c:put(s0 + 12, T.cog .. "~", x, y, sz, sz, ra * 0.8, red, true, ang)
+      c:put(s0 + 11, spokes, x, y, sz, sz, h * 0.45, red, true, ang)
     elseif rim > 0.01 then
-      c:put(s0 + 5, "glow", x + sz * 0.14, y - sz * 0.12, sz * 0.72, sz * 0.72, rim * 0.34, hex("#5ceeff"), true)
+      c:put(s0 + 12, "glow", x + sz * 0.14, y - sz * 0.12, sz * 0.72, sz * 0.72, rim * 0.34, hex("#5ceeff"), true)
     end
   end
-  c:put(s0 + 6, T.shade, x, y, sz, sz, a)
-  c:put(s0 + 7, T.shine, x, y, sz, sz, off and 0.4 or 1, WHITE, true)
+  c:put(s0 + 13, T.shade, x, y, sz, sz, a)
+  c:put(s0 + 14, T.shine, x, y, sz, sz, off and 0.4 or 1, WHITE, true)
 end
 
 -- ---- Panel parts -----------------------------------------------------------
@@ -200,29 +201,29 @@ end
 
 local function tower(c, p, s, low, calm, dip, t)
   local tx = G.tx
-  c:rect(130, tx - 16, 76, 32, 26, "#0a0806")
-  c:rect(131, tx - 14, 78, 28, 22, "#704b24")
-  c:rect(132, tx - 14, 78, 28, 3, "#c8964a")
-  c:put(133, T.tube, tx, 46, 24, 66, 1)
-  c:put(134, T.tubeRim, tx, 46, 24, 66, 1, hex(s > 0 and "#ff7c3a" or "#7aefff"))
+  c:rect(180, tx - 16, 76, 32, 26, "#0a0806")
+  c:rect(181, tx - 14, 78, 28, 22, "#704b24")
+  c:rect(182, tx - 14, 78, 28, 3, "#c8964a")
+  c:put(183, T.tube, tx, 46, 24, 66, 1)
+  c:put(184, T.tubeRim, tx, 46, 24, 66, 1, hex(s > 0 and "#ff7c3a" or "#7aefff"))
   local coil = mix("#b9823c", "#e65824", s)
   for ry = 24, 64, 10 do
-    c:rect(135, tx - 13, ry - 1, 26, 4, "#301d0e")
-    c:rect(136, tx - 12, ry, 24, 2, coil)
+    c:rect(185, tx - 13, ry - 1, 26, 4, "#301d0e")
+    c:rect(186, tx - 12, ry, 24, 2, coil)
   end
   -- The plasma filament.
   local len = low and 26 + 24 * p or 54
   local top = 72 - len
-  glow(c, 137, tx, top + len / 2, 46, len + 26, (low and 0.42 or 0.88) * dip * ED.Flame(t),
+  glow(c, 187, tx, top + len / 2, 46, len + 26, (low and 0.42 or 0.88) * dip * ED.Flame(t),
     s > 0 and mix("#ffaa38", "#ff2810", s) or "#5ef2ff")
   local w = low and 2.2 or 3.6
-  c:rect(138, tx - w / 2, top, w, len, s > 0 and "#ffe8b4" or "#eaffff", 1, true)
+  c:rect(188, tx - w / 2, top, w, len, s > 0 and "#ffe8b4" or "#eaffff", 1, true)
   -- The brass cap and its glint.
-  c:put(139, "dot", tx, 14, 16.5 * G.dot, 16.5 * G.dot, 1, hex("#1c1206"))
-  c:put(140, "dot", tx, 14, 13.5 * G.dot, 13.5 * G.dot, 1, hex("#a87634"))
+  c:put(189, "dot", tx, 14, 16.5 * G.dot, 16.5 * G.dot, 1, hex("#1c1206"))
+  c:put(190, "dot", tx, 14, 13.5 * G.dot, 13.5 * G.dot, 1, hex("#a87634"))
   if calm then
     local v = 0.5 - 0.5 * cos((t / 4.2) % 1 * TAU)
-    c:put(141, T.star .. "~", tx - 4, 22, 26 + 8 * v, 26 + 8 * v, 0.45 + 0.5 * v, hex("#a0f4ff"), true, 0.2 * v)
+    c:put(191, T.star .. "~", tx - 4, 22, 26 + 8 * v, 26 + 8 * v, 0.45 + 0.5 * v, hex("#a0f4ff"), true, 0.2 * v)
   end
 end
 
@@ -259,7 +260,7 @@ local function art(c, o)
     -- Engaged cogs climb onto the rail one by one; released ones drop together.
     if moving and on and not auto and F > 0 and i > F then
       y = y + 14 * (1 - bez(0.3, 1.8, 0.5, 1, (o.dt - (i - F - 1) * 0.08) / 0.38))
-    elseif moving and not on and i <= F then
+    elseif moving and not on and i <= (F == 0 and n or F) then -- on Automatic all were on the rail
       y = y - 14 * (1 - bez(0.42, 0, 1, 1, o.dt / 0.28))
     end
     -- An engaged cog past the default sits crooked, and its teeth are set for
@@ -276,14 +277,14 @@ local function art(c, o)
       wx, wy = cx + jx, cy + jy
     end
     PX[i], PY[i], ON[i], HOT[i] = x + wx, y + wy, on, h
-    local s0 = 60 + (i - 1) * 10
+    local s0 = 60 + (i - 1) * 20 -- to s0 + 16, with the sparks
     if h > 0 then
       glow(c, s0, x, y, sz * 1.35, sz * 1.35, (0.25 + 0.72 * h) * dip, mix("#ff8814", "#ff2810", h))
     end
     cog(c, s0, x + wx, y + wy, sz, ang, h,
       auto and 0.88 or low and 0.62 + 0.38 * p or prime and 1.12 or 1, not on, (prime or auto) and 0.9 or 0.25)
     if i <= L and h > 0 then
-      ED.Sparks(c, s0 + 8, x, y - 6, floor((1 + 4 * h) * (think and 1.5 or 1) + 0.5), h, i, t)
+      ED.Sparks(c, s0 + 15, x, y - 6, floor((1 + 4 * h) * (think and 1.5 or 1) + 0.5), h, i, t)
     end
   end
 
@@ -293,30 +294,30 @@ local function art(c, o)
       local beat = floor(t * (s > 0 and 14 or 6) + (i - 1) * 3)
       if s > 0 or prime or think or hash(beat) > 0.55 then
         local h = HOT[i]
-        arc(c, 120, PX[i - 1] + 6, PY[i - 1], PX[i] - 6, PY[i], beat, h > 0 and 5.5 + 4 * h or 2.6,
+        arc(c, 170, PX[i - 1] + 6, PY[i - 1], PX[i] - 6, PY[i], beat, h > 0 and 5.5 + 4 * h or 2.6,
           (low and 0.35 or 0.82) * dip, h > 0 and T.hot or T.cool)
       end
     end
   end
   if L > 0 or auto then
     local last = auto and n or L
-    arc(c, 121, PX[last] + sz * 0.35, PY[last], G.tx - 14, G.ty, floor(t * (s > 0 and 16 or 7)), s > 0 and 7 or 3,
+    arc(c, 171, PX[last] + sz * 0.35, PY[last], G.tx - 14, G.ty, floor(t * (s > 0 and 16 or 7)), s > 0 and 7 or 3,
       (low and 0.32 or 0.88) * dip, s > 0 and T.hot or T.cool)
   end
 
   tower(c, p, s, low, prime or auto, dip, t)
 
   -- Steam from the manifold.
-  if s > 0.45 then ED.Smoke(c, 150, G.tx - 14, 76, 26 + 12 * s, 0.35 + 0.35 * s, 0.3, t) end
+  if s > 0.45 then ED.Smoke(c, 200, G.tx - 14, 76, 26 + 12 * s, 0.35 + 0.35 * s, 0.3, t) end
   if s > 0.85 then
-    ED.Smoke(c, 150, G.tx + 14, 72, 34, 0.58, 1.5, t)
-    ED.Smoke(c, 150, seat.x[L], 14, 48, 0.52, 0.8, t)
+    ED.Smoke(c, 200, G.tx + 14, 72, 34, 0.58, 1.5, t)
+    ED.Smoke(c, 200, seat.x[L], 14, 48, 0.52, 0.8, t)
   end
-  if think and not low then ED.Smoke(c, 150, G.tx, 8, 40 + 8 * s, 0.32 + 0.35 * s, 0.6, t) end
+  if think and not low then ED.Smoke(c, 200, G.tx, 8, 40 + 8 * s, 0.32 + 0.35 * s, 0.6, t) end
 
   local hover = o.hv and seat.x[o.hv]
-  if hover then glow(c, 160, hover, 60, seat.g * 1.45, 145, 0.16, "#8cf4ff") end
-  c:inner(170, 14, 0.7)
+  if hover then glow(c, 210, hover, 60, seat.g * 1.45, 145, 0.16, "#8cf4ff") end
+  c:inner(220, 14, 0.7)
 end
 
 -- ---- The button, 24 x 24 ---------------------------------------------------

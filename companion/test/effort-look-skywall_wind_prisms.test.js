@@ -376,6 +376,51 @@ test('with motion off the panel shows the finished picture at once', () => {
   `, { daylight: true });
 });
 
+// With motion off the picture is drawn again on every hover and pick, so the
+// prisms, the wind and the flicker must not move between two such draws.
+test('with motion off every redraw shows the same moment', () => {
+  check(`
+    ${OPEN(levels(5, 2), 'daylight')}
+    ns.Theme.tokens.animate = false -- DaylightUI reduced motion
+    -- Where every texture of a canvas is, and how it is coloured and cropped.
+    local function picture(canvas)
+      local out = {}
+      for _, t in ipairs(drawn(canvas)) do
+        local p, v, o = t.points[1], t.vertexColor or {}, rawget(t, "offsets") or {}
+        local line = { t.texture or "colour", table.concat(t.texCoords or {}, " ") }
+        for _, value in ipairs({ p.x, p.y, t.w, t.h, v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1 }) do
+          line[#line + 1] = string.format("%.3f", value)
+        end
+        for i = 1, 4 do line[#line + 1] = o[i] and string.format("%.3f %.3f", o[i][1], o[i][2]) or "" end
+        out[#out + 1] = table.concat(line, " ")
+      end
+      table.sort(out)
+      return table.concat(out, ",")
+    end
+    E:Open()
+    for _, asking in ipairs({ false, true }) do
+      if asking then
+        ns.Chats:AddMessage(ns.Chats:Current(), { id = "q", question = "Hi?", status = "pending", t = EPOCH })
+      end
+      local where = asking and "thinking: " or ""
+      E:PickLevel(5)
+      NOW = NOW + 5
+      E:Refresh()
+      local art, button = picture(E.artCanvas), picture(E.btnCanvas)
+      NOW = NOW + 3.7
+      local hit = E.panel.artBox.hits[3]
+      hit:GetScript("OnEnter")(hit)
+      hit:GetScript("OnLeave")(hit)
+      ok(where .. "the same after a hover", picture(E.artCanvas) == art)
+      E:PickLevel(2)
+      NOW = NOW + 1.3
+      E:PickLevel(5)
+      ok(where .. "the same after picking again", picture(E.artCanvas) == art)
+      ok(where .. "and so is the button", picture(E.btnCanvas) == button)
+    end
+  `, { daylight: true });
+});
+
 test('it draws in the Companion Window and the Compact HUD, the same in both Theme Modes', () => {
   const seen = {};
   for (const mode of ['blizzard', 'daylight']) {

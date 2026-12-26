@@ -13,6 +13,7 @@ E:RegisterLook("test_look", {
     test_look_game = { "Interface\\Icons\\INV_Misc_Gear_01", 0.08, 0.92, 0.08, 0.92 },
   },
   requiredGameTextures = { "test_look_game" },
+  names = function(i, n) return ED.ColX(i, n), 87, ED.GAP[n] + 12, ED.GAP[n] end,
   art = function(c, o)
     TEST_LOOK_SEEN.art = TEST_LOOK_SEEN.art + 1
     TEST_LOOK_SEEN.o = o

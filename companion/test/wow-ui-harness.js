@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ADDON_SRC } from '../src/config.js';
 import { runLua } from './helpers.js';
+import { MOCK_GUARDS } from './mock-guards.js';
 
 // Effort Looks are one file each (ui/effort/<slug>.lua); the .toc is their only list.
 const LOOK_FILES = fs.readFileSync(path.join(ADDON_SRC, 'ForeverAICompanion.toc'), 'utf8')
@@ -175,6 +176,7 @@ export function createWowUiPrelude({
   menuUtil = false,
 } = {}) {
   return `
+  ${MOCK_GUARDS}
   unpack = unpack or table.unpack
   FONT_SIZE = FONT_SIZE or ${fontSize}
   MOCK_BUTTON_FRAME_TPL = ${buttonFrameTpl ? 'true' : 'false'}
@@ -194,7 +196,303 @@ export function createWowUiPrelude({
   RELOADS = 0
   RAISE_LOG = {}
 
-  local function newMockRegion(kind, name, parent, tpl)
+  -- One method table and one lookup function for every region: a test run makes
+  -- thousands of textures.
+  local newMockRegion
+  local methods = {
+    SetPoint = function(self, p, ...)
+      MOCK_GUARD.SetPoint(p, ...)
+      local rel, rp, x, y = ...
+      if type(rel) == "number" then
+        x, y, rel, rp = rel, rp, nil, nil
+      elseif type(rp) == "number" then
+        x, y, rp = rp, x, nil
+      end
+      self.points[#self.points + 1] = { p = p, rel = rel, rp = rp, x = x or 0, y = y or 0 }
+      self.pointCalls = self.pointCalls + 1
+      self.anchored = true
+    end,
+    GetPoint = function(self, idx)
+      local pt = self.points[idx or 1]
+      if pt then return pt.p, pt.rel, pt.rp, pt.x or 0, pt.y or 0 end
+      return nil
+    end,
+    ClearAllPoints = function(self)
+      self.points = {}
+      rawset(self, "allPointsTo", nil)
+    end,
+    SetAllPoints = function(self, rel)
+      self.anchored = true
+      self.allPointsTo = rel
+      self.points = {
+        { p = "TOPLEFT", rel = rel, rp = "TOPLEFT", x = 0, y = 0 },
+        { p = "BOTTOMRIGHT", rel = rel, rp = "BOTTOMRIGHT", x = 0, y = 0 },
+      }
+      self.pointCalls = self.pointCalls + 1
+    end,
+    SetAttribute = function(self, k, v)
+      local a = rawget(self, "attrs") or {}
+      rawset(self, "attrs", a)
+      a[k] = v
+    end,
+    GetAttribute = function(self, k)
+      local a = rawget(self, "attrs")
+      return a and a[k]
+    end,
+    SetSize = function(self, w, h)
+      MOCK_GUARD.SetSize(w, h)
+      self.w = w
+      self.h = h
+      self.heightLog[#self.heightLog + 1] = h
+    end,
+    SetWidth = function(self, w) MOCK_GUARD.SetWidth(w); self.w = w end,
+    SetHeight = function(self, h)
+      MOCK_GUARD.SetHeight(h)
+      self.h = h
+      self.heightLog[#self.heightLog + 1] = h
+    end,
+    GetWidth = function(self) return self.w end,
+    GetHeight = function(self) return self.h end,
+    GetLeft = function(self) return rawget(self, "leftVal") end,
+    GetRight = function(self) return rawget(self, "rightVal") end,
+    GetBottom = function(self)
+      local explicit = rawget(self, "bottomVal")
+      if explicit ~= nil then return explicit end
+      local pt = self.points[1]
+      if pt and pt.p == "BOTTOM" and pt.rel and pt.rel.GetBottom then
+        local relB = pt.rel:GetBottom() or 0
+        return relB + (pt.y or 0)
+      end
+      return nil
+    end,
+    GetTop = function(self)
+      local explicit = rawget(self, "topVal")
+      if explicit ~= nil then return explicit end
+      local b = self:GetBottom()
+      if b ~= nil and self.h > 0 then return b + self.h end
+      return nil
+    end,
+    GetCenter = function(self) return rawget(self, "cx"), rawget(self, "cy") end,
+    GetEffectiveScale = function(self) return rawget(self, "effScale") or 1 end,
+    GetScale = function(self) return rawget(self, "scale") or 1 end,
+    SetScale = function(self, s) rawset(self, "scale", s) end,
+    Show = function(self)
+      self.shown = true
+      if self.scripts.OnShow then self.scripts.OnShow(self) end
+    end,
+    Hide = function(self)
+      self.shown = false
+      if self.scripts.OnHide then self.scripts.OnHide(self) end
+    end,
+    IsShown = function(self) return self.shown == true end,
+    IsVisible = function(self)
+      local ov = rawget(self, "visibleOverride")
+      if ov ~= nil then return ov end
+      return self.shown == true
+    end,
+    SetShown = function(self, v)
+      if v then self:Show() else self:Hide() end
+    end,
+    SetEnabled = function(self, v) self.enabled = v and true or false end,
+    IsEnabled = function(self) return self.enabled ~= false end,
+    Enable = function(self) self.enabled = true end,
+    Disable = function(self) self.enabled = false end,
+    EnableMouse = function(self, v) self.mouseEnabled = (v ~= false) end,
+    IsMouseEnabled = function(self) return self.mouseEnabled ~= false end,
+    IsMouseOver = function(self) return rawget(self, "mouseOver") == true end,
+    SetParent = function(self, p) self.parent = p end,
+    GetParent = function(self) return self.parent end,
+    GetChildren = function(self) return unpack(self.children or {}) end,
+    GetName = function(self) return self.name end,
+    GetObjectType = function(self) return self.kind end,
+    IsObjectType = function(self, k) return self.kind == k end,
+    SetFrameStrata = function(self, s) self.strata = s end,
+    GetFrameStrata = function(self) return self.strata end,
+    SetFrameLevel = function(self, lv) self.level = lv end,
+    GetFrameLevel = function(self) return self.level or 1 end,
+    SetClampedToScreen = function(self, v) self.clampedToScreen = v and true or false end,
+    SetMovable = function(self, v) self.movable = v and true or false end,
+    SetResizable = function(self, v) self.resizable = v and true or false end,
+    SetToplevel = function(self, v) self.toplevel = v and true or false end,
+    Raise = function(self)
+      self.raiseCount = (self.raiseCount or 0) + 1
+      RAISE_LOG[#RAISE_LOG + 1] = self.name or self
+    end,
+    SetText = function(self, txt) self.textValue = txt ~= nil and tostring(txt) or "" end,
+    GetText = function(self) return self.textValue or "" end,
+    SetMultiLine = function(self, v) self.multiLine = v end,
+    SetAutoFocus = function(self, v) self.autoFocus = v end,
+    SetMaxLetters = function(self, n) self.maxLetters = n end,
+    SetFocus = function(self)
+      self.focused = true
+      if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+    end,
+    ClearFocus = function(self)
+      local was = self.focused == true
+      self.focused = false
+      if was and self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+    end,
+    HasFocus = function(self) return self.focused == true end,
+    HighlightText = function(self) self.highlighted = true end,
+    SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
+    SetJustifyH = function(self, v) self.justifyH = v end,
+    SetJustifyV = function(self, v) self.justifyV = v end,
+    SetSpacing = function(self, s) self.spacing = s or 0 end,
+    SetWordWrap = function(self, v) self.wordWrap = v end,
+    SetMaxLines = function(self, n) self.maxLines = n end,
+    SetColorTexture = function(self, r, g, b, a)
+      self.color = { r, g, b, a }
+      self.tex = "COLOR"
+    end,
+    SetVertexColor = function(self, r, g, b, a)
+      MOCK_GUARD.SetVertexColor(r, g, b, a)
+      self.vertexColor = { r, g, b, a }
+    end,
+    SetVertexOffset = function(self, v, x, y)
+      MOCK_GUARD.SetVertexOffset(v, x, y)
+      local o = rawget(self, "offsets") or {}
+      rawset(self, "offsets", o)
+      o[v] = { x, y }
+    end,
+    SetBlendMode = function(self, m) rawset(self, "blend", m) end,
+    SetDesaturated = function(self, on) rawset(self, "desaturated", on) end,
+    SetTexture = function(self, tex)
+      self.texture = tex
+      self.tex = tex
+      self.atlas = nil
+    end,
+    GetTexture = function(self) return self.tex end,
+    GetTextureFileID = function(self)
+      if type(self.tex) ~= "string" or self.tex == "" then return nil end
+      if GetFileIDFromPath then return GetFileIDFromPath(self.tex) end
+      return 123456
+    end,
+    SetAtlas = function(self, a)
+      self.atlas = a
+      self.tex = nil
+      self.texture = nil
+      self.texCoords = { "ATLAS" }
+    end,
+    SetTexCoord = function(self, ...)
+      MOCK_GUARD.SetTexCoord(...)
+      self.texCoords = { ... }
+    end,
+    SetRotation = function(self, ang) self.rotation = ang end,
+    SetAlpha = function(self, a) MOCK_GUARD.SetAlpha(a); self.alpha = a end,
+    GetAlpha = function(self) return self.alpha end,
+    SetHyperlinksEnabled = function(self, v) self.hyperlinksEnabled = v end,
+    SetBackdrop = function(self, bd) self.backdrop = bd end,
+    SetBackdropColor = function(self, r, g, b, a) self.backdropColor = { r, g, b, a } end,
+    SetBackdropBorderColor = function(self, r, g, b, a) self.backdropBorderColor = { r, g, b, a } end,
+    GetStringWidth = function(self)
+      local best = 0
+      for line in ((self.textValue or "") .. "\\n"):gmatch("(.-)\\n") do
+        local lw = #line * 6
+        if lw > best then best = lw end
+      end
+      return best
+    end,
+    GetUnboundedStringWidth = function(self)
+      local best = 0
+      for line in ((self.textValue or "") .. "\\n"):gmatch("(.-)\\n") do
+        local lw = #line * 6
+        if lw > best then best = lw end
+      end
+      return best
+    end,
+    -- Strictly line-proportional height: scales with explicit newlines AND wrapping width.
+    GetStringHeight = function(self)
+      local txt = self.textValue or ""
+      local lh = (self.fontSize or FONT_SIZE) + (self.spacing or 0)
+      local maxW = (self.w and self.w > 0) and self.w or 300
+      local lines = 0
+      for line in (txt .. "\\n"):gmatch("(.-)\\n") do
+        lines = lines + math.max(1, math.ceil(math.max(1, #line * 6) / maxW))
+      end
+      return math.max(1, lines) * lh
+    end,
+    GetVerticalScrollRange = function() return 0 end,
+    GetVerticalScroll = function(self) return self.vscroll or 0 end,
+    SetVerticalScroll = function(self, v) self.vscroll = v end,
+    SetScrollChild = function(self, c) self.scrollChild = c end,
+    SetScript = function(self, ev, fn) self.scripts[ev] = fn end,
+    GetScript = function(self, ev) return self.scripts[ev] end,
+    HookScript = function(self, ev, fn)
+      local prev = self.scripts[ev]
+      self.scripts[ev] = function(...)
+        if prev then prev(...) end
+        if fn then fn(...) end
+      end
+    end,
+    CreateTexture = function(self)
+      local t = newMockRegion("Texture", nil, self)
+      TEXTURES[#TEXTURES + 1] = t
+      return t
+    end,
+    CreateFontString = function(self)
+      local fs = newMockRegion("FontString", nil, self)
+      fs.fontSize = FONT_SIZE
+      return fs
+    end,
+    CreateMaskTexture = function(self)
+      return newMockRegion("Mask", nil, self)
+    end,
+    AddMaskTexture = function(self, m)
+      self.masks[#self.masks + 1] = m
+    end,
+    GetFontString = function(self)
+      local fs = rawget(self, "_fs")
+      if not fs then
+        fs = newMockRegion("FontString", nil, self)
+        fs.textValue = self.textValue
+        self._fs = fs
+      end
+      return fs
+    end,
+    GetNormalTexture = function(self) return newMockRegion("Texture", nil, self) end,
+    SetFontObject = function(self, fo)
+      self.fontObject = fo
+      if fo and fo.fontSize then self.fontSize = fo.fontSize end
+    end,
+    SetFont = function(self, f, sz, fl)
+      self.fontArgs = { f, sz, fl }
+      if sz then self.fontSize = sz end
+    end,
+    GetFont = function(self) return "Fonts\\\\FRIZQT__.TTF", self.fontSize or FONT_SIZE, "" end,
+    SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end,
+    SetValue = function(self, v) self.val = v end,
+    GetValue = function(self) return self.val or 0 end,
+    RegisterForClicks = function(self, ...) self.clicks = { ... } end,
+    Click = function(self, btn)
+      if self.scripts.OnClick then self.scripts.OnClick(self, btn or "LeftButton") end
+    end,
+    RegisterEvent = function(self, ev)
+      self.events[ev] = true
+      REGISTERED_EVENTS[ev] = true
+    end,
+    UnregisterEvent = function(self, ev) self.events[ev] = nil end,
+    UnregisterAllEvents = function(self) self.events = {} end,
+    RegisterUnitEvent = function(self, ev)
+      self.events[ev] = true
+      REGISTERED_EVENTS[ev] = true
+    end,
+  }
+  local noop = function() end
+  local DATA_KEYS = {
+    ScrollBar = true, CloseButton = true, Inset = true, TitleText = true,
+    TitleContainer = true, PortraitContainer = true, NineSlice = true,
+    Bg = true, Left = true, Right = true, FitWidth = true,
+    OnGripResized = true, OnGripReset = true,
+  }
+  local function regionIndex(_, k)
+    if methods[k] then return methods[k] end
+    if type(k) == "string" and k:match("^[A-Z]") and not DATA_KEYS[k] then
+      return noop
+    end
+    return nil
+  end
+
+  newMockRegion = function(kind, name, parent, tpl)
     if kind == "StatusBar" then STATUS_BARS = STATUS_BARS + 1 end
     if type(tpl) == "string" and tpl:find("Secure") then
       SECURE_TEMPLATES[#SECURE_TEMPLATES + 1] = tpl
@@ -236,280 +534,8 @@ export function createWowUiPrelude({
     if parent and parent.children then
       parent.children[#parent.children + 1] = r
     end
-    local methods = {
-      SetPoint = function(self, p, rel, rp, x, y)
-        if type(rel) == "number" then
-          x, y, rel, rp = rel, rp, nil, nil
-        end
-        self.points[#self.points + 1] = { p = p, rel = rel, rp = rp, x = x or 0, y = y or 0 }
-        self.pointCalls = self.pointCalls + 1
-        self.anchored = true
-      end,
-      GetPoint = function(self, idx)
-        local pt = self.points[idx or 1]
-        if pt then return pt.p, pt.rel, pt.rp, pt.x or 0, pt.y or 0 end
-        return nil
-      end,
-      ClearAllPoints = function(self)
-        self.points = {}
-        rawset(self, "allPointsTo", nil)
-      end,
-      SetAllPoints = function(self, rel)
-        self.anchored = true
-        self.allPointsTo = rel
-        self.points = {
-          { p = "TOPLEFT", rel = rel, rp = "TOPLEFT", x = 0, y = 0 },
-          { p = "BOTTOMRIGHT", rel = rel, rp = "BOTTOMRIGHT", x = 0, y = 0 },
-        }
-        self.pointCalls = self.pointCalls + 1
-      end,
-      SetAttribute = function(self, k, v)
-        local a = rawget(self, "attrs") or {}
-        rawset(self, "attrs", a)
-        a[k] = v
-      end,
-      GetAttribute = function(self, k)
-        local a = rawget(self, "attrs")
-        return a and a[k]
-      end,
-      SetSize = function(self, w, h)
-        self.w = w
-        self.h = h
-        self.heightLog[#self.heightLog + 1] = h
-      end,
-      SetWidth = function(self, w) self.w = w end,
-      SetHeight = function(self, h)
-        self.h = h
-        self.heightLog[#self.heightLog + 1] = h
-      end,
-      GetWidth = function(self) return self.w end,
-      GetHeight = function(self) return self.h end,
-      GetLeft = function(self) return rawget(self, "leftVal") end,
-      GetRight = function(self) return rawget(self, "rightVal") end,
-      GetBottom = function(self)
-        local explicit = rawget(self, "bottomVal")
-        if explicit ~= nil then return explicit end
-        local pt = self.points[1]
-        if pt and pt.p == "BOTTOM" and pt.rel and pt.rel.GetBottom then
-          local relB = pt.rel:GetBottom() or 0
-          return relB + (pt.y or 0)
-        end
-        return nil
-      end,
-      GetTop = function(self)
-        local explicit = rawget(self, "topVal")
-        if explicit ~= nil then return explicit end
-        local b = self:GetBottom()
-        if b ~= nil and self.h > 0 then return b + self.h end
-        return nil
-      end,
-      GetCenter = function(self) return rawget(self, "cx"), rawget(self, "cy") end,
-      GetEffectiveScale = function(self) return rawget(self, "effScale") or 1 end,
-      GetScale = function(self) return rawget(self, "scale") or 1 end,
-      SetScale = function(self, s) rawset(self, "scale", s) end,
-      Show = function(self)
-        self.shown = true
-        if self.scripts.OnShow then self.scripts.OnShow(self) end
-      end,
-      Hide = function(self)
-        self.shown = false
-        if self.scripts.OnHide then self.scripts.OnHide(self) end
-      end,
-      IsShown = function(self) return self.shown == true end,
-      IsVisible = function(self)
-        local ov = rawget(self, "visibleOverride")
-        if ov ~= nil then return ov end
-        return self.shown == true
-      end,
-      SetShown = function(self, v)
-        if v then self:Show() else self:Hide() end
-      end,
-      SetEnabled = function(self, v) self.enabled = v and true or false end,
-      IsEnabled = function(self) return self.enabled ~= false end,
-      Enable = function(self) self.enabled = true end,
-      Disable = function(self) self.enabled = false end,
-      EnableMouse = function(self, v) self.mouseEnabled = (v ~= false) end,
-      IsMouseEnabled = function(self) return self.mouseEnabled ~= false end,
-      IsMouseOver = function(self) return rawget(self, "mouseOver") == true end,
-      SetParent = function(self, p) self.parent = p end,
-      GetParent = function(self) return self.parent end,
-      GetChildren = function(self) return unpack(self.children or {}) end,
-      GetName = function(self) return self.name end,
-      GetObjectType = function(self) return self.kind end,
-      IsObjectType = function(self, k) return self.kind == k end,
-      SetFrameStrata = function(self, s) self.strata = s end,
-      GetFrameStrata = function(self) return self.strata end,
-      SetFrameLevel = function(self, lv) self.level = lv end,
-      GetFrameLevel = function(self) return self.level or 1 end,
-      SetClampedToScreen = function(self, v) self.clampedToScreen = v and true or false end,
-      SetMovable = function(self, v) self.movable = v and true or false end,
-      SetResizable = function(self, v) self.resizable = v and true or false end,
-      SetToplevel = function(self, v) self.toplevel = v and true or false end,
-      Raise = function(self)
-        self.raiseCount = (self.raiseCount or 0) + 1
-        RAISE_LOG[#RAISE_LOG + 1] = self.name or self
-      end,
-      SetText = function(self, txt) self.textValue = txt ~= nil and tostring(txt) or "" end,
-      GetText = function(self) return self.textValue or "" end,
-      SetMultiLine = function(self, v) self.multiLine = v end,
-      SetAutoFocus = function(self, v) self.autoFocus = v end,
-      SetMaxLetters = function(self, n) self.maxLetters = n end,
-      SetFocus = function(self)
-        self.focused = true
-        if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
-      end,
-      ClearFocus = function(self)
-        local was = self.focused == true
-        self.focused = false
-        if was and self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
-      end,
-      HasFocus = function(self) return self.focused == true end,
-      HighlightText = function(self) self.highlighted = true end,
-      SetTextColor = function(self, r, g, b, a) self.textColor = { r, g, b, a } end,
-      SetJustifyH = function(self, v) self.justifyH = v end,
-      SetJustifyV = function(self, v) self.justifyV = v end,
-      SetSpacing = function(self, s) self.spacing = s or 0 end,
-      SetWordWrap = function(self, v) self.wordWrap = v end,
-      SetMaxLines = function(self, n) self.maxLines = n end,
-      SetColorTexture = function(self, r, g, b, a)
-        self.color = { r, g, b, a }
-        self.tex = "COLOR"
-      end,
-      SetVertexColor = function(self, r, g, b, a) self.vertexColor = { r, g, b, a } end,
-      SetTexture = function(self, tex)
-        self.texture = tex
-        self.tex = tex
-        self.atlas = nil
-      end,
-      GetTexture = function(self) return self.tex end,
-      GetTextureFileID = function(self)
-        if type(self.tex) ~= "string" or self.tex == "" then return nil end
-        if GetFileIDFromPath then return GetFileIDFromPath(self.tex) end
-        return 123456
-      end,
-      SetAtlas = function(self, a)
-        self.atlas = a
-        self.tex = nil
-        self.texture = nil
-        self.texCoords = { "ATLAS" }
-      end,
-      SetTexCoord = function(self, ...) self.texCoords = { ... } end,
-      SetRotation = function(self, ang) self.rotation = ang end,
-      SetAlpha = function(self, a) self.alpha = a end,
-      GetAlpha = function(self) return self.alpha end,
-      SetHyperlinksEnabled = function(self, v) self.hyperlinksEnabled = v end,
-      SetBackdrop = function(self, bd) self.backdrop = bd end,
-      SetBackdropColor = function(self, r, g, b, a) self.backdropColor = { r, g, b, a } end,
-      SetBackdropBorderColor = function(self, r, g, b, a) self.backdropBorderColor = { r, g, b, a } end,
-      GetStringWidth = function(self)
-        local best = 0
-        for line in ((self.textValue or "") .. "\\n"):gmatch("(.-)\\n") do
-          local lw = #line * 6
-          if lw > best then best = lw end
-        end
-        return best
-      end,
-      GetUnboundedStringWidth = function(self)
-        local best = 0
-        for line in ((self.textValue or "") .. "\\n"):gmatch("(.-)\\n") do
-          local lw = #line * 6
-          if lw > best then best = lw end
-        end
-        return best
-      end,
-      -- Strictly line-proportional height: scales with explicit newlines AND wrapping width.
-      GetStringHeight = function(self)
-        local txt = self.textValue or ""
-        local lh = (self.fontSize or FONT_SIZE) + (self.spacing or 0)
-        local maxW = (self.w and self.w > 0) and self.w or 300
-        local lines = 0
-        for line in (txt .. "\\n"):gmatch("(.-)\\n") do
-          lines = lines + math.max(1, math.ceil(math.max(1, #line * 6) / maxW))
-        end
-        return math.max(1, lines) * lh
-      end,
-      GetVerticalScrollRange = function() return 0 end,
-      GetVerticalScroll = function(self) return self.vscroll or 0 end,
-      SetVerticalScroll = function(self, v) self.vscroll = v end,
-      SetScrollChild = function(self, c) self.scrollChild = c end,
-      SetScript = function(self, ev, fn) self.scripts[ev] = fn end,
-      GetScript = function(self, ev) return self.scripts[ev] end,
-      HookScript = function(self, ev, fn)
-        local prev = self.scripts[ev]
-        self.scripts[ev] = function(...)
-          if prev then prev(...) end
-          if fn then fn(...) end
-        end
-      end,
-      CreateTexture = function(self)
-        local t = newMockRegion("Texture", nil, self)
-        TEXTURES[#TEXTURES + 1] = t
-        return t
-      end,
-      CreateFontString = function(self)
-        local fs = newMockRegion("FontString", nil, self)
-        fs.fontSize = FONT_SIZE
-        return fs
-      end,
-      CreateMaskTexture = function(self)
-        return newMockRegion("Mask", nil, self)
-      end,
-      AddMaskTexture = function(self, m)
-        self.masks[#self.masks + 1] = m
-      end,
-      GetFontString = function(self)
-        local fs = rawget(self, "_fs")
-        if not fs then
-          fs = newMockRegion("FontString", nil, self)
-          fs.textValue = self.textValue
-          self._fs = fs
-        end
-        return fs
-      end,
-      GetNormalTexture = function(self) return newMockRegion("Texture", nil, self) end,
-      SetFontObject = function(self, fo)
-        self.fontObject = fo
-        if fo and fo.fontSize then self.fontSize = fo.fontSize end
-      end,
-      SetFont = function(self, f, sz, fl)
-        self.fontArgs = { f, sz, fl }
-        if sz then self.fontSize = sz end
-      end,
-      GetFont = function(self) return "Fonts\\\\FRIZQT__.TTF", self.fontSize or FONT_SIZE, "" end,
-      SetMinMaxValues = function(self, lo, hi) self.minV, self.maxV = lo, hi end,
-      SetValue = function(self, v) self.val = v end,
-      GetValue = function(self) return self.val or 0 end,
-      RegisterForClicks = function(self, ...) self.clicks = { ... } end,
-      Click = function(self, btn)
-        if self.scripts.OnClick then self.scripts.OnClick(self, btn or "LeftButton") end
-      end,
-      RegisterEvent = function(self, ev)
-        self.events[ev] = true
-        REGISTERED_EVENTS[ev] = true
-      end,
-      UnregisterEvent = function(self, ev) self.events[ev] = nil end,
-      UnregisterAllEvents = function(self) self.events = {} end,
-      RegisterUnitEvent = function(self, ev)
-        self.events[ev] = true
-        REGISTERED_EVENTS[ev] = true
-      end,
-    }
-    local noop = function() end
-    local DATA_KEYS = {
-      ScrollBar = true, CloseButton = true, Inset = true, TitleText = true,
-      TitleContainer = true, PortraitContainer = true, NineSlice = true,
-      Bg = true, Left = true, Right = true, FitWidth = true,
-      OnGripResized = true, OnGripReset = true,
-    }
-    return setmetatable(r, {
-      __index = function(_, k)
-        if methods[k] then return methods[k] end
-        if type(k) == "string" and k:match("^[A-Z]") and not DATA_KEYS[k] then
-          return noop
-        end
-        return nil
-      end,
-    })
+    -- A metatable each: a test or a tool may wrap one region's lookup.
+    return setmetatable(r, { __index = regionIndex })
   end
 
   CreateFrame = function(kind, name, parent, tpl)

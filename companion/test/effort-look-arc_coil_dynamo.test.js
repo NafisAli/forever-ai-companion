@@ -24,6 +24,9 @@ const OPEN = (spec = levels(5, 2), theme = 'blizzard') => `
     local make = f.CreateTexture
     rawset(f, "CreateTexture", function(self, ...)
       local t = make(self, ...)
+      local _, layer, _, sublevel = ...
+      rawset(t, "layer", layer)
+      rawset(t, "sublevel", sublevel)
       rawset(t, "SetVertexOffset", function(tex, v, x, y)
         local o = rawget(tex, "offsets") or {}
         rawset(tex, "offsets", o)
@@ -244,6 +247,63 @@ test('teeth fit at every speed, including cogs that join later', () => {
   }
 });
 
+// The game fixes no order between textures of one draw slot, and the eight copies
+// of a cog only average out to the picture when each is laid over the one before.
+test('the eight copies of a cog are laid in consecutive draw slots, under its wheel and over its shadow', () => {
+  check(`
+    ${OPEN(levels(5, 2))}
+    E:Open()
+    local LAYER = { BACKGROUND = 0, BORDER = 1, ARTWORK = 2, OVERLAY = 3 }
+    -- Where a texture stands in the drawing order of its canvas.
+    local function slot(canvas, t)
+      return (t.parent.level - canvas.root.level - 1) * 60 + LAYER[t.layer] * 15 + t.sublevel + 7
+    end
+    local function check(canvas, where)
+      local used = {}
+      for _, t in ipairs(drawn(canvas)) do used[slot(canvas, t)] = (used[slot(canvas, t)] or 0) + 1 end
+      local below = -1 -- the top of the cog to the left
+      for i, cog in ipairs(cogs(canvas)) do
+        local copies, shadow, wheel, shine = {}, nil, nil, nil
+        for _, t in ipairs(drawn(canvas)) do
+          local p, file = t.points[1], t.texture or ""
+          if p.x == cog.x and -p.y == cog.y then
+            if file:find("Mechanical_Circular_Frame", 1, true) and rawget(t, "blend") == "BLEND" then
+              copies[#copies + 1] = t
+            elseif file:find("_spokes", 1, true) and rawget(t, "blend") == "BLEND" then
+              wheel = slot(canvas, t)
+            elseif file:find("_shine", 1, true) then
+              shine = slot(canvas, t)
+            end
+          elseif p.x == cog.x and file:find("_cogshadow", 1, true) then
+            shadow = slot(canvas, t)
+          end
+        end
+        local name = where .. " cog " .. i
+        ok(name .. " has eight copies: " .. #copies, #copies == 8)
+        -- Averaged: the k-th copy laid down shows at 1/k of the cog's alpha.
+        table.sort(copies, function(a, b) return a.vertexColor[4] > b.vertexColor[4] end)
+        for k, t in ipairs(copies) do
+          ok(name .. " copy " .. k .. " shows 1/" .. k, math.abs(t.vertexColor[4] * k - copies[1].vertexColor[4]) < 1e-9)
+          ok(name .. " copy " .. k .. " at " .. slot(canvas, t), slot(canvas, t) == slot(canvas, copies[1]) + k - 1)
+          ok(name .. " copy " .. k .. " has its slot to itself", used[slot(canvas, t)] == 1)
+        end
+        if #copies == 8 then
+          local first, last = slot(canvas, copies[1]), slot(canvas, copies[8])
+          ok(name .. " above the cog before it", first > below)
+          ok(name .. " above its shadow", not shadow or (shadow < first and shadow > below))
+          ok(name .. " under its wheel and shine", wheel > last and shine > wheel)
+          below = shine
+        end
+      end
+    end
+    for _, level in ipairs({ 1, 2, 5 }) do
+      settle(level)
+      check(E.artCanvas, "level " .. level)
+      check(E.btnCanvas, "button " .. level)
+    end
+  `);
+});
+
 test('one clock drives all cogs: neighbours turn against each other by the same amount', () => {
   check(`
     ${OPEN(levels(5, 5))}
@@ -382,6 +442,30 @@ test('newly engaged cogs climb onto the rail one by one, released ones drop toge
       and math.abs(y[3] - y[5]) < 0.01)
     frame(1)
     for i, v in ipairs(lows()) do ok("cog " .. i .. " parked", math.abs(v - (i == 1 and 0 or 14)) < 0.01) end
+  `);
+});
+
+// Automatic (an unknown default) runs the whole rack, so the first pick after it
+// releases cogs that were all on the rail.
+test('the cogs released by the first pick after Automatic slide down together too', () => {
+  check(`
+    ${OPEN(levels(5))}
+    E:Open()
+    settle()
+    local function lows()
+      local out = {}
+      for i, c in ipairs(cogs(E.artCanvas)) do out[i] = c.y - (i % 2 == 1 and 52 or 34) end
+      return out
+    end
+    for i, v in ipairs(lows()) do ok("cog " .. i .. " engaged on Automatic", math.abs(v) < 0.01) end
+    E:PickLevel(2)
+    frame(0.12)
+    local y = lows()
+    ok("dropping together: " .. table.concat(y, " "), y[3] > 0.5 and y[3] < 13 and math.abs(y[3] - y[4]) < 0.01
+      and math.abs(y[3] - y[5]) < 0.01)
+    ok("the engaged ones stay: " .. y[1] .. " " .. y[2], math.abs(y[1]) < 0.01 and math.abs(y[2]) < 0.01)
+    frame(1)
+    for i, v in ipairs(lows()) do ok("cog " .. i .. " settled", math.abs(v - (i <= 2 and 0 or 14)) < 0.01) end
   `);
 });
 

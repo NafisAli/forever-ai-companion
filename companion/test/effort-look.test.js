@@ -20,18 +20,6 @@ const TEST_LOOK_FILE = path.relative(ADDON_SRC, path.join(import.meta.dirname, '
 const SHELL_FILES = DEFAULT_UI_FILES.filter((f) => !f.startsWith('ui/effort/'));
 const WITH_TEST_LOOK = SHELL_FILES.flatMap((f) => (f === 'ui/Effort.lua' ? [f, TEST_LOOK_FILE] : [f]));
 
-// Personas whose Effort Look is still to be built. A look ticket deletes its name.
-const NOT_BUILT_YET = [
-  // #116
-  // #153
-  // #118
-  // #154
-  // #155
-  // #156
-  // #157
-  // #119
-];
-
 // The real look files, as the .toc lists them.
 const LOOK_FILES = DEFAULT_UI_FILES.filter((f) => f.startsWith('ui/effort/'));
 
@@ -52,6 +40,7 @@ const OTHER_LOOK = `
   ns.Effort:RegisterLook("test_other", {
     name = "Other",
     textures = { test_other = OTHER_FILE },
+    names = function(i, n) return ns.EffortDraw.ColX(i, n), 87, ns.EffortDraw.GAP[n] + 12, ns.EffortDraw.GAP[n] end,
     art = function(c, o)
       c:put(20, "test_other", 162, 40, 48, 48, 1)
       ns.EffortDraw.fx.strain(1, "r")
@@ -219,6 +208,24 @@ test('a missing, unregistered or unusable look falls back to the plain bar and l
   `);
 });
 
+// A look places the level names itself (`names`), so one without it can't be drawn.
+test('a look without `names` falls back to the plain bar and list, with no error', () => {
+  check(`
+    ${OPEN_PANEL()}
+    local drawnCount = 0
+    local function draw() drawnCount = drawnCount + 1 end
+    ns.Effort:RegisterLook("nameless", { name = "Nameless", art = draw, btn = draw })
+    ns.Personas.list.fizzi.effortLook = "nameless"
+    local passed, err = pcall(E.Open, E)
+    ok("opens: " .. tostring(err), passed)
+    passed, err = pcall(E.PickLevel, E, 2)
+    ok("picks: " .. tostring(err), passed)
+    ok("plain list", plain() and E:CurrentLook() == nil)
+    ok("never drawn", drawnCount == 0)
+    ok("plain bar on the button", drawn(E.btnCanvas) > 0)
+  `);
+});
+
 test('removing a look breaks nothing: unregistered while open, or its file left out', () => {
   check(`
     ns.Personas.list.fizzi.effortLook = "test_look"
@@ -321,7 +328,7 @@ test('Personas:Register keeps effortLook as given and reads an omitted or empty 
   `);
 });
 
-test('effortLook is the same in both registries, unique, registered, and missing only for Personas not built yet', () => {
+test('every Persona has an Effort Look: the same in both registries, registered, and its own', () => {
   const lua = JSON.parse(runUiLua(`
     local out = { looks = {}, personas = {} }
     for i, item in ipairs(ns.Effort:RegisteredLooks()) do out.looks[i] = item.id end
@@ -333,16 +340,11 @@ test('effortLook is the same in both registries, unique, registered, and missing
   for (const id of PERSONA_IDS) {
     const look = PERSONAS[id].effortLook ?? null;
     assert.equal(lua.personas[id] || null, look, `${id}: Personas.lua and personas.js agree`);
-    if (NOT_BUILT_YET.includes(id)) {
-      assert.equal(look, null, `${id} has a look now: delete it from NOT_BUILT_YET`);
-    } else {
-      assert.ok(look, `${id} needs an effortLook, or a NOT_BUILT_YET entry`);
-      assert.ok(registered.includes(look), `${id}: ${look} is registered (is its file in the .toc?)`);
-      named.push(look);
-    }
+    assert.ok(look, `${id} needs an effortLook`);
+    assert.ok(registered.includes(look), `${id}: ${look} is registered (is its file in the .toc?)`);
+    named.push(look);
   }
   assert.equal(new Set(named).size, named.length, `no two Personas share a look: ${named}`);
-  for (const id of NOT_BUILT_YET) assert.ok(PERSONA_IDS.includes(id), `${id} is a Persona`);
 });
 
 test('every ui/effort/ file is listed in the .toc after Effort.lua and registers the look it is named after', () => {
@@ -367,30 +369,39 @@ test('every ui/effort/ file is listed in the .toc after Effort.lua and registers
 
 test('every look draws at 3, 4 and 5 levels in both Theme Modes, and leaving its file out keeps the picker working', () => {
   // { level count, default }: the default first, in the middle and near the top.
-  const shapes = '{ 3, 1 }, { 3, 2 }, { 4, 2 }, { 4, 3 }, { 5, 1 }, { 5, 3 }, { 5, 4 }';
+  // What differs between the Theme Modes is the shell and the button's frame, so
+  // in daylight a real look takes one shape per level count. The cheap test look
+  // takes every shape in both, and a tick after every pick.
+  const all = '{ 3, 1 }, { 3, 2 }, { 4, 2 }, { 4, 3 }, { 5, 1 }, { 5, 3 }, { 5, 4 }';
+  const shapes = { blizzard: all, daylight: '{ 3, 2 }, { 4, 3 }, { 5, 1 }' };
+  const files = DEFAULT_UI_FILES.flatMap((f) => (f === 'ui/Effort.lua' ? [f, TEST_LOOK_FILE] : [f]));
   for (const theme of THEMES) {
     check(`
       ${OPEN_PANEL(SPEC[5], theme)}
       E:Open()
       ok("${theme} mode", ns.Theme.mode == "${theme}")
+      ok("the real looks are loaded, and the test look", #E:RegisteredLooks() == #ns.Personas.ORDER + 1)
       for _, item in ipairs(E:RegisteredLooks()) do
         ns.Personas.list.fizzi.effortLook = item.id
         ns.Personas:Set("fizzi")
-        for _, shape in ipairs({ ${shapes} }) do
+        local test = item.id == "test_look"
+        for _, shape in ipairs(test and { ${all} } or { ${shapes[theme]} }) do
           local lv = {}
           for i = 1, shape[1] do lv[i] = { id = "l" .. i, name = "Level " .. i } end
           ns.Live:SetEffort({ model = "m", levels = lv, default = "l" .. shape[2] })
           for i = 1, shape[1] do
-            E:PickLevel(i)
             E.hovered = i
-            NOW = NOW + 0.1
-            local tick = E.panel:GetScript("OnUpdate")
-            if tick then tick(E.panel, 0.1) end
+            E:PickLevel(i)
             ok(item.id .. " " .. shape[1] .. "/" .. shape[2], art() and drawn(E.artCanvas) > 0 and drawn(E.btnCanvas) > 0)
+            if test or i == shape[1] then
+              NOW = NOW + 0.1
+              local tick = E.panel:GetScript("OnUpdate")
+              if tick then tick(E.panel, 0.1) end
+            end
           end
         end
       end
-    `, { daylight: theme === 'daylight' });
+    `, { files, daylight: theme === 'daylight' });
   }
 
   for (const file of LOOK_FILES) {
@@ -404,6 +415,188 @@ test('every look draws at 3, 4 and 5 levels in both Theme Modes, and leaving its
       end
     `, { files: DEFAULT_UI_FILES.filter((f) => f !== file) });
   }
+});
+
+// What a canvas shows, one line per texture switched on. Two canvases that look
+// the same give the same lines, however their pooled textures came to be.
+const PICTURE = `
+  local function picture(canvas)
+    local out, base = {}, canvas.root.level
+    for _, f in ipairs(canvas.root.children) do
+      for _, t in ipairs(f.children) do
+        if t.kind == "Texture" and t.shown then
+          local p, v, uv, o = t.points[#t.points], t.vertexColor or {}, t.texCoords or {}, rawget(t, "offsets") or {}
+          local line = { tostring(t.texture), tostring(rawget(t, "blend")), tostring(rawget(t, "desaturated") or false), f.level - base }
+          for _, value in ipairs({ p and p.x or 0, p and p.y or 0, t.w, t.h, v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1 }) do
+            line[#line + 1] = string.format("%.3f", value + 0)
+          end
+          for i = 1, 8 do line[#line + 1] = uv[i] and string.format("%.5f", uv[i]) or "-" end
+          for i = 1, 4 do
+            line[#line + 1] = string.format("%.3f %.3f", (o[i] and o[i][1] or 0) + 0, (o[i] and o[i][2] or 0) + 0)
+          end
+          out[#out + 1] = table.concat(line, " ")
+        end
+      end
+    end
+    table.sort(out)
+    return table.concat(out, "\\n")
+  end
+  -- The same state drawn on a canvas that has never shown anything else: settled,
+  -- and hovering only a level the model still has.
+  local function clean(part, w, h)
+    local o = E:BuildDrawState(E:Resolve(), NOW)
+    o.F, o.dt, o.hv = o.L, 1000, o.hv and o.hv <= o.n and o.hv or nil
+    local c = ns.EffortDraw.NewCanvas(UIParent, w, h, true)
+    c:measure()
+    E:CurrentLook()[part](c, o)
+    c:done()
+    return picture(c)
+  end
+  local function model(n, default)
+    local lv = {}
+    for i = 1, n do lv[i] = { id = "l" .. i, name = "Level " .. i } end
+    ns.Live:SetEffort({ model = "m" .. n, levels = lv, default = default and "l" .. default or nil })
+  end
+  -- A question waiting for its answer, or none.
+  local function thinking(on)
+    local chat = ns.Chats:Current()
+    if on then
+      ns.Chats:AddMessage(chat, { id = "q", question = "Hi?", status = "pending", t = EPOCH })
+    else
+      chat.messages[#chat.messages] = nil
+    end
+    E:Refresh()
+  end
+`;
+
+// A check against the eight real looks, each worn by its own Persona.
+const checkLooks = (body) => check(`
+  ${OPEN_PANEL()}
+  ${PICTURE}
+  E:Open()
+  ${body}
+`, { files: DEFAULT_UI_FILES });
+
+test('every look survives the model dropping levels right after a pick, with a level hovered that is gone', () => {
+  // { levels before, levels after, default after (nil = unknown) }
+  const changes = '{ 5, 3, 2 }, { 5, 4, 2 }, { 4, 3, 2 }, { 5, 3 }';
+  checkLooks(`
+    -- One frame of the open panel and the button, dt seconds later.
+    local function frame(dt)
+      NOW = NOW + dt
+      local tick = E.panel:GetScript("OnUpdate")
+      if tick then tick(E.panel, dt) end
+      E:DrawButton()
+    end
+    for _, id in ipairs(ns.Personas.ORDER) do
+      ns.Personas:Set(id)
+      for _, change in ipairs({ ${changes} }) do
+        local n0, n, default = change[1], change[2], change[3]
+        -- Pick the top and then the bottom level, or the other way round.
+        for _, picks in ipairs({ { n0, 1 }, { 1, n0 } }) do
+          local where = id .. " " .. n0 .. " to " .. n .. "/" .. tostring(default) .. " picking " .. picks[2]
+          local fine, err = pcall(function()
+            E.hovered = nil
+            model(n0, 2)
+            E:PickLevel(picks[1])
+            E.changedAt = 0 -- settled
+            E:PickLevel(picks[2])
+            E.hovered = n0
+            NOW = NOW + 0.05
+            model(n, default)
+            E:Refresh() -- SetEffort's own redraw swallows errors, this one does not
+            for _, dt in ipairs({ 0.3, 4 }) do frame(dt) end
+          end)
+          ok(where .. ": " .. tostring(err), fine)
+          if fine then
+            ok(where .. ": art left over", picture(E.artCanvas) == clean("art", 324, 116))
+            ok(where .. ": button left over", picture(E.btnCanvas) == clean("btn", 24, 24))
+            for i = n + 1, #E.panel.artBox.hits do ok(where .. ": name " .. i, not E.panel.artBox.hits[i]:IsShown()) end
+          end
+        end
+      end
+    end
+  `);
+});
+
+test('every look marks an answer on the button with a burst that ends', () => {
+  checkLooks(`
+    local btn = E.btn
+    local function count() return select(2, picture(E.btnCanvas):gsub("[^\\n]+", "")) end
+    for _, id in ipairs(ns.Personas.ORDER) do
+      ns.Personas:Set(id)
+      for _, level in ipairs({ 2, 5 }) do
+        E:PickLevel(level)
+        NOW = NOW + 5
+        E:Refresh()
+        local rest = count()
+        ok(id .. " starts a burst at " .. level, E:TriggerBurst())
+        NOW = NOW + 0.2
+        btn:GetScript("OnUpdate")(btn, 0.2)
+        ok(id .. " draws it at " .. level, count() > rest)
+        NOW = NOW + 2
+        btn:GetScript("OnUpdate")(btn, 2)
+        ok(id .. " is done at " .. level, count() == rest and btn:GetScript("OnUpdate") == nil)
+      end
+    end
+  `);
+});
+
+test('every look shows a pending question: thinking looks different from rest', () => {
+  checkLooks(`
+    for _, id in ipairs(ns.Personas.ORDER) do
+      ns.Personas:Set(id)
+      for _, level in ipairs({ 2, 5 }) do
+        E:PickLevel(level)
+        NOW = NOW + 5
+        E:Refresh()
+        -- Both pictures at one instant, so that only the question differs.
+        local art, button = picture(E.artCanvas), picture(E.btnCanvas)
+        thinking(true)
+        ok(id .. " panel at " .. level, picture(E.artCanvas) ~= art)
+        ok(id .. " button at " .. level, picture(E.btnCanvas) ~= button)
+        ok(id .. " button moves at " .. level, E.btn:GetScript("OnUpdate") ~= nil)
+        thinking(false)
+        ok(id .. " rests again at " .. level, picture(E.artCanvas) == art and picture(E.btnCanvas) == button)
+      end
+    end
+  `);
+});
+
+test('switching between every two looks with the panel open leaves nothing of the old one', () => {
+  // One walk that takes every ordered pair of Personas exactly once (an Euler
+  // circuit: from each, take the next one not yet taken).
+  const next = Object.fromEntries(PERSONA_IDS.map((id) => [id, PERSONA_IDS.filter((other) => other !== id)]));
+  const stack = [PERSONA_IDS[0]];
+  const walk = [];
+  while (stack.length) {
+    const at = stack[stack.length - 1];
+    if (next[at].length) stack.push(next[at].pop());
+    else walk.push(stack.pop());
+  }
+  walk.reverse();
+  const pairs = new Set(walk.slice(1).map((to, i) => `${walk[i]} ${to}`));
+  assert.equal(pairs.size, PERSONA_IDS.length * (PERSONA_IDS.length - 1));
+
+  checkLooks(`
+    E:PickLevel(5) -- strained: the old look leaves as much behind as it can
+    NOW = NOW + 5
+    ns.Personas:Set("${walk[0]}")
+    local want, from = {}, "${walk[0]}"
+    for _, to in ipairs({ ${walk.slice(1).map((id) => `"${id}"`).join(', ')} }) do
+      E.hovered = 3
+      local fine, err = pcall(function()
+        ns.Personas:Set(to)
+        E:Refresh() -- the switch's own redraw may swallow errors, this one does not
+      end)
+      ok(from .. " to " .. to .. ": " .. tostring(err), fine and E:IsOpen() and E.panel.artBox:IsShown()
+        and E:CurrentLookId() == ns.Personas.list[to].effortLook)
+      want[to] = want[to] or { clean("art", 324, 116), clean("btn", 24, 24) }
+      ok(from .. " to " .. to .. ": art", picture(E.artCanvas) == want[to][1])
+      ok(from .. " to " .. to .. ": button", picture(E.btnCanvas) == want[to][2])
+      from = to
+    end
+  `);
 });
 
 test('drawing a strained frame and asking again about a game picture allocate nothing', () => {

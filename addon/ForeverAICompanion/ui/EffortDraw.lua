@@ -49,12 +49,6 @@ function fx.jit(t, k)
     + 0.18 * sin(t * 8.9 + k * 2.9)
 end
 
--- Uneven light: 1, with dips that grow with strain, about once a second.
-function fx.flick(t, s, k)
-  k = k or 0
-  return 1 - s * 0.62 * fx.clamp(sin(t * 5.2 + k) * sin(t * 2.1 + k * 1.7) * 1.5 - 0.2)
-end
-
 -- Reads a piecewise-linear keyframe list `{ { u0, v0 }, ... }` at u in [0, 1].
 function fx.keys(u, list)
   for i = 2, #list do

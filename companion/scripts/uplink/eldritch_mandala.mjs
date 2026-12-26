@@ -1,9 +1,9 @@
 // The shape of Vespera's Uplink Style, Eldritch Mandala (#152, design: #134 section 2): two
 // spell-rings with a band of rune-ticks between them, a hexagram with a socket on each point, and
 // a spoked ring round the Capstone. Ported from the prototype (archive/prototype/vespera-ashveil,
-// Uplink A). A pose is the hexagram and the core's spokes 15 degrees further, and the rune-ticks
-// 30 degrees back the other way: four of them turn the hexagram exactly one point. The rings
-// never move.
+// Uplink A). A pose is the hexagram and the core's spokes 15 degrees further: four of them turn the
+// hexagram exactly one point. The rings never move, and neither does the band of rune-ticks: it is
+// drawn 30 degrees back the other way each pose, which lands every tick on another tick.
 import { SHARED_ASSETS } from '../gen-effort-assets.mjs';
 
 export const POSES = 4;
