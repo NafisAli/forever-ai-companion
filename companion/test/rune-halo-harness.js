@@ -93,31 +93,41 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
     end
     EFF_SCALE = effScale
 
-    -- Texture calls that (re)place or restyle a read cell or an outline (OVERLAY / BORDER),
-    -- not the glows and motes (BACKGROUND): tests count them to prove a held Beat is
-    -- placed once, not repainted every frame.
+    -- Texture and frame-layout counters for performance regression tests (#136):
+    --   CELL_CALLS: texture calls on OVERLAY / BORDER (not BACKGROUND glows/motes)
+    --   SET_DRAW_LAYER_CALLS: SetDrawLayer calls on any texture
+    --   ROOT_DIRTY_CALLS: ClearAllPoints / SetPoint / SetSize on ns.RuneHalo.root
+    --   FRAME_LAYOUT_CALLS: SetPoint / SetSize / ClearAllPoints on child frames of root
     CELL_CALLS = 0
+    SET_DRAW_LAYER_CALLS = 0
+    ROOT_DIRTY_CALLS = 0
+    FRAME_LAYOUT_CALLS = 0
     local LAYER_ORDER = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 5 }
     LAYER_ORDER_MAP = LAYER_ORDER
 
     local function newTexture(owner, layer, sublevel)
       TEX_SEQ = TEX_SEQ + 1
       local t = { _owner = owner, _layer = layer or "ARTWORK", _sub = sublevel or 0, _seq = TEX_SEQ,
-        _shown = true, _blend = "BLEND", _color = nil, _vertex = { 1, 1, 1, 1 }, _x = 0, _y = 0, _w = 0, _h = 0 }
+        _shown = true, _blend = "BLEND", _color = nil, _vertex = { 1, 1, 1, 1 },
+        _rel = nil, _x = 0, _y = 0, _w = 0, _h = 0, _uv = nil }
       function t:SetTexture(p) self._path = p end
       function t:SetBlendMode(m) self._blend = m end
       local function counted(self) if self._layer ~= "BACKGROUND" then CELL_CALLS = CELL_CALLS + 1 end end
-      function t:SetDrawLayer(layer, sub) self._layer = layer; self._sub = sub or 0; counted(self) end
+      function t:SetDrawLayer(layer, sub)
+        self._layer = layer; self._sub = sub or 0
+        SET_DRAW_LAYER_CALLS = SET_DRAW_LAYER_CALLS + 1
+        counted(self)
+      end
       function t:GetDrawLayer() return self._layer, self._sub end
       function t:SetColorTexture(r, g, b, a) self._color = { r, g, b, a == nil and 1 or a }; counted(self) end
       function t:SetVertexColor(r, g, b, a) self._vertex = { r, g, b, a == nil and 1 or a } end
-      function t:ClearAllPoints() counted(self) end
-      function t:SetPoint(pt, rel, relPt, x, y) self._x = x or 0; self._y = y or 0; counted(self) end
+      function t:ClearAllPoints() self._rel = nil; counted(self) end
+      function t:SetPoint(pt, rel, relPt, x, y) self._rel = rel; self._x = x or 0; self._y = y or 0; counted(self) end
       function t:SetAllPoints() end
       function t:SetSize(w, h) self._w = w; self._h = h; counted(self) end
       function t:SetWidth(w) self._w = w end
       function t:SetHeight(h) self._h = h end
-      function t:SetTexCoord() end
+      function t:SetTexCoord(u0, u1, v0, v1) self._uv = { u0, u1, v0, v1 } end
       function t:SetAlpha(a) self._alpha = a end
       function t:Show() self._shown = true; counted(self) end
       function t:Hide() self._shown = false; counted(self) end
@@ -137,13 +147,26 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       return nil
     end
 
+    local function isUnderHaloRoot(f)
+      local root = ns and ns.RuneHalo and ns.RuneHalo.root
+      if not root or f == root then return false end
+      local cur = f._parent
+      while cur do
+        if cur == root then return true end
+        cur = cur._parent
+      end
+      return false
+    end
+
     function CreateFrame(kind, name, parent, tpl)
       local f = {
-        _kind = kind, _name = name, _parent = parent, _shown = true, _textures = {}, _scripts = {},
-        _points = {}, _w = 0, _h = 0, _scale = 1, _strata = "MEDIUM", _level = (parent and (parent._level or 0) or 0) + 1,
-        _mouse = true, _events = {},
+        _kind = kind, _name = name, _parent = parent, _shown = true, _textures = {}, _children = {}, _scripts = {},
+        _points = {}, _rel = nil, _x = 0, _y = 0, _w = 0, _h = 0, _scale = 1, _strata = "MEDIUM",
+        _level = (parent and (parent._level or 0) or 0) + 1, _mouse = true, _events = {},
       }
+      if parent then parent._children[#parent._children + 1] = f end
       if name then _G[name] = f end
+      local function isHaloRoot(self) return ns and ns.RuneHalo and self == ns.RuneHalo.root end
       function f:SetParent(p) self._parent = p end
       function f:GetParent() return self._parent end
       function f:GetName() return self._name end
@@ -160,10 +183,32 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       function f:RegisterEvent(e) self._events[e] = true end
       function f:StartMoving() self._moving = true end
       function f:StopMovingOrSizing() self._moving = false end
-      function f:ClearAllPoints() self._points = {} end
-      function f:SetPoint(pt, rel, relPt, x, y) self._points[#self._points + 1] = { pt, rel, relPt or pt, x or 0, y or 0 }; self._cx, self._cy = nil, nil end
+      function f:ClearAllPoints()
+        self._points = {}; self._rel = nil; self._x = 0; self._y = 0
+        if isHaloRoot(self) then ROOT_DIRTY_CALLS = ROOT_DIRTY_CALLS + 1
+        elseif isUnderHaloRoot(self) then FRAME_LAYOUT_CALLS = FRAME_LAYOUT_CALLS + 1 end
+      end
+      function f:SetPoint(pt, rel, relPt, x, y)
+        local replaced = false
+        for i, p in ipairs(self._points) do
+          if p[1] == pt then self._points[i] = { pt, rel, relPt or pt, x or 0, y or 0 }; replaced = true; break end
+        end
+        if not replaced then self._points[#self._points + 1] = { pt, rel, relPt or pt, x or 0, y or 0 } end
+        self._rel = rel; self._x = x or 0; self._y = y or 0; self._cx, self._cy = nil, nil
+        if isHaloRoot(self) then ROOT_DIRTY_CALLS = ROOT_DIRTY_CALLS + 1
+        elseif isUnderHaloRoot(self) then FRAME_LAYOUT_CALLS = FRAME_LAYOUT_CALLS + 1 end
+      end
+      function f:SetAllPoints(rel)
+        local target = rel or self._parent
+        self._points = { { "TOPLEFT", target, "TOPLEFT", 0, 0 }, { "BOTTOMRIGHT", target, "BOTTOMRIGHT", 0, 0 } }
+        self._rel = target; self._x = 0; self._y = 0; self._cx, self._cy = nil, nil
+      end
       function f:GetPoint(i) local p = self._points[i or 1]; if p then return p[1], p[2], p[3], p[4], p[5] end end
-      function f:SetSize(w, h) self._w = w; self._h = h end
+      function f:SetSize(w, h)
+        self._w = w; self._h = h
+        if isHaloRoot(self) then ROOT_DIRTY_CALLS = ROOT_DIRTY_CALLS + 1
+        elseif isUnderHaloRoot(self) then FRAME_LAYOUT_CALLS = FRAME_LAYOUT_CALLS + 1 end
+      end
       function f:SetWidth(w) self._w = w end
       function f:SetHeight(h) self._h = h end
       function f:GetWidth() return self._w end
@@ -204,21 +249,36 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       end
     end
 
-    -- Visible textures of the halo frame as "layer,sub,seq,blend,x,y,w,h,r,g,b,a;..." in
-    -- physical pixels (top-left origin), in game draw order is left to the caller.
+    local function originRelRoot(f, root)
+      if f == root then return 0, 0 end
+      if f._rel == root then return f._x or 0, f._y or 0 end
+      local px, py = f._parent and originRelRoot(f._parent, root) or 0, 0
+      return px + (f._x or 0), py + (f._y or 0)
+    end
+
+    -- Visible textures across the halo frame and all child frames as
+    -- "layer,sub,seq,blend,x,y,w,h,r,g,b,a;..." in physical pixels (top-left origin).
     function DUMP_HALO()
       local root = ns.RuneHalo.root
       if not root or not IS_VISIBLE(root) then return "" end
       local toPx = effScale(root)
       local out = {}
-      for _, t in ipairs(root._textures) do
-        if t._shown then
-          local c = t._color or t._vertex
-          out[#out + 1] = string.format("%d,%d,%d,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f",
-            LAYER_ORDER[t._layer] or 3, t._sub, t._seq, t._blend,
-            t._x * toPx, -t._y * toPx, t._w * toPx, t._h * toPx, c[1], c[2], c[3], c[4] or 1)
+      local function walk(f)
+        if not f._shown then return end
+        local ox, oy = originRelRoot(f, root)
+        for _, t in ipairs(f._textures) do
+          if t._shown then
+            local c = t._color or t._vertex
+            local tx = (t._rel == root) and t._x or (ox + t._x)
+            local ty = (t._rel == root) and t._y or (oy + t._y)
+            out[#out + 1] = string.format("%d,%d,%d,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f",
+              LAYER_ORDER[t._layer] or 3, t._sub, t._seq, t._blend,
+              tx * toPx, -ty * toPx, t._w * toPx, t._h * toPx, c[1], c[2], c[3], c[4] or 1)
+          end
         end
+        for _, ch in ipairs(f._children) do walk(ch) end
       end
+      walk(root)
       return table.concat(out, ";")
     end
 
@@ -226,10 +286,37 @@ export function wowMock({ physW = 1920, physH = 1080, uiScale = 0.7111111 } = {}
       local root = ns.RuneHalo.root
       if not root or not IS_VISIBLE(root) then return 0 end
       local n = 0
-      for _, t in ipairs(root._textures) do
-        if t._shown and t._layer == layer then n = n + 1 end
+      local function walk(f)
+        if not f._shown then return end
+        for _, t in ipairs(f._textures) do
+          if t._shown and t._layer == layer then n = n + 1 end
+        end
+        for _, ch in ipairs(f._children) do walk(ch) end
       end
+      walk(root)
       return n
+    end
+
+    function TOTAL_HALO_TEXTURES()
+      local root = ns.RuneHalo.root
+      if not root then return 0 end
+      local n = 0
+      local function walk(f)
+        n = n + #f._textures
+        for _, ch in ipairs(f._children) do walk(ch) end
+      end
+      walk(root)
+      return n
+    end
+
+    function WALK_HALO_TEXTURES(fn)
+      local root = ns.RuneHalo.root
+      if not root then return end
+      local function walk(f)
+        for _, t in ipairs(f._textures) do fn(t, f) end
+        for _, ch in ipairs(f._children) do walk(ch) end
+      end
+      walk(root)
     end
 
     -- A deterministic persona for the palette (accepts optional palette id, or resolves from real Personas.list).

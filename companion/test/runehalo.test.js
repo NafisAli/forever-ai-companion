@@ -22,6 +22,7 @@ import { ADDON_NAME, ADDON_SRC } from '../src/config.js';
 import { addonFiles } from '../src/assets.js';
 import { writeAddonFiles } from '../src/install.js';
 import { serializeEmbeddedAddonFiles } from '../scripts/bundle.js';
+import { buildGlyphAtlasTga } from '../scripts/gen-rune-assets.mjs';
 import { decodeTGA } from '../src/uplink/image.js';
 import { decodeGrid, parseFrame } from '../src/uplink/grid.js';
 import { HALO_LAYOUT, PALETTES, TIMINGS, beatLayout, capacityBytes, decodeRuneHalo, runeBounds, runeCells } from '../src/uplink/rune-halo.js';
@@ -56,7 +57,11 @@ test('Lua cells match the golden vectors: key cells exactly and every data-beari
       local cells = {}
       for _, k in ipairs(built.key) do cells[#cells + 1] = string.format("%d,%d,%s", k[1], k[2], tostring(k[3])) end
       for _, sl in ipairs(built.slots) do
-        for _, c in ipairs(sl.cells) do cells[#cells + 1] = string.format("%d,%d,%d", sl.x + c[1], sl.y + c[2], c[3]) end
+        local mask = ns.RuneHalo.GlyphMask(sl.glyph)
+        for idx, sym in ipairs(sl.syms) do
+          local m = mask[idx]
+          cells[#cells + 1] = string.format("%d,%d,%d", sl.x + m[1], sl.y + m[2], sym)
+        end
       end
       lines[#lines + 1] = table.concat(cells, ";")
     end
@@ -303,7 +308,8 @@ test('Opaque Core Gate: strata, level, click-through, layers, alpha 1.0 and inte
     const border = rects.filter((r) => r.layer === 2);
     const back = rects.filter((r) => r.layer === 1);
     assert.equal(rects.length, overlay.length + border.length + back.length, 'only BACKGROUND, BORDER and OVERLAY are used');
-    assert.ok(overlay.length >= KEY_CELLS + 4 && border.length > overlay.length - KEY_CELLS && back.length >= 16 * 2 + 18);
+    // 16 glyph atlas outlines + Capstone backing (collapsed from ~1,467 overlapping 3x3 rects, #136).
+    assert.ok(overlay.length >= KEY_CELLS + 4 && border.length >= 16 + 1 && border.length <= 60 && back.length >= 16 * 2 + 18);
 
     const swatches = new Set(pal.swatches.map((c) => c.join(',')));
     const white = pal.swatches[3].join(',');
@@ -324,9 +330,9 @@ test('Opaque Core Gate: strata, level, click-through, layers, alpha 1.0 and inte
 
     const glowOk = s.run(`
       local bad = 0
-      for _, t in ipairs(ns.RuneHalo.root._textures) do
-        if t._shown and t._blend == "ADD" and (t._path ~= ${luaStr(GLOW_PATH)} or t._layer ~= "BACKGROUND") then bad = bad + 1 end
-      end
+      WALK_HALO_TEXTURES(function(t, f)
+        if t._shown and IS_VISIBLE(f) and t._blend == "ADD" and (t._path ~= ${luaStr(GLOW_PATH)} or t._layer ~= "BACKGROUND") then bad = bad + 1 end
+      end)
       RESULT = bad`);
     assert.equal(glowOk, '0', `glow textures use ${GLOW_PATH} on BACKGROUND`);
 
@@ -561,18 +567,18 @@ test('onDone fires exactly once on every path (finish, Stop, double Stop, late S
   assert.equal(s.run('RESULT = tostring(select(2, ns.RuneHalo:Play({}, {})))'), 'empty');
 });
 
-test('Warmup builds the pools over several frames and Play then creates no new textures', () => {
+test('Warmup builds the pre-laid-out rig over several frames and Play then creates no new textures', () => {
   const s = session();
   s.run('ns.RuneHalo:Warmup()');
   assert.equal(s.run('RESULT = tostring(ns.RuneHalo.warmed)'), 'nil');
   for (let i = 0; i < 60 && s.run('RESULT = tostring(ns.RuneHalo.warmed)') !== 'true'; i++) s.run('TICK(0.016)');
   assert.equal(s.run('RESULT = tostring(ns.RuneHalo.warmed)'), 'true');
-  const before = s.run('RESULT = #ns.RuneHalo.root._textures');
-  assert.ok(Number(before) >= 3100);
+  const before = s.run('RESULT = TOTAL_HALO_TEXTURES()');
+  assert.ok(Number(before) >= 2200);
   s.run('ns.RuneHalo:Warmup()'); // idempotent
   s.run(PLAY_TWO);
   s.run('for i = 1, 100 do TICK(0.05) end');
-  assert.equal(s.run('RESULT = #ns.RuneHalo.root._textures'), before);
+  assert.equal(s.run('RESULT = TOTAL_HALO_TEXTURES()'), before);
   assert.equal(s.run('RESULT = table.concat(DONE, ",")'), 'true:nil');
 });
 
@@ -1002,7 +1008,7 @@ test('a second hold frame makes no read-cell or outline texture calls, and the p
   const cellRects = () => parseRects(s.run('RESULT = DUMP_HALO()')).filter((r) => r.layer === 2 || r.layer === 4).map((r) => `${r.layer},${r.x},${r.y},${r.w},${r.h},${r.r},${r.g},${r.b},${r.a}`).sort();
   s.run('UNTIL_HOLD(1, 1)');
   const first = cellRects();
-  assert.ok(first.length > 2000, 'the hold paints thousands of cell and outline rects');
+  assert.ok(first.length > 1500, 'the hold paints Capstone + stroke cells + atlas outlines');
   const bgBefore = s.run('RESULT = DUMP_HALO()');
   const calls = Number(s.run('RESULT = CELL_CALLS'));
   s.run('TICK(1 / 60); TICK(1 / 60); TICK(1 / 60)');
@@ -1010,21 +1016,71 @@ test('a second hold frame makes no read-cell or outline texture calls, and the p
   assert.equal(Number(s.run('RESULT = CELL_CALLS')) - calls, 0, 'three more hold frames: no read-cell or outline texture call');
   assert.deepEqual(cellRects(), first, 'and the cells are exactly where they were');
   assert.notEqual(s.run('RESULT = DUMP_HALO()'), bgBefore, 'the glows and motes still breathe');
-  // The next Beat's hold places its own cells again (gap in between), and they are different.
+  // The next Beat's hold repaints its stroke colors + Capstone (via staggered pre/gap painting), and they are different.
   s.run('UNTIL_HOLD(1, 2)');
-  assert.ok(Number(s.run('RESULT = CELL_CALLS')) - calls > 1000, 'a new Beat is placed in full');
+  assert.ok(Number(s.run('RESULT = CELL_CALLS')) - calls > 1000, 'a new Beat paints its cells');
   assert.notDeepEqual(cellRects(), first);
 });
 
-test('the Move Mode preview places its cells once, and again when the halo is moved or rescaled', () => {
+test('the Move Mode preview places its cells once, and repositions only container frames when dragged (#136)', () => {
   const s = session();
   s.run('ns.db = {}; SET_PERSONA("fizzi"); ns.RuneHalo:SetMoveMode(true)');
-  const placed = () => Number(s.run('RESULT = CELL_CALLS'));
-  const base = placed();
+  const cellCalls = () => Number(s.run('RESULT = CELL_CALLS'));
+  const frameCalls = () => Number(s.run('RESULT = FRAME_LAYOUT_CALLS'));
+  const baseCells = cellCalls();
+  const baseFrames = frameCalls();
+  const beforeDump = s.run('RESULT = DUMP_HALO()');
   s.run('TICK(0.04); TICK(0.04)'); // two preview refreshes (30 Hz)
-  assert.equal(placed() - base, 0, 'a still preview is not repainted');
+  assert.equal(cellCalls() - baseCells, 0, 'a still preview makes zero cell calls');
+  assert.equal(frameCalls() - baseFrames, 0, 'a still preview makes zero frame layout calls');
   s.run('ns.db.moverX, ns.db.moverY = 0.30, 0.60; ns.RuneHalo:PlaceCenter(ns.RuneHalo.handle, 0.30, 0.60); TICK(0.04)');
-  assert.ok(placed() - base > 1000, 'moving it places the cells again');
+  assert.equal(cellCalls() - baseCells, 0, 'dragging moves container frames without repainting cell colors');
+  assert.equal(frameCalls() - baseFrames, 17, '1 capFrame + 16 glyphFrames repositioned');
+  assert.notEqual(s.run('RESULT = DUMP_HALO()'), beforeDump, 'rendered pixels moved to the new origin');
+});
+
+test('Phase 1 perf invariants (#136): zero SetDrawLayer flips, zero mid-cast root dirtying, bounded per-frame calls, and /ai perf', () => {
+  const s = session({ mock: { physW: 3440, physH: 1440 } });
+  const perfOut = s.run(`
+    ns.db = {}
+    SET_PERSONA("fizzi")
+    ns.RuneHalo:Warmup()
+    for _ = 1, 60 do TICK(1 / 143) end
+    local list = {}
+    for j = 0, 4 do list[#list + 1] = ns.RuneHalo:BuildBeat(string.rep("A", 320), j) end
+    -- Trigger initial one-time Attach + EnsureRigSized before measuring playback
+    ns.RuneHalo:EnsureRigSized(ns.RuneHalo:CellPx(), select(3, ns.RuneHalo:Attach()))
+    SET_DRAW_LAYER_CALLS = 0
+    ROOT_DIRTY_CALLS = 0
+    local maxCells = 0
+    local done = false
+    ns.RuneHalo:Play(list, { onDone = function() done = true end })
+    for _ = 1, 1000 do
+      if done then break end
+      local c0 = CELL_CALLS
+      TICK(1 / 143)
+      local dc = CELL_CALLS - c0
+      if dc > maxCells then maxCells = dc end
+    end
+    RESULT = table.concat({ tostring(done), SET_DRAW_LAYER_CALLS, ROOT_DIRTY_CALLS, maxCells, ns.RuneHalo:PerfSummary() }, "|")
+  `);
+  const [done, layerCalls, rootDirty, maxCells, summary] = perfOut.split('|');
+  assert.equal(done, 'true');
+  assert.equal(Number(layerCalls), 0, 'zero SetDrawLayer calls across entire multi-Beat burst');
+  assert.equal(Number(rootDirty), 0, 'Attach() never dirties root during playback');
+  assert.ok(Number(maxCells) <= 550, `peak single-frame CELL_CALLS bounded by staggered painting (got ${maxCells})`);
+  assert.match(summary, /Last cast: 5 Beat\(s\)/);
+});
+
+test('glyphs.tga is bundled as a 256x64 32-bit TGA matching gen-rune-assets.mjs', () => {
+  const files = addonFiles();
+  const glyphs = files['assets/glyphs.tga'];
+  assert.ok(Buffer.isBuffer(glyphs), 'glyphs.tga stays a Buffer');
+  assert.equal(glyphs[2], 2);
+  assert.equal(glyphs.readUInt16LE(12), 256);
+  assert.equal(glyphs.readUInt16LE(14), 64);
+  assert.equal(glyphs[16], 32);
+  assert.ok(glyphs.equals(buildGlyphAtlasTga()), 'checked-in glyphs.tga matches deterministic generator');
 });
 
 // The Move Mode preview is a frozen hold with an empty Beat. It must look like a halo to the

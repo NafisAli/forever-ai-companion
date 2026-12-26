@@ -473,8 +473,19 @@ function Core.step()
 end
 
 -- Starts this frame's budget: call it before resuming a preparation coroutine.
+-- Scales down on high-refresh displays (e.g. ~1.75 ms at 143 Hz vs 4 ms at 60 Hz)
+-- so coroutine prep never pushes a frame past its refresh interval.
 function Core.BeginFrame()
-  Core.deadline = now() + Core.BUDGET_MS
+  local budget = Core.BUDGET_MS
+  if GetFramerate then
+    local fps = GetFramerate()
+    if type(fps) == "number" and fps > 60 then
+      local adaptive = 250 / fps
+      if adaptive < 1.5 then adaptive = 1.5 end
+      if adaptive < budget then budget = adaptive end
+    end
+  end
+  Core.deadline = now() + budget
 end
 
 -- Copies of a list of tables without some keys (cached data is never modified).
@@ -2165,6 +2176,7 @@ local COMMANDS = {
   hud = "hud",
   ["move-uplink"] = "moveuplink",
   ["reset-uplink"] = "resetuplink",
+  perf = "perf",
   help = "help", ayuda = "help",
 }
 Core.COMMANDS = COMMANDS
@@ -2219,6 +2231,10 @@ SlashCmdList.FOREVERAICOMPANION = function(msg)
     if ns.RuneHalo then
       ns.RuneHalo:Reset()
       chat(L.UPLINK_RESET)
+    end
+  elseif cmd == "perf" and rest == "" then
+    if ns.RuneHalo and ns.RuneHalo.PerfSummary then
+      chat(ns.RuneHalo:PerfSummary())
     end
   elseif cmd == "probe" and rest == "" then
     ns.Probe:Run()

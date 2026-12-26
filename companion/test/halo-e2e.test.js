@@ -326,7 +326,11 @@ test('geometry parity: per-Beat Capstone cells, data-bearing stroke symbols and 
       for _, k in ipairs(built.key) do key[#key + 1] = k[1] .. "," .. k[2] .. "," .. tostring(k[3]) end
       local cells = {}
       for _, sl in ipairs(built.slots) do
-        for _, c in ipairs(sl.cells) do cells[#cells + 1] = (sl.x + c[1]) .. "," .. (sl.y + c[2]) .. "," .. c[3] end
+        local mask = ns.RuneHalo.GlyphMask(sl.glyph)
+        for idx, sym in ipairs(sl.syms) do
+          local m = mask[idx]
+          cells[#cells + 1] = (sl.x + m[1]) .. "," .. (sl.y + m[2]) .. "," .. sym
+        end
       end
       out[#out + 1] = j .. "|" .. cap .. "|" .. table.concat(key, ";") .. "|" .. table.concat(cells, ";")
     end

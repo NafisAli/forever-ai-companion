@@ -55,62 +55,98 @@ Uplink.FAIL_FAST_DELAY = 4.0    -- seconds of silence after a replay
 Uplink.lastBurstId = math.random(1, 65535)
 
 local floor, ceil, min = math.floor, math.ceil, math.min
+local char, byte, concat = string.char, string.byte, table.concat
+
+-- Lookup tables avoid per-byte string.sub/string.char allocations and 2^k pows in Lua 5.1.
+local POW2 = {}
+for i = 0, 24 do POW2[i] = 2 ^ i end
+local CHARS = {}
+for i = 0, 255 do CHARS[i] = char(i) end
 
 local function bigEndian(n, bytes)
   local out = {}
   for i = bytes, 1, -1 do
-    out[i] = string.char(n % 256)
+    out[i] = CHARS[n % 256]
     n = floor(n / 256)
   end
-  return table.concat(out)
+  return concat(out)
 end
 
 -- `step`, where accepted, is called every so often during long loops so the
 -- caller can pause and continue on the next frame (see Core: no freezes).
+-- Batches `% 65521` every 2048 bytes (safely within Adler-32's NMAX = 5552).
 function Uplink.Adler32(s, step)
   local a, b = 1, 0
-  for i = 1, #s do
-    a = (a + s:byte(i)) % 65521
-    b = (b + a) % 65521
-    if step and i % 4096 == 0 then step() end
+  local len = #s
+  local i = 1
+  while i <= len do
+    local stop = i + 2047
+    if stop > len then stop = len end
+    for j = i, stop do
+      a = a + byte(s, j)
+      b = b + a
+    end
+    a = a % 65521
+    b = b % 65521
+    i = stop + 1
+    if step then step() end
   end
   return b * 65536 + a
 end
 
 function Uplink.Compress(s, step)
-  local dict, nextCode, width = {}, 256, 9
-  for i = 0, 255 do dict[string.char(i)] = i end
-  local out, acc, nbits = {}, 0, 0
-  local function emit(code)
-    acc = acc * 2 ^ width + code
-    nbits = nbits + width
-    while nbits >= 8 do
-      nbits = nbits - 8
-      local byte = floor(acc / 2 ^ nbits)
-      out[#out + 1] = string.char(byte)
-      acc = acc - byte * 2 ^ nbits
-    end
-  end
+  local dict, nextCode, width, limit = {}, 256, 9, 512
+  for i = 0, 255 do dict[CHARS[i]] = i end
+  local out, outN, acc, nbits = {}, 0, 0, 0
   local w = ""
-  for i = 1, #s do
-    local c = s:sub(i, i)
+  local len = #s
+  local wMul = POW2[width]
+  for i = 1, len do
+    local c = CHARS[byte(s, i)]
     local wc = w .. c
     if dict[wc] then
       w = wc
     else
-      emit(dict[w])
+      acc = acc * wMul + dict[w]
+      nbits = nbits + width
+      while nbits >= 8 do
+        nbits = nbits - 8
+        local p = POW2[nbits]
+        local bv = floor(acc / p)
+        outN = outN + 1
+        out[outN] = CHARS[bv]
+        acc = acc - bv * p
+      end
       if nextCode < 65536 then
         dict[wc] = nextCode
         nextCode = nextCode + 1
-        if nextCode > 2 ^ width and width < 16 then width = width + 1 end
+        if nextCode > limit and width < 16 then
+          width = width + 1
+          limit = POW2[width]
+          wMul = limit
+        end
       end
       w = c
     end
     if step and i % 1024 == 0 then step() end
   end
-  if w ~= "" then emit(dict[w]) end
-  if nbits > 0 then out[#out + 1] = string.char(acc * 2 ^ (8 - nbits)) end
-  return table.concat(out)
+  if w ~= "" then
+    acc = acc * wMul + dict[w]
+    nbits = nbits + width
+    while nbits >= 8 do
+      nbits = nbits - 8
+      local p = POW2[nbits]
+      local bv = floor(acc / p)
+      outN = outN + 1
+      out[outN] = CHARS[bv]
+      acc = acc - bv * p
+    end
+  end
+  if nbits > 0 then
+    outN = outN + 1
+    out[outN] = CHARS[acc * POW2[8 - nbits]]
+  end
+  return concat(out)
 end
 
 -- The bytes drawn on screen. Compressed when that makes them smaller, unless
@@ -214,14 +250,15 @@ function Uplink:Fits(frameLen)
 end
 
 -- The frame each Beat draws. A single Beat is the frame itself.
-function Uplink:SplitBeats(frame, burstId, sizes, background)
+function Uplink:SplitBeats(frame, burstId, sizes, background, step)
   if #sizes == 1 then return { frame } end
   local tag = background and self.BEAT_TAG_BACKGROUND or self.BEAT_TAG
   local beats, pos = {}, 1
   for j, size in ipairs(sizes) do
     local header = string.char(30, tag, floor(burstId / 256), burstId % 256, j - 1, #sizes)
-    beats[j] = Uplink.Frame(header .. frame:sub(pos, pos + size - 1), nil, true)
+    beats[j] = Uplink.Frame(header .. frame:sub(pos, pos + size - 1), step, true)
     pos = pos + size
+    if step then step() end
   end
   return beats
 end
@@ -397,15 +434,18 @@ function Uplink:Prepare(frame, step, opts)
 
   if self.cast then self:Retire(self.cast, "superseded") end
   local burstId = self:NextBurstId()
-  local beats = self:SplitBeats(frame, burstId, sizes, background)
   local cast = {
     id = opts.id, burstId = burstId, background = background, oneshot = opts.oneshot and true or false,
     onAbort = opts.onAbort, onFail = opts.onFail, job = opts.job,
-    beats = beats, count = #beats, built = {}, lastRound = 0,
+    beats = nil, count = #sizes, built = {}, lastRound = 0,
   }
   self.cast = cast
   self.busy = not background
   self.preparing = true
+  local beats = self:SplitBeats(frame, burstId, sizes, background, step)
+  if cast.dead then return false, "released" end
+  cast.beats = beats
+  cast.count = #beats
   local rh = ns.RuneHalo
   for j = 1, #beats do
     cast.built[j] = rh:BuildBeat(beats[j], j - 1, step)
