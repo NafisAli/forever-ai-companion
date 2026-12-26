@@ -1,0 +1,3059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — Sylvara Starwhisper: Effort Look &amp; Visual Uplink Style (#131)</title>
+<style>
+  :root {
+    --bg: #070d0a;
+    --panel: #0d1612;
+    --panel-2: #122019;
+    --border: rgba(92, 224, 144, 0.28);
+    --border-soft: rgba(190, 248, 214, 0.11);
+    --text: #edf9f2;
+    --muted: #8eb39e;
+    --accent: #5ce090;
+    --accent-bright: #a6f7c8;
+    --silver: #d8f2eb;
+    --eclipse: #b48cff;
+    --ok: #46e092;
+    --warn: #ff9c42;
+    --danger: #ff5638;
+    --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-bz: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 24% 0%, #10281d 0%, #09140f 55%, #050a07 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    padding-bottom: 92px;
+  }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(8, 16, 12, 0.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+  }
+  .topbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(92, 224, 144, 0.16); color: var(--accent-bright);
+    border: 1px solid rgba(92, 224, 144, 0.48);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; color: #f2fff7; }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .tex-status {
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(70, 224, 146, 0.1); color: var(--ok);
+    border: 1px solid rgba(70, 224, 146, 0.3);
+  }
+  .tex-status.loading { color: #a6f7c8; background: rgba(92, 224, 144, 0.12); border-color: rgba(92, 224, 144, 0.35); }
+
+  .controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-group {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(200, 255, 226, 0.03);
+    border: 1px solid var(--border-soft);
+    padding: 4px 7px; border-radius: 7px;
+  }
+  .ctrl-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); margin-right: 3px; font-weight: 650;
+  }
+  .seg-btn, .act-btn {
+    appearance: none; border: 1px solid rgba(180, 245, 210, 0.14);
+    background: rgba(190, 255, 220, 0.04); color: #cde8d8;
+    font-size: 11.5px; font-weight: 550; padding: 4px 8px; border-radius: 5px;
+    cursor: pointer; transition: 120ms ease; font-family: var(--font-ui);
+  }
+  .seg-btn:hover, .act-btn:hover { background: rgba(92, 224, 144, 0.18); border-color: rgba(92, 224, 144, 0.55); color: #fff; }
+  .seg-btn.active {
+    background: rgba(58, 184, 112, 0.30); border-color: var(--accent);
+    color: #fff; box-shadow: 0 0 10px rgba(92, 224, 144, 0.24);
+  }
+  .act-btn.primary { background: rgba(58, 184, 112, 0.24); border-color: rgba(114, 242, 168, 0.55); color: #f0fff6; }
+  .act-btn.warn { background: rgba(164, 122, 255, 0.18); border-color: rgba(188, 152, 255, 0.52); color: #e9ddff; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.04fr) minmax(480px, 1fr);
+    gap: 16px;
+    padding: 16px 18px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.54);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, rgba(92, 224, 144, 0.11), rgba(92, 224, 144, 0.02));
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .card-title { font-size: 13.5px; font-weight: 650; color: #f2fff7; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); color: #bbf7d4;
+    border: 1px solid rgba(92, 224, 144, 0.34);
+    white-space: nowrap;
+  }
+
+  .game-stage {
+    position: relative;
+    min-height: 500px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 24px 18px 26px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 22%, rgba(44, 124, 88, 0.30), transparent 62%),
+      radial-gradient(ellipse at 20% 84%, rgba(36, 56, 94, 0.28), transparent 56%),
+      linear-gradient(180deg, #081210 0%, #0d1d17 45%, #070e0b 100%);
+  }
+  .game-stage.bg-snow { background: linear-gradient(180deg, #b8cde0 0%, #d4e3ef 55%, #8fa5ba 100%); }
+  .game-stage.bg-teldrassil { background: radial-gradient(circle at 40% 28%, #261b40 0%, #141c2c 52%, #08110e 100%); }
+  .game-stage.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(140,255,190,0.12) 0 12px, rgba(70,110,165,0.18) 12px 24px),
+      radial-gradient(circle at 60% 40%, #244032 0%, #14221d 60%, #0b120f 100%);
+  }
+  .stage-watermark {
+    position: absolute; top: 10px; left: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    color: rgba(220, 255, 236, 0.60);
+    background: rgba(0, 0, 0, 0.52); padding: 3px 7px; border-radius: 4px;
+    pointer-events: none;
+  }
+  .rest-badge {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.62);
+    border: 1px solid rgba(70, 224, 146, 0.35);
+    color: var(--ok);
+  }
+  .rest-badge.ticking { border-color: rgba(180, 140, 255, 0.58); color: var(--eclipse); }
+
+  .host-anchor { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+
+  .effort-flyout {
+    position: absolute; width: 350px; padding: 13px;
+    z-index: 25; user-select: none; transition: opacity 120ms ease;
+  }
+  .effort-flyout.hidden { display: none; }
+  .effort-flyout.theme-day {
+    background: rgba(12, 18, 15, 0.97);
+    border: 1px solid rgba(82, 209, 128, 0.24);
+    border-top: 2px solid #52d180;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-ui);
+  }
+  .effort-flyout.theme-bz {
+    background: linear-gradient(180deg, rgba(16, 13, 10, 0.84), rgba(10, 8, 6, 0.92)), #1b1611;
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.32), 0 14px 36px rgba(0, 0, 0, 0.85);
+    font-family: var(--font-bz);
+  }
+  .ef-header { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 7px; }
+  .ef-header-left { display: flex; align-items: center; gap: 8px; }
+  .ef-title { font-size: 15px; font-weight: 650; text-shadow: 1px 1px 0 #000; }
+  .theme-day .ef-title { color: #ffffff; }
+  .theme-bz .ef-title { color: #ffd100; }
+  .ef-chip { font-size: 12px; font-weight: 650; text-shadow: 1px 1px 0 #000; padding: 1px 7px; }
+  .theme-day .ef-chip {
+    background: rgba(82, 209, 128, 0.15); border: 1px solid rgba(82, 209, 128, 0.45);
+    transform: skewX(-10deg);
+  }
+  .theme-day .ef-chip span { display: inline-block; transform: skewX(10deg); }
+  .theme-bz .ef-chip { background: transparent; border: none; padding: 0; }
+  .ef-reset { font-size: 12px; text-shadow: 1px 1px 0 #000; background: none; border: none; padding: 0; font-family: inherit; }
+  .ef-reset.clickable { cursor: pointer; }
+  .theme-day .ef-reset.clickable { color: #5ce090; }
+  .theme-bz .ef-reset.clickable { color: #ffd100; }
+  .ef-reset.clickable:hover { text-decoration: underline; filter: brightness(1.18); }
+  .theme-day .ef-reset.static { color: #9db8a8; cursor: default; }
+  .theme-bz .ef-reset.static { color: #d1ccbf; cursor: default; }
+
+  .ef-art-wrap {
+    position: relative; width: 324px; height: 116px;
+    border: 1px solid rgba(92, 224, 144, 0.24);
+    overflow: hidden; background: #050a08; margin-bottom: 8px;
+  }
+  .theme-bz .ef-art-wrap { border: 1px solid #6b5632; box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.85); }
+  .ef-art-canvas { display: block; width: 324px; height: 116px; }
+  .ef-hit-layer { position: absolute; inset: 0; }
+  .ef-col-btn {
+    position: absolute; top: 0; height: 116px;
+    background: transparent; border: none; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 4px; font-family: inherit;
+  }
+  .ef-col-name {
+    font-size: 12.5px; font-weight: 600; line-height: 1.1;
+    text-shadow: 1px 1px 0 #000, 0 0 5px rgba(0,0,0,0.98); white-space: nowrap;
+  }
+  .ef-col-def { font-size: 10.5px; line-height: 1.05; height: 12px; text-shadow: 1px 1px 0 #000; }
+
+  .ef-sentence { font-size: 13px; line-height: 1.35; min-height: 36px; text-shadow: 1px 1px 0 #000; margin-bottom: 7px; }
+  .theme-day .ef-sentence { color: #e8f5ee; }
+  .theme-bz .ef-sentence { color: #ffe9b0; }
+  .ef-help-list { margin: 0 0 8px; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.35; text-shadow: 1px 1px 0 #000; }
+  .ef-help-list li { position: relative; padding-left: 14px; margin-bottom: 4px; }
+  .ef-help-list li::before { content: '-'; position: absolute; left: 2px; top: 0; font-weight: 700; }
+  .theme-day .ef-help-list { color: #c8dcd0; }
+  .theme-day .ef-help-list li::before { color: #5ce090; }
+  .theme-bz .ef-help-list { color: #f3e4c3; }
+  .theme-bz .ef-help-list li::before { color: #ffd100; }
+  .ef-help-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-family: inherit; text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-help-toggle { color: #5ce090; }
+  .theme-bz .ef-help-toggle { color: #ffd100; }
+  .ef-help-toggle:hover { filter: brightness(1.18); text-decoration: underline; }
+
+  .wow-surface { position: relative; transition: width 150ms ease, height 150ms ease; }
+  .wow-surface.hud { width: 400px; height: 118px; padding: 8px 10px 9px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.window { width: 480px; height: 224px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.theme-day {
+    background: rgba(12, 18, 15, 0.97);
+    border: 1px solid rgba(82, 209, 128, 0.28);
+    border-top: 2px solid #52d180;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.78);
+    font-family: var(--font-ui);
+  }
+  .wow-surface.theme-bz {
+    background: linear-gradient(180deg, rgba(20, 16, 12, 0.94), rgba(12, 10, 8, 0.97));
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.3), 0 10px 28px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-bz);
+  }
+  .surf-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(82, 209, 128, 0.22); padding-bottom: 4px;
+  }
+  .surf-persona { display: flex; align-items: center; gap: 7px; }
+  .surf-avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid #5ce090; background: #10261a;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #b6f9d1;
+  }
+  .surf-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .surf-name { font-size: 12.5px; font-weight: 650; color: #5ce090; text-shadow: 1px 1px 0 #000; line-height: 1.1; }
+  .surf-cue { font-size: 10.5px; color: #9ec4ae; font-style: italic; line-height: 1.1; }
+  .surf-msg {
+    font-size: 11.5px; line-height: 1.3; color: #eaf8f0;
+    background: rgba(24, 38, 30, 0.92); border: 1px solid rgba(82, 209, 128, 0.18);
+    border-radius: 4px; padding: 4px 8px; margin: 2px 0;
+  }
+  .wow-surface.hud .surf-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .surf-chips { display: flex; gap: 6px; margin-bottom: 5px; }
+  .surf-chip {
+    font-size: 10.5px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(22, 39, 30, 0.92); border: 1px solid rgba(82, 209, 128, 0.28);
+    color: #c8f0d8;
+  }
+  .composer-row { display: flex; align-items: flex-end; gap: 6px; }
+  .mock-input {
+    flex: 1; height: 24px; line-height: 22px; padding: 0 8px;
+    font-size: 12px; color: #8eb09c;
+    background: rgba(18, 28, 22, 0.96); border: 1px solid rgba(180, 245, 210, 0.14);
+    border-radius: 3px;
+  }
+  .theme-bz .mock-input { background: rgba(10, 8, 6, 0.92); border: 1px solid #7d673d; color: #c7bba4; }
+  .effort-btn-host { position: relative; width: 24px; height: 24px; flex: 0 0 24px; cursor: pointer; overflow: visible; }
+  .effort-btn-canvas { position: absolute; left: -12px; top: -18px; width: 48px; height: 54px; pointer-events: none; }
+  .wow-tooltip {
+    position: absolute; bottom: 32px; right: -4px; width: 234px;
+    background: rgba(8, 14, 11, 0.97); border: 1px solid #4c9c70; border-radius: 4px;
+    padding: 7px 9px; font-size: 11.5px; line-height: 1.35;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.85); pointer-events: none; display: none; z-index: 30;
+  }
+  .effort-btn-host:hover .wow-tooltip.armed { display: block; }
+  .wow-tooltip .tt-title { color: #ffffff; font-weight: 650; margin-bottom: 2px; }
+  .wow-tooltip .tt-desc { color: #d8efe2; margin-bottom: 2px; }
+  .wow-tooltip .tt-hint { color: #ffd100; }
+
+  .mock-send {
+    width: 68px; height: 24px; flex: 0 0 68px;
+    border-radius: 3px; font-size: 12px; font-weight: 650;
+    border: 1px solid rgba(92, 224, 144, 0.55);
+    background: linear-gradient(180deg, #42b870, #237544);
+    color: #041c0d; text-shadow: 0 1px 0 rgba(190,255,214,0.45); cursor: pointer;
+  }
+  .theme-bz .mock-send { background: linear-gradient(180deg, #7e1912, #4d0d08); border-color: #b4924c; color: #ffd100; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); }
+
+  .uplink-stage-wrap { display: grid; grid-template-columns: 1fr 164px; gap: 12px; padding: 14px; align-items: start; }
+  @media (max-width: 680px) { .uplink-stage-wrap { grid-template-columns: 1fr; } }
+  .uplink-viewport {
+    position: relative; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(92, 224, 144, 0.25);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 336px;
+    background: radial-gradient(circle at 50% 50%, #10261b 0%, #08130e 72%, #040806 100%);
+  }
+  .uplink-viewport.bg-snow { background: linear-gradient(180deg, #bfd3e4 0%, #dde9f3 55%, #9cb2c6 100%); }
+  .uplink-viewport.bg-teldrassil { background: radial-gradient(circle at 45% 30%, #2a1d44 0%, #131c2e 58%, #07100c 100%); }
+  .uplink-viewport.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(130,255,190,0.14) 0 10px, rgba(64,104,158,0.22) 10px 20px),
+      radial-gradient(circle at 50% 50%, #223e30 0%, #13221c 62%, #0a120f 100%);
+  }
+  #uplinkCanvas { display: block; image-rendering: pixelated; max-width: 100%; height: auto; }
+  .gate-pill {
+    position: absolute; top: 8px; left: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(6, 12, 9, 0.86);
+    border: 1px solid rgba(92, 224, 144, 0.44); color: var(--accent-bright);
+  }
+  .gate-pill.hold { border-color: var(--ok); color: var(--ok); }
+  .gate-pill.move { border-color: var(--eclipse); color: var(--eclipse); }
+
+  .loupe-card { background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 8px; padding: 9px; }
+  .loupe-title { font-size: 11px; font-weight: 650; color: #e8fff1; margin-bottom: 4px; }
+  .loupe-sub { font-size: 10px; color: var(--muted); line-height: 1.3; margin-bottom: 7px; }
+  #capstoneLoupe {
+    display: block; width: 144px; height: 112px;
+    border-radius: 5px; border: 1px solid rgba(92, 224, 144, 0.30);
+    background: #060c09; image-rendering: pixelated; margin-bottom: 7px;
+  }
+  .timeline-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 4px; }
+  .timeline-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #1b9656, #a6f7c8); transition: width 35ms linear; }
+
+  .spec-strip {
+    padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    background: rgba(7, 13, 10, 0.65); display: flex; flex-direction: column; gap: 10px;
+  }
+  .variant-notes { font-size: 12px; line-height: 1.48; color: #cde6d7; }
+  .variant-notes strong { color: #ffffff; }
+  .variant-notes code { background: rgba(255,255,255,0.07); padding: 1px 4px; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; color: #a6f7c8; }
+
+  .swatch-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .swatch-chip {
+    border-radius: 6px; padding: 5px 4px; text-align: center;
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); transition: 140ms ease;
+  }
+  .swatch-chip.dimmed { opacity: 0.34; }
+  .swatch-color { height: 22px; border-radius: 4px; margin-bottom: 4px; border: 1px solid rgba(0,0,0,0.45); }
+  .swatch-idx { font-size: 9.5px; font-family: var(--font-mono); color: #defbe9; font-weight: 700; }
+  .swatch-hex { font-size: 9px; font-family: var(--font-mono); color: var(--muted); }
+
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 7px; }
+  .metric-box { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 8px; }
+  .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .metric-v { font-size: 12px; font-family: var(--font-mono); font-weight: 650; color: #f2fff7; margin-top: 2px; }
+  .metric-v.pass { color: var(--ok); }
+  .metric-v.fail { color: var(--danger); }
+
+  .proto-switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 80;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(9, 18, 14, 0.96);
+    border: 1.5px solid rgba(92, 224, 144, 0.68);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78), 0 0 24px rgba(92, 224, 144, 0.18);
+    backdrop-filter: blur(10px);
+  }
+  .sw-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid rgba(92, 224, 144, 0.48);
+    background: rgba(92, 224, 144, 0.16); color: #e8fff1;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sw-arrow:hover { background: rgba(92, 224, 144, 0.34); }
+  .sw-label { min-width: 335px; text-align: center; font-size: 12.5px; font-weight: 650; color: #ffffff; }
+  .sw-label small { display: block; font-size: 10px; font-weight: 500; color: var(--accent-bright); }
+  .sw-mix {
+    display: flex; align-items: center; gap: 4px;
+    padding-left: 8px; border-left: 1px solid rgba(255,255,255,0.14);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .sw-mix select {
+    background: #102119; color: #e8fff1; border: 1px solid rgba(92,224,144,0.42);
+    border-radius: 4px; font-size: 11px; padding: 2px 5px;
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-head">
+    <div class="brand">
+      <span class="brand-badge">PROTOTYPE · #131</span>
+      <div>
+        <h1>Sylvara Starwhisper — Night Elf Sentinel, Moonwell &amp; Starlit Wilds Workbench</h1>
+        <div class="sub">Compare Moonwell &amp; Moonleaves, Sentinel Moonglaive, Elune's Moon-Dial &amp; Wisp-Bough · Moonveil Ribbons, Twin Crescent Crown, Moonglaive Star &amp; Moonleaf Canopy · ← / → or Mix &amp; Match</div>
+      </div>
+    </div>
+    <div id="texStatus" class="tex-status loading">Loading Gethe/wow-ui-textures…</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <button class="seg-btn active" data-theme="day">daylight</button>
+      <button class="seg-btn" data-theme="bz">blizzard</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface</span>
+      <button class="seg-btn active" data-surface="hud">Compact HUD</button>
+      <button class="seg-btn" data-surface="window">Companion Window</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Levels</span>
+      <button class="seg-btn active" data-preset="5m">5 (def Med)</button>
+      <button class="seg-btn" data-preset="4h">4 (def High)</button>
+      <button class="seg-btn" data-preset="3m">3 (def Med)</button>
+      <button class="seg-btn" data-preset="4u">4 (unknown def)</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <button class="seg-btn active" data-think="0">At Rest</button>
+      <button class="seg-btn" data-think="1">Thinking</button>
+      <button class="act-btn warn" id="btnBurst">Answer Burst</button>
+      <button class="act-btn" id="btnTogglePanel">Panel: Open</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Palette</span>
+      <button class="seg-btn active" data-palette="emerald">Moonlit Emerald</button>
+      <button class="seg-btn" data-palette="viridian">Ashenvale Viridian</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Capstone</span>
+      <button class="seg-btn active" data-cap="moonleaf">Moonleaf 🌿</button>
+      <button class="seg-btn" data-cap="crescent">Crescent ☽</button>
+      <button class="seg-btn" data-cap="glaive">Star-Glaive ✦</button>
+      <button class="seg-btn" data-cap="wisp">Wisp ✧</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Uplink</span>
+      <button class="seg-btn" data-depth="4">4c (2-bit)</button>
+      <button class="seg-btn active" data-depth="8">8c (3-bit)</button>
+      <button class="seg-btn active" data-cellpx="2">2px</button>
+      <button class="seg-btn" data-cellpx="3">3px</button>
+      <button class="seg-btn" data-cellpx="4">4px</button>
+      <button class="act-btn primary" id="btnPlayManual">▶ Manual</button>
+      <button class="act-btn" id="btnPlayAmbient">▶ Ambient</button>
+      <button class="act-btn" id="btnStepBeat">Step Beat</button>
+      <button class="seg-btn" id="btnMoveMode">Move Mode</button>
+      <button class="seg-btn" id="btnGateOverlay">Gate Debug</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <button class="seg-btn active" data-bg="ashenvale">Ashenvale</button>
+      <button class="seg-btn" data-bg="snow">Winterspring</button>
+      <button class="seg-btn" data-bg="teldrassil">Teldrassil</button>
+      <button class="seg-btn" data-bg="noisy">Noisy UI</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- LEFT COLUMN: EFFORT LOOK -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="effortCardTitle">Effort Look — Variant A</div>
+        <div class="card-sub" id="effortCardSub">324×116 art panel · 24×24 button · Real WoW textures</div>
+      </div>
+      <span class="pill" id="effortMoodPill">prime · p=1.00 · s=0.00</span>
+    </div>
+
+    <div class="game-stage" id="effortStage">
+      <div class="stage-watermark" id="stageWatermark">Compact HUD (400×118) · daylight · 324×116 art</div>
+      <div class="rest-badge" id="restBadge">Button Rest: 0 redraws/s</div>
+
+      <div class="host-anchor">
+        <div class="effort-flyout theme-day" id="effortFlyout">
+          <div class="ef-header">
+            <div class="ef-header-left">
+              <span class="ef-title">Effort</span>
+              <span class="ef-chip" id="efChip"><span>Medium</span></span>
+            </div>
+            <button class="ef-reset static" id="efReset">Default</button>
+          </div>
+
+          <div class="ef-art-wrap">
+            <canvas class="ef-art-canvas" id="effortArtCanvas" width="648" height="232"></canvas>
+            <div class="ef-hit-layer" id="effortHitLayer"></div>
+          </div>
+
+          <div class="ef-sentence" id="efSentence"></div>
+          <ul class="ef-help-list" id="efHelpList" style="display:none"></ul>
+          <button class="ef-help-toggle" id="efHelpToggle">▸ How effort works</button>
+        </div>
+
+        <div class="wow-surface hud theme-day" id="wowSurface">
+          <div class="surf-head">
+            <div class="surf-persona">
+              <div class="surf-avatar" id="surfAvatar">S</div>
+              <div>
+                <div class="surf-name">Sylvara Starwhisper</div>
+                <div class="surf-cue" id="surfCue">Whispering Moonleaf still</div>
+              </div>
+            </div>
+            <span class="pill" style="font-size:10px" id="surfModelPill">Claude Sonnet · Effort</span>
+          </div>
+
+          <div class="surf-msg" id="surfMsg">
+            "Keep to the northern treeline. Two patrols cross by the bridge, and the quest camp sits just beyond."
+          </div>
+
+          <div class="surf-chips" id="surfChips" style="display:none">
+            <span class="surf-chip">🌙 Patrol sightlines</span>
+            <span class="surf-chip">🌿 Ashenvale trail</span>
+            <span class="surf-chip">✦ Clean exit</span>
+          </div>
+
+          <div class="composer-row">
+            <div class="mock-input">Ask Sylvara something...</div>
+            <div class="effort-btn-host" id="effortBtnHost">
+              <canvas class="effort-btn-canvas" id="effortBtnCanvas" width="96" height="108"></canvas>
+              <div class="wow-tooltip" id="effortTooltip">
+                <div class="tt-title" id="ttTitle">Effort: Medium</div>
+                <div class="tt-desc">How hard Sylvara thinks in this chat</div>
+                <div class="tt-hint">Click to change</div>
+              </div>
+            </div>
+            <button class="mock-send" id="mockSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="effortNotes"></div>
+      <div class="metrics-grid" id="effortMetrics"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: VISUAL UPLINK STYLE -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="uplinkCardTitle">Uplink Style — Variant A</div>
+        <div class="card-sub" id="uplinkCardSub">160×140 envelope · Borderless Equator-Belt Capstone · wireId = 3</div>
+      </div>
+      <span class="pill" id="uplinkBeatPill">Beat 1/2 · HOLD</span>
+    </div>
+
+    <div class="uplink-stage-wrap">
+      <div class="uplink-viewport" id="uplinkViewport">
+        <div class="gate-pill hold" id="gatePill">OPAQUE CORE GATE: HOLD (α=1.0)</div>
+        <canvas id="uplinkCanvas" width="380" height="336"></canvas>
+      </div>
+
+      <div class="loupe-card">
+        <div class="loupe-title" id="capstoneName">Moonleaf Clasp (🌿)</div>
+        <div class="loupe-sub" id="capstoneSplitSub">Non-square equator-belt Capstone · Row 0..2 belt · Tight 1-cell dark contour</div>
+        <canvas id="capstoneLoupe" width="144" height="112"></canvas>
+        <div style="font-size:10.5px; font-family:var(--font-mono); color:#bbf7d4" id="timelinePhaseText">HOLD · 260ms</div>
+        <div class="timeline-bar"><div class="timeline-fill" id="timelineFill"></div></div>
+        <div style="font-size:10px; color:var(--muted); margin-top:7px; line-height:1.35" id="headerReadout"></div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="uplinkNotes"></div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:8px; flex-wrap:wrap;">
+          <span id="palHeading" style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:650">
+            Unified 8-Swatch Palette — Moonlit Emerald (0..3 = 4c anchors · 4..7 = 8c ext)
+          </span>
+          <span class="pill" id="palCheckPill" style="color:var(--ok); border-color:rgba(70,224,146,0.4)">PASS</span>
+        </div>
+        <div class="swatch-row" id="swatchRow"></div>
+      </div>
+
+      <div class="metrics-grid" id="uplinkMetrics"></div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING BOTTOM VARIANT SWITCHER -->
+<nav class="proto-switcher" aria-label="Prototype Variant Switcher">
+  <button class="sw-arrow" id="swPrev" title="Previous variant (←)">←</button>
+  <div class="sw-label" id="swLabel">
+    Variant A · Moonwell &amp; Moonleaves + Moonveil Ribbons
+    <small>Soft-locked anchor · Luminous Moonleaves over moonwell water · 3-strand braided silk ribbons</small>
+  </div>
+  <button class="sw-arrow" id="swNext" title="Next variant (→)">→</button>
+  <div class="sw-mix" title="Optional mix &amp; match between variants">
+    <span>Effort</span>
+    <select id="mixEffort">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+    <span>Uplink</span>
+    <select id="mixUplink">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+  </div>
+</nav>
+
+<script>
+// PROTOTYPE (#131): Sylvara Starwhisper — 4 Effort Looks (A: Moonwell & Moonleaves,
+// B: Sentinel Moonglaive & Starlit Sightline, C: Elune's Moon-Dial & Constellation Sky,
+// D: Ancient Wisp-Bough & Teldrassil Lanterns) paired with 4 Visual Uplink Styles
+// (A: Moonveil Ribbons, B: Elune's Twin Crescent Crown, C: Sentinel Moonglaive Star,
+// D: Whispering Moonleaf Canopy), 4 non-square Equator-Belt Capstones, and 2 verified
+// 8-swatch emerald palettes.
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = (u) => 1 - Math.pow(1 - u, 3);
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+  const jit = (t, k) => 0.5 * Math.sin(t * 3.1 + k * 1.7) + 0.32 * Math.sin(t * 5.3 + k * 4.1) + 0.18 * Math.sin(t * 8.9 + k * 2.9);
+
+  function hexToRgb(h) {
+    if (Array.isArray(h)) return h;
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixRgb(a, b, u) {
+    const ca = hexToRgb(a), cb = hexToRgb(b), t = clamp(u);
+    return [Math.round(lerp(ca[0], cb[0], t)), Math.round(lerp(ca[1], cb[1], t)), Math.round(lerp(ca[2], cb[2], t))];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  // ---- Shared Effort Mood / Strain Math (exact #102 & ui/EffortDraw.lua parity) ----
+  function Mood(l, n, d) {
+    if (l < 1) return { p: 1, s: 0, k: 'auto' };
+    if (!d) return { p: 0.45 + 0.3 * (n > 1 ? (l - 1) / (n - 1) : 1), s: 0, k: 'low' };
+    if (l < d) return { p: 0.35 + 0.4 * l / d, s: 0, k: 'low' };
+    if (l === d) return { p: 1, s: 0, k: 'prime' };
+    const a = l - d, b = n - d;
+    return { p: 1, s: b === 1 ? 0.8 : 0.35 + 0.65 * (a - 1) / (b - 1), k: 'over' };
+  }
+  const Past = (i, d) => d != null && i > d;
+  function Hot(i, L, n, d) {
+    if (i > L || !Past(i, d)) return 0;
+    if (i === L) return Mood(L, n, d).s;
+    return 0.9 * (0.6 * Mood(i, n, d).s + 0.4 * Mood(L, n, d).s);
+  }
+  function flick(t, s, seed) {
+    if (s <= 0) return 1;
+    const f = 0.5 + 0.5 * jit(t * (2.6 + 2.2 * s), seed);
+    return clamp(1 - s * 0.42 * (1 - f) + s * 0.12 * f, 0.38, 1.15);
+  }
+  function WarnHex(s) {
+    return s > 0 ? rgbHex(mixRgb('#ffa03c', '#ff6040', Math.max(0, (s - 0.35) / 0.65))) : '#5ce090';
+  }
+
+  // ---- Real WoW Textures from Gethe/wow-ui-textures (forever branch — all HTTP 200 verified) ----
+  const TEX_BASE = 'https://raw.githubusercontent.com/Gethe/wow-ui-textures/forever/';
+  const GAME_TEX_SPECS = {
+    nelf:      { url: 'ICONS/Achievement_Character_Nightelf_Female.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    herb:      { url: 'ICONS/Trade_Herbalism.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    darkheart: { url: 'EncounterJournal/UI-EJ-LOREBG-DarkheartThicket.PNG', uv: [0.08, 0.70, 0.14, 0.54] },
+    wardens:   { url: 'EncounterJournal/UI-EJ-LOREBG-VaultoftheWardens.PNG', uv: [0.08, 0.70, 0.12, 0.54] },
+    bfd:       { url: 'EncounterJournal/UI-EJ-LOREBG-BlackfathomDeeps.PNG', uv: [0.07, 0.70, 0.14, 0.56] },
+    maraudon:  { url: 'EncounterJournal/UI-EJ-LOREBG-Maraudon.PNG', uv: [0.07, 0.70, 0.14, 0.56] },
+    ring:      { url: 'Glues/Models/UI_MAINMENU_WARWITHIN/UI_MainMenu_WarWithin_Ring01.PNG', uv: [0, 1, 0, 1] },
+    letters:   { url: 'Challenges/ChallengeMode.PNG', uv: [0.52539, 0.91211, 0.61426, 0.999] },
+    rays:      { url: 'Azerite/HeartOfAzeroth.PNG', uv: [0.42969, 0.73926, 0.40625, 0.70215] },
+    swirl:     { url: 'Azerite/AzeriteCenterBGEffect.PNG', uv: [0, 1, 0, 1] },
+    artifacts: { url: 'Artifacts/Artifacts.PNG', uv: [0, 1, 0, 1] },
+    druidui:   { url: 'Artifacts/ArtifactUIDruid.PNG', uv: [0, 1, 0, 1] },
+    artrunes:  { url: 'Artifacts/ArtifactRunes.PNG', uv: [0, 1, 0, 1] },
+    eternium:  { url: 'UNITPOWERBARALT/MetalEternium_Circular_Frame.PNG', uv: [0, 1, 0, 1] },
+    arcanering:{ url: 'UNITPOWERBARALT/Arcane_Circular_Frame.PNG', uv: [0, 1, 0, 1] },
+    moon:      { url: 'Glues/Models/UI_NIGHTELF/moon.PNG', uv: [0, 1, 0, 1] },
+    wisp:      { url: 'Glues/Models/UI_NIGHTELF/Wisp.PNG', uv: [0, 1, 0, 1] },
+    nestars:   { url: 'Glues/Models/UI_NIGHTELF/aa_NE_stars_01.PNG', uv: [0, 1, 0, 1] },
+    nestone:   { url: 'Glues/Models/UI_NIGHTELF/mm_NE_stone_01.PNG', uv: [0, 1, 0, 1] },
+    netrim:    { url: 'Glues/Models/UI_NIGHTELF/mm_NE_trim_02.PNG', uv: [0, 1, 0, 0.65] },
+    godrays:   { url: 'Glues/Models/UI_NIGHTELF/UI_Goblin_GodRays.PNG', uv: [0, 1, 0, 1] },
+    burst:     { url: 'Cooldown/starburst.PNG', uv: [0, 1, 0, 1] },
+    star4:     { url: 'Cooldown/star4.PNG', uv: [0, 1, 0, 1] },
+    rock:      { url: 'FrameGeneral/UI-Background-Rock.PNG', uv: [0, 0.68359, 0, 0.46875] },
+  };
+  // Pixel-exact connected-component UVs inside Blizzard's Artifacts.PNG, ArtifactUIDruid.PNG & ArtifactRunes.PNG:
+  const ART_UV = {
+    perk:         [0.01855, 0.10059, 0.20898, 0.29102],
+    hornCrest:    [0.01270, 0.10547, 0.31934, 0.42188],
+    hornGlow:     [0.37598, 0.48340, 0.31934, 0.41797],
+    eclipseOrb:   [0.60840, 0.73242, 0.30859, 0.42773],
+    glaiveRing:   [0.00612, 0.11158, 0.55613, 0.66160],
+    triGlaive:    [0.61078, 0.72406, 0.79326, 0.90654], // dead-centered 3-bladed Kaldorei spinning glaive!
+    leafSocket:   [0.14648, 0.21484, 0.00488, 0.06348],
+    druidBg:      [0.00000, 0.87402, 0.00000, 0.60547],
+    branchRail:   [0.06836, 0.80078, 0.61523, 0.67383],
+    runes: [
+      [0.02344, 0.12500, 0.17383, 0.28906],
+      [0.17969, 0.33203, 0.17578, 0.33203],
+      [0.49805, 0.66406, 0.17578, 0.30078],
+      [0.02344, 0.13867, 0.49805, 0.66406],
+      [0.17578, 0.33203, 0.49805, 0.66406],
+    ],
+  };
+
+  const IMG = {};
+  let loadedTex = 0, failedTex = 0;
+  const totalTex = Object.keys(GAME_TEX_SPECS).length;
+  function updateTexBadge() {
+    const el = document.getElementById('texStatus');
+    if (loadedTex + failedTex < totalTex) {
+      el.className = 'tex-status loading';
+      el.textContent = `Loading WoW textures (${loadedTex}/${totalTex})…`;
+    } else if (failedTex === 0) {
+      el.className = 'tex-status';
+      el.textContent = `${loadedTex}/${totalTex} real WoW textures loaded`;
+    } else {
+      el.className = 'tex-status loading';
+      el.textContent = `${loadedTex}/${totalTex} WoW textures (${failedTex} fallback)`;
+    }
+  }
+  for (const [key, spec] of Object.entries(GAME_TEX_SPECS)) {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      IMG[key] = im; loadedTex++;
+      if (key === 'nelf') {
+        const av = document.getElementById('surfAvatar'); av.innerHTML = '';
+        const imgEl = document.createElement('img'); imgEl.src = im.src; av.appendChild(imgEl);
+      }
+      if (key === 'rock') applyBlizzardRockBg();
+      updateTexBadge(); requestFullRedraw();
+    };
+    im.onerror = () => { failedTex++; updateTexBadge(); requestFullRedraw(); };
+    im.src = TEX_BASE + spec.url;
+  }
+  function applyBlizzardRockBg() {
+    if (!IMG.rock) return;
+    const style = document.getElementById('bzRockStyle') || Object.assign(document.createElement('style'), { id: 'bzRockStyle' });
+    style.textContent = `.effort-flyout.theme-bz { background-image: linear-gradient(180deg, rgba(14,11,8,0.78), rgba(9,7,5,0.88)), url('${IMG.rock.src}'); background-size: cover; }`;
+    document.head.appendChild(style);
+  }
+
+  // ---- Procedural Shared Sprites & Offscreen Tinting ----
+  const PROC = {};
+  function makeOffscreen(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    const d = g.createImageData(128, 128), p = d.data;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const r = Math.hypot(((x + 0.5) / 128) * 2 - 1, ((y + 0.5) / 128) * 2 - 1);
+      const a = r > 1 ? 0 : r < 0.42 ? lerp(1, 0.46, r / 0.42) : lerp(0.46, 0, (r - 0.42) / 0.58);
+      const o = (y * 128 + x) * 4;
+      p[o] = 255; p[o + 1] = 255; p[o + 2] = 255; p[o + 3] = Math.round(clamp(a) * 255);
+    }
+    g.putImageData(d, 0, 0);
+    PROC.glow = c;
+  }
+  const TINT_CACHE = new Map();
+  function getTintedGlow(hexOrRgb) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = rgb.join(',');
+    let c = TINT_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(128, 128);
+    const src = PROC.glow.getContext('2d').getImageData(0, 0, 128, 128);
+    const dst = og.createImageData(128, 128);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2]; dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    TINT_CACHE.set(key, oc);
+    return oc;
+  }
+  function drawGlow(ctx, x, y, w, h, alpha, col, add = true) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(getTintedGlow(col), x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  const SPRITE_TINT_CACHE = new Map();
+  function getTintedGameSprite(texKey, uv, tintRgb, desat = true) {
+    const im = IMG[texKey];
+    if (!im) return null;
+    const tr = Math.round(tintRgb[0] / 8) * 8, tg = Math.round(tintRgb[1] / 8) * 8, tb = Math.round(tintRgb[2] / 8) * 8;
+    const k = `${texKey}:${uv.join(',')}:${tr},${tg},${tb}:${desat ? 1 : 0}`;
+    let c = SPRITE_TINT_CACHE.get(k);
+    if (c) return c;
+    const sw = Math.max(1, Math.round((uv[1] - uv[0]) * im.width));
+    const sh = Math.max(1, Math.round((uv[3] - uv[2]) * im.height));
+    const ow = Math.min(256, sw), oh = Math.min(256, sh);
+    const [oc, og] = makeOffscreen(ow, oh);
+    og.drawImage(im, uv[0] * im.width, uv[2] * im.height, sw, sh, 0, 0, ow, oh);
+    try {
+      const imgd = og.getImageData(0, 0, ow, oh), d = imgd.data;
+      const rf = tr / 255, gf = tg / 255, bf = tb / 255;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        if (desat) {
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          d[i] = g * rf; d[i + 1] = g * gf; d[i + 2] = g * bf;
+        } else {
+          d[i] = d[i] * rf; d[i + 1] = d[i + 1] * gf; d[i + 2] = d[i + 2] * bf;
+        }
+      }
+      og.putImageData(imgd, 0, 0);
+    } catch {}
+    if (SPRITE_TINT_CACHE.size > 480) SPRITE_TINT_CACHE.clear();
+    SPRITE_TINT_CACHE.set(k, oc);
+    return oc;
+  }
+
+  function drawTintedTex(ctx, texKey, x, y, w, h, alpha, tintHex, add = false, rot = 0, desat = true, customUv = null) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return false;
+    const uv = customUv || GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function drawFloorTex(ctx, texKey, x, y, w, h, rot, alpha, tintHex, add = false, desat = true) {
+    if (alpha <= 0.004) return;
+    const uv = GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, h / w);
+    ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -w / 2, w, w);
+    ctx.restore();
+  }
+
+  function drawArcBolt(ctx, x0, y0, x1, y1, seed, amp, alpha, outerHex, innerHex) {
+    if (alpha <= 0.01) return;
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+    const pts = [];
+    for (let i = 0; i <= 7; i++) {
+      const u = i / 7;
+      const o = (hash(seed + i * 1.7) - 0.5) * 2 * amp * Math.sin(u * Math.PI);
+      pts.push([x0 + dx * u - (dy / len) * o, y0 + dy * u + (dx / len) * o]);
+    }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = rgbCss(hexToRgb(outerHex), 0.58 * alpha); ctx.lineWidth = 3.2;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.strokeStyle = rgbCss(hexToRgb(innerHex), alpha); ctx.lineWidth = 1.2;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawInnerVignette(ctx, w, h, d = 12, a = 0.68) {
+    const g1 = ctx.createLinearGradient(0, 0, 0, d); g1.addColorStop(0, `rgba(0,0,0,${a})`); g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, w, d);
+    const g2 = ctx.createLinearGradient(0, h - d, 0, h); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g2; ctx.fillRect(0, h - d, w, d);
+    const g3 = ctx.createLinearGradient(0, 0, d, 0); g3.addColorStop(0, `rgba(0,0,0,${a})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, d, h);
+    const g4 = ctx.createLinearGradient(w - d, 0, w, 0); g4.addColorStop(0, 'rgba(0,0,0,0)'); g4.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g4; ctx.fillRect(w - d, 0, d, h);
+  }
+
+  function drawButtonPlate(ctx, lightHex, isBlizzard) {
+    ctx.save();
+    if (lightHex) {
+      ctx.fillStyle = lightHex;
+      ctx.fillRect(-1.5, -1.5, 27, 27);
+    }
+    ctx.fillStyle = isBlizzard ? '#3f3422' : '#1b3024';
+    ctx.fillRect(-0.5, -0.5, 25, 25);
+    ctx.fillStyle = '#050c08';
+    ctx.fillRect(0, 0, 24, 24);
+    ctx.restore();
+  }
+
+  function drawButtonPips(ctx, L, n, d) {
+    const m = Mood(L, n, d);
+    const auto = L < 1;
+    const pipW = (20 - (n - 1) * 1.4) / n;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(1, 19.6, 22, 3.8);
+    for (let i = 1; i <= n; i++) {
+      const x = 2 + (i - 1) * (pipW + 1.4);
+      const on = auto || i <= L;
+      const past = Past(i, d);
+      let col = '#22362a';
+      if (auto) col = '#5ce090';
+      else if (on) {
+        if (past) {
+          const hs = Mood(i, n, d).s;
+          col = rgbHex(mixRgb('#ffa03c', '#ff4c32', Math.max(0, (hs - 0.35) / 0.65)));
+        } else {
+          col = m.k === 'prime' ? '#7ef7b2' : '#40b872';
+        }
+      }
+      ctx.fillStyle = col;
+      ctx.fillRect(x, 20.5, pipW, 2.0);
+    }
+    ctx.restore();
+  }
+
+  function drawButtonBurst(ctx, boom) {
+    if (boom <= 0 || boom >= 1) return;
+    const b = 1 - boom;
+    drawGlow(ctx, 12, 12, 34 * (0.4 + 0.8 * boom), 34 * (0.4 + 0.8 * boom), b * 0.9, '#a6f7c8', true);
+    drawTintedTex(ctx, 'star4', 12, 12, 42 * b + 2, 42 * b + 2, b, '#e6fff2', true, boom * 0.6, false);
+  }
+
+  // ---- Reusable Kaldorei Procedural Primitives (1:1 buildable via small repo procedural TGAs) ----
+  function drawStarfield(ctx, w, h, t, strain, count = 26) {
+    ctx.save();
+    for (let i = 0; i < count; i++) {
+      const sx = hash(i * 13.7 + 1) * w;
+      const sy = hash(i * 29.3 + 4) * h;
+      const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * (1.2 + hash(i) * 2.4) + i * 2.1));
+      const r = hash(i * 7.1) > 0.78 ? 1.5 : 0.9;
+      ctx.fillStyle = strain > 0 && i % 3 === 0
+        ? rgbCss(mixRgb('#d6fff0', '#cfa8ff', strain), 0.72 * tw)
+        : `rgba(214,250,235,${0.55 * tw})`;
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Luminous sculpted Moonleaf (organic pointed Kaldorei leaf with silver central vein + ribs)
+  function drawMoonleaf(ctx, x, y, scale, rot, state, strain, t, hover, mirrored = false) {
+    // state: 0=dim/sleeping, 1=lit, 2=selected/prime
+    ctx.save();
+    ctx.translate(x, y);
+    if (mirrored) ctx.scale(1, -0.52);
+    ctx.rotate(rot);
+    ctx.scale(scale, scale);
+
+    const isLit = state >= 1;
+    const isSel = state === 2;
+    const fl = strain > 0 ? flick(t, strain, x * 0.1) : 1;
+
+    const baseFill = !isLit ? '#162820'
+      : strain > 0 ? rgbHex(mixRgb('#4ee092', '#9d6dff', strain))
+      : isSel ? '#6ef5a8' : '#38ba74';
+    const edgeCol = !isLit ? '#3a594a'
+      : strain > 0 ? rgbHex(mixRgb('#b8ffe0', '#e6c8ff', strain))
+      : isSel ? '#e4fff0' : '#96eec0';
+    const veinCol = !isLit ? '#263f33'
+      : strain > 0 ? '#f4e6ff' : '#eafff5';
+
+    if (isLit && !mirrored) {
+      const auraCol = strain > 0 ? rgbHex(mixRgb('#58e89a', '#b67cff', strain)) : '#5ce898';
+      drawGlow(ctx, 0, -1, isSel ? 42 : 30, isSel ? 46 : 34, (isSel ? 0.62 : 0.36) * fl, auraCol, true);
+    }
+
+    // Leaf body
+    const lg = ctx.createLinearGradient(0, -15, 0, 14);
+    lg.addColorStop(0, edgeCol);
+    lg.addColorStop(0.45, baseFill);
+    lg.addColorStop(1, !isLit ? '#0c1712' : (strain > 0 ? '#402070' : '#124a2d'));
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.bezierCurveTo(10, -7, 11, 5, 0, 13);
+    ctx.bezierCurveTo(-11, 5, -10, -7, 0, -15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Silver-emerald border & dew-tip
+    ctx.strokeStyle = hover ? '#ffffff' : edgeCol;
+    ctx.lineWidth = isSel || hover ? 1.45 : 1.0;
+    ctx.stroke();
+
+    // Central luminous vein & twin side ribs
+    ctx.strokeStyle = veinCol;
+    ctx.globalAlpha = isLit ? (isSel ? 0.92 : 0.68) : 0.35;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(0, 14.5); ctx.lineTo(0, -11.5);
+    ctx.moveTo(0, 4); ctx.lineTo(-4.8, -1.2);
+    ctx.moveTo(0, 4); ctx.lineTo(4.8, -1.2);
+    ctx.moveTo(0, -2.5); ctx.lineTo(-3.6, -6.5);
+    ctx.moveTo(0, -2.5); ctx.lineTo(3.6, -6.5);
+    ctx.stroke();
+
+    // Stem curl at base
+    ctx.globalAlpha = isLit ? 0.85 : 0.45;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 13); ctx.quadraticCurveTo(1.5, 16, -0.5, 17.5);
+    ctx.stroke();
+
+    if (isSel && !mirrored) {
+      drawTintedTex(ctx, 'star4', 0, -13, 18, 18, 0.78 * fl, strain > 0 ? '#ebd4ff' : '#d6ffea', true, t * 0.5, false);
+    }
+    ctx.restore();
+  }
+
+  // Sculpted Silver Crescent Moon (or Lunar Eclipse past default!)
+  function drawCrescentMoon(ctx, x, y, r, strain, t, rot = -0.32) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    const fl = strain > 0 ? flick(t, strain, 4.1) : 1;
+
+    if (strain > 0) {
+      // Lunar Eclipse! Dark shadowed disc ringed by blazing silver-violet astral corona
+      const corCol = rgbHex(mixRgb('#9ef5d4', '#b478ff', strain));
+      drawGlow(ctx, 0, 0, r * 5.2, r * 5.2, (0.58 + 0.3 * strain) * fl, corCol, true);
+      drawTintedTex(ctx, 'rays', 0, 0, r * 5.5, r * 5.5, (0.45 + 0.42 * strain) * fl, corCol, true, t * 0.45, true);
+      ctx.fillStyle = '#090612';
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.92, 0, TAU); ctx.fill();
+      ctx.strokeStyle = rgbHex(mixRgb('#d6fff0', '#e8ccff', strain));
+      ctx.lineWidth = 1.8 + strain * 1.1;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.94, 0, TAU); ctx.stroke();
+      drawTintedTex(ctx, 'star4', r * 0.78, -r * 0.42, r * 2.1, r * 2.1, 0.85 * fl, '#f2e0ff', true, 0, false);
+    } else {
+      // Calm luminous silver-emerald crescent
+      drawGlow(ctx, 0, 0, r * 4.2, r * 4.2, 0.42, '#92f5c8', true);
+      ctx.fillStyle = '#dffef0';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0.32 * Math.PI, 1.68 * Math.PI, false);
+      ctx.quadraticCurveTo(-r * 0.25, 0, Math.cos(0.32 * Math.PI) * r, Math.sin(0.32 * Math.PI) * r);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // High-res 256x256 procedural forged-mithril Huntress 3-Bladed Moonglaive sprite (exact gen-effort-assets.mjs TGA recipe!)
+  {
+    const buildGlaiveSprites = () => {
+      const [baseC, g] = makeOffscreen(256, 256);
+      const [glowC, gg] = makeOffscreen(256, 256);
+      const cx = 128, cy = 128;
+
+      for (let k = 0; k < 3; k++) {
+        // ---- Base forged moon-silver metallic blade ----
+        g.save();
+        g.translate(cx, cy);
+        g.rotate((k * TAU) / 3 - 0.32);
+
+        // Full scythe blade silhouette
+        const bladePath = () => {
+          g.beginPath();
+          g.moveTo(22, -16);
+          g.bezierCurveTo(54, -68, 108, -54, 114, 18);
+          g.bezierCurveTo(92, -10, 62, -6, 28, 14);
+          g.closePath();
+        };
+
+        // 1. Forged dark-steel underbody
+        bladePath();
+        const metG = g.createLinearGradient(20, -64, 112, 20);
+        metG.addColorStop(0, '#3e544e');
+        metG.addColorStop(0.28, '#88aba0');
+        metG.addColorStop(0.62, '#d8f0e6');
+        metG.addColorStop(0.88, '#f6fffb');
+        metG.addColorStop(1, '#c4dcd2');
+        g.fillStyle = metG;
+        g.fill();
+
+        // 2. Clipped 3D bevel ridge & shadowed inner concave hollow
+        g.save();
+        bladePath();
+        g.clip();
+
+        // Shadowed concave lower facet (gives unmistakable sculpted 3D blade thickness!)
+        const shG = g.createLinearGradient(26, 24, 96, -24);
+        shG.addColorStop(0, 'rgba(10, 20, 17, 0.78)');
+        shG.addColorStop(0.55, 'rgba(20, 38, 33, 0.45)');
+        shG.addColorStop(1, 'rgba(12, 24, 20, 0.08)');
+        g.fillStyle = shG;
+        g.beginPath();
+        g.moveTo(22, -2);
+        g.bezierCurveTo(58, -32, 92, -22, 114, 18);
+        g.lineTo(108, 36);
+        g.lineTo(18, 28);
+        g.closePath();
+        g.fill();
+
+        // Sharp brushed specular highlight ribbon along the bevel crest
+        g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        g.lineWidth = 2.6;
+        g.beginPath();
+        g.moveTo(24, -4);
+        g.bezierCurveTo(58, -34, 93, -24, 112, 14);
+        g.stroke();
+
+        // Recessed dark fuller channel along blade spine
+        g.strokeStyle = 'rgba(8, 18, 15, 0.72)';
+        g.lineWidth = 4.2;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(36, -12);
+        g.bezierCurveTo(58, -36, 84, -30, 96, -6);
+        g.stroke();
+
+        // Bright razor outer cutting edge specular
+        g.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+        g.lineWidth = 3.2;
+        g.beginPath();
+        g.moveTo(22, -16);
+        g.bezierCurveTo(54, -68, 108, -54, 114, 18);
+        g.stroke();
+        g.restore();
+
+        // Crisp dark forging outline so blades separate cleanly over any dark/bright sky
+        bladePath();
+        g.strokeStyle = 'rgba(14, 26, 22, 0.85)';
+        g.lineWidth = 2.0;
+        g.stroke();
+
+        // Sculpted silver collar clasp where blade seats into central hub
+        const colG = g.createLinearGradient(20, -14, 42, 14);
+        colG.addColorStop(0, '#c8e4da'); colG.addColorStop(0.5, '#68867c'); colG.addColorStop(1, '#263832');
+        g.fillStyle = colG;
+        g.beginPath();
+        g.ellipse(30, -1, 8, 13, 0.15, 0, TAU);
+        g.fill();
+        g.strokeStyle = '#12201b'; g.lineWidth = 1.6; g.stroke();
+        g.restore();
+
+        // ---- Separate tintable lunar glow mask (engraved fuller + razor edge aura!) ----
+        gg.save();
+        gg.translate(cx, cy);
+        gg.rotate((k * TAU) / 3 - 0.32);
+        gg.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+        gg.lineCap = 'round';
+        gg.lineWidth = 3.2;
+        gg.beginPath();
+        gg.moveTo(36, -12);
+        gg.bezierCurveTo(58, -36, 84, -30, 96, -6);
+        gg.stroke();
+        gg.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        gg.lineWidth = 2.4;
+        gg.beginPath();
+        gg.moveTo(24, -16);
+        gg.bezierCurveTo(55, -67, 107, -53, 113, 17);
+        gg.stroke();
+        gg.restore();
+      }
+      PROC.huntressGlaive = baseC;
+      PROC.huntressGlaiveGlow = glowC;
+    };
+    buildGlaiveSprites();
+  }
+  const GLAIVE_GLOW_CACHE = new Map();
+  function getTintedGlaiveGlow(hexOrRgb) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = rgb.join(',');
+    let c = GLAIVE_GLOW_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(256, 256);
+    const src = PROC.huntressGlaiveGlow.getContext('2d').getImageData(0, 0, 256, 256);
+    const dst = og.createImageData(256, 256);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2]; dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    if (GLAIVE_GLOW_CACHE.size > 48) GLAIVE_GLOW_CACHE.clear();
+    GLAIVE_GLOW_CACHE.set(key, oc);
+    return oc;
+  }
+
+  // Sculpted High-Craft 3-Bladed Huntress Moonglaive (pre-rendered metallic TGA + Blizzard Eternium hub!)
+  function drawHuntressMoonglaive(ctx, x, y, dia, angle, strain, active, t, fast = false) {
+    const fl = strain > 0 ? flick(t, strain, 8.2) : 1;
+    const auraCol = strain > 0 ? rgbHex(mixRgb('#52e092', '#b67cff', strain)) : '#4ee090';
+    const edgeCol = strain > 0 ? rgbHex(mixRgb('#9ef8c8', '#d49eff', strain)) : '#7ef7b8';
+
+    if (active) {
+      drawGlow(ctx, x, y, dia * 1.32, dia * 1.32, (strain > 0 ? 0.56 : 0.24) * fl, auraCol, true);
+    }
+
+    // Trailing lunar blade ghosts ONLY while thinking or strained
+    if (active && (fast || strain > 0)) {
+      const ghosts = strain > 0 ? 3 : 2;
+      const gTex = getTintedGlaiveGlow(edgeCol);
+      for (let k = 1; k <= ghosts; k++) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle - k * (strain > 0 ? 0.24 : 0.16));
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (strain > 0 ? 0.48 * strain : 0.24) * (1 - k / (ghosts + 1)) * fl;
+        ctx.drawImage(gTex, -dia / 2, -dia / 2, dia, dia);
+        ctx.restore();
+      }
+    }
+
+    // Soft cast shadow underneath the forged silver blades
+    ctx.save();
+    ctx.translate(x + dia * 0.025, y + dia * 0.045);
+    ctx.rotate(angle);
+    ctx.globalAlpha = 0.55;
+    ctx.filter = 'brightness(0)';
+    ctx.drawImage(PROC.huntressGlaive, -dia / 2, -dia / 2, dia, dia);
+    ctx.restore();
+
+    // Primary forged moon-silver 3-bladed Huntress Moonglaive!
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.globalAlpha = active ? 0.98 : 0.55;
+    if (strain > 0) ctx.filter = `hue-rotate(${Math.round(92 * strain)}deg) saturate(${(1 + 0.5 * strain).toFixed(2)})`;
+    ctx.drawImage(PROC.huntressGlaive, -dia / 2, -dia / 2, dia, dia);
+    ctx.restore();
+
+    // Engraved glowing fuller & razor-edge lunar highlight pass
+    if (active) {
+      const gTex = getTintedGlaiveGlow(edgeCol);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (strain > 0 ? 0.85 : 0.52) * fl;
+      ctx.drawImage(gTex, -dia / 2, -dia / 2, dia, dia);
+      ctx.restore();
+    }
+
+    // Real Blizzard studded dark-silver Eternium hub + faceted emerald/astral Moonstone core
+    const hub = dia * 0.34;
+    drawTintedTex(ctx, 'eternium', x, y, hub, hub, 0.98, strain > 0 ? '#d8c2ff' : '#d2efe2', false, -angle * 0.2, false);
+    ctx.save();
+    const gr = hub * 0.26;
+    const gemG = ctx.createRadialGradient(x - gr * 0.28, y - gr * 0.28, gr * 0.1, x, y, gr);
+    gemG.addColorStop(0, '#ffffff');
+    gemG.addColorStop(0.5, !active ? '#244234' : (strain > 0 ? '#cc94ff' : '#7ef7b8'));
+    gemG.addColorStop(1, !active ? '#0d1a14' : (strain > 0 ? '#4a1b86' : '#125432'));
+    ctx.fillStyle = gemG;
+    ctx.beginPath(); ctx.arc(x, y, gr, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  // Real Blizzard Painted Cratered Moon Phase (UI_NIGHTELF/moon.PNG + 3 distinct progressive Eclipse stages: Partial -> Deep Ring -> Totality!)
+  function drawPaintedMoonPhase(ctx, x, y, r, phase, st, strainAmt, flare, t, auto, hv, isBtn = false) {
+    // st: 0=dim/sleeping, 1=lit, 2=selected/active
+    const isLit = st > 0;
+    const isPick = st > 1;
+    const fl = strainAmt > 0 ? flick(t, strainAmt, x * 0.17) : 1;
+    const auraCol = strainAmt > 0 ? rgbHex(mixRgb('#58e89a', '#b67cff', strainAmt)) : '#52e092';
+    const hotCol  = strainAmt > 0 ? '#f4e6ff' : '#d8ffec';
+
+    // 1. Subtle nocturnal lunar bloom (scales clearly across Partial -> Deep -> Totality!)
+    if (isLit) {
+      const bloomScale = isPick ? (3.2 + 1.1 * strainAmt) : (2.2 + 0.6 * strainAmt);
+      const bloomAlpha = (isPick ? (0.42 + 0.34 * strainAmt) : (0.20 + 0.22 * strainAmt)) + flare * 0.3;
+      drawGlow(ctx, x, y, r * bloomScale, r * bloomScale, bloomAlpha * fl, auraCol, true);
+    } else if (auto) {
+      drawGlow(ctx, x, y, r * 2.2, r * 2.2, 0.24 + 0.08 * Math.sin(t * 1.4 + phase * 6), '#52e092', true);
+    }
+
+    // 2. Expanding gravitational Eclipse Shock-Ripples on strained moons (replaces overused lightning!)
+    if (!isBtn && isLit && strainAmt > 0) {
+      const rings = strainAmt > 0.85 ? 2 : 1;
+      for (let k = 0; k < rings; k++) {
+        const ru = (t * (0.45 + 0.65 * strainAmt) + phase * 1.7 + k * 0.5) % 1;
+        const rr = r * (1.05 + ru * (0.75 + 0.85 * strainAmt));
+        ctx.save();
+        ctx.strokeStyle = rgbCss(hexToRgb('#cfa4ff'), (1 - ru) * (0.28 + 0.42 * strainAmt) * fl);
+        ctx.lineWidth = 0.85 + 0.65 * strainAmt;
+        ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 3. Delicate luminous halo ring ONLY on the selected moon (Q5 = B!)
+    if (!isBtn && (isPick || hv)) {
+      ctx.save();
+      ctx.strokeStyle = rgbCss(hexToRgb(isPick ? (strainAmt > 0 ? '#dfb8ff' : '#96f7c4') : '#c8ffe4'), isPick ? (0.72 * fl) : 0.45);
+      ctx.lineWidth = isPick ? 1.25 : 0.9;
+      ctx.beginPath(); ctx.arc(x, y, r + 4.0, 0, TAU); ctx.stroke();
+      if (isPick) {
+        const oa = t * (0.85 + 2.8 * strainAmt);
+        const ox = x + Math.cos(oa) * (r + 4.0);
+        const oy = y + Math.sin(oa) * (r + 4.0);
+        drawGlow(ctx, ox, oy, 8, 8, 0.85 * fl, hotCol, true);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(ox, oy, 1.35, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 4. Real Painted Blizzard Cratered Moon Disc clipped cleanly
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip();
+
+    if (strainAmt > 0 && isLit) {
+      // PROGRESSIVE 3-STAGE LUNAR ECLIPSE (makes High / Xhigh / Max unmistakably distinct!):
+      //   High  (s ~ 0.35): Partial Eclipse — bright violet-tinted moon with an encroaching dark umbra bite on upper-left!
+      //   Xhigh (s ~ 0.68): Deep Annular Eclipse — dark umbra swallows ~75%, leaving a glowing violet-white crescent sliver!
+      //   Max   (s = 1.00): Total Eclipse Totality — complete obsidian shadowed disc with blazing diamond-ring corona!
+      const litTint = rgbHex(mixRgb('#d6f7e8', '#d4aaff', clamp(strainAmt * 1.15)));
+      drawTintedTex(ctx, 'moon', x, y, r * 2.08, r * 2.08, 0.96, litTint, false, -0.18, false);
+      drawTintedTex(ctx, 'moon', x, y, r * 2.08, r * 2.08, 0.35 * strainAmt, '#b478ff', true, -0.18, false);
+
+      // Encroaching dark lunar umbra disc sliding smoothly across the moon face as strainAmt goes 0.35 -> 1.0!
+      // At s=0.35: offset ~1.05*r (partial bite); at s=0.68: offset ~0.42*r (thin bright sliver); at s=1.0: offset 0 (totality!)
+      const umbraSlide = Math.max(0, (1 - strainAmt) / 0.65); // 1.0 at s=0.35, 0.5 at s=0.675, 0.0 at s=1.0
+      const ux = x - r * 1.08 * umbraSlide;
+      const uy = y - r * 0.52 * umbraSlide;
+      const ur = r * lerp(1.04, 0.94, umbraSlide);
+
+      // Subtle glowing violet penumbra rim around the advancing shadow edge
+      const umbG = ctx.createRadialGradient(ux, uy, ur * 0.62, ux, uy, ur * 1.06);
+      umbG.addColorStop(0, 'rgba(6, 3, 14, 0.97)');
+      umbG.addColorStop(0.84, 'rgba(14, 6, 30, 0.93)');
+      umbG.addColorStop(0.96, `rgba(176, 114, 255, ${0.58 * fl})`);
+      umbG.addColorStop(1, 'rgba(176, 114, 255, 0)');
+      ctx.fillStyle = umbG;
+      ctx.beginPath(); ctx.arc(ux, uy, ur * 1.06, 0, TAU); ctx.fill();
+    } else {
+      // Faint earthshine dark-side moon craters (always visible so thin crescents feel round & real!)
+      drawTintedTex(ctx, 'moon', x, y, r * 2.08, r * 2.08, isLit ? 0.34 : 0.22, '#3b5449', false, -0.18, false);
+      ctx.fillStyle = isLit ? 'rgba(4, 11, 8, 0.62)' : 'rgba(4, 10, 8, 0.78)';
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+
+      // True astronomical waxing phase sunlit mask (crescent -> half -> gibbous -> full moon!)
+      const p = clamp(phase, 0.06, 1.0);
+      const termRx = Math.abs(1 - 2 * p) * r;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r + 0.5, -Math.PI / 2, Math.PI / 2, false);
+      if (p < 0.5) {
+        ctx.ellipse(x, y, Math.max(0.2, termRx), r + 0.5, 0, Math.PI / 2, -Math.PI / 2, true);
+      } else {
+        ctx.ellipse(x, y, Math.max(0.2, termRx), r + 0.5, 0, Math.PI / 2, -Math.PI / 2, false);
+      }
+      ctx.closePath();
+      ctx.clip();
+
+      const moonCol = isPick ? '#ebfff5' : (isLit ? '#bff5d8' : (auto ? '#8edcb2' : '#58786a'));
+      drawTintedTex(ctx, 'moon', x, y, r * 2.08, r * 2.08, isLit ? 0.98 : (auto ? 0.76 : 0.52), moonCol, false, -0.18, false);
+      if (isLit) {
+        drawTintedTex(ctx, 'moon', x, y, r * 2.08, r * 2.08, isPick ? 0.34 : 0.16, '#7af5b4', true, -0.18, false);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 5. Outer eclipse corona / diamond-ring flare scaling cleanly from Partial -> Deep -> Totality!
+    if (strainAmt > 0 && isLit) {
+      if (strainAmt > 0.55) {
+        const corA = ((strainAmt - 0.45) / 0.55) * 0.92 * fl;
+        drawTintedTex(ctx, 'artifacts', x, y, r * (2.6 + 0.75 * strainAmt), r * (2.6 + 0.75 * strainAmt), corA, '#c88eff', true, t * 0.25, true, ART_UV.eclipseOrb);
+      }
+      ctx.save();
+      ctx.strokeStyle = rgbCss(hexToRgb(strainAmt > 0.85 ? '#ffffff' : '#dfb8ff'), (0.52 + 0.46 * strainAmt) * fl);
+      ctx.lineWidth = 1.0 + strainAmt * 1.15;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+      ctx.restore();
+      // Blazing Diamond-Ring Star Flare on the rim at Deep Eclipse (Xhigh) & Totality (Max)!
+      if (strainAmt > 0.6) {
+        const flareSz = r * (strainAmt > 0.9 ? 2.4 : 1.55);
+        const fx = x + r * 0.72, fy = y + r * 0.52;
+        drawTintedTex(ctx, 'star4', fx, fy, flareSz, flareSz, (0.62 + 0.38 * strainAmt) * fl, strainAmt > 0.9 ? '#ffffff' : '#ecd4ff', true, t * 0.4, false);
+      }
+    } else {
+      ctx.save();
+      ctx.strokeStyle = isPick ? 'rgba(210, 255, 232, 0.72)' : (isLit ? 'rgba(130, 224, 176, 0.36)' : 'rgba(92, 130, 112, 0.24)');
+      ctx.lineWidth = isPick ? 1.15 : 0.8;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+
+    if (isPick && strainAmt === 0 && !isBtn) {
+      drawTintedTex(ctx, 'star4', x + r * 0.62, y - r * 0.62, r * 1.25, r * 1.25, 0.76, '#e6fff3', true, 0, false);
+    }
+  }
+
+  // Kaldorei Forest Wisp (soft luminous core + 3 tiny orbiting spirit motes)
+  function drawWisp(ctx, x, y, r, active, strain, t, seed) {
+    const fl = strain > 0 ? flick(t, strain, seed) : 1;
+    const col = !active ? '#2b4a3a' : (strain > 0 ? rgbHex(mixRgb('#68f0aa', '#b67cff', strain)) : '#6ef5ad');
+    const core = !active ? '#5b826d' : (strain > 0 ? '#f4e6ff' : '#eafff5');
+    if (active) {
+      drawGlow(ctx, x, y, r * 5.2, r * 5.2, (strain > 0 ? 0.72 : 0.48) * fl, col, true);
+    }
+    ctx.save();
+    ctx.fillStyle = col;
+    ctx.globalAlpha = active ? 0.92 : 0.42;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(x, y, r * 0.56, 0, TAU); ctx.fill();
+    if (active) {
+      const spd = strain > 0 ? 3.8 + 2.6 * strain : 1.5;
+      for (let m = 0; m < 3; m++) {
+        const a = t * spd + seed + (m * TAU) / 3;
+        const ox = x + Math.cos(a) * r * (1.7 + 0.5 * strain);
+        const oy = y + Math.sin(a) * r * (1.35 + 0.4 * strain);
+        ctx.fillStyle = core;
+        ctx.globalAlpha = 0.85 * fl;
+        ctx.beginPath(); ctx.arc(ox, oy, Math.max(0.9, r * 0.26), 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 4 STRUCTURALLY DISTINCT EFFORT LOOK VARIANTS (A / B / C / D)
+  // ============================================================================
+  const GAP = { 5: 60, 4: 74, 3: 94 };
+  const colX = (i, n) => 162 + (i - 1 - (n - 1) / 2) * GAP[n];
+
+  const EFFORT_VARIANTS = {
+    A: {
+      name: 'Moonwell & Moonleaves (Soft-Locked Anchor)',
+      short: 'Moonwell & Moonleaves',
+      sub: 'Crescent arc of 3–5 luminous Moonleaves over reflective moonwell water · Calm emerald ripples → Lunar Eclipse & Moonfire surge',
+      notes: '<strong>Effort A — Moonwell &amp; Moonleaves (Soft-Locked Anchor):</strong> Directly embodies Sylvara\'s <em>Whispering Moonleaf</em> over a starlit Ashenvale Moonwell (<code>UI-EJ-LOREBG-DarkheartThicket</code> + 3D stacked <code>UI_MainMenu_WarWithin_Ring01</code> marble rim). <strong>3–5 silver-veined Moonleaves</strong> float in a serene crescent arc with <strong>live reflections &amp; expanding ripples</strong> in the basin below. Below/at default: tranquil moonlit emerald sanctuary &amp; drifting forest wisps. Past default (strain): the crescent moon slides into a <strong>Lunar Eclipse</strong> — descending astral-violet <strong>Moonfire pillars</strong> strike strained leaves, ripples churn fast, and racing star-motes streak across the night sky! <code>24×24</code> button: glowing Moonleaf cradled in a silver crescent.',
+      metrics: [
+        { k: 'Game Textures', v: 'Darkheart, Ring01, Swirl, Rays, Star4' },
+        { k: 'Procedural TGAs', v: 'moonleaf, crescent, ripple, glow' },
+        { k: 'Strain Language', v: 'Lunar Eclipse + Moonfire Pillars' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, F, dt, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s, prime = L > 0 && mo.p === 1;
+        const fl = flick(t, s, 2.3);
+
+        // 1. Starlit Darkheart Thicket night sky
+        const skyG = ctx.createLinearGradient(0, 0, 0, 116);
+        skyG.addColorStop(0, s > 0 ? rgbHex(mixRgb('#06110e', '#110824', s)) : '#06110e');
+        skyG.addColorStop(0.55, s > 0 ? rgbHex(mixRgb('#0a1f18', '#1a1034', s)) : '#0a1f18');
+        skyG.addColorStop(1, '#040a08');
+        ctx.fillStyle = skyG; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'darkheart', 162, 54, 328, 120, 0.56, s > 0 ? rgbHex(mixRgb('#48a87a', '#8c68cc', s)) : '#48a87a', false, 0, true);
+        drawStarfield(ctx, 324, 62, t, s, 28);
+
+        // 2. Sculpted crescent moon overhead (shifts into blazing Lunar Eclipse past default!)
+        drawCrescentMoon(ctx, 162, 16, 10.5, s, t, -0.35);
+
+        // 3. Perspective Moonwell marble basin & shimmering reflective water (lower half)
+        const wx = 162, wy = 78;
+        // Water pool base
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(wx, wy, 138, 25, 0, 0, TAU); ctx.clip();
+        const wg = ctx.createRadialGradient(wx, wy - 4, 10, wx, wy, 138);
+        wg.addColorStop(0, s > 0 ? rgbHex(mixRgb('#1e6e52', '#4c2c8c', s)) : '#1e6e52');
+        wg.addColorStop(0.65, s > 0 ? rgbHex(mixRgb('#0c3024', '#1d113a', s)) : '#0c3024');
+        wg.addColorStop(1, '#04120d');
+        ctx.fillStyle = wg; ctx.fillRect(0, 48, 324, 68);
+        drawFloorTex(ctx, 'swirl', wx, wy, 240, 46, t * (think ? 0.34 : 0.12) * (1 + s * 1.4), (0.38 + 0.25 * mo.p) * fl, s > 0 ? rgbHex(mixRgb('#58e89e', '#a478ff', s)) : '#58e89e', true, true);
+
+        // Concentric expanding moonwell water ripples
+        const ripSpd = (think ? 0.42 : 0.22) * (1 + s * 1.5);
+        for (let r = 0; r < 3; r++) {
+          const u = (t * ripSpd + r / 3) % 1;
+          ctx.strokeStyle = rgbCss(hexToRgb(s > 0 ? rgbHex(mixRgb('#86f7be', '#cfa8ff', s)) : '#86f7be'), (1 - u) * 0.42);
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.ellipse(wx, wy + 1, 28 + u * 108, 5 + u * 18, 0, 0, TAU); ctx.stroke();
+        }
+
+        // Mirrored Moonleaf reflections inside the water!
+        for (let i = 1; i <= n; i++) {
+          const cx = colX(i, n);
+          const norm = n > 1 ? ((i - 1) / (n - 1)) * 2 - 1 : 0;
+          const arcLift = (1 - norm * norm) * 10;
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          ctx.save(); ctx.globalAlpha = on ? (picked ? 0.36 : 0.24) : 0.08;
+          drawMoonleaf(ctx, cx, wy + 10 - arcLift * 0.25, picked ? 0.92 : 0.80, norm * 0.18, picked ? 2 : (on ? 1 : 0), h, t, false, true);
+          ctx.restore();
+        }
+        ctx.restore();
+
+        // 3D stacked Moonwell stone rim (4x subpixel anti-speckle pass on Ring01)
+        const rimBase = s > 0 ? rgbHex(mixRgb('#283a34', '#312645', s)) : '#283a34';
+        const rimTop = s > 0 ? rgbHex(mixRgb('#b8d9ce', '#c9bdf0', s)) : '#b8d9ce';
+        for (const dy of [4.2, 2.8, 1.4]) drawFloorTex(ctx, 'ring', wx, wy + dy, 304, 58, 0.2, 0.72, rimBase, false, true);
+        drawFloorTex(ctx, 'ring', wx, wy, 304, 58, 0.2, 0.86, rimTop, false, true);
+        drawFloorTex(ctx, 'ring', wx + 0.25, wy, 304, 58, 0.2, 0.42, rimTop, false, true);
+        drawFloorTex(ctx, 'ring', wx, wy + 0.25, 304, 58, 0.2, 0.30, rimTop, false, true);
+
+        // 4. Crescent arc of 3–5 hovering luminous Moonleaves!
+        const popU = ease(clamp(dt / 0.34));
+        for (let i = 1; i <= n; i++) {
+          const cx = colX(i, n);
+          const norm = n > 1 ? ((i - 1) / (n - 1)) * 2 - 1 : 0;
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          const baseY = 58 - (1 - norm * norm) * 14;
+          const bob = on ? Math.sin(t * (think ? 2.8 : 1.4) + i * 1.1) * (think ? 2.8 : 1.5) : 0;
+          const lift = picked ? lerp(4, -5, popU) : (on ? -1.5 : 4.5);
+          const jitterX = h > 0 ? jit(t * 4.2, i * 2.7) * 1.8 * h : 0;
+          const ly = baseY + lift + bob;
+
+          // Descending Moonfire pillar on strained leaves!
+          if (on && h > 0) {
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const mg = ctx.createLinearGradient(cx, 0, cx, wy + 6);
+            mg.addColorStop(0, `rgba(218,180,255,${0.55 * h * fl})`);
+            mg.addColorStop(0.55, `rgba(156,96,255,${0.32 * h * fl})`);
+            mg.addColorStop(1, 'rgba(130,80,255,0)');
+            ctx.fillStyle = mg;
+            ctx.fillRect(cx - (6 + 5 * h), 0, (6 + 5 * h) * 2, wy + 8);
+            ctx.restore();
+            drawGlow(ctx, cx, wy - 2, 34, 10, 0.55 * h * fl, '#c69cff', true);
+          }
+
+          drawMoonleaf(ctx, cx + jitterX, ly, picked ? 1.15 : (on ? 0.98 : 0.84), norm * 0.24 + (h > 0 ? Math.sin(t * 7 + i) * 0.08 * h : 0), picked ? 2 : (on ? 1 : 0), h, t, hv === i, false);
+        }
+
+        // 5. Drifting forest wisps (calm) -> racing astral star-motes (strained)
+        const wispCount = s > 0 ? 9 : 5;
+        for (let k = 0; k < wispCount; k++) {
+          if (s > 0) {
+            const u = (t * (0.9 + s * 0.8) + k / wispCount) % 1;
+            const sx = lerp(310, 14, u) + Math.sin(k * 9) * 18;
+            const sy = 10 + hash(k * 7.3) * 44 + u * 26;
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = `rgba(220,192,255,${Math.sin(u * Math.PI) * 0.8})`; ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 14, sy - 6); ctx.stroke();
+            ctx.restore();
+          } else {
+            const wxp = 36 + ((k * 67 + t * (think ? 22 : 10)) % 256);
+            const wyp = 26 + Math.sin(t * 1.4 + k * 2.1) * 14 + (k % 2) * 14;
+            drawWisp(ctx, wxp, wyp, 2.2, true, 0, t, k * 3.1);
+          }
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s, prime = L > 0 && mo.p === 1;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#140a24' : '#06140e'; ctx.fillRect(0, 0, 24, 24);
+        // Sliver of moonwell water glow at base
+        drawGlow(ctx, 12, 18.5, 22, 7, prime || s > 0 ? 0.65 : 0.35, s > 0 ? '#b67cff' : '#4ce090', true);
+        // Sculpted silver crescent cradling the Moonleaf
+        ctx.save();
+        ctx.strokeStyle = s > 0 ? '#e0c2ff' : '#d2f7e6';
+        ctx.lineWidth = 1.65;
+        ctx.beginPath(); ctx.arc(12, 10.5, 7.2, 0.25 * Math.PI, 1.05 * Math.PI, false); ctx.stroke();
+        ctx.restore();
+        const bob = think ? Math.sin(t * 4.5) * 1.1 : 0;
+        drawMoonleaf(ctx, 12.2, 9.5 + bob, 0.44, 0.12 + (think ? Math.sin(t * 3) * 0.1 : 0), auto ? 1 : (prime ? 2 : 1), s, t, false, false);
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    B: {
+      name: 'Sentinel Moonglaive & Lunar Phases',
+      short: 'Moonglaive & Moons',
+      sub: 'Starlit Grove Velvet Canvas (ArtifactUIDruid) · Row of 3–5 painted waxing Moon Phases (halo on active only) feeding a sharp 3-bladed Huntress Moonglaive',
+      notes: '<strong>Effort B — Sentinel Moonglaive &amp; Lunar Phases (Locked Grill Direction):</strong> Clean, uncluttered nocturnal Kaldorei craft on Blizzard\'s velvety <strong>Starlit Grove Canvas</strong> (<code>Artifacts/ArtifactUIDruid</code>). A serene horizontal row of <strong>3–5 real painted cratered Blizzard Moons</strong> (<code>UI_NIGHTELF/moon.PNG</code>, waxing Crescent → Half → Gibbous → Full Moon, with a delicate halo &amp; orbiting star-mote strictly on the active moon) feeds along one starlight sightline into a razor-sharp <strong>forged-silver 3-Bladed Huntress Moonglaive</strong> (256×256 sculpted metallic TGA + <code>MetalEternium</code> studded hub) whose RPM scales proportionally from slow serene drift at <code>Low</code> to fierce whirlwind at <code>Max</code>. Past default (strain): <strong>zero lightning</strong> — instead, strained moons progress through <strong>3 unmistakable Lunar Eclipse stages</strong> (<em>Partial bite</em> @ High → <em>Deep crescent ring-of-fire</em> @ Xhigh → <em>Totality &amp; diamond-ring corona</em> @ Max) with expanding eclipse shock-ripples, a tidal sine-wave sightline, diagonal <strong>Starfall comets</strong>, and progressive high-level gyroscopic glaive shake! <code>24×24</code> button: <strong>live painted Moon Phase</strong> showing every waxing &amp; eclipse stage cleanly.',
+      metrics: [
+        { k: 'Game Textures', v: 'ArtifactUIDruid, UI_NIGHTELF/moon, Eternium, Artifacts, Star4' },
+        { k: 'Procedural TGA', v: 'huntress_glaive (256×256 beveled silver + glow mask)' },
+        { k: 'Strain Language', v: '3-Stage Lunar Eclipse + Starfall Comets + Glaive Shake' },
+        { k: 'Button (24×24)', v: 'Live Waxing & Eclipsing Moon Phase (0 redraws at rest)' },
+      ],
+      cols: (n) => {
+        const g = { 5: 44, 4: 54, 3: 70 }[n], x0 = { 5: 28, 4: 35, 3: 44 }[n];
+        return Array.from({ length: n }, (_, k) => ({ x: x0 + k * g, w: g }));
+      },
+      drawArt(ctx, o) {
+        const { n, L, d, dt, t, think, hv, glaiveAngle } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const fl = flick(t, s, 5.1);
+        const g = { 5: 44, 4: 54, 3: 70 }[n], x0 = { 5: 28, 4: 35, 3: 44 }[n];
+        const rowY = 50, gx = 270, gy = 50;
+
+        // 1. Clean Starlit Grove Velvet Canvas (Artifacts/ArtifactUIDruid — Q1 = B!)
+        ctx.fillStyle = s > 0 ? '#090514' : '#050c09';
+        ctx.fillRect(0, 0, 324, 116);
+        const bgTint = s > 0 ? rgbHex(mixRgb('#b6ebd0', '#c09eff', s * 0.88)) : '#bcecd4';
+        drawTintedTex(ctx, 'druidui', 162, 58, 330, 122, 0.94, bgTint, false, 0, false, ART_UV.druidBg);
+
+        // Soft nocturnal depth veil (deepens bottom smoothly behind labels, zero hard edges)
+        const veil = ctx.createLinearGradient(0, 0, 0, 116);
+        veil.addColorStop(0, s > 0 ? `rgba(20, 8, 42, ${0.26 + 0.22 * s})` : 'rgba(4, 12, 9, 0.24)');
+        veil.addColorStop(0.62, s > 0 ? `rgba(18, 8, 36, ${0.34 + 0.22 * s})` : 'rgba(4, 11, 8, 0.34)');
+        veil.addColorStop(1, 'rgba(3, 7, 6, 0.88)');
+        ctx.fillStyle = veil; ctx.fillRect(0, 0, 324, 116);
+
+        // Whisper of starlight dust in the upper velvet sky
+        drawTintedTex(ctx, 'nestars', 150, 26, 300, 70, 0.26 + 0.16 * s, s > 0 ? '#e6ccff' : '#d8ffec', true, 0, false);
+
+        // 2. Diagonal Starfall Shooting Stars when strained (replaces overused lightning — scales cleanly High -> Xhigh -> Max!)
+        if (s > 0) {
+          const cometCount = s > 0.85 ? 5 : (s > 0.5 ? 3 : 1);
+          for (let k = 0; k < cometCount; k++) {
+            const spd = 0.55 + 0.65 * s + (k % 3) * 0.14;
+            const u = (t * spd + k / cometCount + hash(k * 9.7)) % 1;
+            const startX = 95 + hash(k * 13.1) * 235;
+            const startY = -6 + hash(k * 5.3) * 18;
+            const cx = startX - u * 115;
+            const cy = startY + u * 86;
+            const tail = 18 + 16 * s;
+            const a = Math.sin(u * Math.PI) * (0.45 + 0.50 * s) * fl;
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const cg = ctx.createLinearGradient(cx + tail, cy - tail * 0.74, cx, cy);
+            cg.addColorStop(0, 'rgba(186, 128, 255, 0)');
+            cg.addColorStop(0.7, `rgba(216, 174, 255, ${a * 0.72})`);
+            cg.addColorStop(1, `rgba(255, 246, 255, ${a})`);
+            ctx.strokeStyle = cg; ctx.lineWidth = 1.2 + 0.8 * s; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(cx + tail, cy - tail * 0.74); ctx.lineTo(cx, cy); ctx.stroke();
+            ctx.fillStyle = `rgba(255, 250, 255, ${a})`;
+            ctx.beginPath(); ctx.arc(cx, cy, 1.3 + 0.5 * s, 0, TAU); ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // 3. Sightline Conduit: Laser-straight at Low/Medium -> Tidal Lunar Harmonic Wave under strain (ZERO lightning!)
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148, 224, 188, 0.16)'; ctx.lineWidth = 1.0;
+        ctx.beginPath(); ctx.moveTo(x0, rowY); ctx.lineTo(gx - 28, gy); ctx.stroke();
+
+        if (L > 0 || auto) {
+          const lineCol = s > 0 ? rgbHex(mixRgb('#58e89a', '#bc82ff', s)) : '#58e89a';
+          ctx.globalCompositeOperation = 'lighter';
+          const lg = ctx.createLinearGradient(x0, rowY, gx - 24, gy);
+          lg.addColorStop(0, rgbCss(hexToRgb(lineCol), 0.16 * fl));
+          lg.addColorStop(1, rgbCss(hexToRgb(lineCol), (0.50 + 0.34 * s) * fl));
+
+          const strands = s > 0.55 ? 2 : 1;
+          for (let stIdx = 0; stIdx < strands; stIdx++) {
+            const sign = stIdx === 0 ? 1 : -1;
+            const amp = s > 0 ? (1.2 + 4.4 * s * s) * sign : 0;
+            ctx.strokeStyle = lg;
+            ctx.lineWidth = stIdx === 0 ? (1.8 + 0.9 * s) : 1.2;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            const steps = 42;
+            for (let k = 0; k <= steps; k++) {
+              const u = k / steps;
+              const px = lerp(x0, gx - 24, u);
+              const py = rowY + Math.sin(u * Math.PI * (3 + 2 * s) - t * (3.2 + 5.5 * s)) * amp * Math.sin(u * Math.PI);
+              k === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Quiet drifting starlight motes gliding into the Moonglaive slipstream (faster at higher levels)
+          const moteCount = s > 0.65 ? 3 : (think || s > 0 ? 2 : 1);
+          for (let k = 0; k < moteCount; k++) {
+            const u = (t * (0.28 + 0.55 * (L / Math.max(1, n)) + (think ? 0.55 : 0)) + k / moteCount) % 1;
+            const px = lerp(x0, gx - 26, u);
+            const py = rowY + (s > 0 ? Math.sin(u * Math.PI * (3 + 2 * s) - t * (3.2 + 5.5 * s)) * (1.2 + 4.4 * s * s) * Math.sin(u * Math.PI) : 0);
+            drawGlow(ctx, px, py, 14, 9, 0.55 * fl, lineCol, true);
+            ctx.fillStyle = s > 0 ? '#f6eaff' : '#e6fff3';
+            ctx.beginPath(); ctx.arc(px, py, 1.35, 0, TAU); ctx.fill();
+          }
+        } else {
+          ctx.restore();
+        }
+
+        // 4. Flat Row of 3–5 Real Painted Waxing & Progressively Eclipsing Moon Phases!
+        const uClick = clamp(dt / 0.36);
+        const phaseTable = { 5: [0.14, 0.36, 0.56, 0.78, 1.0], 4: [0.16, 0.44, 0.74, 1.0], 3: [0.18, 0.54, 1.0] }[n];
+        for (let i = 1; i <= n; i++) {
+          const cx = x0 + (i - 1) * g;
+          const st = auto ? 0 : (i === L ? 2 : i < L ? 1 : 0);
+          const h = Hot(i, L, n, d);
+          // Progressive subtle moon tremor only on strained higher levels!
+          const shakeAmp = st > 0 && h > 0 ? (0.45 + 1.9 * h * h) * (think ? 1.25 : 1) : 0;
+          const jx = shakeAmp ? jit(t * (3.8 + 4.5 * h), i * 3.1) * shakeAmp : 0;
+          const jy = shakeAmp ? jit(t * (3.2 + 4.2 * h), i * 5.7) * shakeAmp : 0;
+          const r = st > 1 ? 13.6 : 11.4;
+          const flare = (i === L && uClick < 1) ? (1 - uClick) * 0.8 : 0;
+
+          drawPaintedMoonPhase(ctx, cx + jx, rowY + jy, r, phaseTable[i - 1], st, h, flare, t, auto, hv === i, false);
+          if (i === L && uClick < 1) {
+            drawGlow(ctx, cx, rowY, 44, 44, (1 - uClick) * 0.62, s > 0 ? '#ebd4ff' : '#d6ffea', true);
+          }
+        }
+
+        // 5. Hero Right-Hand Sharp 3-Bladed Huntress Moonglaive (proportional RPM + progressive high-level gyroscopic shake!)
+        const gShake = s > 0 ? (0.55 + 2.65 * s * s) * (think ? 1.25 : 1) : 0;
+        const gdx = gShake ? jit(t * (6.5 + 8.5 * s), 19.3) * gShake : 0;
+        const gdy = gShake ? jit(t * (5.9 + 8.1 * s), 27.1) * gShake : 0;
+        if (s > 0.35) {
+          drawTintedTex(ctx, 'rays', gx + gdx, gy + gdy, 86 + 24 * s, 86 + 24 * s, (0.22 + 0.36 * s) * fl, '#b87cff', true, t * (0.22 + 0.35 * s), true);
+        }
+        drawHuntressMoonglaive(ctx, gx + gdx, gy + gdy, 68, glaiveAngle, s, L > 0 || auto, t, think || s > 0.45);
+
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        // Q7 = B: Live Painted Cratered Moon Phase (distinct waxing & 3-stage eclipse progression across all 5 levels!)
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s, prime = L > 0 && mo.p === 1;
+        const phaseTable = { 5: [0.14, 0.36, 0.56, 0.78, 1.0], 4: [0.16, 0.44, 0.74, 1.0], 3: [0.18, 0.54, 1.0] }[n];
+        const phase = auto ? 0.56 : (phaseTable[L - 1] ?? 0.56);
+
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? rgbHex(mixRgb('#08100d', '#160828', s)) : '#050e0a'; ctx.fillRect(0, 0, 24, 24);
+        const bx = think && s > 0 ? jit(t * 7, 3) * 0.9 * s : 0;
+        const by = think && s > 0 ? jit(t * 6.3, 9) * 0.9 * s : 0;
+        drawPaintedMoonPhase(ctx, 12 + bx, 9.8 + by, 7.2, phase, auto ? 0 : (prime || s > 0 ? 2 : 1), s, 0, t, auto, false, true);
+        if (think) {
+          const oa = t * (2.6 + 3.4 * s);
+          const ox = 12 + Math.cos(oa) * 8.6, oy = 9.8 + Math.sin(oa) * 4.2;
+          drawGlow(ctx, ox, oy, 7, 7, 0.9, s > 0 ? '#ebd4ff' : '#d8ffec', true);
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(ox, oy, 1.15, 0, TAU); ctx.fill();
+        }
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    C: {
+      name: "Elune's Moon-Dial & Constellation Sky",
+      short: "Elune's Moon-Dial",
+      sub: 'Nocturnal star-chart dome · 3–5 waxing lunar phase orbs linked by constellation lines · Total Lunar Eclipse & starfire breach',
+      notes: '<strong>Effort C — Elune\'s Moon-Dial &amp; Constellation Sky (Celestial Star-Chart):</strong> Pure nocturnal Kaldorei astronomy (<code>UI-EJ-LOREBG-BlackfathomDeeps</code> + rotating <code>ChallengeMode</code> temple script). Each level advances a <strong>waxing Lunar Phase Orb</strong> along a starry dome arc (Crescent → Half → Gibbous → Radiant Full Moon of Elune), linked by luminous constellation filaments! Past default (strain): the active moon drops into a <strong>Total Lunar Eclipse</strong> with searing silver-violet corona rays, crackling constellation arcs, and diagonal starfall streaks! <code>24×24</code> button: live moon phase orb reflecting the exact chosen level.',
+      metrics: [
+        { k: 'Game Textures', v: 'BlackfathomDeeps, ChallengeMode, Rays, Star4' },
+        { k: 'Procedural TGAs', v: 'moon_disc, eclipse_ring, glow, dot' },
+        { k: 'Strain Language', v: 'Total Eclipse Corona + Starfire Web' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const fl = flick(t, s, 6.7);
+
+        // 1. Deep midnight Temple of Elune sky dome
+        const sky = ctx.createRadialGradient(162, 36, 12, 162, 60, 200);
+        sky.addColorStop(0, s > 0 ? rgbHex(mixRgb('#102b28', '#251245', s)) : '#102b28');
+        sky.addColorStop(1, '#04080a');
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'bfd', 162, 58, 328, 120, 0.44, s > 0 ? rgbHex(mixRgb('#4aa088', '#9872d8', s)) : '#4aa088', false, 0, true);
+        drawStarfield(ctx, 324, 100, t, s, 38);
+
+        // Subtle rotating celestial dial script behind arc
+        drawTintedTex(ctx, 'letters', 162, 92, 224, 224, 0.16 + 0.14 * mo.p, s > 0 ? rgbHex(mixRgb('#68e8a8', '#b882ff', s)) : '#68e8a8', true, t * (think ? 0.18 : 0.04), true);
+
+        // Compute arc coordinates for the 3–5 lunar phases
+        const pts = Array.from({ length: n }, (_, idx) => {
+          const i = idx + 1;
+          const x = colX(i, n);
+          const norm = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0;
+          const y = 62 - (1 - norm * norm) * 26;
+          return { i, x, y, phase: n > 1 ? idx / (n - 1) : 1 };
+        });
+
+        // Constellation lines linking lunar orbs
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k], b = pts[k + 1];
+          const lit = auto || b.i <= L;
+          const h = Hot(b.i, L, n, d);
+          if (lit && h > 0) {
+            drawArcBolt(ctx, a.x, a.y, b.x, b.y, Math.floor(t * 10) + k * 7, 3 + 3 * h, 0.82, '#b478ff', '#f4e6ff');
+          } else {
+            ctx.strokeStyle = lit ? 'rgba(130, 248, 186, 0.62)' : 'rgba(120, 175, 155, 0.22)';
+            ctx.lineWidth = lit ? 1.5 : 1.0;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          }
+        }
+
+        // Draw each Waxing Lunar Phase Orb
+        for (const pt of pts) {
+          const on = auto || pt.i <= L, picked = pt.i === L;
+          const h = Hot(pt.i, L, n, d);
+          const r = picked ? 14.5 : 11.5;
+
+          if (on) {
+            const col = h > 0 ? rgbHex(mixRgb('#62eb9e', '#b67cff', h)) : '#62eb9e';
+            drawGlow(ctx, pt.x, pt.y, r * 3.8, r * 3.8, (picked ? 0.68 : 0.36) * fl, col, true);
+          }
+
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          // Dark unlit moon body
+          ctx.fillStyle = '#091112';
+          ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+
+          if (h > 0) {
+            // Total Eclipse! Blazing astral-violet corona ring around shadowed moon
+            drawTintedTex(ctx, 'rays', 0, 0, r * 4.2, r * 4.2, 0.68 * h * fl, '#b882ff', true, t * 0.55, true);
+            ctx.strokeStyle = '#ecd6ff'; ctx.lineWidth = 2.0 + h;
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+          } else {
+            // Waxing phase mask (crescent -> half -> gibbous -> full moon)
+            ctx.save();
+            ctx.beginPath(); ctx.arc(0, 0, r - 0.8, 0, TAU); ctx.clip();
+            const litCol = on ? (picked ? '#e8fff3' : '#7ef2b4') : '#2a473c';
+            ctx.fillStyle = litCol;
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+            // Shadow terminator sliding off as phase increases (0 = thin crescent, 1 = full moon)
+            const shadowOffset = lerp(r * 0.52, r * 2.15, pt.phase);
+            ctx.fillStyle = '#091112';
+            ctx.beginPath(); ctx.arc(-shadowOffset, 0, r * 1.02, 0, TAU); ctx.fill();
+            ctx.restore();
+            ctx.strokeStyle = hv === pt.i ? '#ffffff' : (on ? '#bbfae0' : '#3a594e');
+            ctx.lineWidth = picked || hv === pt.i ? 1.4 : 0.9;
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+          }
+
+          // Tiny orbiting star-mote on selected phase
+          if (picked) {
+            const oa = t * (think ? 2.6 : 1.1);
+            ctx.fillStyle = h > 0 ? '#f0dcff' : '#d8ffeb';
+            ctx.beginPath(); ctx.arc(Math.cos(oa) * (r + 4.5), Math.sin(oa) * (r + 4.5) * 0.45, 1.8, 0, TAU); ctx.fill();
+          }
+          ctx.restore();
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const phase = auto ? 0.65 : (n > 1 ? (L - 1) / (n - 1) : 1);
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#140a24' : '#050d10'; ctx.fillRect(0, 0, 24, 24);
+        const r = 6.8;
+        if (s > 0) {
+          drawGlow(ctx, 12, 10, 22, 22, 0.72, '#b67cff', true);
+          ctx.fillStyle = '#080510'; ctx.beginPath(); ctx.arc(12, 10, r, 0, TAU); ctx.fill();
+          ctx.strokeStyle = '#ecd6ff'; ctx.lineWidth = 1.6; ctx.stroke();
+        } else {
+          drawGlow(ctx, 12, 10, 18, 18, 0.45, '#68f0aa', true);
+          ctx.save(); ctx.beginPath(); ctx.arc(12, 10, r, 0, TAU); ctx.clip();
+          ctx.fillStyle = '#dffef0'; ctx.beginPath(); ctx.arc(12, 10, r, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#071216'; ctx.beginPath(); ctx.arc(12 - lerp(r * 0.5, r * 2.15, phase), 10, r * 1.02, 0, TAU); ctx.fill();
+          ctx.restore();
+          ctx.strokeStyle = '#9ef5c8'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(12, 10, r, 0, TAU); ctx.stroke();
+        }
+        if (think) {
+          const oa = t * 3.8;
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(12 + Math.cos(oa) * 8.6, 10 + Math.sin(oa) * 3.5, 1.3, 0, TAU); ctx.fill();
+        }
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    D: {
+      name: 'Ancient Wisp-Bough & Teldrassil Lanterns',
+      short: 'Ancient Wisp-Bough',
+      sub: 'Sweeping silver-barked World-Tree bough with 3–5 hanging Moon-Crystal Wisp Lanterns · Serene emerald glow → Wisp Fury breach',
+      notes: '<strong>Effort D — Ancient Wisp-Bough &amp; Teldrassil Lanterns (Living Forest Spirit):</strong> A sculptural <strong>silver-barked World-Tree bough</strong> arches across the top of a moonlit grove (<code>UI-EJ-LOREBG-Maraudon</code>), suspending <strong>3–5 braided-vine Wisp Lanterns</strong> at organic staggered heights. Awakening levels calls Kaldorei Wisps into the lanterns, pouring soft vertical <strong>emerald moonbeams</strong> onto the mossy floor! Past default (strain): <strong>Wisp Detonation / Ancient Fury</strong> — wisps swell past their leaf cages in pulsing astral-violet shock rings while lightning dances along the bough! <code>24×24</code> button: luminous Kaldorei Wisp with 3 orbiting star-motes.',
+      metrics: [
+        { k: 'Game Textures', v: 'Maraudon, Swirl, Star4, Burst' },
+        { k: 'Procedural TGAs', v: 'wisp_core, lantern_pod, bough, shaft' },
+        { k: 'Strain Language', v: 'Wisp Detonation Rings + Vine Arcs' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const fl = flick(t, s, 9.4);
+
+        // 1. Deep nocturnal verdant grotto backdrop
+        ctx.fillStyle = '#050c09'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'maraudon', 162, 58, 328, 120, 0.50, s > 0 ? rgbHex(mixRgb('#44a874', '#8e68cc', s)) : '#44a874', false, 0, true);
+        drawStarfield(ctx, 324, 82, t, s, 20);
+
+        // 2. Sweeping silver-barked World-Tree bough across upper edge
+        ctx.save();
+        const boughY = (x) => 11 + Math.sin((x / 324) * Math.PI) * 9 - (x > 162 ? (x - 162) * 0.02 : 0);
+        ctx.strokeStyle = '#3a4a44'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let x = -4; x <= 328; x += 12) { const y = boughY(x); x === -4 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+        ctx.stroke();
+        ctx.strokeStyle = '#9ec4b4'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let x = -4; x <= 328; x += 12) { const y = boughY(x) - 2.2; x === -4 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+        ctx.stroke();
+        ctx.restore();
+
+        // 3. 3–5 Hanging Moon-Crystal Wisp Lanterns!
+        const drops = [48, 58, 50, 59, 49];
+        for (let i = 1; i <= n; i++) {
+          const cx = colX(i, n);
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          const topY = boughY(cx) + 2;
+          const sway = Math.sin(t * (think ? 2.4 : 1.0) + i * 1.4) * (on ? (2.2 + h * 2.5) : 0.6);
+          const lx = cx + sway;
+          const ly = drops[(i - 1) % drops.length] + (picked ? -3 : 0);
+
+          // Downward emerald / astral moonbeam shaft onto forest floor
+          if (on) {
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const shCol = h > 0 ? [184, 126, 255] : [88, 236, 154];
+            const sg = ctx.createLinearGradient(lx, ly + 8, lx, 114);
+            sg.addColorStop(0, rgbCss(shCol, (picked ? 0.34 : 0.18) * fl));
+            sg.addColorStop(1, rgbCss(shCol, 0));
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.moveTo(lx - 6, ly + 8); ctx.lineTo(lx + 6, ly + 8);
+            ctx.lineTo(lx + 22, 114); ctx.lineTo(lx - 22, 114);
+            ctx.closePath(); ctx.fill();
+            ctx.restore();
+          }
+
+          // Braided vine cord
+          ctx.strokeStyle = on ? (h > 0 ? '#cba4ff' : '#6ed69c') : '#32483c';
+          ctx.lineWidth = 1.35;
+          ctx.beginPath(); ctx.moveTo(cx, topY); ctx.quadraticCurveTo(cx + sway * 0.4, (topY + ly) / 2, lx, ly - 11); ctx.stroke();
+
+          // Strained vine crackling arc!
+          if (on && h > 0 && hash(Math.floor(t * 11) + i * 3) < 0.72) {
+            drawArcBolt(ctx, cx, topY, lx, ly - 10, Math.floor(t * 11) + i * 3, 4 + 3 * h, 0.85, '#b478ff', '#f6eaff');
+          }
+
+          // Leaf-cradle lantern frame
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.strokeStyle = hv === i ? '#ffffff' : (on ? (h > 0 ? '#e6c8ff' : '#a8f7cc') : '#3a5448');
+          ctx.lineWidth = picked || hv === i ? 1.5 : 1.05;
+          ctx.beginPath();
+          ctx.moveTo(0, -12);
+          ctx.bezierCurveTo(10, -5, 10, 6, 0, 12);
+          ctx.bezierCurveTo(-10, 6, -10, -5, 0, -12);
+          ctx.closePath();
+          ctx.fillStyle = !on ? 'rgba(10,18,14,0.8)' : (h > 0 ? 'rgba(38,18,68,0.65)' : 'rgba(12,42,28,0.62)');
+          ctx.fill(); ctx.stroke();
+          ctx.restore();
+
+          // Wisp inside lantern (swelling shock-ring under strain!)
+          drawWisp(ctx, lx, ly, picked ? 5.6 : (on ? 4.4 : 2.8), on, h, t, i * 2.3);
+          if (on && h > 0) {
+            const su = (t * (1.2 + h) + i * 0.3) % 1;
+            ctx.strokeStyle = `rgba(218, 178, 255, ${(1 - su) * 0.78})`;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.arc(lx, ly, 8 + su * 18, 0, TAU); ctx.stroke();
+          }
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#140a24' : '#06140e'; ctx.fillRect(0, 0, 24, 24);
+        ctx.strokeStyle = s > 0 ? '#d2aaff' : '#589e78'; ctx.lineWidth = 1.0;
+        ctx.beginPath(); ctx.arc(12, 10, 7.6, 0, TAU); ctx.stroke();
+        drawWisp(ctx, 12, 10, 3.8, L > 0 || auto, s, think ? t * 2.2 : 0.4, 1.2);
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+  };
+
+  // ============================================================================
+  // VISUAL UPLINK ENGINE (4 Night Elf Styles · wireId = 3 · Equator-Belt Capstones)
+  // ============================================================================
+  const ENV_X0 = -75, ENV_X1 = 85, ENV_Y0 = -66, ENV_Y1 = 74;
+  const RUNE_DARK = [8, 9, 11];
+  const TIMINGS = { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 };
+  const COS64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.cos((2 * Math.PI * a) / 64)));
+  const SIN64 = Array.from({ length: 64 }, (_, a) => Math.round(1024 * Math.sin((2 * Math.PI * a) / 64)));
+
+  // Two mathematically verified 8-swatch Moonlit Emerald Palettes (both PASS #126 4c & 8c!)
+  const SYLVARA_PALETTES = {
+    emerald: {
+      id: 'emerald_moonlit',
+      name: 'Moonlit Emerald',
+      glow: [72, 224, 144],
+      moteHex: '#b4ffd8',
+      swatches: [
+        { rgb: [16, 150, 84],   name: 'Deep Night-Grove Emerald' },
+        { rgb: [36, 224, 148],  name: 'Luminous Moonwell Jade' },
+        { rgb: [144, 248, 200], name: 'Silver-Mint Leafglow' },
+        { rgb: [226, 255, 242], name: 'Starlit Moonbeam Silver (W)' },
+        { rgb: [76, 128, 102],  name: 'Shaded Teldrassil Moss' },
+        { rgb: [20, 222, 74],   name: 'Verdant Glade Pulse' },
+        { rgb: [26, 248, 212],  name: 'Elune Lagoon Shimmer' },
+        { rgb: [142, 186, 162], name: 'Moonlit Silver-Sage' },
+      ],
+    },
+    viridian: {
+      id: 'emerald_viridian',
+      name: 'Ashenvale Viridian',
+      glow: [64, 216, 118],
+      moteHex: '#c4ffd8',
+      swatches: [
+        { rgb: [20, 152, 74],   name: 'Deep Ashenvale Pine' },
+        { rgb: [44, 226, 118],  name: 'Living Sentinel Jade' },
+        { rgb: [148, 250, 178], name: 'Dewlit Canopy Mint' },
+        { rgb: [228, 255, 236], name: 'Pale Starlight Dew (W)' },
+        { rgb: [80, 130, 94],   name: 'Ancient Bough Shadow' },
+        { rgb: [40, 224, 58],   name: 'Vibrant Wisp Emerald' },
+        { rgb: [24, 242, 174],  name: 'Moonwell Spring Jade' },
+        { rgb: [144, 186, 150], name: 'Silver-Bark Lichen' },
+      ],
+    },
+  };
+
+  // Non-square Equator-Belt Capstone Shapes (Row 0..2 = equator belt; (0,-1) strictly dark '.'; <8 flips/row; >=17 extra cells!)
+  const CUSTOM_CAP_SHAPES = {
+    moonleaf: {
+      name: 'Moonleaf Clasp (🌿)',
+      yMin: -5, yMax: 7,
+      above: [
+        '.....#.....',
+        '....###....',
+        '...##.##...',
+        '..##.#.##..',
+        '.###.#.###.',
+      ],
+      below: [
+        '.##..#..##.',
+        '..##.#.##..',
+        '...#####...',
+        '....###....',
+        '.....#.....',
+      ],
+    },
+    crescent: {
+      name: 'Elune Crescent (☽)',
+      yMin: -5, yMax: 7,
+      above: [
+        '....####...',
+        '..###..##..',
+        '.###....#..',
+        '.##..#.....',
+        '.##.###....',
+      ],
+      below: [
+        '.##.###....',
+        '.##..#.....',
+        '.###....#..',
+        '..###..##..',
+        '....####...',
+      ],
+    },
+    glaive: {
+      name: 'Star-Glaive Seal (✦)',
+      yMin: -5, yMax: 7,
+      above: [
+        '.....#.....',
+        '....###....',
+        '....###....',
+        '...#####...',
+        '.###.#.###.',
+      ],
+      below: [
+        '.###.#.###.',
+        '...#####...',
+        '....###....',
+        '....###....',
+        '.....#.....',
+      ],
+    },
+    wisp: {
+      name: 'Wisp Lantern (✧)',
+      yMin: -4, yMax: 6,
+      above: [
+        '....###....',
+        '..#######..',
+        '.###.#.###.',
+        '.##.###.##.',
+      ],
+      below: [
+        '.##.###.##.',
+        '.###.#.###.',
+        '..#######..',
+        '....###....',
+      ],
+    },
+  };
+
+  const distRgb = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lumRgb = (c) => (c[0] + c[1] + c[2]) / 3;
+  const hueRgb = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    let h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  function circularHueSpan(hues) {
+    const s = [...hues].sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < s.length; i++) {
+      const nxt = i + 1 < s.length ? s[i + 1] : s[0] + 360;
+      maxGap = Math.max(maxGap, nxt - s[i]);
+    }
+    return 360 - maxGap;
+  }
+  function evaluatePalette(swatches) {
+    let calD = Infinity, min8 = Infinity;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) calD = Math.min(calD, distRgb(swatches[i].rgb, swatches[j].rgb));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) min8 = Math.min(min8, distRgb(swatches[i].rgb, swatches[j].rgb));
+    const minLum4 = Math.min(...swatches.slice(0, 4).map((s) => lumRgb(s.rgb)));
+    const minLum8 = Math.min(...swatches.map((s) => lumRgb(s.rgb)));
+    const wl = Math.max(...swatches.map((s) => lumRgb(s.rgb)));
+    const hueSpan = circularHueSpan(swatches.map((s) => hueRgb(s.rgb)));
+    const pass4 = calD >= 70 && minLum4 >= 80 && wl >= 180;
+    const pass8 = calD >= 60 && min8 >= 56 && minLum8 >= 75 && wl >= 180 && hueSpan <= 40;
+    return { calD, min8, minLum4, minLum8, wl, hueSpan, pass4, pass8 };
+  }
+  const PAL_EVALS = {
+    emerald: evaluatePalette(SYLVARA_PALETTES.emerald.swatches),
+    viridian: evaluatePalette(SYLVARA_PALETTES.viridian.swatches),
+  };
+
+  function makeGrid() {
+    const seen = new Set(), cells = [];
+    // Strict Capstone exclusion box covering all 4 borderless equator-belt shapes + 1-cell contour + 1-cell clear margin:
+    // Capstone occupies x in [0..10], y in [-5..7], so reserved block [-2..12] x [-7..9] guarantees Chebyshev >= 2!
+    const CAP_X0 = -2, CAP_X1 = 12, CAP_Y0 = -7, CAP_Y1 = 9;
+    return {
+      put(x, y) {
+        x = Math.round(x); y = Math.round(y);
+        if (x >= CAP_X0 && x <= CAP_X1 && y >= CAP_Y0 && y <= CAP_Y1) return false;
+        if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) return false;
+        const k = `${x},${y}`;
+        if (seen.has(k)) return false;
+        seen.add(k); cells.push([x, y]); return true;
+      },
+      disc(cx, cy, r) {
+        const rr = r * r;
+        for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) {
+          for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+            if (dx * dx + dy * dy <= rr) this.put(cx + dx, cy + dy);
+          }
+        }
+      },
+      seg(x0, y0, x1, y1, thick = 2) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps, x = Math.round(x0 + (x1 - x0) * u), y = Math.round(y0 + (y1 - y0) * u);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      arc(cx, cy, rx, ry, a0, a1, thick = 2) {
+        const steps = Math.max(20, Math.ceil(Math.max(rx, ry) * Math.abs(a1 - a0) * 2.4));
+        for (let i = 0; i <= steps; i++) {
+          const a = a0 + (a1 - a0) * (i / steps);
+          const x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      star(cx, cy, rOuter, rInner) {
+        const steps = 40;
+        for (let k = 0; k < 4; k++) {
+          const a0 = (k * Math.PI) / 2;
+          const a1 = a0 + Math.PI / 4;
+          const a2 = a0 + Math.PI / 2;
+          this.seg(cx + Math.cos(a0) * rOuter, cy + Math.sin(a0) * rOuter, cx + Math.cos(a1) * rInner, cy + Math.sin(a1) * rInner, 2);
+          this.seg(cx + Math.cos(a1) * rInner, cy + Math.sin(a1) * rInner, cx + Math.cos(a2) * rOuter, cy + Math.sin(a2) * rOuter, 2);
+        }
+        this.disc(cx, cy, Math.max(1.5, rInner * 0.7));
+      },
+      leaf(cx, cy, len, wid, angle) {
+        const ca = Math.cos(angle), sa = Math.sin(angle);
+        const rot = (lx, ly) => [cx + lx * ca - ly * sa, cy + lx * sa + ly * ca];
+        const steps = Math.ceil(len * 2.4);
+        for (let i = 0; i <= steps; i++) {
+          const u = (i / steps) * 2 - 1; // -1..1
+          const w = wid * Math.pow(Math.max(0, 1 - u * u), 0.72);
+          const x0 = u * len;
+          // Outer leaf rim (2-cell bold)
+          const [ux, uy] = rot(x0, -w);
+          const [lx, ly] = rot(x0, w);
+          for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { this.put(ux + dx, uy + dy); this.put(lx + dx, ly + dy); }
+          // Central silver vein
+          if (Math.abs(u) < 0.85) {
+            const [vx, vy] = rot(x0, 0);
+            this.put(vx, vy); this.put(vx, vy + 1);
+          }
+        }
+        // 2 pairs of angled leaf veins inside
+        for (const u of [-0.32, 0.22]) {
+          const [sx, sy] = rot(u * len, 0);
+          const [t1x, t1y] = rot((u + 0.34) * len, -wid * 0.65);
+          const [t2x, t2y] = rot((u + 0.34) * len, wid * 0.65);
+          this.seg(sx, sy, t1x, t1y, 1);
+          this.seg(sx, sy, t2x, t2y, 1);
+        }
+      },
+      cells,
+    };
+  }
+
+  // Discrete 7x7 organic Kaldorei Forest Wisp medallion
+  const WISP_MASK = [
+    '...#...',
+    '..###..',
+    '.##.##.',
+    '###.###',
+    '.##.##.',
+    '..###..',
+    '...#...',
+  ];
+  const WISP_CELLS = [];
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) if (WISP_MASK[y][x] === '#') WISP_CELLS.push([x - 3, y - 3]);
+
+  const UPLINK_VARIANTS = {
+    A: {
+      styleId: 3,
+      name: 'Moonveil Ribbons (Soft-Locked Anchor)',
+      short: 'Moonveil Ribbons',
+      sub: 'wireId=3 · 3 braided organic silk light waves sweeping symmetrically L/R through centered Capstone + 6 drifting forest wisps',
+      notes: '<strong>Uplink A — Moonveil Ribbons (Soft-Locked Anchor, <code>wireId = 3</code>):</strong> Evolves <code>origin/prototype/visual-uplink</code>\'s <em>Aurora Ribbons</em> for centered-Capstone symmetry and #126\'s <code>160×140</code> canvas! <strong>3 braided silk light-waves</strong> sweep gracefully left and right from the centered <em>Moonleaf Clasp</em>, undulating across <strong>8 discrete wave phases (<code>phase % 8</code>)</strong> with tapered silk tips, twin lunar crown/well horizon arcs, and <strong>8 floating Kaldorei forest wisps</strong>! Packs <strong><code>1,796–1,882</code> cells</strong> (<strong><code>673 B/Beat</code> @ 8c</strong> → manual 1.1 KB completes in <strong>2 Beats</strong>) on a single static <code>256×256</code> atlas!',
+      atlasPlan: '1× 256×256 TGA (8 discrete ribbon phases + wisps) · 1 BORDER quad',
+      buildCells(phase, seed) {
+        const g = makeGrid();
+        const p = (phase % 8) * 8; // 8 discrete smooth wave phases
+        const cy = 2;
+        const wingLen = 68; // sweeps symmetrically x = -73..-5 and x = +15..+83
+        const strands = [
+          { amp: 36, mult: 128, shift: 0,  thick: 4 },
+          { amp: 28, mult: 192, shift: 21, thick: 3 },
+          { amp: 21, mult: 256, shift: 42, thick: 3 },
+        ];
+        for (const side of [-1, 1]) {
+          for (let si = 0; si < strands.length; si++) {
+            const st = strands[si];
+            for (let t = 0; t <= wingLen; t++) {
+              const u = t / wingLen;
+              const env = Math.sin(u * Math.PI); // pinches smoothly at Capstone & outer wing tips
+              const a = (p + st.shift + Math.floor(u * st.mult)) % 64;
+              const y = cy + Math.round((st.amp * env * SIN64[a]) / 1024) * (side === 1 ? 1 : -1);
+              const x = side === 1 ? (15 + t) : (-5 - t);
+              const th = env > 0.45 ? st.thick : (env > 0.18 ? 2 : 1);
+              for (let dy = 0; dy < th; dy++) g.put(x, y + dy - Math.floor(th / 2));
+            }
+          }
+        }
+        // Twin sculpted lunar veil arcs framing the upper & lower ribbon waist
+        g.arc(5, 2, 48, 46, -Math.PI * 0.76, -Math.PI * 0.24, 2);
+        g.arc(5, 2, 36, 34, -Math.PI * 0.68, -Math.PI * 0.32, 2);
+        g.arc(5, 2, 48, 46, Math.PI * 0.24, Math.PI * 0.76, 2);
+        g.arc(5, 2, 36, 34, Math.PI * 0.32, Math.PI * 0.68, 2);
+        // 8 drifting Kaldorei forest wisp medallions orbiting the silk veil
+        const drift = (phase % 4) - 2;
+        const wispSpots = [
+          [-50, -38 + drift], [60, -38 - drift],
+          [-52, 40 - drift],  [62, 40 + drift],
+          [-26, -50 - drift], [36, -50 + drift],
+          [5, -56], [5, 58],
+        ];
+        wispSpots.forEach(([wx, wy]) => {
+          for (const [dx, dy] of WISP_CELLS) g.put(wx + dx, wy + dy);
+        });
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 2; k++) {
+          ctx.strokeStyle = rgbCss(glowRgb, 0.16 * a); ctx.lineWidth = Math.max(1.5, s * 1.1);
+          ctx.beginPath();
+          for (let x = -72; x <= 72; x += 4) {
+            const env = Math.cos((x / 74) * (Math.PI / 2));
+            const y = Math.sin(x * 0.08 + t * (1.5 + k * 0.5) + k * 2.1) * 26 * env;
+            const px = cx + x * s, py = cy + y * s;
+            x === -72 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const u = (t * 0.35 + i / 8) % 1;
+          const x = lerp(-68, 78, u);
+          const env = Math.sin(u * Math.PI);
+          const y = 2 + Math.sin(u * TAU * 2 + i) * 32 * env;
+          out.push([x, y, env * 0.85]);
+        }
+        return out;
+      },
+    },
+
+    B: {
+      styleId: 3,
+      name: "Elune's Twin Crescent Crown",
+      short: 'Twin Crescent Crown',
+      sub: 'wireId=3 · Sculpted facing lunar crescents framing Capstone + 5-star Elune tiara + lower Moonwell ripple arc + 4 Moonleaves',
+      notes: '<strong>Uplink B — Elune\'s Twin Crescent Crown (Sacred Lunar Architecture):</strong> Unmistakably Night Elf from across the room! Two sweeping <strong>facing Lunar Crescents</strong> embrace the centered Capstone, crowned by a <strong>5-star Elune Tiara arc</strong> above, a mirroring <strong>Moonwell Ripple arc</strong> below, and <strong>4 floating Moonleaves</strong> nestled in the crescent bays (gently shimmering on <code>phase % 4</code>). Packs <strong><code>2,717–2,781</code> cells</strong> (<strong><code>1,018 B/Beat</code> @ 8c</strong>) on a single <code>256×256</code> mirrored atlas!',
+      atlasPlan: '1× 256×256 TGA (static crescents + 4 star/leaf shimmer frames) · 2 BORDER quads',
+      buildCells(phase, seed) {
+        const g = makeGrid();
+        const p = phase % 4;
+        const cx = 5, cy = 2;
+        // Left & Right sweeping Lunar Crescents (razor-tapered horns!)
+        for (const side of [-1, 1]) {
+          for (let i = 0; i <= 140; i++) {
+            const u = (i / 140) * 2 - 1; // -1..1
+            const ang = u * Math.PI * 0.44;
+            const ox = cx + side * Math.cos(ang) * 58;
+            const oy = cy + Math.sin(ang) * 56;
+            const thick = Math.max(1, Math.round((1 - u * u) * 5.2));
+            for (let k = 0; k < thick; k++) {
+              g.put(ox - side * k, oy);
+            }
+          }
+        }
+        // Inner delicate silver crescent halo
+        g.arc(cx, cy, 27, 27, -Math.PI * 0.34, Math.PI * 0.34, 2);
+        g.arc(cx, cy, 27, 27, Math.PI * 0.66, Math.PI * 1.34, 2);
+        // Upper 5-Star Elune Tiara arc
+        g.arc(cx, cy, 46, 44, -Math.PI * 0.76, -Math.PI * 0.24, 2);
+        for (let k = -2; k <= 2; k++) {
+          const a = -Math.PI * 0.5 + k * 0.28;
+          const big = Math.abs(k) === 0 || ((k + 2) % 4 === p);
+          g.star(cx + Math.cos(a) * 54, cy + Math.sin(a) * 52, big ? 6 : 4.5, big ? 2.5 : 2);
+        }
+        // Lower Moonwell Ripple Arc
+        g.arc(cx, cy + 6, 48, 42, Math.PI * 0.24, Math.PI * 0.76, 2);
+        g.arc(cx, cy + 12, 36, 32, Math.PI * 0.30, Math.PI * 0.70, 2);
+        // 4 Nestled Moonleaf medallions in the crescent bays
+        const leafAng = (p - 1.5) * 0.05;
+        g.leaf(cx - 38, cy - 22, 13, 5, -0.7 + leafAng);
+        g.leaf(cx + 38, cy - 22, 13, 5, -2.44 - leafAng);
+        g.leaf(cx - 38, cy + 26, 13, 5, 0.7 - leafAng);
+        g.leaf(cx + 38, cy + 26, 13, 5, 2.44 + leafAng);
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.22 * a); ctx.lineWidth = Math.max(1, s * 0.6);
+        const r = 38 + ((t * 14) % 24);
+        ctx.beginPath(); ctx.arc(cx, cy, r * s, 0, TAU); ctx.stroke();
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 6; i++) {
+          const a = t * 0.42 + (i / 6) * TAU;
+          out.push([5 + Math.cos(a) * 44, 2 + Math.sin(a) * 44, 0.75]);
+        }
+        return out;
+      },
+    },
+
+    C: {
+      styleId: 3,
+      name: 'Sentinel Moonglaive Star (Tri-Blade Sigil)',
+      short: 'Moonglaive Star',
+      sub: 'wireId=3 · Iconic 3-bladed Kaldorei Moonglaive rotating across 6 discrete atlas angles + pierced inner moon-ring & star plumes',
+      notes: '<strong>Uplink C — Sentinel Moonglaive Star (Spinning Tri-Blade Kaldorei Sigil):</strong> Turns the legendary Night Elf <strong>Three-Bladed Moonglaive</strong> into a sweeping, razor-sharp casting sigil! Three curved crescent blades radiate at 120° around the centered Capstone — <strong>stepping cleanly across 6 discrete angles (<code>phase % 6</code>)</strong> so the glaive visibly spins from Beat to Beat on a single static <code>256×256</code> atlas — braced by a pierced inner lunar ring and 3 trailing star-feather arcs! Packs <strong><code>2,027–2,041</code> cells</strong> (<strong><code>760 B/Beat</code> @ 8c</strong>).',
+      atlasPlan: '1× 256×256 TGA (6 discrete 20° glaive rotations) · 1 BORDER quad',
+      buildCells(phase, seed) {
+        const g = makeGrid();
+        const p = phase % 6;
+        const baseA = (p * Math.PI) / 9; // 20° per Beat step (60° repeats cleanly across 3-fold symmetry!)
+        const cx = 5, cy = 2;
+        // Pierced inner lunar ring around Capstone
+        g.arc(cx, cy, 24, 24, 0, TAU, 2);
+        g.arc(cx, cy, 32, 32, 0, TAU, 2);
+        // 3 sweeping curved crescent Moonglaive blades at 120°!
+        for (let k = 0; k < 3; k++) {
+          const a0 = baseA + (k * TAU) / 3;
+          for (let i = 0; i <= 95; i++) {
+            const u = i / 95;
+            const r = 26 + u * 36;
+            const sweep = a0 + Math.pow(u, 1.35) * 0.92;
+            const thick = Math.max(1, Math.round(Math.sin(u * Math.PI) * 6.5));
+            const px = cx + Math.cos(sweep) * r;
+            const py = cy + Math.sin(sweep) * r;
+            const nx = -Math.sin(sweep), ny = Math.cos(sweep);
+            for (let t = -Math.floor(thick / 2); t <= Math.ceil(thick / 2); t++) {
+              g.put(px + nx * t, py + ny * t);
+              g.put(px + nx * t + 1, py + ny * t);
+            }
+          }
+          // Trailing star-feather arc & sentinel star between blades
+          const midA = a0 + 1.38;
+          g.arc(cx, cy, 52, 52, midA - 0.28, midA + 0.28, 2);
+          g.star(cx + Math.cos(midA) * 44, cy + Math.sin(midA) * 44, 6, 2.5);
+        }
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.24 * a); ctx.lineWidth = Math.max(1.2, s * 0.8);
+        for (let k = 0; k < 3; k++) {
+          const a0 = t * 0.9 + (k * TAU) / 3;
+          ctx.beginPath(); ctx.arc(cx, cy, 56 * s, a0, a0 + 0.75); ctx.stroke();
+        }
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 6; i++) {
+          const a = t * 1.05 + (i / 6) * TAU;
+          out.push([5 + Math.cos(a) * 60, 2 + Math.sin(a) * 58, 0.78]);
+        }
+        return out;
+      },
+    },
+
+    D: {
+      styleId: 3,
+      name: 'Whispering Moonleaf Canopy (Botanical Mandala)',
+      short: 'Moonleaf Canopy',
+      sub: 'wireId=3 · 4 veined diagonal Moonleaves + octagonal Star-Vine Lattice + 4 cardinal Night-Blossoms pulsing on phase % 4',
+      notes: '<strong>Uplink D — Whispering Moonleaf Canopy (Device-Authentic Botanical Sigil):</strong> Directly echoes Sylvara\'s <em>Whispering Moonleaf</em>! <strong>4 bold silver-veined Moonleaves</strong> unfurl diagonally (NE, NW, SE, SW) from the centered Capstone, interlaced with an octagonal <strong>Starlight Vine Lattice</strong> and <strong>4 cardinal Elune Night-Blossoms</strong> pulsing cleanly on <code>phase % 4</code>! Packs <strong><code>2,407–2,411</code> cells</strong> (<strong><code>902 B/Beat</code> @ 8c</strong>) with rich filigree symmetry on a single <code>256×256</code> atlas!',
+      atlasPlan: '1× 256×256 TGA (static 4-leaf canopy + 4 blossom pulse pairs) · 2 BORDER quads',
+      buildCells(phase, seed) {
+        const g = makeGrid();
+        const p = phase % 4;
+        const cx = 5, cy = 2;
+        // 4 Bold Diagonal Veined Moonleaves (NE, NW, SE, SW)
+        const diags = [
+          [-Math.PI * 0.25, 35, -33],
+          [-Math.PI * 0.75, -35, -33],
+          [Math.PI * 0.25,  35, 33],
+          [Math.PI * 0.75,  -35, 33],
+        ];
+        diags.forEach(([ang, dx, dy], idx) => {
+          const bloom = (idx === p) ? 2 : 0;
+          g.leaf(cx + dx, cy + dy, 22 + bloom, 10 + bloom * 0.35, ang);
+        });
+        // Octagonal Star-Vine Lattice connecting leaves & cardinal blossoms
+        const octR = 54;
+        for (let k = 0; k < 8; k++) {
+          const a0 = (k * TAU) / 8, a1 = ((k + 1) * TAU) / 8;
+          g.seg(cx + Math.cos(a0) * octR, cy + Math.sin(a0) * (octR - 2), cx + Math.cos(a1) * octR, cy + Math.sin(a1) * (octR - 2), 1);
+        }
+        // Inner vine ring framing Capstone
+        g.arc(cx, cy, 24, 24, 0, TAU, 2);
+        // 4 Cardinal Elune Night-Blossoms (N, S, E, W)
+        const cards = [[cx, cy - 52], [cx, cy + 52], [cx - 56, cy], [cx + 56, cy]];
+        cards.forEach(([bx, by], idx) => {
+          const pulse = (idx === p) ? 1.5 : 0;
+          g.star(bx, by, 7.5 + pulse, 3.2);
+        });
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.20 * a); ctx.lineWidth = Math.max(1, s * 0.55);
+        ctx.beginPath(); ctx.arc(cx, cy, 54 * s, 0, TAU); ctx.stroke();
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const a = -t * 0.35 + (i / 8) * TAU;
+          out.push([5 + Math.cos(a) * 38, 2 + Math.sin(a) * 38, 0.72]);
+        }
+        return out;
+      },
+    },
+  };
+
+  // Exhaustive geometry verification cache across all 64 phases × 12 seeds + Capstone locator check!
+  const VERIFY_CACHE = {};
+  function getUplinkVerification(key) {
+    if (VERIFY_CACHE[key]) return VERIFY_CACHE[key];
+    const uv = UPLINK_VARIANTS[key];
+    let minC = Infinity, maxC = 0, badBounds = 0, badCap = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let ph = 0; ph < 64; ph++) {
+      for (let sd = 0; sd < 12; sd++) {
+        const cells = uv.buildCells(ph, sd);
+        if (cells.length < minC) minC = cells.length;
+        if (cells.length > maxC) maxC = cells.length;
+        for (let i = 0; i < cells.length; i++) {
+          const x = cells[i][0], y = cells[i][1];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) badBounds++;
+          if (x >= -1 && x <= 11 && y >= -6 && y <= 8) badCap++;
+        }
+      }
+    }
+    const res = {
+      minC, maxC, badBounds, badCap,
+      w: maxX - minX + 1, h: maxY - minY + 1,
+      b4: Math.floor((minC * 2) / 8),
+      b8: Math.floor((minC * 3) / 8),
+      ok: minC >= 1280 && badBounds === 0 && badCap === 0,
+    };
+    VERIFY_CACHE[key] = res;
+    return res;
+  }
+
+  function digits4(n, k) {
+    const out = new Array(k);
+    for (let i = k - 1; i >= 0; i--) { out[i] = n % 4; n = Math.floor(n / 4); }
+    return out;
+  }
+  function buildV2CapstoneCells(depth, styleId, phase, seed, moveMode = false, capKey = 'moonleaf') {
+    const bitsCode = depth === 8 ? 2 : 1;
+    const hdr = [
+      bitsCode, 3,
+      ...digits4(styleId, 3), 0,
+      ...digits4(phase % 64, 3),
+      ...digits4(seed % 64, 3),
+      ...digits4(0, 4), ...digits4(0, 4),
+      0, 0, 0, 0, 0, 0,
+    ];
+    const key = [];
+    for (let c = 0; c < 11; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
+    key.push([0, 1, 'D'], [0, 2, 'W']);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % depth]);
+    if (moveMode) key.push([9, 1, 'D'], [10, 1, 'D'], [10, 2, 'D']);
+    else key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]);
+
+    const def = CUSTOM_CAP_SHAPES[capKey] || CUSTOM_CAP_SHAPES.moonleaf;
+    // Row 2: 9 Beat-identifying v2 digits (d[1]=3 at (9,2) for rune_locator.h CapstoneSignature!)
+    const row2Digits = [hdr[0], hdr[2], hdr[3], hdr[4], hdr[6], hdr[7], hdr[8], hdr[9], hdr[1]];
+    for (let i = 0; i < 9; i++) key.push([1 + i, 2, row2Digits[i]]);
+    const remDigits = [hdr[5], hdr[10], hdr[11], ...hdr.slice(12)];
+    let di = 0;
+    const emit = (c, r) => {
+      const val = di < remDigits.length ? remDigits[di] : ((c === 5 || Math.abs(r) >= 4) ? 2 : 1);
+      key.push([c, r, val]); di++;
+    };
+    def.above.forEach((row, idx) => {
+      const r = def.yMin + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    def.below.forEach((row, idx) => {
+      const r = 3 + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    return { key, hdr, tightOutline: true, yMin: def.yMin, yMax: def.yMax };
+  }
+
+  const ATLAS_CACHE = new Map();
+  function getPrebakedAtlas(uKey, palKey, phase, seed, cells) {
+    const k = `${uKey}:${palKey}:${phase % 64}:${seed % 12}`;
+    let hit = ATLAS_CACHE.get(k);
+    if (hit) return hit;
+    const W = ENV_X1 - ENV_X0 + 3, H = ENV_Y1 - ENV_Y0 + 3;
+    const [outC, outG] = makeOffscreen(W, H);
+    const [ghC, ghG] = makeOffscreen(W, H);
+    const outImg = outG.createImageData(W, H), ghImg = ghG.createImageData(W, H);
+    const od = outImg.data, gd = ghImg.data;
+    const gCol = SYLVARA_PALETTES[palKey].glow;
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i][0] - ENV_X0 + 1, cy = cells[i][1] - ENV_Y0 + 1;
+      const gi = (cy * W + cx) * 4;
+      gd[gi] = gCol[0]; gd[gi + 1] = gCol[1]; gd[gi + 2] = gCol[2]; gd[gi + 3] = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const ox = cx + dx, oy = cy + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        const oi = (oy * W + ox) * 4;
+        od[oi] = RUNE_DARK[0]; od[oi + 1] = RUNE_DARK[1]; od[oi + 2] = RUNE_DARK[2]; od[oi + 3] = 255;
+      }
+    }
+    outG.putImageData(outImg, 0, 0);
+    ghG.putImageData(ghImg, 0, 0);
+    if (ATLAS_CACHE.size > 160) ATLAS_CACHE.clear();
+    hit = { outC, ghC, W, H };
+    ATLAS_CACHE.set(k, hit);
+    return hit;
+  }
+
+  // ============================================================================
+  // APPLICATION STATE & PRESETS
+  // ============================================================================
+  const PRESETS = {
+    '5m': { levels: ['Low', 'Medium', 'High', 'Xhigh', 'Max'], d: 2, startL: 2 },
+    '4h': { levels: ['Low', 'Medium', 'High', 'Extra'], d: 3, startL: 3 },
+    '3m': { levels: ['Low', 'Medium', 'High'], d: 2, startL: 2 },
+    '4u': { levels: ['Low', 'Medium', 'High', 'Extra'], d: null, startL: 0 },
+  };
+  const PAIR_META = {
+    A: { title: 'Variant A · Moonwell & Moonleaves + Moonveil Ribbons', sub: 'Soft-locked anchor · Luminous Moonleaves over moonwell water · 3-strand braided silk ribbons' },
+    B: { title: "Variant B · Sentinel Moonglaive & Lunar Phases + Elune's Twin Crescent Crown", sub: 'Starlit Grove velvet canvas · Waxing painted moon phases & 3-bladed Huntress Moonglaive' },
+    C: { title: "Variant C · Elune's Moon-Dial + Sentinel Moonglaive Star", sub: 'Waxing lunar phase orbs & constellation sky · Spinning 3-bladed Kaldorei Moonglaive sigil' },
+    D: { title: 'Variant D · Ancient Wisp-Bough + Whispering Moonleaf Canopy', sub: 'Hanging World-Tree Wisp Lanterns & moonbeams · 4-leaf botanical star-vine mandala' },
+  };
+  const DEFAULT_CAP_FOR_VAR = { A: 'moonleaf', B: 'crescent', C: 'glaive', D: 'moonleaf' };
+
+  const VALID_VARS = ['A', 'B', 'C', 'D'];
+  const urlParams = new URLSearchParams(window.location.search);
+  const initVar = VALID_VARS.includes((urlParams.get('variant') || '').toUpperCase()) ? urlParams.get('variant').toUpperCase() : 'B';
+  const initEff = VALID_VARS.includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
+  const initUp  = VALID_VARS.includes((urlParams.get('uplink') || '').toUpperCase()) ? urlParams.get('uplink').toUpperCase() : (urlParams.get('variant') ? initVar : 'C');
+  const initPal = ['emerald', 'viridian'].includes((urlParams.get('palette') || '').toLowerCase()) ? urlParams.get('palette').toLowerCase() : 'emerald';
+  const initCap = ['moonleaf', 'crescent', 'glaive', 'wisp'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : (urlParams.get('variant') ? DEFAULT_CAP_FOR_VAR[initVar] : 'crescent');
+
+  const S = {
+    variant: initVar, effortKey: initEff, uplinkKey: initUp, paletteKey: initPal, capKey: initCap,
+    theme: 'day', surface: 'hud', preset: '5m',
+    L: 2, F: 2, changedAt: 0, hovered: null, panelOpen: true, helpOpen: false,
+    think: false, burstAt: -10,
+    glaiveAngle: 0, lastFrameMs: performance.now(),
+    btnDrawWindowStart: performance.now(), btnDrawCountWindow: 0, btnNeedsDraw: true,
+    depth: 8, cellPx: 2, moveMode: false, gateOverlay: false, bg: 'ashenvale',
+    burstBeats: 2, burstStartMs: performance.now() - 260, paused: false, manualBeatIdx: 0,
+  };
+
+  function syncUrl() {
+    const p = new URLSearchParams(window.location.search);
+    p.set('variant', S.variant);
+    if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) { p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey); }
+    else { p.delete('effort'); p.delete('uplink'); }
+    if (S.paletteKey !== 'emerald') p.set('palette', S.paletteKey); else p.delete('palette');
+    if (S.capKey !== DEFAULT_CAP_FOR_VAR[S.variant]) p.set('cap', S.capKey); else p.delete('cap');
+    try { history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`); } catch {}
+  }
+
+  function sentenceFor(L, n, d) {
+    if (L < 1) return 'The AI picks how hard to think for each question. Pick a level to set it yourself.';
+    if (!d) return 'Sylvara thinks harder at higher levels. Answers then take longer and use up your AI subscription faster.';
+    if (L < d) return 'Less thinking and quicker answers. This also uses less of your AI subscription.';
+    if (L === d) return 'The normal amount of thinking for this AI model. New chats start here.';
+    const m = Mood(L, n, d);
+    if (m.s >= 0.999) return 'Far more than most questions need. Slowest, and uses the most of your AI subscription.';
+    if (L - d === 1) return 'A bit more thinking than most questions need. Slower, and uses more of your AI subscription.';
+    return 'Much more thinking than most questions need. Slow, and uses a lot of your AI subscription.';
+  }
+  function helpBullets(d) {
+    return d ? [
+      'New chats start at the default level.', 'Each chat keeps its own level.',
+      'Past the default you still get a normal answer. It just takes longer and uses more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ] : [
+      'New chats start on Automatic.', 'Each chat keeps its own level.',
+      'Higher levels take longer and use more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ];
+  }
+
+  function refreshDOM() {
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+    const ef = EFFORT_VARIANTS[S.effortKey];
+    const up = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = SYLVARA_PALETTES[S.paletteKey];
+    const palEval = PAL_EVALS[S.paletteKey];
+    const ver = getUplinkVerification(S.uplinkKey);
+
+    const isBz = S.theme === 'bz';
+    const fly = document.getElementById('effortFlyout');
+    fly.className = `effort-flyout theme-${S.theme}${S.panelOpen ? '' : ' hidden'}`;
+    if (S.surface === 'hud') { fly.style.right = isBz ? '4px' : '0px'; fly.style.bottom = isBz ? '129px' : '123px'; }
+    else { fly.style.right = '10px'; fly.style.bottom = '39px'; }
+
+    document.getElementById('wowSurface').className = `wow-surface ${S.surface} theme-${S.theme}`;
+    document.getElementById('surfChips').style.display = S.surface === 'window' ? 'flex' : 'none';
+    document.getElementById('surfCue').textContent = S.think ? 'Listening to the wind…' : 'Whispering Moonleaf still';
+    document.getElementById('mockSendBtn').textContent = S.think ? 'Stop' : 'Send';
+    document.getElementById('btnTogglePanel').textContent = `Panel: ${S.panelOpen ? 'Open' : 'Closed'}`;
+
+    document.getElementById('effortStage').className = `game-stage${S.bg !== 'ashenvale' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('uplinkViewport').className = `uplink-viewport${S.bg !== 'ashenvale' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('stageWatermark').textContent = `${S.surface === 'hud' ? 'Compact HUD (400×118)' : 'Companion Window'} · ${isBz ? 'blizzard' : 'daylight'} · 324×116 art`;
+
+    const lvlName = L > 0 ? pr.levels[L - 1] : 'Automatic';
+    const chipEl = document.getElementById('efChip');
+    chipEl.innerHTML = `<span>${lvlName}</span>`;
+    chipEl.style.color = m.s > 0 ? WarnHex(m.s) : (m.k === 'prime' ? '#7ef7b2' : (isBz ? '#ffffff' : '#96eec0'));
+    if (!isBz) {
+      chipEl.style.borderColor = m.s > 0 ? WarnHex(m.s) : 'rgba(82,209,128,0.5)';
+      chipEl.style.background = m.s > 0 ? 'rgba(255,96,64,0.16)' : 'rgba(82,209,128,0.14)';
+    } else { chipEl.style.borderColor = 'transparent'; chipEl.style.background = 'transparent'; }
+
+    const resetBtn = document.getElementById('efReset');
+    if (d && L === d) { resetBtn.textContent = 'Default'; resetBtn.className = 'ef-reset static'; resetBtn.style.visibility = 'visible'; }
+    else if (d) { resetBtn.textContent = `Reset to ${pr.levels[d - 1]}`; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else if (L > 0) { resetBtn.textContent = 'Reset to Automatic'; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else { resetBtn.style.visibility = 'hidden'; }
+
+    const sentEl = document.getElementById('efSentence'), helpEl = document.getElementById('efHelpList'), helpBtn = document.getElementById('efHelpToggle');
+    if (S.helpOpen) { sentEl.style.display = 'none'; helpEl.style.display = 'block'; helpEl.innerHTML = helpBullets(d).map((b) => `<li>${b}</li>`).join(''); helpBtn.textContent = '▾ Hide help'; }
+    else { sentEl.style.display = 'block'; helpEl.style.display = 'none'; sentEl.textContent = sentenceFor(L, n, d); helpBtn.textContent = '▸ How effort works'; }
+
+    document.getElementById('ttTitle').textContent = `Effort: ${lvlName}`;
+    document.getElementById('effortTooltip').className = `wow-tooltip${S.panelOpen ? '' : ' armed'}`;
+
+    const hitLayer = document.getElementById('effortHitLayer');
+    hitLayer.innerHTML = '';
+    ef.cols(n).forEach((col, idx) => {
+      const i = idx + 1;
+      const btn = document.createElement('button');
+      btn.className = 'ef-col-btn';
+      btn.style.left = `${Math.round(col.x - col.w / 2)}px`;
+      btn.style.width = `${Math.round(col.w)}px`;
+      const picked = i === L, isDef = d === i;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ef-col-name'; nameSpan.textContent = pr.levels[idx];
+      nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#9eb8aa');
+      const defSpan = document.createElement('span');
+      defSpan.className = 'ef-col-def'; defSpan.textContent = isDef ? 'default' : '';
+      defSpan.style.color = isBz ? '#ffd100' : '#5ce090';
+      btn.append(nameSpan, defSpan);
+      btn.onmouseenter = () => { S.hovered = i; nameSpan.style.color = '#ffffff'; };
+      btn.onmouseleave = () => { if (S.hovered === i) S.hovered = null; nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#9eb8aa'); };
+      btn.onclick = () => pickLevel(i);
+      hitLayer.appendChild(btn);
+    });
+
+    document.getElementById('effortCardTitle').textContent = `Effort Look — Variant ${S.effortKey}: ${ef.name}`;
+    document.getElementById('effortCardSub').textContent = ef.sub;
+    document.getElementById('effortMoodPill').textContent = `${m.k} · p=${m.p.toFixed(2)} · s=${m.s.toFixed(2)}`;
+    document.getElementById('effortNotes').innerHTML = ef.notes;
+    document.getElementById('effortMetrics').innerHTML = ef.metrics.map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v">${x.v}</div></div>`).join('');
+
+    document.getElementById('uplinkCardTitle').textContent = `Uplink Style — Variant ${S.uplinkKey}: ${up.name}`;
+    document.getElementById('uplinkCardSub').textContent = up.sub;
+    document.getElementById('capstoneName').textContent = CUSTOM_CAP_SHAPES[S.capKey].name;
+    document.getElementById('uplinkNotes').innerHTML = up.notes;
+
+    document.getElementById('palHeading').textContent = `Unified 8-Swatch Palette — ${pal.name} (0..3 = 4c anchors · 4..7 = 8c ext)`;
+    document.getElementById('swatchRow').innerHTML = pal.swatches.map((sw, idx) => {
+      const dim = S.depth === 4 && idx >= 4;
+      return `<div class="swatch-chip${dim ? ' dimmed' : ''}" title="${sw.name} rgb(${sw.rgb.join(',')})">
+        <div class="swatch-color" style="background:${rgbHex(sw.rgb)}"></div>
+        <div class="swatch-idx">${idx}${idx === 3 ? ' W' : ''}</div>
+        <div class="swatch-hex">${rgbHex(sw.rgb)}</div>
+      </div>`;
+    }).join('');
+
+    const palOk = palEval.pass4 && palEval.pass8;
+    const palPill = document.getElementById('palCheckPill');
+    palPill.textContent = `${palOk ? 'PASS' : 'CHECK'} · 4c calD=${palEval.calD.toFixed(1)} · 8c minD=${palEval.min8.toFixed(1)} · ${palEval.hueSpan.toFixed(1)}° wedge`;
+    palPill.style.color = palOk ? 'var(--ok)' : 'var(--danger)';
+
+    const bPerBeat = S.depth === 8 ? ver.b8 : ver.b4;
+    const manBeats = Math.max(1, Math.ceil(1100 / Math.max(1, bPerBeat - 18)));
+    const ambBeats = Math.max(1, Math.ceil(4700 / Math.max(1, bPerBeat - 18)));
+    const manSec = ((TIMINGS.preMs + manBeats * TIMINGS.holdMs + (manBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+    const ambSec = ((TIMINGS.preMs + ambBeats * TIMINGS.holdMs + (ambBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+
+    document.getElementById('uplinkMetrics').innerHTML = [
+      { k: 'Data Cells (min–max)', v: `${ver.minC}–${ver.maxC}`, cls: ver.minC >= 1280 ? 'pass' : 'fail' },
+      { k: `Payload (${S.depth}c)`, v: `${bPerBeat} B/Beat`, cls: 'pass' },
+      { k: 'Manual 1.1KB / Amb 4.7KB', v: `${manBeats}B (${manSec}s) / ${ambBeats}B (${ambSec}s)` },
+      { k: 'Clips / Cap Touches', v: `${ver.badBounds} / ${ver.badCap}`, cls: (ver.badBounds === 0 && ver.badCap === 0) ? 'pass' : 'fail' },
+      { k: 'Footprint (≤160×140)', v: `${ver.w}×${ver.h} cells`, cls: (ver.w <= 160 && ver.h <= 140) ? 'pass' : 'fail' },
+      { k: 'Phase 1 Atlas Rig', v: up.atlasPlan.split(' · ')[0] },
+    ].map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v ${x.cls || ''}">${x.v}</div></div>`).join('');
+
+    const swLbl = document.getElementById('swLabel');
+    if (S.effortKey === S.uplinkKey) {
+      const meta = PAIR_META[S.variant];
+      swLbl.innerHTML = `${meta.title}<small>${meta.sub}</small>`;
+    } else {
+      swLbl.innerHTML = `Mixed · Effort ${S.effortKey} (${ef.short}) + Uplink ${S.uplinkKey} (${up.short})<small>Custom mix-and-match preview</small>`;
+    }
+    document.getElementById('mixEffort').value = S.effortKey;
+    document.getElementById('mixUplink').value = S.uplinkKey;
+    document.querySelectorAll('[data-palette]').forEach((x) => x.classList.toggle('active', x.dataset.palette === S.paletteKey));
+    document.querySelectorAll('[data-cap]').forEach((x) => x.classList.toggle('active', x.dataset.cap === S.capKey));
+
+    S.btnNeedsDraw = true;
+    syncUrl();
+  }
+
+  function pickLevel(i) { S.F = S.L; S.L = i; S.changedAt = performance.now() / 1000; refreshDOM(); }
+  function setVariant(v) {
+    S.variant = v; S.effortKey = v; S.uplinkKey = v;
+    S.capKey = DEFAULT_CAP_FOR_VAR[v];
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  }
+  function requestFullRedraw() { S.btnNeedsDraw = true; }
+
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { S.theme = b.dataset.theme; document.querySelectorAll('[data-theme]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-surface]').forEach((b) => b.onclick = () => { S.surface = b.dataset.surface; document.querySelectorAll('[data-surface]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { S.preset = b.dataset.preset; const pr = PRESETS[S.preset]; S.F = pr.startL; S.L = pr.startL; S.changedAt = performance.now() / 1000; document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-think]').forEach((b) => b.onclick = () => { S.think = b.dataset.think === '1'; document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-palette]').forEach((b) => b.onclick = () => { S.paletteKey = b.dataset.palette; refreshDOM(); });
+  document.querySelectorAll('[data-cap]').forEach((b) => b.onclick = () => { S.capKey = b.dataset.cap; S.burstStartMs = performance.now(); refreshDOM(); });
+  document.getElementById('btnBurst').onclick = () => { S.burstAt = performance.now() / 1000; S.btnNeedsDraw = true; };
+  document.getElementById('btnTogglePanel').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('effortBtnHost').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('mockSendBtn').onclick = () => {
+    S.think = !S.think;
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', (x.dataset.think === '1') === S.think));
+    if (!S.think) S.burstAt = performance.now() / 1000;
+    refreshDOM();
+  };
+  document.getElementById('efReset').onclick = () => { const pr = PRESETS[S.preset]; if (pr.d && S.L !== pr.d) pickLevel(pr.d); else if (!pr.d && S.L !== 0) pickLevel(0); };
+  document.getElementById('efHelpToggle').onclick = () => { S.helpOpen = !S.helpOpen; refreshDOM(); };
+
+  document.querySelectorAll('[data-depth]').forEach((b) => b.onclick = () => { S.depth = Number(b.dataset.depth); document.querySelectorAll('[data-depth]').forEach((x) => x.classList.toggle('active', x === b)); S.burstStartMs = performance.now(); refreshDOM(); });
+  document.querySelectorAll('[data-cellpx]').forEach((b) => b.onclick = () => { S.cellPx = Number(b.dataset.cellpx); document.querySelectorAll('[data-cellpx]').forEach((x) => x.classList.toggle('active', x === b)); });
+  document.getElementById('btnPlayManual').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 2 : 3; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnPlayAmbient').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 6 : 9; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnStepBeat').onclick = () => { S.paused = true; S.moveMode = false; S.manualBeatIdx = (S.manualBeatIdx + 1) % 16; document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnMoveMode').onclick = (e) => { S.moveMode = !S.moveMode; e.target.classList.toggle('active', S.moveMode); };
+  document.getElementById('btnGateOverlay').onclick = (e) => { S.gateOverlay = !S.gateOverlay; e.target.classList.toggle('active', S.gateOverlay); };
+  document.querySelectorAll('[data-bg]').forEach((b) => b.onclick = () => { S.bg = b.dataset.bg; document.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+
+  const cycleVar = (dir) => { const idx = (VALID_VARS.indexOf(S.variant) + dir + VALID_VARS.length) % VALID_VARS.length; setVariant(VALID_VARS[idx]); };
+  document.getElementById('swPrev').onclick = () => cycleVar(-1);
+  document.getElementById('swNext').onclick = () => cycleVar(1);
+  document.getElementById('mixEffort').onchange = (e) => { S.effortKey = e.target.value; refreshDOM(); };
+  document.getElementById('mixUplink').onchange = (e) => { S.uplinkKey = e.target.value; refreshDOM(); };
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVar(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVar(1); }
+  });
+
+  // ============================================================================
+  // VISUAL UPLINK RENDERER (Opaque Core Gate + 8x Capstone Loupe)
+  // ============================================================================
+  const upCanvas = document.getElementById('uplinkCanvas');
+  const upCtx = upCanvas.getContext('2d');
+  const loupeCanvas = document.getElementById('capstoneLoupe');
+  const loupeCtx = loupeCanvas.getContext('2d');
+
+  function burstTimelineAt(nowMs) {
+    if (S.moveMode) return { phase: 'move', beat: 0, k: 1, local: 0, dur: 260, total: 1000, pct: 1 };
+    if (S.paused) return { phase: 'hold', beat: S.manualBeatIdx, k: 0.5, local: 130, dur: 260, total: 1000, pct: 0.5 };
+    const { preMs, holdMs, gapMs, postMs } = TIMINGS;
+    const idleMs = 280;
+    const total = preMs + S.burstBeats * holdMs + (S.burstBeats - 1) * gapMs + postMs + idleMs;
+    let t = ((nowMs - S.burstStartMs) % total + total) % total;
+    if (t < preMs) return { phase: 'pre', beat: 0, k: t / preMs, local: t, dur: preMs, pct: t / (total - idleMs) };
+    let cur = preMs;
+    for (let b = 0; b < S.burstBeats; b++) {
+      if (t < cur + holdMs) return { phase: 'hold', beat: b, k: (t - cur) / holdMs, local: t - cur, dur: holdMs, pct: t / (total - idleMs) };
+      cur += holdMs;
+      if (b < S.burstBeats - 1) {
+        if (t < cur + gapMs) return { phase: 'gap', beat: b + 1, k: (t - cur) / gapMs, local: t - cur, dur: gapMs, pct: t / (total - idleMs) };
+        cur += gapMs;
+      }
+    }
+    if (t < cur + postMs) return { phase: 'post', beat: S.burstBeats - 1, k: (t - cur) / postMs, local: t - cur, dur: postMs, pct: t / (total - idleMs) };
+    return { phase: 'idle', beat: S.burstBeats - 1, k: 1, local: t - cur - postMs, dur: idleMs, pct: 1 };
+  }
+
+  function renderUplink(nowMs) {
+    const t = nowMs / 1000;
+    const tl = burstTimelineAt(nowMs);
+    const uv = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = SYLVARA_PALETTES[S.paletteKey];
+    const s = S.cellPx;
+
+    const cw = Math.min(680, Math.max(380, 176 * s));
+    const ch = Math.min(580, Math.max(336, 156 * s));
+    if (upCanvas.width !== cw || upCanvas.height !== ch) { upCanvas.width = cw; upCanvas.height = ch; }
+    upCtx.clearRect(0, 0, cw, ch);
+    upCtx.imageSmoothingEnabled = false;
+
+    const ox = Math.floor(cw / 2 - 5.5 * s);
+    const oy = Math.floor(ch / 2 - 4 * s);
+
+    const beatIdx = tl.beat;
+    const phase = (beatIdx) % 64;
+    const seed = (11 + 7 * beatIdx) % 64;
+    const cells = uv.buildCells(phase, seed);
+    const atlas = getPrebakedAtlas(S.uplinkKey, S.paletteKey, phase, seed, cells);
+    const cap = buildV2CapstoneCells(S.depth, uv.styleId, phase, seed, S.moveMode, S.capKey);
+
+    const activeAlpha = tl.phase === 'pre' ? ease(tl.k)
+      : tl.phase === 'post' ? 1 - ease(tl.k)
+      : tl.phase === 'idle' ? 0.14
+      : 1;
+
+    // 1. BACKGROUND LAYER (strictly beneath Opaque Core Gate!)
+    if (activeAlpha > 0.01) {
+      drawGlow(upCtx, ox + 5.5 * s, oy + 2 * s, 148 * s, 128 * s, 0.25 * activeAlpha, pal.glow, true);
+      if (uv.drawBackdropRings) uv.drawBackdropRings(upCtx, ox, oy, s, t, activeAlpha, pal.glow);
+      if (uv.freeMotes) {
+        for (const [mx, my, ma] of uv.freeMotes(t)) {
+          const a = ma * 0.85 * activeAlpha;
+          drawGlow(upCtx, ox + (mx + 0.5) * s, oy + (my + 0.5) * s, 10 * s, 10 * s, a * 0.72, pal.moteHex, true);
+          upCtx.fillStyle = `rgba(226,255,242,${a})`;
+          upCtx.fillRect(ox + mx * s, oy + my * s, s, s);
+        }
+      }
+      drawGlow(upCtx, ox + 5.5 * s, oy + 1.5 * s, 32 * s, 32 * s, 0.48 * (0.6 + 0.35 * Math.sin(t * 3.4)), pal.glow, true);
+    }
+
+    // 2. BORDER LAYER (Single-quad baked 1-cell RUNE_DARK contour + transition ghost)
+    const atlasX = ox + (ENV_X0 - 1) * s, atlasY = oy + (ENV_Y0 - 1) * s;
+    const atlasW = atlas.W * s, atlasH = atlas.H * s;
+    const isHold = tl.phase === 'hold' || tl.phase === 'move';
+
+    if (isHold) {
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+      for (const [c, r] of cap.key) upCtx.fillRect(ox + (c - 1) * s, oy + (r - 1) * s, 3 * s, 3 * s);
+    } else if (activeAlpha > 0.02) {
+      upCtx.save();
+      upCtx.globalAlpha = 0.55 * activeAlpha;
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.globalAlpha = (tl.phase === 'gap' ? 0.52 : 0.78) * activeAlpha;
+      upCtx.drawImage(atlas.ghC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.restore();
+    }
+
+    // 3. OVERLAY LAYER (OPAQUE CORE GATE: alpha === 1.0, HOLD ONLY!)
+    if (isHold) {
+      const sw = pal.swatches;
+      const whiteRgb = sw[3].rgb;
+      const keyColor = (v) => v === 'W' ? whiteRgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+      for (const [c, r, v] of cap.key) {
+        const rgb = keyColor(v);
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+      let rnd = ((beatIdx + 1) * 2654435761 ^ (seed * 97)) >>> 0 || 1;
+      for (let i = 0; i < cells.length; i++) {
+        rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5;
+        const sym = (rnd >>> 0) % S.depth;
+        const rgb = sw[sym].rgb;
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + cells[i][0] * s, oy + cells[i][1] * s, s, s);
+      }
+    }
+
+    if (S.gateOverlay) {
+      upCtx.save();
+      upCtx.strokeStyle = 'rgba(70, 224, 146, 0.72)'; upCtx.lineWidth = 1; upCtx.setLineDash([4, 3]);
+      upCtx.strokeRect(ox + ENV_X0 * s + 0.5, oy + ENV_Y0 * s + 0.5, 161 * s, 141 * s);
+      upCtx.strokeStyle = 'rgba(180, 140, 255, 0.95)'; upCtx.setLineDash([]);
+      upCtx.strokeRect(ox - 2 * s + 0.5, oy + (cap.yMin - 2) * s + 0.5, 15 * s, (cap.yMax - cap.yMin + 5) * s);
+      upCtx.restore();
+    }
+
+    // 8x Magnified Capstone Loupe
+    loupeCtx.clearRect(0, 0, 144, 112);
+    loupeCtx.imageSmoothingEnabled = false;
+    const capH = cap.yMax - cap.yMin + 1;
+    const ls = capH > 11 ? 6 : capH > 9 ? 7 : 8;
+    const lox = Math.floor((144 - 11 * ls) / 2);
+    const loy = Math.floor((112 - capH * ls) / 2 - cap.yMin * ls);
+    drawGlow(loupeCtx, lox + 5.5 * ls, loy + 1.5 * ls, 30 * ls, 30 * ls, 0.52, pal.glow, true);
+    loupeCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+    for (const [c, r] of cap.key) loupeCtx.fillRect(lox + (c - 1) * ls, loy + (r - 1) * ls, 3 * ls, 3 * ls);
+    const sw = pal.swatches;
+    const keyColor = (v) => v === 'W' ? sw[3].rgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+    for (const [c, r, v] of cap.key) {
+      const rgb = keyColor(v);
+      loupeCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      loupeCtx.fillRect(lox + c * ls, loy + r * ls, ls, ls);
+    }
+
+    const gPill = document.getElementById('gatePill');
+    if (S.moveMode) { gPill.className = 'gate-pill move'; gPill.textContent = 'MOVE MODE: sig broken → D'; }
+    else if (isHold) { gPill.className = 'gate-pill hold'; gPill.textContent = 'OPAQUE CORE GATE: HOLD (α=1.0)'; }
+    else { gPill.className = 'gate-pill'; gPill.textContent = `OPAQUE CORE GATE: ${tl.phase.toUpperCase()} (GHOST ONLY)`; }
+
+    document.getElementById('uplinkBeatPill').textContent = S.moveMode ? 'Move Mode Preview' : `Beat ${beatIdx + 1}/${S.burstBeats} · ${tl.phase.toUpperCase()}`;
+    document.getElementById('timelinePhaseText').textContent = `${tl.phase.toUpperCase()} · ${Math.round(tl.local)}/${tl.dur}ms`;
+    document.getElementById('timelineFill').style.width = `${Math.round(clamp(tl.pct) * 100)}%`;
+    document.getElementById('headerReadout').innerHTML =
+      `v2 hdr: <code>d[0]=${S.depth === 8 ? 2 : 1} (${S.depth}c)</code> · <code>d[1]=3</code><br>` +
+      `<code>styleId=${uv.styleId}</code> · <code>ph=${phase}</code> · <code>sd=${seed}</code><br>` +
+      `swatches: <code>(1..${S.depth},1)</code> · equator belt (${cap.key.length} cells)`;
+  }
+
+  // ============================================================================
+  // MAIN ANIMATION LOOP (Proves 0 button redraws at rest!)
+  // ============================================================================
+  const artCanvas = document.getElementById('effortArtCanvas');
+  const artCtx = artCanvas.getContext('2d');
+  const btnCanvas = document.getElementById('effortBtnCanvas');
+  const btnCtx = btnCanvas.getContext('2d');
+
+  function frame(nowMs) {
+    const dtFrame = Math.min(0.05, Math.max(0, (nowMs - S.lastFrameMs) / 1000));
+    S.lastFrameMs = nowMs;
+    const t = nowMs / 1000;
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const burstU = (t - S.burstAt) / 0.65;
+    const burstActive = burstU > 0 && burstU < 1;
+    const ef = EFFORT_VARIANTS[S.effortKey];
+
+    // Smoothly integrate proportional Moonglaive spin (slow serene drift at Low -> fierce whirlwind at Max!)
+    const lvlFrac = L < 1 ? 0.35 : (n > 1 ? (L - 1) / (n - 1) : 1);
+    const targetRpm = (0.22 + 5.98 * Math.pow(lvlFrac, 2.05)) * (S.think ? 1.45 : 1.0);
+    S.glaiveAngle = (S.glaiveAngle + dtFrame * targetRpm) % TAU;
+
+    if (S.panelOpen) {
+      artCtx.save();
+      artCtx.setTransform(2, 0, 0, 2, 0, 0);
+      artCtx.clearRect(0, 0, 324, 116);
+      ef.drawArt(artCtx, { n, L, d, F: S.F, dt: Math.max(0, t - S.changedAt), t, think: S.think, hv: S.hovered, glaiveAngle: S.glaiveAngle });
+      artCtx.restore();
+    }
+
+    const btnActive = S.think || burstActive;
+    if (btnActive || S.btnNeedsDraw) {
+      btnCtx.save();
+      btnCtx.setTransform(2, 0, 0, 2, 24, 36);
+      btnCtx.clearRect(-12, -18, 48, 54);
+      ef.drawBtn(btnCtx, {
+        n, L, d, t, think: S.think, boom: burstActive ? burstU : 0,
+        light: S.panelOpen ? (S.theme === 'bz' ? '#ffd100' : '#5ce090') : null,
+        isBlizzard: S.theme === 'bz',
+      });
+      btnCtx.restore();
+      S.btnNeedsDraw = false;
+      S.btnDrawCountWindow++;
+    }
+
+    if (nowMs - S.btnDrawWindowStart >= 500) {
+      const rate = Math.round((S.btnDrawCountWindow * 1000) / (nowMs - S.btnDrawWindowStart));
+      const rb = document.getElementById('restBadge');
+      if (btnActive) { rb.className = 'rest-badge ticking'; rb.textContent = `Button Active: ${rate} redraws/s`; }
+      else { rb.className = 'rest-badge'; rb.textContent = `Button Rest: ${rate} redraws/s (0 OnUpdate)`; }
+      S.btnDrawWindowStart = nowMs;
+      S.btnDrawCountWindow = 0;
+    }
+
+    renderUplink(nowMs);
+    requestAnimationFrame(frame);
+  }
+
+  refreshDOM();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
