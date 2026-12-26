@@ -2524,7 +2524,7 @@
   const initEff = VALID_VARS.includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
   const initUp  = VALID_VARS.includes((urlParams.get('uplink') || '').toUpperCase()) ? urlParams.get('uplink').toUpperCase() : initVar;
   const initPal = ['crimson', 'neon'].includes((urlParams.get('palette') || '').toLowerCase()) ? urlParams.get('palette').toLowerCase() : 'crimson';
-  const initCap = ['bottom', 'center'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : 'bottom';
+  const initCap = ['bottom', 'center'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : 'center';
   const initCapShape = ['spade', 'diamond', 'chip', 'star'].includes((urlParams.get('capshape') || '').toLowerCase()) ? urlParams.get('capshape').toLowerCase() : 'spade';
 
   const S = {
@@ -2543,7 +2543,7 @@
     if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) { p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey); }
     else { p.delete('effort'); p.delete('uplink'); }
     if (S.paletteKey !== 'crimson') p.set('palette', S.paletteKey); else p.delete('palette');
-    if (S.capMode !== 'bottom') p.set('cap', S.capMode); else p.delete('cap');
+    if (S.capMode !== 'center') p.set('cap', S.capMode); else p.delete('cap');
     if (S.capShape !== 'spade') p.set('capshape', S.capShape); else p.delete('capshape');
     try { history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`); } catch {}
   }
