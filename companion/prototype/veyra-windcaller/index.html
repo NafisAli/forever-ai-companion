@@ -1,0 +1,3095 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE — Veyra Windcaller: Effort Look &amp; Visual Uplink Style (#132)</title>
+<style>
+  :root {
+    --bg: #050912;
+    --panel: #0b1220;
+    --panel-2: #101a2e;
+    --border: rgba(117, 189, 245, 0.28);
+    --border-soft: rgba(186, 224, 255, 0.12);
+    --text: #edf6ff;
+    --muted: #8eaac7;
+    --accent: #75bdf5;
+    --accent-bright: #b8e0ff;
+    --silver: #e4f2ff;
+    --storm: #8c9cff;
+    --ok: #52e2a4;
+    --warn: #ffa03c;
+    --danger: #ff5638;
+    --font-ui: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-bz: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 24% 0%, #102446 0%, #081224 55%, #040812 100%);
+    color: var(--text);
+    font-family: var(--font-ui);
+    padding-bottom: 92px;
+  }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(7, 13, 24, 0.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+  }
+  .topbar-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; margin-bottom: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(117, 189, 245, 0.16); color: var(--accent-bright);
+    border: 1px solid rgba(117, 189, 245, 0.50);
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 650; color: #f2f9ff; }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .tex-status {
+    font-size: 11px; font-family: var(--font-mono);
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(82, 226, 164, 0.1); color: var(--ok);
+    border: 1px solid rgba(82, 226, 164, 0.3);
+  }
+  .tex-status.loading { color: #b8e0ff; background: rgba(117, 189, 245, 0.12); border-color: rgba(117, 189, 245, 0.35); }
+
+  .controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-group {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(186, 224, 255, 0.03);
+    border: 1px solid var(--border-soft);
+    padding: 4px 7px; border-radius: 7px;
+  }
+  .ctrl-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); margin-right: 3px; font-weight: 650;
+  }
+  .seg-btn, .act-btn {
+    appearance: none; border: 1px solid rgba(186, 224, 255, 0.15);
+    background: rgba(186, 224, 255, 0.04); color: #cde2f7;
+    font-size: 11.5px; font-weight: 550; padding: 4px 8px; border-radius: 5px;
+    cursor: pointer; transition: 120ms ease; font-family: var(--font-ui);
+  }
+  .seg-btn:hover, .act-btn:hover { background: rgba(117, 189, 245, 0.20); border-color: rgba(117, 189, 245, 0.58); color: #fff; }
+  .seg-btn.active {
+    background: rgba(54, 134, 228, 0.34); border-color: var(--accent);
+    color: #fff; box-shadow: 0 0 10px rgba(117, 189, 245, 0.28);
+  }
+  .act-btn.primary { background: rgba(54, 134, 228, 0.28); border-color: rgba(142, 200, 255, 0.58); color: #f0f8ff; }
+  .act-btn.warn { background: rgba(120, 138, 255, 0.20); border-color: rgba(154, 168, 255, 0.55); color: #e6ebff; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.04fr) minmax(480px, 1fr);
+    gap: 16px;
+    padding: 16px 18px;
+    max-width: 1680px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) { .workspace { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.56);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, rgba(117, 189, 245, 0.12), rgba(117, 189, 245, 0.02));
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .card-title { font-size: 13.5px; font-weight: 650; color: #f2f9ff; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .pill {
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06); color: #c4e4ff;
+    border: 1px solid rgba(117, 189, 245, 0.36);
+    white-space: nowrap;
+  }
+
+  .game-stage {
+    position: relative;
+    min-height: 500px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding: 24px 18px 26px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 18%, rgba(56, 126, 224, 0.34), transparent 62%),
+      radial-gradient(ellipse at 22% 84%, rgba(36, 72, 138, 0.28), transparent 56%),
+      linear-gradient(180deg, #071122 0%, #0d1d38 45%, #060d1b 100%);
+  }
+  .game-stage.bg-snow { background: linear-gradient(180deg, #b8cde0 0%, #d4e3ef 55%, #8fa5ba 100%); }
+  .game-stage.bg-storm { background: radial-gradient(circle at 42% 24%, #1a2448 0%, #0e162e 54%, #060a16 100%); }
+  .game-stage.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(130,196,255,0.12) 0 12px, rgba(64,100,175,0.18) 12px 24px),
+      radial-gradient(circle at 60% 40%, #1d3558 0%, #101e34 60%, #09111e 100%);
+  }
+  .stage-watermark {
+    position: absolute; top: 10px; left: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    color: rgba(214, 238, 255, 0.64);
+    background: rgba(0, 0, 0, 0.54); padding: 3px 7px; border-radius: 4px;
+    pointer-events: none;
+  }
+  .rest-badge {
+    position: absolute; top: 10px; right: 12px;
+    font-size: 10.5px; font-family: var(--font-mono);
+    padding: 3px 8px; border-radius: 4px;
+    background: rgba(0, 0, 0, 0.64);
+    border: 1px solid rgba(82, 226, 164, 0.36);
+    color: var(--ok);
+  }
+  .rest-badge.ticking { border-color: rgba(140, 178, 255, 0.62); color: var(--accent-bright); }
+
+  .host-anchor { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+
+  .effort-flyout {
+    position: absolute; width: 350px; padding: 13px;
+    z-index: 25; user-select: none; transition: opacity 120ms ease;
+  }
+  .effort-flyout.hidden { display: none; }
+  .effort-flyout.theme-day {
+    background: rgba(13, 16, 22, 0.97);
+    border: 1px solid rgba(117, 189, 245, 0.28);
+    border-top: 2px solid #75bdf5;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.82);
+    font-family: var(--font-ui);
+  }
+  .effort-flyout.theme-bz {
+    background: linear-gradient(180deg, rgba(16, 13, 10, 0.84), rgba(10, 8, 6, 0.92)), #1b1611;
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.32), 0 14px 36px rgba(0, 0, 0, 0.85);
+    font-family: var(--font-bz);
+  }
+  .ef-header { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 7px; }
+  .ef-header-left { display: flex; align-items: center; gap: 8px; }
+  .ef-title { font-size: 15px; font-weight: 650; text-shadow: 1px 1px 0 #000; }
+  .theme-day .ef-title { color: #ffffff; }
+  .theme-bz .ef-title { color: #ffd100; }
+  .ef-chip { font-size: 12px; font-weight: 650; text-shadow: 1px 1px 0 #000; padding: 1px 7px; }
+  .theme-day .ef-chip {
+    background: rgba(117, 189, 245, 0.15); border: 1px solid rgba(117, 189, 245, 0.48);
+    transform: skewX(-10deg);
+  }
+  .theme-day .ef-chip span { display: inline-block; transform: skewX(10deg); }
+  .theme-bz .ef-chip { background: transparent; border: none; padding: 0; }
+  .ef-reset { font-size: 12px; text-shadow: 1px 1px 0 #000; background: none; border: none; padding: 0; font-family: inherit; }
+  .ef-reset.clickable { cursor: pointer; }
+  .theme-day .ef-reset.clickable { color: #8ec8ff; }
+  .theme-bz .ef-reset.clickable { color: #ffd100; }
+  .ef-reset.clickable:hover { text-decoration: underline; filter: brightness(1.18); }
+  .theme-day .ef-reset.static { color: #9ab3cc; cursor: default; }
+  .theme-bz .ef-reset.static { color: #d1ccbf; cursor: default; }
+
+  .ef-art-wrap {
+    position: relative; width: 324px; height: 116px;
+    border: 1px solid rgba(117, 189, 245, 0.28);
+    overflow: hidden; background: #050a14; margin-bottom: 8px;
+  }
+  .theme-bz .ef-art-wrap { border: 1px solid #6b5632; box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.85); }
+  .ef-art-canvas { display: block; width: 324px; height: 116px; }
+  .ef-hit-layer { position: absolute; inset: 0; }
+  .ef-col-btn {
+    position: absolute; top: 0; height: 116px;
+    background: transparent; border: none; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 4px; font-family: inherit;
+  }
+  .ef-col-name {
+    font-size: 12.5px; font-weight: 600; line-height: 1.1;
+    text-shadow: 1px 1px 0 #000, 0 0 5px rgba(0,0,0,0.98); white-space: nowrap;
+  }
+  .ef-col-def { font-size: 10.5px; line-height: 1.05; height: 12px; text-shadow: 1px 1px 0 #000; }
+
+  .ef-sentence { font-size: 13px; line-height: 1.35; min-height: 36px; text-shadow: 1px 1px 0 #000; margin-bottom: 7px; }
+  .theme-day .ef-sentence { color: #e8f3ff; }
+  .theme-bz .ef-sentence { color: #ffe9b0; }
+  .ef-help-list { margin: 0 0 8px; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.35; text-shadow: 1px 1px 0 #000; }
+  .ef-help-list li { position: relative; padding-left: 14px; margin-bottom: 4px; }
+  .ef-help-list li::before { content: '-'; position: absolute; left: 2px; top: 0; font-weight: 700; }
+  .theme-day .ef-help-list { color: #c4d9ef; }
+  .theme-day .ef-help-list li::before { color: #75bdf5; }
+  .theme-bz .ef-help-list { color: #f3e4c3; }
+  .theme-bz .ef-help-list li::before { color: #ffd100; }
+  .ef-help-toggle {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-family: inherit; text-shadow: 1px 1px 0 #000;
+  }
+  .theme-day .ef-help-toggle { color: #8ec8ff; }
+  .theme-bz .ef-help-toggle { color: #ffd100; }
+  .ef-help-toggle:hover { filter: brightness(1.18); text-decoration: underline; }
+
+  .wow-surface { position: relative; transition: width 150ms ease, height 150ms ease; }
+  .wow-surface.hud { width: 400px; height: 118px; padding: 8px 10px 9px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.window { width: 480px; height: 224px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow: visible; }
+  .wow-surface.theme-day {
+    background: rgba(13, 16, 22, 0.97);
+    border: 1px solid rgba(117, 189, 245, 0.28);
+    border-top: 2px solid #75bdf5;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.80);
+    font-family: var(--font-ui);
+  }
+  .wow-surface.theme-bz {
+    background: linear-gradient(180deg, rgba(20, 16, 12, 0.94), rgba(12, 10, 8, 0.97));
+    border: 2px solid #9c7c3e; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(255, 214, 102, 0.3), 0 10px 28px rgba(0, 0, 0, 0.8);
+    font-family: var(--font-bz);
+  }
+  .surf-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(117, 189, 245, 0.24); padding-bottom: 4px;
+  }
+  .surf-persona { display: flex; align-items: center; gap: 7px; }
+  .surf-avatar {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1.5px solid #8ec8ff; background: #10203a;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #c4e4ff;
+  }
+  .surf-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .surf-name { font-size: 12.5px; font-weight: 650; color: #8ec8ff; text-shadow: 1px 1px 0 #000; line-height: 1.1; }
+  .surf-cue { font-size: 10.5px; color: #9ebce0; font-style: italic; line-height: 1.1; }
+  .surf-msg {
+    font-size: 11.5px; line-height: 1.3; color: #eaf4ff;
+    background: rgba(29, 34, 45, 0.95); border: 1px solid rgba(117, 189, 245, 0.20);
+    border-radius: 4px; padding: 4px 8px; margin: 2px 0;
+  }
+  .wow-surface.hud .surf-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .surf-chips { display: flex; gap: 6px; margin-bottom: 5px; }
+  .surf-chip {
+    font-size: 10.5px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(28, 36, 48, 0.94); border: 1px solid rgba(117, 189, 245, 0.30);
+    color: #c8e4ff;
+  }
+  .composer-row { display: flex; align-items: flex-end; gap: 6px; }
+  .mock-input {
+    flex: 1; height: 24px; line-height: 22px; padding: 0 8px;
+    font-size: 12px; color: #8eaac7;
+    background: rgba(20, 26, 34, 0.96); border: 1px solid rgba(186, 224, 255, 0.16);
+    border-radius: 3px;
+  }
+  .theme-bz .mock-input { background: rgba(10, 8, 6, 0.92); border: 1px solid #7d673d; color: #c7bba4; }
+  .effort-btn-host { position: relative; width: 24px; height: 24px; flex: 0 0 24px; cursor: pointer; overflow: visible; }
+  .effort-btn-canvas { position: absolute; left: -12px; top: -18px; width: 48px; height: 54px; pointer-events: none; }
+  .wow-tooltip {
+    position: absolute; bottom: 32px; right: -4px; width: 234px;
+    background: rgba(8, 12, 20, 0.97); border: 1px solid #5294d6; border-radius: 4px;
+    padding: 7px 9px; font-size: 11.5px; line-height: 1.35;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.85); pointer-events: none; display: none; z-index: 30;
+  }
+  .effort-btn-host:hover .wow-tooltip.armed { display: block; }
+  .wow-tooltip .tt-title { color: #ffffff; font-weight: 650; margin-bottom: 2px; }
+  .wow-tooltip .tt-desc { color: #d8ebff; margin-bottom: 2px; }
+  .wow-tooltip .tt-hint { color: #ffd100; }
+
+  .mock-send {
+    width: 68px; height: 24px; flex: 0 0 68px;
+    border-radius: 3px; font-size: 12px; font-weight: 650;
+    border: 1px solid rgba(142, 200, 255, 0.58);
+    background: linear-gradient(180deg, #5da8eb, #2d6eb8);
+    color: #061426; text-shadow: 0 1px 0 rgba(214, 240, 255, 0.48); cursor: pointer;
+  }
+  .theme-bz .mock-send { background: linear-gradient(180deg, #7e1912, #4d0d08); border-color: #b4924c; color: #ffd100; text-shadow: 1px 1px 0 rgba(0,0,0,0.7); }
+
+  .uplink-stage-wrap { display: grid; grid-template-columns: 1fr 164px; gap: 12px; padding: 14px; align-items: start; }
+  @media (max-width: 680px) { .uplink-stage-wrap { grid-template-columns: 1fr; } }
+  .uplink-viewport {
+    position: relative; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(117, 189, 245, 0.26);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 336px;
+    background: radial-gradient(circle at 50% 50%, #102446 0%, #071122 72%, #030710 100%);
+  }
+  .uplink-viewport.bg-snow { background: linear-gradient(180deg, #bfd3e4 0%, #dde9f3 55%, #9cb2c6 100%); }
+  .uplink-viewport.bg-storm { background: radial-gradient(circle at 45% 30%, #1d274e 0%, #0e162e 58%, #060a16 100%); }
+  .uplink-viewport.bg-noisy {
+    background:
+      repeating-linear-gradient(45deg, rgba(130,196,255,0.14) 0 10px, rgba(58,92,168,0.22) 10px 20px),
+      radial-gradient(circle at 50% 50%, #1d3558 0%, #101e34 62%, #08101e 100%);
+  }
+  #uplinkCanvas { display: block; image-rendering: pixelated; max-width: 100%; height: auto; }
+  .gate-pill {
+    position: absolute; top: 8px; left: 8px;
+    font-size: 10.5px; font-family: var(--font-mono); font-weight: 700;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(6, 10, 18, 0.86);
+    border: 1px solid rgba(117, 189, 245, 0.46); color: var(--accent-bright);
+  }
+  .gate-pill.hold { border-color: var(--ok); color: var(--ok); }
+  .gate-pill.move { border-color: var(--storm); color: #cdd6ff; }
+
+  .loupe-card { background: var(--panel-2); border: 1px solid var(--border-soft); border-radius: 8px; padding: 9px; }
+  .loupe-title { font-size: 11px; font-weight: 650; color: #eef7ff; margin-bottom: 4px; }
+  .loupe-sub { font-size: 10px; color: var(--muted); line-height: 1.3; margin-bottom: 7px; }
+  #capstoneLoupe {
+    display: block; width: 144px; height: 112px;
+    border-radius: 5px; border: 1px solid rgba(117, 189, 245, 0.30);
+    background: #060b14; image-rendering: pixelated; margin-bottom: 7px;
+  }
+  .timeline-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 4px; }
+  .timeline-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #1b5ec2, #b8e0ff); transition: width 35ms linear; }
+
+  .spec-strip {
+    padding: 12px 14px; border-top: 1px solid var(--border-soft);
+    background: rgba(6, 11, 20, 0.68); display: flex; flex-direction: column; gap: 10px;
+  }
+  .variant-notes { font-size: 12px; line-height: 1.48; color: #cde0f5; }
+  .variant-notes strong { color: #ffffff; }
+  .variant-notes code { background: rgba(255,255,255,0.07); padding: 1px 4px; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; color: #b8e0ff; }
+
+  .swatch-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .swatch-chip {
+    border-radius: 6px; padding: 5px 4px; text-align: center;
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); transition: 140ms ease;
+  }
+  .swatch-chip.dimmed { opacity: 0.34; }
+  .swatch-color { height: 22px; border-radius: 4px; margin-bottom: 4px; border: 1px solid rgba(0,0,0,0.45); }
+  .swatch-idx { font-size: 9.5px; font-family: var(--font-mono); color: #def0ff; font-weight: 700; }
+  .swatch-hex { font-size: 9px; font-family: var(--font-mono); color: var(--muted); }
+
+  .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 7px; }
+  .metric-box { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-soft); border-radius: 6px; padding: 6px 8px; }
+  .metric-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .metric-v { font-size: 12px; font-family: var(--font-mono); font-weight: 650; color: #f2f9ff; margin-top: 2px; }
+  .metric-v.pass { color: var(--ok); }
+  .metric-v.fail { color: var(--danger); }
+
+  .strain-gallery-wrap {
+    border-top: 1px solid var(--border-soft);
+    background: rgba(5, 10, 20, 0.78);
+    padding: 10px 14px 12px;
+  }
+  .strain-gallery-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .strain-gallery-title {
+    font-size: 11px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--accent-bright);
+  }
+  .strain-gallery-sub { font-size: 11px; color: var(--muted); }
+  .strain-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+  }
+  .strain-card {
+    background: rgba(12, 21, 38, 0.9);
+    border: 1px solid rgba(117, 189, 245, 0.22);
+    border-radius: 7px; padding: 6px;
+    cursor: pointer; transition: 120ms ease; text-align: left;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .strain-card:hover { border-color: rgba(142, 200, 255, 0.65); background: rgba(18, 32, 58, 0.95); }
+  .strain-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px rgba(117, 189, 245, 0.45), 0 4px 16px rgba(32, 110, 210, 0.28);
+    background: rgba(20, 38, 68, 0.96);
+  }
+  .strain-card canvas {
+    display: block; width: 100%; height: auto; aspect-ratio: 324 / 116;
+    border-radius: 4px; border: 1px solid rgba(117, 189, 245, 0.18); background: #050a14;
+  }
+  .strain-card-name { font-size: 11.5px; font-weight: 650; color: #eef7ff; }
+  .strain-card-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+
+  .proto-switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    z-index: 80;
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(8, 14, 26, 0.96);
+    border: 1.5px solid rgba(117, 189, 245, 0.70);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.78), 0 0 24px rgba(117, 189, 245, 0.20);
+    backdrop-filter: blur(10px);
+  }
+  .sw-arrow {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid rgba(117, 189, 245, 0.50);
+    background: rgba(117, 189, 245, 0.16); color: #eaf6ff;
+    font-size: 15px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sw-arrow:hover { background: rgba(117, 189, 245, 0.36); }
+  .sw-label { min-width: 345px; text-align: center; font-size: 12.5px; font-weight: 650; color: #ffffff; }
+  .sw-label small { display: block; font-size: 10px; font-weight: 500; color: var(--accent-bright); }
+  .sw-mix {
+    display: flex; align-items: center; gap: 4px;
+    padding-left: 8px; border-left: 1px solid rgba(255,255,255,0.14);
+    font-size: 10.5px; color: var(--muted);
+  }
+  .sw-mix select {
+    background: #0e1c34; color: #eaf6ff; border: 1px solid rgba(117,189,245,0.44);
+    border-radius: 4px; font-size: 11px; padding: 2px 5px;
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-head">
+    <div class="brand">
+      <span class="brand-badge">PROTOTYPE · #132</span>
+      <div>
+        <h1>Veyra Windcaller — Skyborne Ley-Navigator &amp; Skywall Wind-Prism Workbench</h1>
+        <div class="sub">Compare Wind-Prisms, Ley-Compass &amp; Anemometer, Alabaster Wind-Chimes &amp; Skycutter Wing-Arrays · Skywall Shards, Wind-Rose Astrolabe, Tempest Cyclone &amp; Seraphic Pinions · ← / → or Mix &amp; Match</div>
+      </div>
+    </div>
+    <div id="texStatus" class="tex-status loading">Loading Gethe/wow-ui-textures…</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <button class="seg-btn active" data-theme="day">daylight</button>
+      <button class="seg-btn" data-theme="bz">blizzard</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Surface</span>
+      <button class="seg-btn active" data-surface="hud">Compact HUD</button>
+      <button class="seg-btn" data-surface="window">Companion Window</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Levels</span>
+      <button class="seg-btn active" data-preset="5m">5 (def Med)</button>
+      <button class="seg-btn" data-preset="4h">4 (def High)</button>
+      <button class="seg-btn" data-preset="3m">3 (def Med)</button>
+      <button class="seg-btn" data-preset="4u">4 (unknown def)</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <button class="seg-btn active" data-think="0">At Rest</button>
+      <button class="seg-btn" data-think="1">Thinking</button>
+      <button class="act-btn warn" id="btnBurst">Answer Burst</button>
+      <button class="act-btn" id="btnTogglePanel">Panel: Open</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">A Strain (Zero Lightning)</span>
+      <button class="seg-btn active" data-strain="prism">1: Prismatic Split</button>
+      <button class="seg-btn" data-strain="gale">2: Gale-Shear Wake</button>
+      <button class="seg-btn" data-strain="harmonic">3: Harmonic Shards</button>
+      <button class="seg-btn" data-strain="halo">4: Ice-Halo Pillars</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Palette</span>
+      <button class="seg-btn active" data-palette="sapphire">Storm-Sapphire</button>
+      <button class="seg-btn" data-palette="zephras">Zephras Royal Cobalt</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Capstone</span>
+      <button class="seg-btn active" data-cap="prism">Prism Heart ❖</button>
+      <button class="seg-btn" data-cap="compass">Compass Star ✦</button>
+      <button class="seg-btn" data-cap="cyclone">Cyclone Eye ◎</button>
+      <button class="seg-btn" data-cap="wing">Sky-Wing 🪽</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Uplink</span>
+      <button class="seg-btn" data-depth="4">4c (2-bit)</button>
+      <button class="seg-btn active" data-depth="8">8c (3-bit)</button>
+      <button class="seg-btn active" data-cellpx="2">2px</button>
+      <button class="seg-btn" data-cellpx="3">3px</button>
+      <button class="seg-btn" data-cellpx="4">4px</button>
+      <button class="act-btn primary" id="btnPlayManual">▶ Manual</button>
+      <button class="act-btn" id="btnPlayAmbient">▶ Ambient</button>
+      <button class="act-btn" id="btnStepBeat">Step Beat</button>
+      <button class="seg-btn" id="btnMoveMode">Move Mode</button>
+      <button class="seg-btn" id="btnGateOverlay">Gate Debug</button>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <button class="seg-btn active" data-bg="skywall">Skywall</button>
+      <button class="seg-btn" data-bg="snow">Winterspring</button>
+      <button class="seg-btn" data-bg="storm">Stormfront</button>
+      <button class="seg-btn" data-bg="noisy">Noisy UI</button>
+    </div>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- LEFT COLUMN: EFFORT LOOK -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="effortCardTitle">Effort Look — Variant A</div>
+        <div class="card-sub" id="effortCardSub">324×116 art panel · 24×24 button · Real WoW textures</div>
+      </div>
+      <span class="pill" id="effortMoodPill">prime · p=1.00 · s=0.00</span>
+    </div>
+
+    <div class="game-stage" id="effortStage">
+      <div class="stage-watermark" id="stageWatermark">Compact HUD (400×118) · daylight · 324×116 art</div>
+      <div class="rest-badge" id="restBadge">Button Rest: 0 redraws/s</div>
+
+      <div class="host-anchor">
+        <div class="effort-flyout theme-day" id="effortFlyout">
+          <div class="ef-header">
+            <div class="ef-header-left">
+              <span class="ef-title">Effort</span>
+              <span class="ef-chip" id="efChip"><span>Medium</span></span>
+            </div>
+            <button class="ef-reset static" id="efReset">Default</button>
+          </div>
+
+          <div class="ef-art-wrap">
+            <canvas class="ef-art-canvas" id="effortArtCanvas" width="648" height="232"></canvas>
+            <div class="ef-hit-layer" id="effortHitLayer"></div>
+          </div>
+
+          <div class="ef-sentence" id="efSentence"></div>
+          <ul class="ef-help-list" id="efHelpList" style="display:none"></ul>
+          <button class="ef-help-toggle" id="efHelpToggle">▸ How effort works</button>
+        </div>
+
+        <div class="wow-surface hud theme-day" id="wowSurface">
+          <div class="surf-head">
+            <div class="surf-persona">
+              <div class="surf-avatar" id="surfAvatar">V</div>
+              <div>
+                <div class="surf-name">Veyra Windcaller</div>
+                <div class="surf-cue" id="surfCue">Skywall Wind-Prism aligned</div>
+              </div>
+            </div>
+            <span class="pill" style="font-size:10px" id="surfModelPill">Claude Sonnet · Effort</span>
+          </div>
+
+          <div class="surf-msg" id="surfMsg">
+            "The ley-lines favor a swift circuit: finish the river quests first, then catch the western skyboat with full bags."
+          </div>
+
+          <div class="surf-chips" id="surfChips" style="display:none">
+            <span class="surf-chip">❖ Ley-line route</span>
+            <span class="surf-chip">✦ Skyboat timing</span>
+            <span class="surf-chip">⚡ Stormfront clear</span>
+          </div>
+
+          <div class="composer-row">
+            <div class="mock-input">Ask Veyra something...</div>
+            <div class="effort-btn-host" id="effortBtnHost">
+              <canvas class="effort-btn-canvas" id="effortBtnCanvas" width="96" height="108"></canvas>
+              <div class="wow-tooltip" id="effortTooltip">
+                <div class="tt-title" id="ttTitle">Effort: Medium</div>
+                <div class="tt-desc">How hard Veyra thinks in this chat</div>
+                <div class="tt-hint">Click to change</div>
+              </div>
+            </div>
+            <button class="mock-send" id="mockSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="strain-gallery-wrap" id="strainGalleryWrap">
+      <div class="strain-gallery-head">
+        <span class="strain-gallery-title">Effort A · 4 Zero-Lightning Strain Options (Live @ Xhigh · Click to Activate Above)</span>
+        <span class="strain-gallery-sub">Also updated: brighter frosted-crystal unselected prisms</span>
+      </div>
+      <div class="strain-grid" id="strainGrid">
+        <button class="strain-card active" data-strain-card="prism">
+          <canvas id="strainCanvas_prism" width="486" height="174"></canvas>
+          <div class="strain-card-name">1 · Prismatic Spectral Split (Optical)</div>
+          <div class="strain-card-desc">Beam refracts into iridescent spectral rays, chromatic ghost facets &amp; white-diamond light rays.</div>
+        </button>
+        <button class="strain-card" data-strain-card="gale">
+          <canvas id="strainCanvas_gale" width="486" height="174"></canvas>
+          <div class="strain-card-name">2 · Barometric Gale-Shear Wake (Aerodynamic)</div>
+          <div class="strain-card-desc">Curved Mach-cone bow shockwaves on leading edges, headwind lean &amp; trailing Kármán wind vortices.</div>
+        </button>
+        <button class="strain-card" data-strain-card="harmonic">
+          <canvas id="strainCanvas_harmonic" width="486" height="174"></canvas>
+          <div class="strain-card-name">3 · Resonant Harmonic Shards (Crystalline)</div>
+          <div class="strain-card-desc">Expanding diamond shock-rings, glowing internal stress seams &amp; orbiting detached micro-shards.</div>
+        </button>
+        <button class="strain-card" data-strain-card="halo">
+          <canvas id="strainCanvas_halo" width="486" height="174"></canvas>
+          <div class="strain-card-name">4 · Parhelion Ice-Halo &amp; Light Pillars (Atmospheric)</div>
+          <div class="strain-card-desc">High-altitude zenith light pillars, crisp sun-dog glare flares &amp; rapidly precessing gyro wind-rings.</div>
+        </button>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="effortNotes"></div>
+      <div class="metrics-grid" id="effortMetrics"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: VISUAL UPLINK STYLE -->
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title" id="uplinkCardTitle">Uplink Style — Variant A</div>
+        <div class="card-sub" id="uplinkCardSub">160×140 envelope · Borderless Equator-Belt Capstone · wireId = 4</div>
+      </div>
+      <span class="pill" id="uplinkBeatPill">Beat 1/2 · HOLD</span>
+    </div>
+
+    <div class="uplink-stage-wrap">
+      <div class="uplink-viewport" id="uplinkViewport">
+        <div class="gate-pill hold" id="gatePill">OPAQUE CORE GATE: HOLD (α=1.0)</div>
+        <canvas id="uplinkCanvas" width="380" height="336"></canvas>
+      </div>
+
+      <div class="loupe-card">
+        <div class="loupe-title" id="capstoneName">Prism Heart (❖)</div>
+        <div class="loupe-sub" id="capstoneSplitSub">Non-square equator-belt Capstone · Row 0..2 belt · Tight 1-cell dark contour</div>
+        <canvas id="capstoneLoupe" width="144" height="112"></canvas>
+        <div style="font-size:10.5px; font-family:var(--font-mono); color:#b8e0ff" id="timelinePhaseText">HOLD · 260ms</div>
+        <div class="timeline-bar"><div class="timeline-fill" id="timelineFill"></div></div>
+        <div style="font-size:10px; color:var(--muted); margin-top:7px; line-height:1.35" id="headerReadout"></div>
+      </div>
+    </div>
+
+    <div class="spec-strip">
+      <div class="variant-notes" id="uplinkNotes"></div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:8px; flex-wrap:wrap;">
+          <span id="palHeading" style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:650">
+            Unified 8-Swatch Palette — Storm-Sapphire (0..3 = 4c anchors · 4..7 = 8c ext)
+          </span>
+          <span class="pill" id="palCheckPill" style="color:var(--ok); border-color:rgba(82,226,164,0.4)">PASS</span>
+        </div>
+        <div class="swatch-row" id="swatchRow"></div>
+      </div>
+
+      <div class="metrics-grid" id="uplinkMetrics"></div>
+    </div>
+  </section>
+</main>
+
+<!-- FLOATING BOTTOM VARIANT SWITCHER -->
+<nav class="proto-switcher" aria-label="Prototype Variant Switcher">
+  <button class="sw-arrow" id="swPrev" title="Previous variant (←)">←</button>
+  <div class="sw-label" id="swLabel">
+    Variant A · Skywall Wind-Prisms + Skywall Shards
+    <small>Soft-locked anchor · Suspended faceted prisms on laminar ley-beam · Faceted crystal spire &amp; chevron wings</small>
+  </div>
+  <button class="sw-arrow" id="swNext" title="Next variant (→)">→</button>
+  <div class="sw-mix" title="Mix &amp; match between variants">
+    <span>Effort</span>
+    <select id="mixEffort">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+    <span>Uplink</span>
+    <select id="mixUplink">
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+  </div>
+</nav>
+
+<script>
+// PROTOTYPE (#132): Veyra Windcaller — 4 structurally distinct Effort Looks
+// (A: Skywall Wind-Prisms & Laminar Ley-Beam, B: Zephras Ley-Compass & Anemometer Vanes,
+//  C: Alabaster Wind-Chime Organ & Resonance Spires, D: Skycutter Wing-Arrays & Ley-Horizon)
+// paired with 4 Visual Uplink Styles (wireId = 4: A: Skywall Shards, B: Zephras Wind-Rose Astrolabe,
+//  C: Tempest Cyclone Pinwheel, D: Skyborne Seraphic Pinions), 4 non-square Equator-Belt Capstones,
+// and 2 mathematically verified 8-swatch Storm-Sapphire / Cobalt palettes.
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  const ease = (u) => 1 - Math.pow(1 - u, 3);
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 3.7) * 43758.5453; return v - Math.floor(v); };
+  const jit = (t, k) => 0.5 * Math.sin(t * 3.1 + k * 1.7) + 0.32 * Math.sin(t * 5.3 + k * 4.1) + 0.18 * Math.sin(t * 8.9 + k * 2.9);
+
+  function hexToRgb(h) {
+    if (Array.isArray(h)) return h;
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixRgb(a, b, u) {
+    const ca = hexToRgb(a), cb = hexToRgb(b), t = clamp(u);
+    return [Math.round(lerp(ca[0], cb[0], t)), Math.round(lerp(ca[1], cb[1], t)), Math.round(lerp(ca[2], cb[2], t))];
+  }
+  const rgbCss = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+  // ---- Shared Effort Mood / Strain Math (exact #102 & ui/EffortDraw.lua parity) ----
+  function Mood(l, n, d) {
+    if (l < 1) return { p: 1, s: 0, k: 'auto' };
+    if (!d) return { p: 0.45 + 0.3 * (n > 1 ? (l - 1) / (n - 1) : 1), s: 0, k: 'low' };
+    if (l < d) return { p: 0.35 + 0.4 * l / d, s: 0, k: 'low' };
+    if (l === d) return { p: 1, s: 0, k: 'prime' };
+    const a = l - d, b = n - d;
+    return { p: 1, s: b === 1 ? 0.8 : 0.35 + 0.65 * (a - 1) / (b - 1), k: 'over' };
+  }
+  const Past = (i, d) => d != null && i > d;
+  function Hot(i, L, n, d) {
+    if (i > L || !Past(i, d)) return 0;
+    if (i === L) return Mood(L, n, d).s;
+    return 0.9 * (0.6 * Mood(i, n, d).s + 0.4 * Mood(L, n, d).s);
+  }
+  function flick(t, s, seed) {
+    if (s <= 0) return 1;
+    const f = 0.5 + 0.5 * jit(t * (2.6 + 2.4 * s), seed);
+    return clamp(1 - s * 0.40 * (1 - f) + s * 0.14 * f, 0.40, 1.16);
+  }
+  function WarnHex(s) {
+    return s > 0 ? rgbHex(mixRgb('#ffa03c', '#ff5436', Math.max(0, (s - 0.35) / 0.65))) : '#8ec8ff';
+  }
+
+  // ---- Real WoW Textures from Gethe/wow-ui-textures (forever branch — all HTTP 200 verified) ----
+  const TEX_BASE = 'https://raw.githubusercontent.com/Gethe/wow-ui-textures/forever/';
+  const GAME_TEX_SPECS = {
+    lightning: { url: 'ICONS/Spell_Nature_Lightning.PNG', uv: [0.08, 0.92, 0.08, 0.92] },
+    skywall:   { url: 'EncounterJournal/UI-EJ-LOREBG-SkywallRaid.PNG', uv: [0.06, 0.72, 0.10, 0.56] },
+    eye:       { url: 'EncounterJournal/UI-EJ-LOREBG-EyeofEternity.PNG', uv: [0.06, 0.72, 0.12, 0.56] },
+    oculus:    { url: 'EncounterJournal/UI-EJ-LOREBG-TheOculus.PNG', uv: [0.06, 0.72, 0.10, 0.54] },
+    stormhalls:{ url: 'EncounterJournal/UI-EJ-LOREBG-HallsofLightning.PNG', uv: [0.06, 0.72, 0.12, 0.56] },
+    magearc:   { url: 'Artifacts/ArtifactUIMageArcane.PNG', uv: [0.0, 0.87402, 0.0, 0.60547] },
+    shamanui:  { url: 'Artifacts/ArtifactUIShaman.PNG', uv: [0.0, 0.87402, 0.0, 0.60547] },
+    clouds:    { url: 'Glues/Models/Kultiran_Clouds_01.PNG', uv: [0, 1, 0, 1] },
+    stars:     { url: 'Glues/Models/UI_NIGHTELF/aa_NE_stars_01.PNG', uv: [0, 1, 0, 1] },
+    airring:   { url: 'UNITPOWERBARALT/Air_Circular_Frame.PNG', uv: [0, 1, 0, 1] },
+    icering:   { url: 'UNITPOWERBARALT/Ice_Circular_Frame.PNG', uv: [0, 1, 0, 1] },
+    arcanering:{ url: 'UNITPOWERBARALT/Arcane_Circular_Frame.PNG', uv: [0, 1, 0, 1] },
+    sparkblue: { url: 'UNITPOWERBARALT/azsharawards-sparkblue.PNG', uv: [0, 1, 0, 1] },
+    rays:      { url: 'Azerite/HeartOfAzeroth.PNG', uv: [0.42969, 0.73926, 0.40625, 0.70215] },
+    swirl:     { url: 'Azerite/AzeriteCenterBGEffect.PNG', uv: [0, 1, 0, 1] },
+    star4:     { url: 'Cooldown/star4.PNG', uv: [0, 1, 0, 1] },
+    burst:     { url: 'Cooldown/starburst.PNG', uv: [0, 1, 0, 1] },
+    rock:      { url: 'FrameGeneral/UI-Background-Rock.PNG', uv: [0, 0.68359, 0, 0.46875] },
+  };
+
+  const IMG = {};
+  let loadedTex = 0, failedTex = 0;
+  const totalTex = Object.keys(GAME_TEX_SPECS).length;
+  function updateTexBadge() {
+    const el = document.getElementById('texStatus');
+    if (loadedTex + failedTex < totalTex) {
+      el.className = 'tex-status loading';
+      el.textContent = `Loading WoW textures (${loadedTex}/${totalTex})…`;
+    } else if (failedTex === 0) {
+      el.className = 'tex-status';
+      el.textContent = `${loadedTex}/${totalTex} real WoW textures loaded`;
+    } else {
+      el.className = 'tex-status loading';
+      el.textContent = `${loadedTex}/${totalTex} WoW textures (${failedTex} fallback)`;
+    }
+  }
+  for (const [key, spec] of Object.entries(GAME_TEX_SPECS)) {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      IMG[key] = im; loadedTex++;
+      if (key === 'lightning') {
+        const av = document.getElementById('surfAvatar'); av.innerHTML = '';
+        const imgEl = document.createElement('img'); imgEl.src = im.src; av.appendChild(imgEl);
+      }
+      if (key === 'rock') applyBlizzardRockBg();
+      updateTexBadge(); requestFullRedraw();
+    };
+    im.onerror = () => { failedTex++; updateTexBadge(); requestFullRedraw(); };
+    im.src = TEX_BASE + spec.url;
+  }
+  function applyBlizzardRockBg() {
+    if (!IMG.rock) return;
+    const style = document.getElementById('bzRockStyle') || Object.assign(document.createElement('style'), { id: 'bzRockStyle' });
+    style.textContent = `.effort-flyout.theme-bz { background-image: linear-gradient(180deg, rgba(14,11,8,0.78), rgba(9,7,5,0.88)), url('${IMG.rock.src}'); background-size: cover; }`;
+    document.head.appendChild(style);
+  }
+
+  // ---- Procedural Shared Sprites & Offscreen Tinting ----
+  const PROC = {};
+  function makeOffscreen(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    return [c, c.getContext('2d', { willReadFrequently: true })];
+  }
+  // 1. Soft radial glow
+  {
+    const [c, g] = makeOffscreen(128, 128);
+    const d = g.createImageData(128, 128), p = d.data;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const r = Math.hypot(((x + 0.5) / 128) * 2 - 1, ((y + 0.5) / 128) * 2 - 1);
+      const a = r > 1 ? 0 : r < 0.42 ? lerp(1, 0.46, r / 0.42) : lerp(0.46, 0, (r - 0.42) / 0.58);
+      const o = (y * 128 + x) * 4;
+      p[o] = 255; p[o + 1] = 255; p[o + 2] = 255; p[o + 3] = Math.round(clamp(a) * 255);
+    }
+    g.putImageData(d, 0, 0);
+    PROC.glow = c;
+  }
+  // 2. Sculpted 256x256 Procedural Faceted Skywall Wind-Prism (1:1 buildable via gen-effort-assets.mjs!)
+  {
+    const [baseC, g] = makeOffscreen(160, 256);
+    const [glowC, gg] = makeOffscreen(160, 256);
+    const cx = 80, cy = 128;
+    // Outer silhouette vertices of aristocratic tall faceted crystal prism
+    const top = [cx, 18], bot = [cx, 238];
+    const uL = [cx - 38, 86], uR = [cx + 38, 86];
+    const lL = [cx - 38, 170], lR = [cx + 38, 170];
+    const mC = [cx, cy];
+    const iU = [cx, 72], iD = [cx, 184], iL = [cx - 17, cy], iR = [cx + 17, cy];
+
+    const poly = (ctx, pts, fill, stroke, lw = 1.6) => {
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => idx ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    };
+
+    // Faceted crystal planes (distinct bright sunlit left-top vs deep cobalt right-bottom facets!)
+    poly(g, [top, uL, iU], '#d8f0ff');
+    poly(g, [top, iU, uR], '#8ac4ff');
+    poly(g, [uL, lL, iL, iU], '#62a8f5');
+    poly(g, [uR, iU, iR, lR], '#235ab8');
+    poly(g, [iU, iR, iD, iL], '#b8e2ff'); // luminous inner refracted heart facet
+    poly(g, [lL, bot, iD, iL], '#3876d4');
+    poly(g, [lR, iR, iD, bot], '#153a86');
+
+    // Internal specular sheen across center facet
+    const fg = g.createLinearGradient(cx - 24, 64, cx + 28, 192);
+    fg.addColorStop(0, 'rgba(255,255,255,0.68)');
+    fg.addColorStop(0.42, 'rgba(214,242,255,0.12)');
+    fg.addColorStop(1, 'rgba(12,32,82,0.42)');
+    poly(g, [iU, iR, iD, iL], fg);
+
+    // Crisp silver bevel ridge lines
+    g.strokeStyle = 'rgba(236,248,255,0.92)';
+    g.lineWidth = 2.0;
+    const edges = [
+      [top, iU], [iU, iL], [iU, iR], [iL, iD], [iR, iD], [iD, bot],
+      [uL, iL], [uR, iR], [lL, iL], [lR, iR], [iU, mC],
+    ];
+    edges.forEach(([a, b]) => { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); });
+
+    // Sculpted silver Skywall filigree crown & tail collars
+    const collarGrad = g.createLinearGradient(cx - 24, 0, cx + 24, 0);
+    collarGrad.addColorStop(0, '#5c7291'); collarGrad.addColorStop(0.5, '#eef7ff'); collarGrad.addColorStop(1, '#3b4f6e');
+    poly(g, [[cx, 12], [cx - 12, 34], [cx, 28], [cx + 12, 34]], collarGrad, '#112038', 1.5);
+    poly(g, [[cx, 244], [cx - 12, 222], [cx, 228], [cx + 12, 222]], collarGrad, '#112038', 1.5);
+
+    // Outer dark definition border so crystal reads sharply against bright clouds or dark sky
+    poly(g, [top, uR, lR, bot, lL, uL], null, 'rgba(10, 22, 46, 0.88)', 2.4);
+
+    // Separate tintable refraction-edge & heart glow mask
+    gg.strokeStyle = 'rgba(255,255,255,0.95)';
+    gg.lineWidth = 3.2;
+    poly(gg, [iU, iR, iD, iL], 'rgba(255,255,255,0.38)', 'rgba(255,255,255,0.95)', 2.8);
+    poly(gg, [top, uR, lR, bot, lL, uL], null, 'rgba(255,255,255,0.75)', 2.4);
+
+    // Dedicated Dormant / Unselected Frosted Alabaster-Quartz Crystal Sprite (crisp & readable!)
+    const [dormC, dg] = makeOffscreen(160, 256);
+    poly(dg, [top, uL, iU], '#a8c2dc');
+    poly(dg, [top, iU, uR], '#7a98b8');
+    poly(dg, [uL, lL, iL, iU], '#6482a4');
+    poly(dg, [uR, iU, iR, lR], '#3b5372');
+    poly(dg, [iU, iR, iD, iL], '#8aa6c4');
+    poly(dg, [lL, bot, iD, iL], '#4c6888');
+    poly(dg, [lR, iR, iD, bot], '#2b3e58');
+    dg.strokeStyle = 'rgba(216, 236, 255, 0.72)';
+    dg.lineWidth = 1.8;
+    edges.forEach(([a, b]) => { dg.beginPath(); dg.moveTo(a[0], a[1]); dg.lineTo(b[0], b[1]); dg.stroke(); });
+    poly(dg, [[cx, 12], [cx - 12, 34], [cx, 28], [cx + 12, 34]], collarGrad, '#14243a', 1.4);
+    poly(dg, [[cx, 244], [cx - 12, 222], [cx, 228], [cx + 12, 222]], collarGrad, '#14243a', 1.4);
+    poly(dg, [top, uR, lR, bot, lL, uL], null, 'rgba(182, 214, 244, 0.78)', 2.2);
+
+    PROC.skyPrism = baseC;
+    PROC.skyPrismGlow = glowC;
+    PROC.skyPrismDormant = dormC;
+  }
+  // 3. Sculpted 256x256 Procedural 4-Blade Skywall Anemometer / Wind-Compass Rose (Effort B!)
+  {
+    const [baseC, g] = makeOffscreen(256, 256);
+    const [glowC, gg] = makeOffscreen(256, 256);
+    const cx = 128, cy = 128;
+
+    for (let k = 0; k < 4; k++) {
+      g.save(); g.translate(cx, cy); g.rotate((k * TAU) / 4);
+      // Aerodynamic swept silver feather-vane blade
+      const blade = () => {
+        g.beginPath();
+        g.moveTo(16, -6);
+        g.bezierCurveTo(46, -24, 92, -16, 114, 0);
+        g.bezierCurveTo(86, 10, 48, 12, 16, 8);
+        g.closePath();
+      };
+      blade();
+      const mg = g.createLinearGradient(16, -22, 114, 12);
+      mg.addColorStop(0, '#516b92');
+      mg.addColorStop(0.35, '#a8c6e8');
+      mg.addColorStop(0.65, '#f0f8ff');
+      mg.addColorStop(1, '#9abae2');
+      g.fillStyle = mg; g.fill();
+      g.strokeStyle = '#122038'; g.lineWidth = 2.0; g.stroke();
+
+      // Lower shadow facet for 3D airfoil twist
+      g.beginPath();
+      g.moveTo(18, 1); g.lineTo(112, 0);
+      g.bezierCurveTo(84, 10, 48, 11, 18, 7); g.closePath();
+      g.fillStyle = 'rgba(18, 40, 82, 0.52)'; g.fill();
+
+      // Central recessed sapphire ley-channel
+      g.strokeStyle = '#122446'; g.lineWidth = 3.6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(28, -2); g.quadraticCurveTo(64, -8, 98, -1); g.stroke();
+      g.restore();
+
+      // Tintable glowing sapphire channel & leading edge mask
+      gg.save(); gg.translate(cx, cy); gg.rotate((k * TAU) / 4);
+      gg.strokeStyle = 'rgba(255,255,255,0.95)'; gg.lineWidth = 3.2; gg.lineCap = 'round';
+      gg.beginPath(); gg.moveTo(28, -2); gg.quadraticCurveTo(64, -8, 98, -1); gg.stroke();
+      gg.strokeStyle = 'rgba(255,255,255,0.62)'; gg.lineWidth = 2.0;
+      gg.beginPath(); gg.moveTo(18, -6); gg.bezierCurveTo(48, -22, 92, -15, 113, 0); gg.stroke();
+      gg.restore();
+    }
+    // 4 delicate intercardinal compass needles
+    for (let k = 0; k < 4; k++) {
+      g.save(); g.translate(cx, cy); g.rotate(Math.PI / 4 + (k * TAU) / 4);
+      g.beginPath(); g.moveTo(18, 0); g.lineTo(44, -6); g.lineTo(74, 0); g.lineTo(44, 6); g.closePath();
+      g.fillStyle = '#8aa8cf'; g.fill();
+      g.strokeStyle = '#162846'; g.lineWidth = 1.6; g.stroke();
+      g.restore();
+    }
+    PROC.windRose = baseC;
+    PROC.windRoseGlow = glowC;
+  }
+
+  const TINT_CACHE = new Map();
+  function getTintedCanvas(srcCanvas, hexOrRgb, cacheKeyPrefix) {
+    const rgb = hexToRgb(hexOrRgb);
+    const key = `${cacheKeyPrefix}:${rgb[0] >> 2},${rgb[1] >> 2},${rgb[2] >> 2}`;
+    let c = TINT_CACHE.get(key);
+    if (c) return c;
+    const [oc, og] = makeOffscreen(srcCanvas.width, srcCanvas.height);
+    const src = srcCanvas.getContext('2d').getImageData(0, 0, srcCanvas.width, srcCanvas.height);
+    const dst = og.createImageData(srcCanvas.width, srcCanvas.height);
+    for (let i = 0; i < src.data.length; i += 4) {
+      dst.data[i] = rgb[0]; dst.data[i + 1] = rgb[1]; dst.data[i + 2] = rgb[2]; dst.data[i + 3] = src.data[i + 3];
+    }
+    og.putImageData(dst, 0, 0);
+    if (TINT_CACHE.size > 160) TINT_CACHE.clear();
+    TINT_CACHE.set(key, oc);
+    return oc;
+  }
+
+  function drawGlow(ctx, x, y, w, h, alpha, col, add = true) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(getTintedCanvas(PROC.glow, col, 'glow'), x - w / 2, y - h / 2, w, h);
+    ctx.restore();
+  }
+
+  const SPRITE_TINT_CACHE = new Map();
+  function getTintedGameSprite(texKey, uv, tintRgb, desat = true) {
+    const im = IMG[texKey];
+    if (!im) return null;
+    const tr = Math.round(tintRgb[0] / 8) * 8, tg = Math.round(tintRgb[1] / 8) * 8, tb = Math.round(tintRgb[2] / 8) * 8;
+    const k = `${texKey}:${uv.join(',')}:${tr},${tg},${tb}:${desat ? 1 : 0}`;
+    let c = SPRITE_TINT_CACHE.get(k);
+    if (c) return c;
+    const sw = Math.max(1, Math.round((uv[1] - uv[0]) * im.width));
+    const sh = Math.max(1, Math.round((uv[3] - uv[2]) * im.height));
+    const ow = Math.min(256, sw), oh = Math.min(256, sh);
+    const [oc, og] = makeOffscreen(ow, oh);
+    og.drawImage(im, uv[0] * im.width, uv[2] * im.height, sw, sh, 0, 0, ow, oh);
+    try {
+      const imgd = og.getImageData(0, 0, ow, oh), d = imgd.data;
+      const rf = tr / 255, gf = tg / 255, bf = tb / 255;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        if (desat) {
+          const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          d[i] = g * rf; d[i + 1] = g * gf; d[i + 2] = g * bf;
+        } else {
+          d[i] = d[i] * rf; d[i + 1] = d[i + 1] * gf; d[i + 2] = d[i + 2] * bf;
+        }
+      }
+      og.putImageData(imgd, 0, 0);
+    } catch {}
+    if (SPRITE_TINT_CACHE.size > 480) SPRITE_TINT_CACHE.clear();
+    SPRITE_TINT_CACHE.set(k, oc);
+    return oc;
+  }
+
+  function drawTintedTex(ctx, texKey, x, y, w, h, alpha, tintHex, add = false, rot = 0, desat = true, customUv = null) {
+    if (alpha <= 0.004 || w <= 0 || h <= 0) return false;
+    const uv = customUv || GAME_TEX_SPECS[texKey].uv;
+    const sp = getTintedGameSprite(texKey, uv, hexToRgb(tintHex), desat);
+    if (!sp) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    ctx.globalAlpha = clamp(alpha);
+    if (add) ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(sp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    return true;
+  }
+
+  function drawTempestBolt(ctx, x0, y0, x1, y1, seed, amp, alpha, outerHex = '#6c9eff', innerHex = '#eef8ff') {
+    if (alpha <= 0.01) return;
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
+    const pts = [];
+    for (let i = 0; i <= 7; i++) {
+      const u = i / 7;
+      const o = (hash(seed + i * 1.9) - 0.5) * 2 * amp * Math.sin(u * Math.PI);
+      pts.push([x0 + dx * u - (dy / len) * o, y0 + dy * u + (dx / len) * o]);
+    }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = rgbCss(hexToRgb(outerHex), 0.65 * alpha); ctx.lineWidth = 3.2;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.strokeStyle = rgbCss(hexToRgb(innerHex), alpha); ctx.lineWidth = 1.25;
+    ctx.beginPath(); pts.forEach(([px, py], idx) => idx ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawInnerVignette(ctx, w, h, d = 12, a = 0.68) {
+    const g1 = ctx.createLinearGradient(0, 0, 0, d); g1.addColorStop(0, `rgba(0,0,0,${a})`); g1.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, w, d);
+    const g2 = ctx.createLinearGradient(0, h - d, 0, h); g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g2; ctx.fillRect(0, h - d, w, d);
+    const g3 = ctx.createLinearGradient(0, 0, d, 0); g3.addColorStop(0, `rgba(0,0,0,${a})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g3; ctx.fillRect(0, 0, d, h);
+    const g4 = ctx.createLinearGradient(w - d, 0, w, 0); g4.addColorStop(0, 'rgba(0,0,0,0)'); g4.addColorStop(1, `rgba(0,0,0,${a})`);
+    ctx.fillStyle = g4; ctx.fillRect(w - d, 0, d, h);
+  }
+
+  function drawButtonPlate(ctx, lightHex, isBlizzard) {
+    ctx.save();
+    if (lightHex) {
+      ctx.fillStyle = lightHex;
+      ctx.fillRect(-1.5, -1.5, 27, 27);
+    }
+    ctx.fillStyle = isBlizzard ? '#3f3422' : '#1b2c44';
+    ctx.fillRect(-0.5, -0.5, 25, 25);
+    ctx.fillStyle = '#050a14';
+    ctx.fillRect(0, 0, 24, 24);
+    ctx.restore();
+  }
+
+  function drawButtonPips(ctx, L, n, d) {
+    const m = Mood(L, n, d);
+    const auto = L < 1;
+    const pipW = (20 - (n - 1) * 1.4) / n;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(1, 19.6, 22, 3.8);
+    for (let i = 1; i <= n; i++) {
+      const x = 2 + (i - 1) * (pipW + 1.4);
+      const on = auto || i <= L;
+      const past = Past(i, d);
+      let col = '#1c2b42';
+      if (auto) col = '#75bdf5';
+      else if (on) {
+        if (past) {
+          const hs = Mood(i, n, d).s;
+          col = rgbHex(mixRgb('#ffa03c', '#ff4c32', Math.max(0, (hs - 0.35) / 0.65)));
+        } else {
+          col = m.k === 'prime' ? '#a4dcff' : '#4a98e8';
+        }
+      }
+      ctx.fillStyle = col;
+      ctx.fillRect(x, 20.5, pipW, 2.0);
+    }
+    ctx.restore();
+  }
+
+  function drawButtonBurst(ctx, boom) {
+    if (boom <= 0 || boom >= 1) return;
+    const b = 1 - boom;
+    drawGlow(ctx, 12, 12, 36 * (0.4 + 0.8 * boom), 36 * (0.4 + 0.8 * boom), b * 0.92, '#b8e0ff', true);
+    drawTintedTex(ctx, 'star4', 12, 12, 42 * b + 2, 42 * b + 2, b, '#eaf6ff', true, boom * 0.6, false);
+  }
+
+  // ---- Reusable Skyborne Procedural Helpers ----
+  function drawSkyDriftClouds(ctx, t, strain, alpha = 0.22) {
+    const speed = (10 + strain * 36);
+    const shift = (t * speed) % 324;
+    const tint = strain > 0 ? rgbHex(mixRgb('#8cc4ff', '#6a78c8', strain)) : '#96ccff';
+    drawTintedTex(ctx, 'clouds', 162 - shift, 24, 340, 68, alpha, tint, true, 0, true);
+    drawTintedTex(ctx, 'clouds', 162 + 324 - shift, 24, 340, 68, alpha, tint, true, 0, true);
+  }
+
+  function drawFacetedPrism(ctx, x, y, w, h, rot, state, strain, t, hover, strainMode = 'prism') {
+    // state: 0=unselected frosted crystal, 1=lit sapphire, 2=selected/prime
+    const isLit = state >= 1, isSel = state === 2;
+    const fl = strain > 0 ? flick(t, strain, x * 0.13) : 1;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+
+    if (isLit) {
+      let auraCol = '#52aef8';
+      if (strain > 0) {
+        if (strainMode === 'prism') auraCol = rgbHex(mixRgb('#7cc8ff', '#ffe0a8', strain * 0.75));
+        else if (strainMode === 'gale') auraCol = rgbHex(mixRgb('#58b8ff', '#a8d4ff', strain));
+        else if (strainMode === 'harmonic') auraCol = rgbHex(mixRgb('#68c0ff', '#c8beff', strain));
+        else auraCol = rgbHex(mixRgb('#7ec8ff', '#fff0c4', strain * 0.85));
+      }
+      drawGlow(ctx, 0, 0, w * (isSel ? 2.9 : 2.15), h * (isSel ? 1.85 : 1.45), (isSel ? 0.68 : 0.38) * fl, auraCol, true);
+    } else {
+      // Subtle cool moonlit-silver presence behind dormant prisms so they read effortlessly on dark sky
+      drawGlow(ctx, 0, 0, w * 1.45, h * 1.05, hover ? 0.34 : 0.16, '#84b2dc', true);
+    }
+
+    // Mode 1 (Prismatic Split): Chromatic double-refraction ghost echoes flanking strained crystal!
+    if (isLit && strain > 0 && strainMode === 'prism') {
+      const sep = (2.2 + 3.4 * strain) * (0.85 + 0.15 * Math.sin(t * 5.2 + x));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.42 * strain * fl;
+      ctx.drawImage(getTintedCanvas(PROC.skyPrismGlow, '#74f0ff', 'prismGhostC'), -w / 2 - sep, -h / 2, w, h);
+      ctx.drawImage(getTintedCanvas(PROC.skyPrismGlow, '#e2a6ff', 'prismGhostV'), -w / 2 + sep, -h / 2, w, h);
+      ctx.globalAlpha = 0.32 * strain * fl;
+      ctx.drawImage(getTintedCanvas(PROC.skyPrismGlow, '#ffd480', 'prismGhostG'), -w / 2 + sep * 1.65, -h / 2 + 1, w, h);
+      ctx.restore();
+    }
+
+    // Crisp silver wind-rings orbiting the active / hovered prism (precessing gyroscopically in Ice-Halo mode!)
+    if (isSel || hover || (isLit && strain > 0 && strainMode === 'halo')) {
+      ctx.save();
+      const gyroA = (strain > 0 && strainMode === 'halo') ? t * (2.8 + 2.6 * strain) : 0;
+      const ringCol = strain > 0 && (strainMode === 'halo' || strainMode === 'prism')
+        ? rgbCss(mixRgb('#c4e8ff', '#ffebb8', strain * 0.75), 0.82)
+        : 'rgba(184, 228, 255, 0.80)';
+      ctx.strokeStyle = ringCol;
+      ctx.lineWidth = 1.15;
+      ctx.beginPath(); ctx.ellipse(0, 0, w * 0.88, h * 0.20, -0.22 + Math.sin(gyroA) * 0.55, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(130, 198, 255, 0.48)';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath(); ctx.ellipse(0, 0, w * 0.76, h * 0.17, 0.24 - Math.cos(gyroA * 1.2) * 0.55, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draw high-res sculpted procedural crystal prism sprite (bright frosted alabaster-quartz when unselected!)
+    ctx.save();
+    if (isLit) {
+      ctx.globalAlpha = isSel ? 1.0 : 0.90;
+      ctx.drawImage(PROC.skyPrism, -w / 2, -h / 2, w, h);
+    } else {
+      ctx.globalAlpha = hover ? 0.96 : 0.84;
+      ctx.drawImage(PROC.skyPrismDormant, -w / 2, -h / 2, w, h);
+    }
+    ctx.restore();
+
+    // Additive luminous sapphire / strain refraction edges
+    if (isLit) {
+      let glowCol = isSel ? '#b8e8ff' : '#64b8ff';
+      if (strain > 0) {
+        if (strainMode === 'prism') glowCol = rgbHex(mixRgb('#b8ecff', '#fff2c8', strain * 0.85));
+        else if (strainMode === 'gale') glowCol = rgbHex(mixRgb('#8cd8ff', '#e4f4ff', strain));
+        else if (strainMode === 'harmonic') glowCol = rgbHex(mixRgb('#9cd8ff', '#dfd4ff', strain));
+        else glowCol = rgbHex(mixRgb('#b0e2ff', '#fff0c0', strain * 0.9));
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (isSel ? 0.88 : 0.50) * fl;
+      ctx.drawImage(getTintedCanvas(PROC.skyPrismGlow, glowCol, 'prismGlow'), -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+
+    // Mode 3 (Harmonic Shards): Internal luminous crystalline stress fracture veins!
+    if (isLit && strain > 0 && strainMode === 'harmonic') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(232, 240, 255, ${(0.55 + 0.4 * strain) * fl})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.28); ctx.lineTo(w * 0.14, -h * 0.08); ctx.lineTo(-w * 0.12, h * 0.06); ctx.lineTo(w * 0.10, h * 0.24);
+      ctx.moveTo(w * 0.14, -h * 0.08); ctx.lineTo(w * 0.22, -h * 0.14);
+      ctx.moveTo(-w * 0.12, h * 0.06); ctx.lineTo(-w * 0.22, h * 0.11);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (hover) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.45); ctx.lineTo(w * 0.26, -h * 0.16); ctx.lineTo(w * 0.26, h * 0.16);
+      ctx.lineTo(0, h * 0.45); ctx.lineTo(-w * 0.26, h * 0.16); ctx.lineTo(-w * 0.26, -h * 0.16);
+      ctx.closePath(); ctx.stroke();
+    }
+
+    if (isSel) {
+      const starCol = (strain > 0 && (strainMode === 'prism' || strainMode === 'halo')) ? '#fff4d4' : '#d8f2ff';
+      drawTintedTex(ctx, 'star4', 0, -h * 0.36, 18, 18, 0.88 * fl, starCol, true, t * 0.4, false);
+    }
+    ctx.restore();
+  }
+
+  function drawLaminarWindStreams(ctx, x0, x1, yCenter, t, strain, think, activeEndX) {
+    ctx.save();
+    const speed = (think ? 95 : 42) + strain * 120;
+    // 3 silky horizontal laminar wind streamlines flowing left-to-right!
+    const bands = [-10, 0, 10];
+    bands.forEach((dy, bi) => {
+      const yBase = yCenter + dy;
+      ctx.beginPath();
+      for (let x = x0; x <= x1; x += 6) {
+        const past = x > activeEndX;
+        const turb = (strain > 0 && !past)
+          ? Math.sin(x * 0.14 - t * 14 + bi * 2.1) * (4.2 * strain) + Math.sin(x * 0.28 + t * 9) * (1.8 * strain)
+          : Math.sin(x * 0.032 - t * (think ? 3.8 : 1.6) + bi * 1.6) * (bi === 1 ? 1.4 : 2.6);
+        const py = yBase + turb;
+        x === x0 ? ctx.moveTo(x, py) : ctx.lineTo(x, py);
+      }
+      ctx.strokeStyle = bi === 1
+        ? (strain > 0 ? rgbCss(mixRgb('#7cc8ff', '#cfd8ff', strain), 0.72) : 'rgba(130, 206, 255, 0.65)')
+        : 'rgba(116, 188, 255, 0.26)';
+      ctx.lineWidth = bi === 1 ? 1.8 : 1.0;
+      ctx.stroke();
+    });
+
+    // Travelling laminar airflow dashes / wind-motes along the beam
+    ctx.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 6; k++) {
+      const u = ((t * (speed / 300) + k / 6) % 1);
+      const px = lerp(x0, activeEndX, u);
+      const py = yCenter + (k % 3 - 1) * 9 + Math.sin(px * 0.04 - t * 2) * (1.8 + strain * 3.0);
+      const len = 10 + strain * 14;
+      const g = ctx.createLinearGradient(px - len, py, px + 3, py);
+      g.addColorStop(0, 'rgba(160, 220, 255, 0)');
+      g.addColorStop(1, strain > 0 ? 'rgba(225, 236, 255, 0.85)' : 'rgba(190, 234, 255, 0.72)');
+      ctx.strokeStyle = g; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(px - len, py); ctx.lineTo(px + 3, py); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ============================================================================
+  // 4 STRUCTURALLY DISTINCT EFFORT LOOK VARIANTS (324×116 Art + 24×24 Button)
+  // ============================================================================
+  const GAP = { 5: 56, 4: 70, 3: 90 };
+  const colX = (i, n) => 162 + (i - (n + 1) / 2) * GAP[n];
+  const COMP_GAP = { 5: 43, 4: 53, 3: 68 };
+  const COMP_X0  = { 5: 28, 4: 35, 3: 44 };
+  const compColX = (i, n) => COMP_X0[n] + (i - 1) * COMP_GAP[n];
+
+  const STRAIN_META = {
+    prism: {
+      label: '1 · Prismatic Spectral Split (Optical)',
+      short: 'Prismatic Spectral Split',
+      desc: 'Zero lightning! Past default, high ley-energy over-refracts through the crystal facets: the sapphire beam splits into fanning iridescent caustic rays (cyan → sapphire → ice-violet → sunlit gold), chromatic double-refraction echoes split off prism edges, and diamond light-rays blaze from the overdriven hearts.',
+    },
+    gale: {
+      label: '2 · Barometric Gale-Shear Wake (Aerodynamic)',
+      short: 'Barometric Gale-Shear Wake',
+      desc: 'Zero lightning! Pure Skywall wind physics: strained prisms pitch forward into a howling high-altitude gale, crisp Mach-cone bow shockwaves wrap their leading crystal edges, spinning Kármán wind vortices peel off downwind, and sweeping gale ribbons race across the sky.',
+    },
+    harmonic: {
+      label: '3 · Resonant Harmonic Shards (Crystalline)',
+      short: 'Resonant Harmonic Shards',
+      desc: 'Zero lightning! Acoustic crystal overload: strained prisms levitate higher and shimmer-vibrate, nested expanding diamond-shaped harmonic shock-rings pulse outward, glowing internal stress seams illuminate inside the crystal, and detached faceted micro-shards orbit each strained spire.',
+    },
+    halo: {
+      label: '4 · Parhelion Ice-Halo & Light Pillars (Atmospheric)',
+      short: 'Parhelion Ice-Halo & Pillars',
+      desc: 'Zero lightning! High-altitude Skywall ice-crystal optics: crisp vertical light-pillars shoot from each strained prism apex, a sweeping parhelic light-circle & twin blazing sun-dog flares ignite across the horizon, and twin silver wind-rings tilt into rapid gyroscopic precession.',
+    },
+  };
+
+  function drawEffortAScene(ctx, o, strainMode) {
+    const { n, L, d, dt, t, think, hv } = o;
+    const mo = Mood(L, n, d);
+    const auto = L < 1, s = auto ? 0 : mo.s;
+    const fl = flick(t, s, 2.7);
+    const rowY = 48;
+
+    // 1. High-altitude Skywall horizon backdrop
+    ctx.fillStyle = '#050b18'; ctx.fillRect(0, 0, 324, 116);
+    const bgTint = s > 0
+      ? (strainMode === 'gale' ? rgbHex(mixRgb('#6aa8f2', '#4c76c2', s))
+        : strainMode === 'harmonic' ? rgbHex(mixRgb('#6aa8f2', '#7e84dc', s))
+        : rgbHex(mixRgb('#6aa8f2', '#9ab8ee', s)))
+      : '#6aa8f2';
+    drawTintedTex(ctx, 'skywall', 162, 54, 330, 124, 0.56, bgTint, false, 0, true);
+    drawSkyDriftClouds(ctx, t, strainMode === 'gale' ? s * 1.9 : s * 0.7, strainMode === 'gale' ? 0.30 : 0.24);
+
+    // Dark readability veil along bottom label rail
+    const btm = ctx.createLinearGradient(0, 76, 0, 116);
+    btm.addColorStop(0, 'rgba(4,9,18,0)'); btm.addColorStop(1, 'rgba(4,9,18,0.88)');
+    ctx.fillStyle = btm; ctx.fillRect(0, 76, 324, 40);
+
+    // Delicate Skywall alabaster-silver top framing hairline
+    ctx.strokeStyle = s > 0 && (strainMode === 'halo' || strainMode === 'prism')
+      ? 'rgba(235, 224, 194, 0.36)' : 'rgba(164, 214, 255, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(14, 10); ctx.lineTo(310, 10); ctx.stroke();
+
+    // 2. Horizontal Laminar Ley-Current Beam passing through all prism centers
+    const endIdx = auto ? n : Math.max(1, L);
+    const beamEnd = colX(endIdx, n) + 18;
+    const beamTurb = (strainMode === 'gale') ? s * 1.4 : (strainMode === 'harmonic' ? s * 0.45 : s * 0.25);
+    drawLaminarWindStreams(ctx, 10, 314, rowY, t, beamTurb, think, beamEnd);
+
+    // Crisp central ley-beam filament
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const lg = ctx.createLinearGradient(12, rowY, beamEnd, rowY);
+    lg.addColorStop(0, 'rgba(92,172,255,0.22)');
+    lg.addColorStop(0.85, s > 0 && (strainMode === 'halo' || strainMode === 'prism') ? 'rgba(255,240,204,0.88)' : 'rgba(154,218,255,0.80)');
+    lg.addColorStop(1, 'rgba(154,218,255,0)');
+    ctx.strokeStyle = lg; ctx.lineWidth = 2.0;
+    ctx.beginPath(); ctx.moveTo(12, rowY); ctx.lineTo(beamEnd, rowY); ctx.stroke();
+    ctx.restore();
+
+    // Mode 4 (Parhelion Ice-Halo): Wide atmospheric parhelic horizon ring & twin sun-dogs behind prisms!
+    if (s > 0 && strainMode === 'halo') {
+      const selX = colX(endIdx, n);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      // Wide crisp ice-halo circle centered on selected strained prism
+      const hr = 42 + 12 * s;
+      ctx.strokeStyle = `rgba(214, 236, 255, ${(0.34 + 0.28 * s) * fl})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(selX, rowY, hr, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 224, 162, ${(0.22 + 0.22 * s) * fl})`; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.arc(selX, rowY, hr + 3.5, 0, TAU); ctx.stroke();
+      // Horizontal parhelic circle passing right through both sun-dogs
+      const pg = ctx.createLinearGradient(selX - hr - 34, rowY, selX + hr + 34, rowY);
+      pg.addColorStop(0, 'rgba(200,232,255,0)');
+      pg.addColorStop(0.5, `rgba(255,244,218,${0.55 * s * fl})`);
+      pg.addColorStop(1, 'rgba(200,232,255,0)');
+      ctx.strokeStyle = pg; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(selX - hr - 34, rowY); ctx.lineTo(selX + hr + 34, rowY); ctx.stroke();
+      // Twin blazing parhelion sun-dogs at ±hr!
+      for (const side of [-1, 1]) {
+        const sx = selX + side * hr;
+        drawGlow(ctx, sx, rowY, 24, 18, 0.72 * s * fl, '#ffe6b0', true);
+        drawTintedTex(ctx, 'star4', sx, rowY, 22, 22, 0.85 * s * fl, '#fff4dc', true, 0, false);
+      }
+      ctx.restore();
+    }
+
+    // Mode 2 (Barometric Gale-Shear): Rapid horizontal silver gale-streaks across entire sky!
+    if (s > 0 && strainMode === 'gale') {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const streakCount = 10 + Math.round(s * 12);
+      for (let k = 0; k < streakCount; k++) {
+        const u = ((t * (1.2 + s * 1.4) + hash(k * 7.7)) % 1);
+        const sx = lerp(-30, 354, u);
+        const sy = 10 + hash(k * 3.9) * 76;
+        const len = 24 + s * 38;
+        const g = ctx.createLinearGradient(sx - len, sy, sx, sy);
+        g.addColorStop(0, 'rgba(170,224,255,0)');
+        g.addColorStop(1, `rgba(222,244,255,${(0.26 + 0.34 * s) * fl})`);
+        ctx.strokeStyle = g; ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.moveTo(sx - len, sy); ctx.lineTo(sx, sy); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Draw 3–5 suspended faceted Wind-Prisms + per-mode ZERO-LIGHTNING strain physics!
+    for (let i = 1; i <= n; i++) {
+      const cx = colX(i, n);
+      const on = auto || i <= L, picked = i === L;
+      const h = Hot(i, L, n, d);
+      const pop = (i === L && dt < 0.35) ? Math.sin((dt / 0.35) * Math.PI) * 3.5 : 0;
+      const hoverLift = hv === i ? -3.5 : 0;
+      const bob = Math.sin(t * (think ? 3.2 : 1.4) + i * 1.2) * (on ? (1.8 + h * 1.0) : 0.7);
+      const extraLift = (on && h > 0 && strainMode === 'harmonic') ? (-3.5 * h) : 0;
+      const cy = rowY + bob + hoverLift - pop + extraLift;
+
+      // Mode-specific crystal posture (all zero-lightning!)
+      let baseTilt = 0, jitterX = 0, jitterY = 0;
+      if (on && h > 0) {
+        if (strainMode === 'gale') {
+          // Aerodynamic forward lean into howling crosswind!
+          baseTilt = 0.24 + 0.22 * h + Math.sin(t * (9 + 4 * h) + i * 1.7) * 0.06 * h;
+          jitterX = Math.sin(t * 14 + i) * 1.1 * h;
+        } else if (strainMode === 'harmonic') {
+          // High-frequency crystalline resonance micro-tremor (stays dead-vertical!)
+          jitterX = Math.sin(t * 36 + i * 2.1) * (1.2 * h);
+          jitterY = Math.cos(t * 42 + i * 1.3) * (0.6 * h);
+        } else if (strainMode === 'prism') {
+          // Subtle alternating prismatic tilt to catch and fan refracted light
+          baseTilt = (i % 2 === 0 ? 1 : -1) * (0.09 + 0.09 * h);
+        } else {
+          // Ice-Halo: aristocratically rigid vertical alignment under blinding zenith glare
+          baseTilt = 0;
+        }
+      }
+
+      const px = cx + jitterX, py = cy + jitterY;
+
+      // --- BEHIND-PRISM ZERO-LIGHTNING STRAIN EFFECTS ---
+      if (on && h > 0) {
+        if (strainMode === 'prism') {
+          // Fanning iridescent spectral caustic rays splitting out of the right crystal facet!
+          drawTintedTex(ctx, 'rays', px, py, 56 + h * 18, 56 + h * 18, 0.44 * h * fl, '#ffe6b8', true, t * 0.35 + i, true);
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          const spect = [
+            { ang: -0.44, col: [110, 238, 255] },
+            { ang: -0.22, col: [108, 178, 255] },
+            { ang:  0.02, col: [188, 154, 255] },
+            { ang:  0.24, col: [255, 198, 118] },
+            { ang:  0.44, col: [255, 240, 186] },
+          ];
+          spect.forEach((sp, si) => {
+            const len = 34 + 26 * h + Math.sin(t * 4 + si + i) * 4;
+            const ex = px + Math.cos(sp.ang) * len, ey = py + Math.sin(sp.ang) * len;
+            const rg = ctx.createLinearGradient(px + 4, py, ex, ey);
+            rg.addColorStop(0, rgbCss(sp.col, (0.58 * h) * fl));
+            rg.addColorStop(1, rgbCss(sp.col, 0));
+            ctx.fillStyle = rg;
+            ctx.beginPath();
+            ctx.moveTo(px + 2, py - 2);
+            ctx.lineTo(ex, ey - 4.5);
+            ctx.lineTo(ex, ey + 4.5);
+            ctx.lineTo(px + 2, py + 2);
+            ctx.closePath(); ctx.fill();
+          });
+          ctx.restore();
+        } else if (strainMode === 'gale') {
+          // Swirling Kármán vortex wake peeling off downwind (+x) + curved Mach bow-shock on leading edge (-x)!
+          drawTintedTex(ctx, 'swirl', px + 14, py, 34 + h * 16, 26 + h * 10, 0.56 * h * fl, '#96d2ff', true, -t * (5.2 + h * 3.5) + i, true);
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          for (let b = 0; b < 2; b++) {
+            const bx = px - 12 - b * 5;
+            ctx.strokeStyle = `rgba(218, 242, 255, ${(0.76 - b * 0.30) * h * fl})`;
+            ctx.lineWidth = b === 0 ? 1.8 : 1.1;
+            ctx.beginPath();
+            ctx.moveTo(bx + 14, py - (20 + b * 5));
+            ctx.quadraticCurveTo(bx - 5, py, bx + 14, py + (20 + b * 5));
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else if (strainMode === 'harmonic') {
+          // Nested expanding diamond-shaped acoustic shock-rings pulsing outward!
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          for (let ri = 0; ri < 3; ri++) {
+            const ru = ((t * (0.85 + 0.55 * h) + i * 0.27 + ri / 3) % 1);
+            const rx = 10 + ru * (26 + 14 * h);
+            const ry = 16 + ru * (32 + 16 * h);
+            ctx.strokeStyle = rgbCss(mixRgb('#9cd8ff', '#d6c6ff', h), (1 - ru) * 0.78 * fl);
+            ctx.lineWidth = 1.5 - ru * 0.7;
+            ctx.beginPath();
+            ctx.moveTo(px, py - ry); ctx.lineTo(px + rx, py); ctx.lineTo(px, py + ry); ctx.lineTo(px - rx, py);
+            ctx.closePath(); ctx.stroke();
+          }
+          ctx.restore();
+        } else if (strainMode === 'halo') {
+          // Crisp vertical atmospheric Light Pillars shooting straight up & down from crystal apex!
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          const pilW = 8 + 6 * h;
+          const pgV = ctx.createLinearGradient(px, 0, px, 114);
+          pgV.addColorStop(0, 'rgba(255,244,214,0)');
+          pgV.addColorStop(0.42, `rgba(255,244,214,${0.58 * h * fl})`);
+          pgV.addColorStop(0.58, `rgba(176,226,255,${0.52 * h * fl})`);
+          pgV.addColorStop(1, 'rgba(176,226,255,0)');
+          ctx.fillStyle = pgV;
+          ctx.fillRect(px - pilW / 2, 0, pilW, 114);
+          ctx.fillStyle = `rgba(255,252,240,${0.72 * h * fl})`;
+          ctx.fillRect(px - 1, 4, 2, 102);
+          ctx.restore();
+        }
+      }
+
+      const prW = picked ? 34 : (on ? 28 : 25);
+      const prH = picked ? 54 : (on ? 45 : 40);
+      drawFacetedPrism(ctx, px, py, prW, prH, baseTilt, !on ? 0 : (picked ? 2 : 1), h, t, hv === i, strainMode);
+
+      // --- FOREGROUND OVERLAY ACCENTS (Zero Lightning!) ---
+      if (on && h > 0 && strainMode === 'harmonic') {
+        // 3 detached faceted crystal micro-shards orbiting each strained prism!
+        ctx.save();
+        for (let si = 0; si < 3; si++) {
+          const oa = t * (2.6 + 1.8 * h) + (si * TAU) / 3 + i * 1.1;
+          const sx = px + Math.cos(oa) * (17 + 4 * h);
+          const sy = py + Math.sin(oa) * 11 + Math.sin(oa * 2) * 3;
+          ctx.save();
+          ctx.translate(sx, sy); ctx.rotate(oa * 0.6);
+          ctx.fillStyle = '#e8f4ff';
+          ctx.beginPath(); ctx.moveTo(0, -4.2); ctx.lineTo(2.4, 0); ctx.lineTo(0, 4.2); ctx.lineTo(-2.4, 0); ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#9ec4ff'; ctx.lineWidth = 0.7; ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      } else if (on && h > 0 && strainMode === 'prism') {
+        // Floating iridescent prism-dust diamond sparkles!
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const colors = ['#8cf2ff', '#ffe29e', '#ddb4ff'];
+        for (let di = 0; di < 3; di++) {
+          const u = ((t * 0.7 + di * 0.33 + i * 0.19) % 1);
+          const dx = px + 8 + u * 26;
+          const dy = py + (di - 1) * 14 + Math.sin(u * TAU + i) * 3;
+          ctx.fillStyle = colors[di];
+          ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9 * h;
+          ctx.beginPath(); ctx.arc(dx, dy, 1.5, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+    drawInnerVignette(ctx, 324, 116);
+  }
+
+  const EFFORT_VARIANTS = {
+    A: {
+      name: 'Skywall Wind-Prisms & Laminar Ley-Beam (Soft-Locked Anchor)',
+      short: 'Skywall Wind-Prisms',
+      sub: '3–5 suspended faceted sapphire prisms aligned on a horizontal ley-current beam · Crisp frosted unselected crystals · Zero-lightning strain',
+      notes: '<strong>Effort A — Skywall Wind-Prisms &amp; Laminar Ley-Beam (Zero-Lightning Revision):</strong> Over <code>UI-EJ-LOREBG-SkywallRaid</code> + drifting <code>Kultiran_Clouds_01</code>, <strong>3–5 sculpted faceted sapphire Wind-Prisms</strong> hover along a crisp horizontal laminar ley-current beam. Unselected prisms now render as <strong>bright frosted alabaster-quartz crystals</strong> so every level reads clearly at a glance. Pick any of the <strong>4 zero-lightning strain modes</strong> above or click the live comparison cards below!',
+      metrics: [
+        { k: 'Game Textures', v: 'SkywallRaid, Clouds, Rays, Swirl, Star4' },
+        { k: 'Procedural TGAs', v: 'sky_prism, sky_prism_dormant, sky_prism_glow' },
+        { k: 'Strain Mode (Zero Lightning)', v: 'Prismatic / Gale / Harmonic / Ice-Halo' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        drawEffortAScene(ctx, o, S.strainMode);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const sm = S.strainMode;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#0c1630' : '#050d1c'; ctx.fillRect(0, 0, 24, 24);
+
+        if (s > 0 && sm === 'halo') {
+          ctx.fillStyle = 'rgba(255,244,210,0.48)'; ctx.fillRect(10.5, 0, 3, 21);
+          drawGlow(ctx, 12, 10, 24, 24, 0.72, '#ffe8b4', true);
+        } else if (s > 0 && sm === 'prism') {
+          drawGlow(ctx, 12, 10, 24, 24, 0.72, '#ffe2aa', true);
+          drawTintedTex(ctx, 'rays', 12, 10, 24, 24, 0.55 * s, '#ffe8b8', true, t * 0.5, true);
+        } else if (s > 0 && sm === 'gale') {
+          drawGlow(ctx, 12, 10, 22, 22, 0.65, '#86ceff', true);
+          ctx.strokeStyle = 'rgba(218,242,255,0.78)'; ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.moveTo(8, 2); ctx.quadraticCurveTo(2, 10, 8, 18); ctx.stroke();
+        } else if (s > 0 && sm === 'harmonic') {
+          drawGlow(ctx, 12, 10, 22, 22, 0.65, '#b8b4ff', true);
+          ctx.strokeStyle = 'rgba(212,202,255,0.78)'; ctx.lineWidth = 1.0;
+          ctx.beginPath(); ctx.moveTo(12, 1); ctx.lineTo(21, 10); ctx.lineTo(12, 19); ctx.lineTo(3, 10); ctx.closePath(); ctx.stroke();
+        } else {
+          drawGlow(ctx, 12, 10, 20, 20, 0.45, '#58b2ff', true);
+        }
+
+        // Twin angled wind-rings
+        ctx.strokeStyle = s > 0 && (sm === 'prism' || sm === 'halo') ? '#ffebb8' : '#8ec8ff'; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.ellipse(12, 10, 8.6, 3.2, -0.35 + (think ? Math.sin(t * 4) * 0.25 : 0), 0, TAU); ctx.stroke();
+        const rot = s > 0 && sm === 'gale' ? 0.26 : (s > 0 && sm === 'prism' ? 0.12 : (think ? Math.sin(t * 3.2) * 0.08 : 0));
+        drawFacetedPrism(ctx, 12, 9.5, 13, 21, rot, (L > 0 || auto) ? 2 : 0, s, t, false, sm);
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    B: {
+      name: 'Zephras Ley-Compass & Anemometer Vanes',
+      short: 'Zephras Ley-Compass',
+      sub: 'Sky-navigator heading sightline with 3–5 diamond wind-vanes + right-hand spinning 4-blade Skywall Anemometer Rose',
+      notes: '<strong>Effort B — Zephras Ley-Compass &amp; Anemometer Vanes (Sky-Navigator\'s Precision Instrument):</strong> Mirrors the clean left-track + right-spinner silhouette proven on Sylvara, recast in <strong>aristocratic Zephras Sky-Navigation</strong>! Over a dark celestial star-chart (<code>ArtifactUIMageArcane</code>), <strong>3–5 diamond Wind-Vane Sight Markers</strong> sit along a crisp calibrated bearing rail while a gleaming <strong>4-blade sculpted silver Anemometer / Compass Rose</strong> (<code>Air_Circular_Frame</code> + procedural <code>wind_vane_rose</code>) spins proportionally on the right — serene glide at Low → crisp poise at Default → howling <strong>Skywall Cyclone Eye</strong> with crackling gale arcs &amp; spinning afterimages past Default! <code>24×24</code> button: miniature spinning 4-blade Skywall Wind-Compass Rose.',
+      metrics: [
+        { k: 'Game Textures', v: 'ArtifactUIMageArcane, Air_Circular_Frame, Rays, Star4' },
+        { k: 'Procedural TGAs', v: 'wind_vane_rose, wind_vane_glow, glow' },
+        { k: 'Strain Language', v: 'Supersonic Cyclone Eye + Crosswind Shear Arcs' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: compColX(k + 1, n), w: COMP_GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv, roseAngle } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const fl = flick(t, s, 5.1);
+        const rowY = 48, rx = 272, ry = 48;
+
+        // 1. Dark aristocratic arcane sky-chart backdrop
+        ctx.fillStyle = '#050a16'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'magearc', 162, 58, 330, 120, 0.50, s > 0 ? rgbHex(mixRgb('#4a8ae0', '#7078d8', s)) : '#4a8ae0', false, 0, true);
+        drawTintedTex(ctx, 'stars', 162, 34, 324, 72, 0.30, '#cfe8ff', true, 0, false);
+
+        // Subtle navigator latitude/altitude hairlines
+        ctx.save();
+        ctx.strokeStyle = 'rgba(130, 194, 255, 0.14)'; ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(12, 22); ctx.lineTo(222, 22);
+        ctx.moveTo(12, 74); ctx.lineTo(222, 74);
+        for (let x = 22; x <= 216; x += 14) { ctx.moveTo(x, 19); ctx.lineTo(x, 25); }
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. Straight Ley-Bearing Sightline connecting the vanes into the right Anemometer hub
+        const firstX = compColX(1, n);
+        const lastOnX = auto ? compColX(n, n) : compColX(Math.max(1, L), n);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(120, 186, 255, 0.22)'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(firstX, rowY); ctx.lineTo(rx, ry); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = s > 0 ? rgbCss(mixRgb('#7cc8ff', '#cfd8ff', s), 0.78) : 'rgba(148, 214, 255, 0.78)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(firstX, rowY); ctx.lineTo(rx - 28, ry); ctx.stroke();
+        // Flowing bearing pulse mote
+        const mu = (t * (0.45 + s * 0.9 + (think ? 0.35 : 0))) % 1;
+        const mx = lerp(firstX, rx - 28, mu);
+        drawGlow(ctx, mx, rowY, 14, 14, 0.72, s > 0 ? '#d8e0ff' : '#9ee0ff', true);
+        ctx.restore();
+
+        // 3. Left 3–5 Diamond Sky-Vane Compass Nodes
+        for (let i = 1; i <= n; i++) {
+          const cx = compColX(i, n);
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          const wobble = h > 0 ? jit(t * 7, i * 2.1) * 1.4 * h : 0;
+          const vy = rowY + (hv === i ? -3 : 0) + wobble;
+          const r = picked ? 14 : (on ? 11 : 8.5);
+
+          if (on) {
+            const col = h > 0 ? rgbHex(mixRgb('#5eb8ff', '#9aa6ff', h)) : '#52aef8';
+            drawGlow(ctx, cx, vy, r * 3.4, r * 3.4, (picked ? 0.65 : 0.34) * fl, col, true);
+          }
+
+          // Active compass reticle ring ONLY on selected level
+          if (picked) {
+            ctx.save();
+            ctx.strokeStyle = h > 0 ? '#dce2ff' : '#a8deff'; ctx.lineWidth = 1.1;
+            ctx.beginPath(); ctx.arc(cx, vy, r + 4.5, 0, TAU); ctx.stroke();
+            const oa = t * (think ? 2.6 : 1.1);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(cx + Math.cos(oa) * (r + 4.5), vy + Math.sin(oa) * (r + 4.5), 1.6, 0, TAU); ctx.fill();
+            ctx.restore();
+          }
+
+          // Sculpted faceted compass-diamond pip
+          ctx.save();
+          ctx.translate(cx, vy);
+          if (h > 0) ctx.rotate(jit(t * 6.5, i) * 0.24 * h);
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.18); ctx.lineTo(r * 0.78, 0); ctx.lineTo(0, r * 1.18); ctx.lineTo(-r * 0.78, 0);
+          ctx.closePath();
+          const dg = ctx.createLinearGradient(-r, -r, r, r);
+          if (!on) { dg.addColorStop(0, '#2a3d5a'); dg.addColorStop(1, '#101a2c'); }
+          else if (h > 0) { dg.addColorStop(0, '#eef4ff'); dg.addColorStop(0.5, '#8ca8ff'); dg.addColorStop(1, '#3448b8'); }
+          else { dg.addColorStop(0, '#e4f6ff'); dg.addColorStop(0.45, '#5cb4ff'); dg.addColorStop(1, '#184e9e'); }
+          ctx.fillStyle = dg; ctx.fill();
+          ctx.strokeStyle = hv === i ? '#ffffff' : (on ? '#d8f0ff' : '#3a5478');
+          ctx.lineWidth = picked || hv === i ? 1.4 : 0.9;
+          ctx.stroke();
+
+          // Inner facet needle
+          ctx.strokeStyle = on ? 'rgba(255,255,255,0.85)' : 'rgba(130,170,210,0.3)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.moveTo(0, -r * 0.72); ctx.lineTo(0, r * 0.72); ctx.stroke();
+          ctx.restore();
+
+          if (picked) drawTintedTex(ctx, 'star4', cx, vy - r, 15, 15, 0.8 * fl, '#e4f4ff', true, t * 0.4, false);
+        }
+
+        // 4. Right-hand Spinning 4-Blade Skywall Anemometer / Wind-Compass Rose!
+        if (s > 0) {
+          drawTintedTex(ctx, 'swirl', rx, ry, 86 + s * 22, 86 + s * 22, 0.52 * s * fl, '#8ea8ff', true, -roseAngle * 1.3, true);
+          drawTintedTex(ctx, 'rays', rx, ry, 84, 84, 0.42 * s * fl, '#d8e6ff', true, t * 0.5, true);
+        } else {
+          drawGlow(ctx, rx, ry, 72, 72, 0.34, '#56b0ff', true);
+        }
+
+        // Motion-ghost wind-blades when spinning fast (strain or thinking)
+        const ghostCount = s > 0 ? 3 : (think ? 2 : 0);
+        const glowCol = s > 0 ? rgbHex(mixRgb('#7cc8ff', '#d0d8ff', s)) : '#7cc8ff';
+        const roseSz = 70;
+        for (let gIdx = ghostCount; gIdx >= 1; gIdx--) {
+          ctx.save();
+          ctx.translate(rx, ry);
+          ctx.rotate(roseAngle - gIdx * (0.12 + s * 0.10));
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = (0.28 / gIdx) * (s > 0 ? 1 : 0.65);
+          ctx.drawImage(getTintedCanvas(PROC.windRoseGlow, glowCol, 'roseGlow'), -roseSz / 2, -roseSz / 2, roseSz, roseSz);
+          ctx.restore();
+        }
+
+        // Main spinning sculpted 4-blade Wind-Compass Rose
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(roseAngle);
+        ctx.drawImage(PROC.windRose, -roseSz / 2, -roseSz / 2, roseSz, roseSz);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (0.65 + 0.35 * s) * fl;
+        ctx.drawImage(getTintedCanvas(PROC.windRoseGlow, glowCol, 'roseGlow'), -roseSz / 2, -roseSz / 2, roseSz, roseSz);
+        ctx.restore();
+
+        // Real WoW Air_Circular_Frame center hub!
+        drawTintedTex(ctx, 'airring', rx, ry, 26, 26, 0.94, s > 0 ? '#dce4ff' : '#c4e4ff', false, -roseAngle * 0.3, false);
+        drawGlow(ctx, rx, ry, 14, 14, 0.78 * fl, s > 0 ? '#eef2ff' : '#9ee0ff', true);
+
+        // Crackling storm arc between last strained vane and cyclone rose!
+        if (s > 0 && hash(Math.floor(t * 12) + 3) < 0.72) {
+          drawTempestBolt(ctx, lastOnX + 8, rowY, rx - 24, ry, Math.floor(t * 12), 5 + 5 * s, 0.85 * fl, '#6c9eff', '#f2f8ff');
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard, roseAngle } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#0c1630' : '#050d1c'; ctx.fillRect(0, 0, 24, 24);
+        drawGlow(ctx, 12, 10, 22, 22, s > 0 ? 0.68 : 0.44, s > 0 ? '#8ea8ff' : '#58b2ff', true);
+        ctx.save();
+        ctx.translate(12, 10);
+        ctx.rotate(think ? roseAngle : (auto ? 0.4 : (L * 0.35)));
+        ctx.drawImage(PROC.windRose, -11, -11, 22, 22);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(getTintedCanvas(PROC.windRoseGlow, s > 0 ? '#d8e0ff' : '#80d0ff', 'roseGlow'), -11, -11, 22, 22);
+        ctx.restore();
+        drawTintedTex(ctx, 'airring', 12, 10, 10, 10, 0.9, '#dff2ff', false, 0, false);
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    C: {
+      name: 'Alabaster Wind-Chime Organ & Resonance Spires',
+      short: 'Alabaster Wind-Chimes',
+      sub: 'Skywall alabaster crossbar suspending 3–5 graduated crystal wind-chime spires · Harmonic ripples → gale-whipped lightning resonance',
+      notes: '<strong>Effort C — Alabaster Wind-Chime Organ &amp; Resonance Spires (Harmonic Skywall Architecture):</strong> Over floating sky-spires (<code>UI-EJ-LOREBG-TheOculus</code>), an ornate <strong>Skywall Alabaster &amp; Silver Crossbar</strong> suspends <strong>3–5 graduated faceted Crystal Wind-Chimes</strong> on delicate filigree chains. Picking levels awakens ascending crystal chimes from smoked quartz into radiant singing ice-sapphire, radiating calm concentric <strong>harmonic wind-ripples</strong>! Past default (strain): <strong>Gale-Force Resonance</strong> — fierce high-altitude crosswinds blow the hanging crystal spires hard sideways, harmonic ripples shatter into jagged shockwaves, and storm lightning leaps between the colliding chimes! <code>24×24</code> button: trio of miniature hanging crystal chimes.',
+      metrics: [
+        { k: 'Game Textures', v: 'TheOculus, Clouds, SparkBlue, Star4' },
+        { k: 'Procedural TGAs', v: 'chime_spire, alabaster_rail, glow' },
+        { k: 'Strain Language', v: 'Crosswind Blowback + Inter-Chime Lightning' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const fl = flick(t, s, 8.3);
+
+        // 1. Aerial Skywall spire vista
+        ctx.fillStyle = '#050b16'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'oculus', 162, 58, 330, 122, 0.52, s > 0 ? rgbHex(mixRgb('#68a6f0', '#7e86e6', s)) : '#68a6f0', false, 0, true);
+        drawSkyDriftClouds(ctx, t, s, 0.22);
+
+        // 2. Sculpted Skywall Alabaster & Silver Crossbar across top!
+        ctx.save();
+        const railG = ctx.createLinearGradient(0, 8, 0, 17);
+        railG.addColorStop(0, '#eef7ff'); railG.addColorStop(0.5, '#9ab8dc'); railG.addColorStop(1, '#3b5272');
+        ctx.fillStyle = railG;
+        ctx.beginPath();
+        ctx.moveTo(16, 12); ctx.quadraticCurveTo(162, 6, 308, 12);
+        ctx.lineTo(304, 17); ctx.quadraticCurveTo(162, 12, 20, 17);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#122238'; ctx.lineWidth = 1.2; ctx.stroke();
+        // Finial diamonds at rail ends
+        for (const fx of [16, 308]) {
+          ctx.fillStyle = '#d8efff';
+          ctx.beginPath(); ctx.moveTo(fx, 8); ctx.lineTo(fx + 5, 13.5); ctx.lineTo(fx, 19); ctx.lineTo(fx - 5, 13.5); ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 3. 3–5 Hanging Graduated Crystal Wind-Chime Spires!
+        const tips = [];
+        for (let i = 1; i <= n; i++) {
+          const anchorX = colX(i, n);
+          const anchorY = 14 - Math.sin(((anchorX - 16) / 292) * Math.PI) * 3;
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          const uLen = n > 1 ? (i - 1) / (n - 1) : 0.5;
+          const chainLen = lerp(11, 16, uLen);
+          const chimeH = lerp(34, 48, uLen) + (picked ? 4 : 0);
+          const chimeW = picked ? 16 : 13;
+
+          // Gentle serene sway at calm/default; DRAMATIC crosswind blowback under strain!
+          const blowAngle = h > 0
+            ? -(0.28 + 0.34 * h) - Math.sin(t * (7 + 4 * h) + i * 1.3) * (0.09 + 0.08 * h)
+            : Math.sin(t * (think ? 2.5 : 1.1) + i * 1.15) * (on ? 0.06 : 0.02);
+
+          const midX = anchorX - Math.sin(blowAngle) * (chainLen + chimeH * 0.5);
+          const midY = anchorY + Math.cos(blowAngle) * (chainLen + chimeH * 0.5) + (hv === i ? -2.5 : 0);
+
+          // Harmonic acoustic wind-ripples radiating from lit chimes!
+          if (on) {
+            const waveCount = picked ? 2 : 1;
+            for (let wi = 0; wi < waveCount; wi++) {
+              const wu = (t * (0.42 + h * 0.7) + i * 0.23 + wi * 0.5) % 1;
+              const wr = 10 + wu * (picked ? 34 : 24);
+              ctx.save();
+              ctx.strokeStyle = h > 0
+                ? `rgba(196, 206, 255, ${(1 - wu) * 0.65})`
+                : `rgba(146, 214, 255, ${(1 - wu) * (picked ? 0.62 : 0.32)})`;
+              ctx.lineWidth = picked ? 1.4 : 1.0;
+              ctx.beginPath();
+              ctx.ellipse(midX, midY, wr, wr * 0.45, blowAngle * 0.5, 0, TAU);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          // Silver filigree suspension chain
+          const topX = anchorX - Math.sin(blowAngle) * chainLen;
+          const topY = anchorY + Math.cos(blowAngle) * chainLen;
+          ctx.strokeStyle = on ? '#cce8ff' : '#4a607a'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(anchorX, anchorY); ctx.lineTo(topX, topY); ctx.stroke();
+
+          // Anchor clasp jewel
+          ctx.fillStyle = on ? '#d8f0ff' : '#4a627e';
+          ctx.beginPath(); ctx.arc(anchorX, anchorY, 2.4, 0, TAU); ctx.fill();
+
+          // Draw faceted elongated crystal chime spire!
+          drawFacetedPrism(ctx, midX, midY, chimeW * 1.45, chimeH, blowAngle, !on ? 0 : (picked ? 2 : 1), h, t, hv === i);
+          tips.push({ x: midX, y: midY, on, h });
+        }
+
+        // 4. Inter-chime storm lightning & gale-streaks under strain!
+        for (let k = 0; k < tips.length - 1; k++) {
+          const a = tips[k], b = tips[k + 1];
+          const maxH = Math.max(a.h, b.h);
+          if (a.on && b.on && maxH > 0 && hash(Math.floor(t * 11) + k * 4.3) < 0.72) {
+            drawTempestBolt(ctx, a.x, a.y, b.x, b.y, Math.floor(t * 11) + k * 4.3, 5 + 4 * maxH, 0.88 * fl, '#6c9eff', '#f2f8ff');
+          }
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#0c1630' : '#050d1c'; ctx.fillRect(0, 0, 24, 24);
+        // Top alabaster bar
+        ctx.fillStyle = '#c8e4ff'; ctx.fillRect(3, 2, 18, 1.8);
+        // 3 miniature crystal wind-chimes!
+        const ang = s > 0 ? -0.32 : (think ? Math.sin(t * 4.2) * 0.12 : 0);
+        [[7, 11, 10], [12, 12, 14], [17, 11, 11]].forEach(([x, y, h], idx) => {
+          const lit = auto || L > idx;
+          drawFacetedPrism(ctx, x, y, 7, h, ang, lit ? 2 : 0, s, t, false);
+        });
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+
+    D: {
+      name: 'Skycutter Wing-Arrays & Ley-Horizon',
+      short: 'Skycutter Wing-Arrays',
+      sub: 'Swept V-formation of 3–5 crystal Sky-Wing Louvers over a curved Zephras Ley-Horizon · Smooth glide → overboost slipstream',
+      notes: '<strong>Effort D — Skycutter Wing-Arrays &amp; Ley-Horizon (Valanaar Skyship Helm):</strong> Inspired by Valanaar\'s <strong>Skycutter skyboats</strong> and Skyborne <em>Walk on Air</em> glider wings over the celestial horizon of <code>UI-EJ-LOREBG-EyeofEternity</code>! <strong>3–5 sculpted crystal-edged Sky-Wing Louvers</strong> unfurl in a crisp aerodynamic sweep above a curved <strong>Zephras Ley-Horizon Trim Arc</strong>. Unpicked louvers rest folded &amp; sleek; picked louvers snap open to clean glide pitch with luminous sapphire contrails streaming off their trailing tips! Past default (strain): <strong>Overboost Slipstream</strong> — louvers pitch sharply into storm-dive angle, supersonic sapphire-white shock-cones flare off their leading edges, and lightning discharges whip across the wingtips! <code>24×24</code> button: swept twin crystal Skyborne wing emblem.',
+      metrics: [
+        { k: 'Game Textures', v: 'EyeofEternity, Clouds, Rays, Star4' },
+        { k: 'Procedural TGAs', v: 'sky_wing_louver, contrail, glow' },
+        { k: 'Strain Language', v: 'Steep Storm Pitch + Shock-Cones + Wingtip Arcs' },
+        { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+      ],
+      cols: (n) => Array.from({ length: n }, (_, k) => ({ x: colX(k + 1, n), w: GAP[n] })),
+      drawArt(ctx, o) {
+        const { n, L, d, t, think, hv } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        const fl = flick(t, s, 6.2);
+
+        // 1. Celestial Eye of Eternity sky-horizon
+        ctx.fillStyle = '#040a16'; ctx.fillRect(0, 0, 324, 116);
+        drawTintedTex(ctx, 'eye', 162, 56, 330, 120, 0.56, s > 0 ? rgbHex(mixRgb('#5aa4f4', '#7e86ee', s)) : '#5aa4f4', false, 0, true);
+        drawSkyDriftClouds(ctx, t, s, 0.22);
+
+        // 2. Curved Zephras Ley-Horizon Trim Arc below the wings
+        ctx.save();
+        ctx.strokeStyle = s > 0 ? rgbCss(mixRgb('#7cc8ff', '#ccd6ff', s), 0.65) : 'rgba(130, 200, 255, 0.52)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(162, 232, 174, -Math.PI * 0.72, -Math.PI * 0.28); ctx.stroke();
+        ctx.strokeStyle = 'rgba(164, 218, 255, 0.22)'; ctx.lineWidth = 1.0;
+        ctx.beginPath(); ctx.arc(162, 232, 166, -Math.PI * 0.70, -Math.PI * 0.30); ctx.stroke();
+        ctx.restore();
+
+        // High-altitude rushing slipstream streaks!
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const streakCount = 7 + Math.round(s * 8);
+        for (let k = 0; k < streakCount; k++) {
+          const u = ((t * (0.45 + s * 1.15 + (think ? 0.35 : 0)) + hash(k * 9.1)) % 1);
+          const sx = lerp(-20, 344, u);
+          const sy = 14 + hash(k * 4.7) * 62;
+          const len = 16 + s * 28;
+          ctx.strokeStyle = s > 0 ? `rgba(216,228,255,${0.32 + 0.32 * s})` : 'rgba(154,218,255,0.24)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.moveTo(sx - len, sy); ctx.lineTo(sx, sy); ctx.stroke();
+        }
+        ctx.restore();
+
+        // 3. 3–5 Swept Crystal Sky-Wing Louvers along the horizon arc!
+        const wingPts = [];
+        for (let i = 1; i <= n; i++) {
+          const cx = colX(i, n);
+          const on = auto || i <= L, picked = i === L;
+          const h = Hot(i, L, n, d);
+          const norm = n > 1 ? ((i - 1) / (n - 1) - 0.5) * 2 : 0; // -1..+1
+          const baseY = 48 + Math.abs(norm) * 8 + (hv === i ? -3.5 : 0) + (picked ? -3 : 0);
+          // Folded flat when unpicked; sleek glide sweep when picked; steep gale-dive angle under strain!
+          const pitch = !on ? 0.08 : (-0.34 - h * 0.28 + (h > 0 ? jit(t * 8, i * 2.7) * 0.08 * h : Math.sin(t * 2 + i) * 0.03));
+
+          if (on) {
+            const col = h > 0 ? rgbHex(mixRgb('#64b8ff', '#a2aeff', h)) : '#52b0ff';
+            drawGlow(ctx, cx, baseY, picked ? 52 : 36, picked ? 38 : 26, (picked ? 0.62 : 0.32) * fl, col, true);
+          }
+
+          // Trailing sapphire contrail ribbon flowing right off the wingtip!
+          if (on) {
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            const cg = ctx.createLinearGradient(cx, baseY, cx + 38, baseY + 6);
+            cg.addColorStop(0, h > 0 ? 'rgba(210,224,255,0.72)' : 'rgba(148,218,255,0.58)');
+            cg.addColorStop(1, 'rgba(148,218,255,0)');
+            ctx.strokeStyle = cg; ctx.lineWidth = picked ? 2.4 : 1.5;
+            ctx.beginPath();
+            ctx.moveTo(cx + 8, baseY - 6);
+            ctx.quadraticCurveTo(cx + 22, baseY - 2 + Math.sin(t * 6 + i) * (1.5 + h * 3), cx + 38, baseY + 4);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Sculpted aerodynamic crystal Sky-Wing Louver!
+          ctx.save();
+          ctx.translate(cx, baseY);
+          ctx.rotate(pitch);
+          const sc = picked ? 1.15 : (on ? 1.0 : 0.85);
+          ctx.scale(sc, sc);
+
+          // Main swept wing blade
+          ctx.beginPath();
+          ctx.moveTo(-19, 8);
+          ctx.lineTo(-4, -13);
+          ctx.lineTo(22, -16);
+          ctx.lineTo(8, 5);
+          ctx.lineTo(-10, 12);
+          ctx.closePath();
+          const wg = ctx.createLinearGradient(-16, -16, 18, 12);
+          if (!on) { wg.addColorStop(0, '#2a3d56'); wg.addColorStop(1, '#101a2a'); }
+          else if (h > 0) { wg.addColorStop(0, '#f0f6ff'); wg.addColorStop(0.45, '#8caeff'); wg.addColorStop(1, '#3048b8'); }
+          else { wg.addColorStop(0, '#e6f6ff'); wg.addColorStop(0.45, '#5cb4ff'); wg.addColorStop(1, '#184b99'); }
+          ctx.fillStyle = wg; ctx.fill();
+          ctx.strokeStyle = hv === i ? '#ffffff' : (on ? '#ddf2ff' : '#3a5476');
+          ctx.lineWidth = picked || hv === i ? 1.4 : 0.9;
+          ctx.stroke();
+
+          // Leading razor crystal bevel + internal ley rib
+          ctx.strokeStyle = on ? 'rgba(255,255,255,0.92)' : 'rgba(130,170,210,0.3)';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(-17, 7); ctx.lineTo(-3, -11); ctx.lineTo(20, -14.5);
+          ctx.moveTo(-10, 4); ctx.lineTo(12, -8);
+          ctx.stroke();
+
+          // Supersonic shock-cone flare at leading edge under strain!
+          if (on && h > 0) {
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = `rgba(224,234,255,${0.78 * fl})`; ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.moveTo(14, -22); ctx.lineTo(24, -15); ctx.lineTo(14, -4); ctx.stroke();
+            ctx.restore();
+          }
+          ctx.restore();
+
+          if (picked) drawTintedTex(ctx, 'star4', cx + 12, baseY - 12, 16, 16, 0.84 * fl, '#e4f4ff', true, t * 0.4, false);
+          wingPts.push({ x: cx, y: baseY, on, h });
+        }
+
+        // Wingtip lightning under strain!
+        for (let k = 0; k < wingPts.length - 1; k++) {
+          const a = wingPts[k], b = wingPts[k + 1];
+          const maxH = Math.max(a.h, b.h);
+          if (a.on && b.on && maxH > 0 && hash(Math.floor(t * 12) + k * 6.1) < 0.72) {
+            drawTempestBolt(ctx, a.x, a.y - 4, b.x, b.y - 4, Math.floor(t * 12) + k * 6.1, 5 + 5 * maxH, 0.86 * fl, '#6c9eff', '#f2f8ff');
+          }
+        }
+        drawInnerVignette(ctx, 324, 116);
+      },
+      drawBtn(ctx, o) {
+        const { L, n, d, t, think, boom, light, isBlizzard } = o;
+        const mo = Mood(L, n, d);
+        const auto = L < 1, s = auto ? 0 : mo.s;
+        drawButtonPlate(ctx, light, isBlizzard);
+        ctx.fillStyle = s > 0 ? '#0c1630' : '#050d1c'; ctx.fillRect(0, 0, 24, 24);
+        drawGlow(ctx, 12, 10, 22, 22, s > 0 ? 0.72 : 0.45, s > 0 ? '#8ea8ff' : '#58b2ff', true);
+        // Swept twin Skyborne crystal wings flanking sapphire core!
+        const lift = s > 0 ? -3.0 : (think ? Math.sin(t * 5) * 1.4 : 0);
+        for (const side of [-1, 1]) {
+          ctx.fillStyle = s > 0 ? '#c8d6ff' : '#8ed0ff';
+          ctx.beginPath();
+          ctx.moveTo(12 + side * 2, 11);
+          ctx.lineTo(12 + side * 10, 4 + lift);
+          ctx.lineTo(12 + side * 8, 12 + lift * 0.4);
+          ctx.lineTo(12 + side * 2, 14);
+          ctx.closePath(); ctx.fill();
+        }
+        // Center diamond core
+        ctx.fillStyle = '#eef8ff';
+        ctx.beginPath(); ctx.moveTo(12, 5); ctx.lineTo(14.5, 10); ctx.lineTo(12, 15); ctx.lineTo(9.5, 10); ctx.closePath(); ctx.fill();
+        drawButtonPips(ctx, L, n, d);
+        drawButtonBurst(ctx, boom);
+      },
+    },
+  };
+
+  // ============================================================================
+  // VISUAL UPLINK ENGINE (4 Skyborne Styles · wireId = 4 · Equator-Belt Capstones)
+  // ============================================================================
+  const ENV_X0 = -75, ENV_X1 = 85, ENV_Y0 = -66, ENV_Y1 = 74;
+  const RUNE_DARK = [8, 9, 11];
+  const TIMINGS = { preMs: 220, holdMs: 260, holdMinFrames: 4, gapMs: 100, postMs: 280 };
+
+  // Two mathematically verified 8-swatch Storm-Sapphire / Cobalt palettes (both PASS #126 4c & 8c!)
+  const VEYRA_PALETTES = {
+    sapphire: {
+      id: 'sapphire',
+      name: 'Storm-Sapphire',
+      glow: [82, 168, 255],
+      moteHex: '#c4e6ff',
+      swatches: [
+        { rgb: [14, 58, 178],   name: 'Deep Skywall Sapphire' },
+        { rgb: [24, 162, 255],  name: 'Radiant Zephras Azure' },
+        { rgb: [138, 204, 255], name: 'Glacial Wind-Prism Ice' },
+        { rgb: [234, 244, 255], name: 'Cloud-Crest Silver (W)' },
+        { rgb: [66, 84, 112],   name: 'Stormfront Slate' },
+        { rgb: [80, 82, 255],   name: 'Royal Ley-Cobalt Pulse' },
+        { rgb: [84, 144, 198],  name: 'Zephras Gale-Steel' },
+        { rgb: [162, 178, 204], name: 'Alabaster Sky-Silver' },
+      ],
+    },
+    zephras: {
+      id: 'zephras_cobalt',
+      name: 'Zephras Royal Cobalt',
+      glow: [96, 152, 255],
+      moteHex: '#d0e2ff',
+      swatches: [
+        { rgb: [24, 52, 176],   name: 'Abyssal Zephras Cobalt' },
+        { rgb: [44, 146, 255],  name: 'High-Order Ley Azure' },
+        { rgb: [142, 192, 255], name: 'Frost-Prism Skyblue' },
+        { rgb: [234, 242, 255], name: 'Starlit Alabaster (W)' },
+        { rgb: [70, 78, 110],   name: 'Cloudspire Slate' },
+        { rgb: [98, 76, 255],   name: 'Charged Storm-Indigo' },
+        { rgb: [88, 126, 194],  name: 'High-Altitude Horizon' },
+        { rgb: [166, 174, 200], name: 'Silver-Storm Mist' },
+      ],
+    },
+  };
+
+  // Non-square Equator-Belt Capstone Shapes (Row 0..2 = equator belt; (0,-1) strictly dark '.'; <8 flips/row; >=17 extra cells!)
+  const CUSTOM_CAP_SHAPES = {
+    prism: {
+      name: 'Prism Heart (❖)',
+      yMin: -5, yMax: 7,
+      above: [
+        '.....#.....',
+        '....###....',
+        '...##.##...',
+        '..##...##..',
+        '.###.#.###.',
+      ],
+      below: [
+        '.###.#.###.',
+        '..##...##..',
+        '...##.##...',
+        '....###....',
+        '.....#.....',
+      ],
+    },
+    compass: {
+      name: 'Compass Star (✦)',
+      yMin: -5, yMax: 7,
+      above: [
+        '.....#.....',
+        '.....#.....',
+        '....###....',
+        '..#.###.#..',
+        '.#########.',
+      ],
+      below: [
+        '.#########.',
+        '..#.###.#..',
+        '....###....',
+        '.....#.....',
+        '.....#.....',
+      ],
+    },
+    cyclone: {
+      name: 'Cyclone Eye (◎)',
+      yMin: -5, yMax: 7,
+      above: [
+        '....####...',
+        '..###..##..',
+        '.##...##...',
+        '.##..###.#.',
+        '..###..###.',
+      ],
+      below: [
+        '.###..###..',
+        '.#.###..##.',
+        '...##...##.',
+        '..##..###..',
+        '...####....',
+      ],
+    },
+    wing: {
+      name: 'Sky-Wing Crest (🪽)',
+      yMin: -5, yMax: 7,
+      above: [
+        '.#.......#.',
+        '.###...###.',
+        '..#######..',
+        '...##.##...',
+        '.####.####.',
+      ],
+      below: [
+        '.####.####.',
+        '...#####...',
+        '....###....',
+        '....###....',
+        '.....#.....',
+      ],
+    },
+  };
+
+  const distRgb = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lumRgb = (c) => (c[0] + c[1] + c[2]) / 3;
+  const hueRgb = ([r, g, b]) => {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    let h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+    return h < 0 ? h + 360 : h;
+  };
+  function circularHueSpan(hues) {
+    const s = [...hues].sort((a, b) => a - b);
+    let maxGap = 0;
+    for (let i = 0; i < s.length; i++) {
+      const nxt = i + 1 < s.length ? s[i + 1] : s[0] + 360;
+      maxGap = Math.max(maxGap, nxt - s[i]);
+    }
+    return 360 - maxGap;
+  }
+  function evaluatePalette(swatches) {
+    let calD = Infinity, min8 = Infinity;
+    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) calD = Math.min(calD, distRgb(swatches[i].rgb, swatches[j].rgb));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) min8 = Math.min(min8, distRgb(swatches[i].rgb, swatches[j].rgb));
+    const minLum4 = Math.min(...swatches.slice(0, 4).map((s) => lumRgb(s.rgb)));
+    const minLum8 = Math.min(...swatches.map((s) => lumRgb(s.rgb)));
+    const wl = Math.max(...swatches.map((s) => lumRgb(s.rgb)));
+    const hueSpan = circularHueSpan(swatches.map((s) => hueRgb(s.rgb)));
+    const pass4 = calD >= 70 && minLum4 >= 80 && wl >= 180;
+    const pass8 = calD >= 60 && min8 >= 56 && minLum8 >= 75 && wl >= 180 && hueSpan <= 40;
+    return { calD, min8, minLum4, minLum8, wl, hueSpan, pass4, pass8 };
+  }
+  const PAL_EVALS = {
+    sapphire: evaluatePalette(VEYRA_PALETTES.sapphire.swatches),
+    zephras:  evaluatePalette(VEYRA_PALETTES.zephras.swatches),
+  };
+
+  function makeGrid() {
+    const seen = new Set(), cells = [];
+    // Strict Capstone exclusion box covering all 4 borderless equator-belt shapes + 1-cell contour + 1-cell clear margin:
+    const CAP_X0 = -2, CAP_X1 = 12, CAP_Y0 = -7, CAP_Y1 = 9;
+    return {
+      put(x, y) {
+        x = Math.round(x); y = Math.round(y);
+        if (x >= CAP_X0 && x <= CAP_X1 && y >= CAP_Y0 && y <= CAP_Y1) return false;
+        if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) return false;
+        const k = `${x},${y}`;
+        if (seen.has(k)) return false;
+        seen.add(k); cells.push([x, y]); return true;
+      },
+      disc(cx, cy, r) {
+        const rr = r * r;
+        for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++)
+          for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++)
+            if (dx * dx + dy * dy <= rr) this.put(cx + dx, cy + dy);
+      },
+      seg(x0, y0, x1, y1, thick = 2) {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.6));
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps, x = Math.round(x0 + (x1 - x0) * u), y = Math.round(y0 + (y1 - y0) * u);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      arc(cx, cy, rx, ry, a0, a1, thick = 2) {
+        const steps = Math.max(20, Math.ceil(Math.max(rx, ry) * Math.abs(a1 - a0) * 2.5));
+        for (let i = 0; i <= steps; i++) {
+          const a = a0 + (a1 - a0) * (i / steps);
+          const x = Math.round(cx + Math.cos(a) * rx), y = Math.round(cy + Math.sin(a) * ry);
+          for (let dy = 0; dy < thick; dy++) for (let dx = 0; dx < thick; dx++) this.put(x + dx, y + dy);
+        }
+      },
+      diamond(cx, cy, rx, ry, thick = 2) {
+        this.seg(cx, cy - ry, cx + rx, cy, thick);
+        this.seg(cx + rx, cy, cx, cy + ry, thick);
+        this.seg(cx, cy + ry, cx - rx, cy, thick);
+        this.seg(cx - rx, cy, cx, cy - ry, thick);
+      },
+      cells,
+    };
+  }
+
+  const UPLINK_VARIANTS = {
+    A: {
+      styleId: 4,
+      name: 'Skywall Shards (Soft-Locked Anchor)',
+      short: 'Skywall Shards',
+      sub: 'wireId=4 · Tall faceted crystal spire + 3 pairs of swept angular wind-prism chevron wings hovering around Prism Heart',
+      notes: '<strong>Uplink A — Skywall Shards (Soft-Locked Anchor, <code>wireId = 4</code>):</strong> Evolves <code>origin/prototype/visual-uplink</code>\'s <em>Naaru Shards</em> into a soaring, razor-faceted Skyborne sigil centered on the borderless <em>Prism Heart</em>! A <strong>tall double-faceted vertical crystal spire</strong> crowns &amp; grounds the Capstone, flanked by <strong>3 pairs of swept angular wind-prism chevron wings</strong> that ripple outward across <strong>4 discrete harmonic hover states (<code>phase % 4</code>)</strong>, plus <strong>4 floating diamond chime shards</strong> in the quadrant bays! Packs <strong><code>2,544–2,545</code> cells</strong> (<strong><code>954 B/Beat</code> @ 8c</strong> → manual 1.1 KB in <strong>2 Beats / 1.12 s</strong>) on a single <code>256×256</code> atlas.',
+      atlasPlan: '1× 256×256 TGA (4 discrete shard hover phases) · 1 BORDER quad',
+      buildCells(phase) {
+        const g = makeGrid();
+        const cx = 5, cy = 2;
+        const p = phase % 4;
+        const spirePulse = (p === 0 || p === 2) ? 0 : (p === 1 ? 2 : -1);
+        g.diamond(cx, -37 - spirePulse, 13, 24, 2);
+        g.diamond(cx, -37 - spirePulse, 6, 13, 1);
+        g.seg(cx, -59 - spirePulse, cx, -15 - spirePulse, 1);
+        g.diamond(cx, 41 + spirePulse, 13, 24, 2);
+        g.diamond(cx, 41 + spirePulse, 6, 13, 1);
+        g.seg(cx, 19 + spirePulse, cx, 63 + spirePulse, 1);
+        const wings = [
+          { ox: 22, tip: 36, h: 40 },
+          { ox: 41, tip: 56, h: 31 },
+          { ox: 59, tip: 72, h: 20 },
+        ];
+        wings.forEach((w, wi) => {
+          const ripple = (p === wi) ? 3 : (p === 3 && wi === 1 ? -2 : 0);
+          const ox = w.ox + ripple, tip = w.tip + ripple;
+          for (const side of [-1, 1]) {
+            g.seg(cx + side * ox, cy - w.h, cx + side * tip, cy, 2);
+            g.seg(cx + side * tip, cy, cx + side * ox, cy + w.h, 2);
+            g.seg(cx + side * (ox - 5), cy - Math.round(w.h * 0.68), cx + side * (tip - 6), cy, 1);
+            g.seg(cx + side * (tip - 6), cy, cx + side * (ox - 5), cy + Math.round(w.h * 0.68), 1);
+            g.seg(cx + side * (tip - 6), cy, cx + side * tip, cy, 2);
+          }
+        });
+        const chimeShift = Math.round(p - 1.5);
+        for (const [dx, dy] of [[-42, -46], [42, -46], [-42, 48], [42, 48]]) {
+          const cyOff = dy + chimeShift * (dy < 0 ? -1 : 1);
+          g.diamond(cx + dx, cy + cyOff, 6, 9, 2);
+          g.disc(cx + dx, cy + cyOff, 1.8);
+        }
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 2; k++) {
+          const u = ((t * 0.45 + k * 0.5) % 1);
+          ctx.strokeStyle = rgbCss(glowRgb, (1 - u) * 0.24 * a);
+          ctx.lineWidth = Math.max(1.2, s * 0.7);
+          const rx = (22 + u * 54) * s, ry = (26 + u * 40) * s;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - ry); ctx.lineTo(cx + rx, cy); ctx.lineTo(cx, cy + ry); ctx.lineTo(cx - rx, cy);
+          ctx.closePath(); ctx.stroke();
+        }
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const a = t * 0.55 + (i / 8) * TAU;
+          out.push([5 + Math.cos(a) * 66, 2 + Math.sin(a) * 44, 0.78]);
+        }
+        return out;
+      },
+    },
+
+    B: {
+      styleId: 4,
+      name: 'Zephras Wind-Rose Astrolabe (8-Point Compass)',
+      short: 'Wind-Rose Astrolabe',
+      sub: 'wireId=4 · Precision 8-point celestial navigator compass rose + 4 orbiting wind-vane azimuth diamonds stepping on phase % 8',
+      notes: '<strong>Uplink B — Zephras Wind-Rose Astrolabe (Aristocratic Navigator Compass, <code>wireId = 4</code>):</strong> Pure Skyborne cartographic precision! Twin concentric azimuth rings brace <strong>4 razor-faceted cardinal diamond compass needles</strong> (N/S/E/W) and <strong>4 swept intercardinal feather-spurs</strong> around the centered <em>Compass Star</em>, while <strong>4 outer bearing reticle diamonds</strong> step crisply around <strong>8 discrete azimuth stations (<code>phase % 8</code>)</strong> each Beat! Packs <strong><code>2,459–2,548</code> cells</strong> (<strong><code>922 B/Beat</code> @ 8c</strong>) with <code>11</code>-cell Capstone clearance.',
+      atlasPlan: '1× 256×256 TGA (static 8-point compass + 8-step outer reticle) · 2 BORDER quads',
+      buildCells(phase) {
+        const g = makeGrid();
+        const cx = 5, cy = 2;
+        const p = phase % 8;
+        g.arc(cx, cy, 25, 25, 0, TAU, 2);
+        g.arc(cx, cy, 55, 55, 0, TAU, 2);
+        const cardN = [[0, -1, 61], [0, 1, 61], [-1, 0, 66], [1, 0, 66]];
+        cardN.forEach(([dx, dy, len]) => {
+          const tipX = cx + dx * len, tipY = cy + dy * len;
+          const baseX = cx + dx * 25, baseY = cy + dy * 25;
+          const midX = cx + dx * 38, midY = cy + dy * 38;
+          const px = -dy * 8, py = dx * 8;
+          g.seg(baseX, baseY, midX + px, midY + py, 2);
+          g.seg(midX + px, midY + py, tipX, tipY, 2);
+          g.seg(baseX, baseY, midX - px, midY - py, 2);
+          g.seg(midX - px, midY - py, tipX, tipY, 2);
+          g.seg(baseX, baseY, tipX, tipY, 1);
+        });
+        for (let k = 0; k < 4; k++) {
+          const a = Math.PI * 0.25 + k * Math.PI * 0.5;
+          const ca = Math.cos(a), sa = Math.sin(a), nx = -sa, ny = ca;
+          const bx = cx + ca * 26, by = cy + sa * 26;
+          const tx = cx + ca * 57, ty = cy + sa * 57;
+          const mx = cx + ca * 41, my = cy + sa * 41;
+          g.seg(bx, by, mx + nx * 5.5, my + ny * 5.5, 1);
+          g.seg(mx + nx * 5.5, my + ny * 5.5, tx, ty, 1);
+          g.seg(bx, by, mx - nx * 5.5, my - ny * 5.5, 1);
+          g.seg(mx - nx * 5.5, my - ny * 5.5, tx, ty, 1);
+        }
+        const rot = (p * TAU) / 16;
+        for (let k = 0; k < 4; k++) {
+          const a = rot + (k * TAU) / 4;
+          g.diamond(cx + Math.cos(a) * 63, cy + Math.sin(a) * 60, 5, 5, 2);
+        }
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.22 * a); ctx.lineWidth = Math.max(1, s * 0.6);
+        ctx.setLineDash([4 * s, 4 * s]);
+        ctx.beginPath(); ctx.arc(cx, cy, 62 * s, t * 0.5, t * 0.5 + TAU); ctx.stroke();
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const a = t * 0.48 + (i / 8) * TAU;
+          out.push([5 + Math.cos(a) * 55, 2 + Math.sin(a) * 55, 0.78]);
+        }
+        return out;
+      },
+    },
+
+    C: {
+      styleId: 4,
+      name: 'Tempest Cyclone Pinwheel (4-Arm Wind Vortex)',
+      short: 'Tempest Cyclone',
+      sub: 'wireId=4 · 4-arm logarithmic Skywall wind-vortex rotating across 6 discrete 15° steps + isobar slipstream arcs & lightning diamonds',
+      notes: '<strong>Uplink C — Tempest Cyclone Pinwheel (4-Arm Aerodynamic Vortex, <code>wireId = 4</code>):</strong> Turns Skywall\'s elemental air currents into a razor-sharp <strong>4-arm logarithmic wind-vortex</strong>! Four sweeping aerodynamic vortex blades spiral out from a double pressure-eye ring around the centered <em>Cyclone Eye</em>, <strong>rotating across 6 discrete 15° atlas angles (<code>phase % 6</code>)</strong> across 4-fold symmetry, framed by outer slipstream arcs &amp; faceted lightning diamonds! Packs <strong><code>2,064–2,135</code> cells</strong> (<strong><code>774 B/Beat</code> @ 8c</strong>, <code>~534</code> C-API calls/frame) on a single <code>256×256</code> atlas.',
+      atlasPlan: '1× 256×256 TGA (6 discrete 15° cyclone rotations) · 1 BORDER quad',
+      buildCells(phase) {
+        const g = makeGrid();
+        const cx = 5, cy = 2;
+        const p = phase % 6;
+        const baseA = (p * Math.PI) / 12;
+        g.arc(cx, cy, 22, 22, 0, TAU, 2);
+        g.arc(cx, cy, 30, 30, 0, TAU, 1);
+        for (let k = 0; k < 4; k++) {
+          const a0 = baseA + (k * TAU) / 4;
+          for (let i = 0; i <= 92; i++) {
+            const u = i / 92;
+            const r = 23 + u * 40;
+            const sweep = a0 + Math.pow(u, 1.18) * 1.15;
+            const thick = Math.max(1, Math.round(Math.sin(u * Math.PI) * 5.8));
+            const px = cx + Math.cos(sweep) * r;
+            const py = cy + Math.sin(sweep) * r;
+            const nx = -Math.sin(sweep), ny = Math.cos(sweep);
+            for (let t = -Math.floor(thick / 2); t <= Math.ceil(thick / 2); t++) {
+              g.put(px + nx * t, py + ny * t);
+              g.put(px + nx * t + 1, py + ny * t);
+            }
+          }
+          const slipA = a0 + 0.70;
+          g.arc(cx, cy, 54, 54, slipA, slipA + 0.56, 2);
+          g.diamond(cx + Math.cos(slipA + 0.28) * 41, cy + Math.sin(slipA + 0.28) * 41, 4, 6, 2);
+        }
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save();
+        ctx.strokeStyle = rgbCss(glowRgb, 0.26 * a); ctx.lineWidth = Math.max(1.2, s * 0.8);
+        for (let k = 0; k < 4; k++) {
+          const a0 = t * 1.15 + (k * TAU) / 4;
+          ctx.beginPath(); ctx.arc(cx, cy, 58 * s, a0, a0 + 0.65); ctx.stroke();
+        }
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const a = t * 1.25 + (i / 8) * TAU;
+          out.push([5 + Math.cos(a) * 61, 2 + Math.sin(a) * 59, 0.80]);
+        }
+        return out;
+      },
+    },
+
+    D: {
+      styleId: 4,
+      name: 'Skyborne Seraphic Pinions (Wide Winged Ley-Crest)',
+      short: 'Seraphic Pinions',
+      sub: 'wireId=4 · Wide 154-cell wingspan with 5 swept angular crystal feather-pinions per wing + upper Ley-Crown & lower tail plume',
+      notes: '<strong>Uplink D — Skyborne Seraphic Pinions (Wide Winged Ley-Crest, <code>wireId = 4</code>):</strong> Maximizes #126\'s wide <code>160×140</code> canvas with a breathtaking <strong>154-cell Skyborne wingspan</strong>! Five individually tapered angular crystal feather-pinions unfurl left and right from the centered <em>Sky-Wing Crest</em>, balanced vertically by a faceted <strong>Ley-Crown Diamond</strong> and lower tail-plume, while a crisp <strong>harmonic wing-stroke ripple (<code>phase % 4</code>)</strong> sweeps across the pinions! Packs <strong><code>2,411–2,448</code> cells</strong> (<strong><code>904 B/Beat</code> @ 8c</strong>) on a single <code>256×256</code> atlas.',
+      atlasPlan: '1× 256×256 TGA (4 harmonic wing-stroke phases) · 1 BORDER quad',
+      buildCells(phase) {
+        const g = makeGrid();
+        const cx = 5, cy = 2;
+        const p = phase % 4;
+        g.diamond(cx, -38, 12, 22, 2);
+        g.diamond(cx, -38, 5, 11, 1);
+        g.diamond(cx, 40, 10, 20, 2);
+        g.seg(cx, 20, cx, 61, 1);
+        g.arc(cx, cy, 24, 24, -Math.PI * 0.74, -Math.PI * 0.26, 2);
+        g.arc(cx, cy, 24, 24, Math.PI * 0.26, Math.PI * 0.74, 2);
+        const feathers = [
+          { y0: -20, x1: 74, y1: -50 },
+          { y0: -10, x1: 76, y1: -24 },
+          { y0:   2, x1: 72, y1:   2 },
+          { y0:  14, x1: 64, y1:  26 },
+          { y0:  24, x1: 52, y1:  46 },
+        ];
+        feathers.forEach((f, fi) => {
+          const lift = ((fi + p) % 4 === 0) ? -3 : 0;
+          for (const side of [-1, 1]) {
+            const sx = cx + side * 20, sy = cy + f.y0;
+            const ex = cx + side * f.x1, ey = cy + f.y1 + lift;
+            const mx = (sx + ex) * 0.5, my = (sy + ey) * 0.5 - 5;
+            g.seg(sx, sy, mx, my, 2);
+            g.seg(mx, my, ex, ey, 2);
+            g.seg(sx, sy + 5, mx, my + 7, 1);
+            g.seg(mx, my + 7, ex, ey, 1);
+          }
+        });
+        return g.cells;
+      },
+      drawBackdropRings(ctx, ox, oy, s, t, a, glowRgb) {
+        const cx = ox + 5.5 * s, cy = oy + 2 * s;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = rgbCss(glowRgb, 0.20 * a); ctx.lineWidth = Math.max(1.2, s * 0.75);
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + side * 24 * s, cy);
+          ctx.quadraticCurveTo(cx + side * 52 * s, cy - (18 + Math.sin(t * 2.2) * 6) * s, cx + side * 76 * s, cy - 34 * s);
+          ctx.stroke();
+        }
+        ctx.restore();
+      },
+      freeMotes(t) {
+        const out = [];
+        for (let i = 0; i < 8; i++) {
+          const side = i % 2 === 0 ? 1 : -1;
+          const u = ((t * 0.42 + (i >> 1) * 0.25) % 1);
+          const x = 5 + side * lerp(22, 76, u);
+          const y = 2 + Math.sin(u * Math.PI * 1.5 + i) * 32;
+          out.push([x, y, Math.sin(u * Math.PI) * 0.88]);
+        }
+        return out;
+      },
+    },
+  };
+
+  // Exhaustive geometry verification cache across all 64 phases × 12 seeds
+  const VERIFY_CACHE = {};
+  function getUplinkVerification(key) {
+    if (VERIFY_CACHE[key]) return VERIFY_CACHE[key];
+    const uv = UPLINK_VARIANTS[key];
+    let minC = Infinity, maxC = 0, badBounds = 0, badCap = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let ph = 0; ph < 64; ph++) {
+      for (let sd = 0; sd < 12; sd++) {
+        const cells = uv.buildCells(ph, sd);
+        if (cells.length < minC) minC = cells.length;
+        if (cells.length > maxC) maxC = cells.length;
+        for (let i = 0; i < cells.length; i++) {
+          const x = cells[i][0], y = cells[i][1];
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+          if (x < ENV_X0 || x > ENV_X1 || y < ENV_Y0 || y > ENV_Y1) badBounds++;
+          if (x >= -1 && x <= 11 && y >= -6 && y <= 8) badCap++;
+        }
+      }
+    }
+    const res = {
+      minC, maxC, badBounds, badCap,
+      w: maxX - minX + 1, h: maxY - minY + 1,
+      b4: Math.floor((minC * 2) / 8),
+      b8: Math.floor((minC * 3) / 8),
+      ok: minC >= 1280 && badBounds === 0 && badCap === 0,
+    };
+    VERIFY_CACHE[key] = res;
+    return res;
+  }
+
+  function digits4(n, k) {
+    const out = new Array(k);
+    for (let i = k - 1; i >= 0; i--) { out[i] = n % 4; n = Math.floor(n / 4); }
+    return out;
+  }
+  function buildV2CapstoneCells(depth, styleId, phase, seed, moveMode = false, capKey = 'prism') {
+    const bitsCode = depth === 8 ? 2 : 1;
+    const hdr = [
+      bitsCode, 3,
+      ...digits4(styleId, 3), 0,
+      ...digits4(phase % 64, 3),
+      ...digits4(seed % 64, 3),
+      ...digits4(0, 4), ...digits4(0, 4),
+      0, 0, 0, 0, 0, 0,
+    ];
+    const key = [];
+    for (let c = 0; c < 11; c++) key.push([c, 0, c % 2 === 0 ? 'W' : 'D']);
+    key.push([0, 1, 'D'], [0, 2, 'W']);
+    for (let c = 1; c <= 8; c++) key.push([c, 1, (c - 1) % depth]);
+    if (moveMode) key.push([9, 1, 'D'], [10, 1, 'D'], [10, 2, 'D']);
+    else key.push([9, 1, 2], [10, 1, 3], [10, 2, 1]);
+
+    const def = CUSTOM_CAP_SHAPES[capKey] || CUSTOM_CAP_SHAPES.prism;
+    // Row 2: 9 Beat-identifying v2 digits (d[1]=3 at (9,2) for rune_locator.h CapstoneSignature!)
+    const row2Digits = [hdr[0], hdr[2], hdr[3], hdr[4], hdr[6], hdr[7], hdr[8], hdr[9], hdr[1]];
+    for (let i = 0; i < 9; i++) key.push([1 + i, 2, row2Digits[i]]);
+
+    const remDigits = [hdr[5], hdr[10], hdr[11], ...hdr.slice(12)];
+    let di = 0;
+    const emit = (c, r) => {
+      const val = di < remDigits.length ? remDigits[di] : ((c === 5 || Math.abs(r) >= 4) ? 2 : 1);
+      key.push([c, r, val]); di++;
+    };
+    def.above.forEach((row, idx) => {
+      const r = def.yMin + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    def.below.forEach((row, idx) => {
+      const r = 3 + idx;
+      for (let c = 0; c < 11; c++) if (row[c] === '#') emit(c, r);
+    });
+    return { key, hdr, tightOutline: true, yMin: def.yMin, yMax: def.yMax };
+  }
+
+  const ATLAS_CACHE = new Map();
+  function getPrebakedAtlas(uKey, palKey, phase, seed, cells) {
+    const k = `${uKey}:${palKey}:${phase % 64}:${seed % 12}`;
+    let hit = ATLAS_CACHE.get(k);
+    if (hit) return hit;
+    const W = ENV_X1 - ENV_X0 + 3, H = ENV_Y1 - ENV_Y0 + 3;
+    const [outC, outG] = makeOffscreen(W, H);
+    const [ghC, ghG] = makeOffscreen(W, H);
+    const outImg = outG.createImageData(W, H), ghImg = ghG.createImageData(W, H);
+    const od = outImg.data, gd = ghImg.data;
+    const gCol = VEYRA_PALETTES[palKey].glow;
+    for (let i = 0; i < cells.length; i++) {
+      const cx = cells[i][0] - ENV_X0 + 1, cy = cells[i][1] - ENV_Y0 + 1;
+      const gi = (cy * W + cx) * 4;
+      gd[gi] = gCol[0]; gd[gi + 1] = gCol[1]; gd[gi + 2] = gCol[2]; gd[gi + 3] = 255;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const ox = cx + dx, oy = cy + dy;
+        if (ox < 0 || oy < 0 || ox >= W || oy >= H) continue;
+        const oi = (oy * W + ox) * 4;
+        od[oi] = RUNE_DARK[0]; od[oi + 1] = RUNE_DARK[1]; od[oi + 2] = RUNE_DARK[2]; od[oi + 3] = 255;
+      }
+    }
+    outG.putImageData(outImg, 0, 0);
+    ghG.putImageData(ghImg, 0, 0);
+    if (ATLAS_CACHE.size > 160) ATLAS_CACHE.clear();
+    hit = { outC, ghC, W, H };
+    ATLAS_CACHE.set(k, hit);
+    return hit;
+  }
+
+  // ============================================================================
+  // APPLICATION STATE & PRESETS
+  // ============================================================================
+  const PRESETS = {
+    '5m': { levels: ['Low', 'Medium', 'High', 'Xhigh', 'Max'], d: 2, startL: 2 },
+    '4h': { levels: ['Low', 'Medium', 'High', 'Extra'], d: 3, startL: 3 },
+    '3m': { levels: ['Low', 'Medium', 'High'], d: 2, startL: 2 },
+    '4u': { levels: ['Low', 'Medium', 'High', 'Extra'], d: null, startL: 0 },
+  };
+  const PAIR_META = {
+    A: { title: 'Variant A · Skywall Wind-Prisms + Skywall Shards', sub: 'Soft-locked anchor · Faceted prisms on laminar ley-beam · Faceted crystal spire & chevron wings' },
+    B: { title: 'Variant B · Zephras Ley-Compass + Wind-Rose Astrolabe', sub: 'Sky-navigator heading vanes & spinning 4-blade anemometer · 8-point celestial compass rose' },
+    C: { title: 'Variant C · Alabaster Wind-Chimes + Tempest Cyclone', sub: 'Graduated hanging crystal wind-chime spires · 4-arm rotating logarithmic wind-vortex' },
+    D: { title: 'Variant D · Skycutter Wing-Arrays + Seraphic Pinions', sub: 'Swept aerodynamic Sky-Wing louvers & contrails · 154-cell wide winged Skyborne crest' },
+  };
+  const DEFAULT_CAP_FOR_VAR = { A: 'prism', B: 'compass', C: 'cyclone', D: 'wing' };
+
+  const VALID_VARS = ['A', 'B', 'C', 'D'];
+  const VALID_STRAINS = ['prism', 'gale', 'harmonic', 'halo'];
+  const urlParams = new URLSearchParams(window.location.search);
+  const initVar = VALID_VARS.includes((urlParams.get('variant') || '').toUpperCase()) ? urlParams.get('variant').toUpperCase() : 'A';
+  const initEff = VALID_VARS.includes((urlParams.get('effort') || '').toUpperCase()) ? urlParams.get('effort').toUpperCase() : initVar;
+  const initUp  = VALID_VARS.includes((urlParams.get('uplink') || '').toUpperCase()) ? urlParams.get('uplink').toUpperCase() : initVar;
+  const initPal = ['sapphire', 'zephras'].includes((urlParams.get('palette') || '').toLowerCase()) ? urlParams.get('palette').toLowerCase() : 'sapphire';
+  const initCap = ['prism', 'compass', 'cyclone', 'wing'].includes((urlParams.get('cap') || '').toLowerCase()) ? urlParams.get('cap').toLowerCase() : DEFAULT_CAP_FOR_VAR[initVar];
+  const initStrain = VALID_STRAINS.includes((urlParams.get('strain') || '').toLowerCase()) ? urlParams.get('strain').toLowerCase() : 'prism';
+
+  const S = {
+    variant: initVar, effortKey: initEff, uplinkKey: initUp, paletteKey: initPal, capKey: initCap,
+    strainMode: initStrain,
+    theme: 'day', surface: 'hud', preset: '5m',
+    L: 4, F: 4, changedAt: 0, hovered: null, panelOpen: true, helpOpen: false,
+    think: false, burstAt: -10,
+    roseAngle: 0, lastFrameMs: performance.now(),
+    btnDrawWindowStart: performance.now(), btnDrawCountWindow: 0, btnNeedsDraw: true,
+    depth: 8, cellPx: 2, moveMode: false, gateOverlay: false, bg: 'skywall',
+    burstBeats: 2, burstStartMs: performance.now() - 260, paused: false, manualBeatIdx: 0,
+  };
+
+  function syncUrl() {
+    const p = new URLSearchParams(window.location.search);
+    p.set('variant', S.variant);
+    if (S.effortKey !== S.variant || S.uplinkKey !== S.variant) { p.set('effort', S.effortKey); p.set('uplink', S.uplinkKey); }
+    else { p.delete('effort'); p.delete('uplink'); }
+    if (S.paletteKey !== 'sapphire') p.set('palette', S.paletteKey); else p.delete('palette');
+    if (S.capKey !== DEFAULT_CAP_FOR_VAR[S.variant]) p.set('cap', S.capKey); else p.delete('cap');
+    if (S.strainMode !== 'prism') p.set('strain', S.strainMode); else p.delete('strain');
+    try { history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`); } catch {}
+  }
+
+  function sentenceFor(L, n, d) {
+    if (L < 1) return 'The AI picks how hard to think for each question. Pick a level to set it yourself.';
+    if (!d) return 'Veyra thinks harder at higher levels. Answers then take longer and use up your AI subscription faster.';
+    if (L < d) return 'Less thinking and quicker answers. This also uses less of your AI subscription.';
+    if (L === d) return 'The normal amount of thinking for this AI model. New chats start here.';
+    const m = Mood(L, n, d);
+    if (m.s >= 0.999) return 'Far more than most questions need. Slowest, and uses the most of your AI subscription.';
+    if (L - d === 1) return 'A bit more thinking than most questions need. Slower, and uses more of your AI subscription.';
+    return 'Much more thinking than most questions need. Slow, and uses a lot of your AI subscription.';
+  }
+  function helpBullets(d) {
+    return d ? [
+      'New chats start at the default level.', 'Each chat keeps its own level.',
+      'Past the default you still get a normal answer. It just takes longer and uses more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ] : [
+      'New chats start on Automatic.', 'Each chat keeps its own level.',
+      'Higher levels take longer and use more.',
+      'If you switch to an AI model without your level, its default is used.',
+      'The same name can mean more or less on another AI model.',
+    ];
+  }
+
+  function refreshDOM() {
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const m = Mood(L, n, d);
+    const ef = EFFORT_VARIANTS[S.effortKey];
+    const up = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = VEYRA_PALETTES[S.paletteKey];
+    const palEval = PAL_EVALS[S.paletteKey];
+    const ver = getUplinkVerification(S.uplinkKey);
+
+    const isBz = S.theme === 'bz';
+    const fly = document.getElementById('effortFlyout');
+    fly.className = `effort-flyout theme-${S.theme}${S.panelOpen ? '' : ' hidden'}`;
+    if (S.surface === 'hud') { fly.style.right = isBz ? '4px' : '0px'; fly.style.bottom = isBz ? '129px' : '123px'; }
+    else { fly.style.right = '10px'; fly.style.bottom = '39px'; }
+
+    document.getElementById('wowSurface').className = `wow-surface ${S.surface} theme-${S.theme}`;
+    document.getElementById('surfChips').style.display = S.surface === 'window' ? 'flex' : 'none';
+    document.getElementById('surfCue').textContent = S.think ? 'Charting the ley-lines…' : 'Skywall Wind-Prism aligned';
+    document.getElementById('mockSendBtn').textContent = S.think ? 'Stop' : 'Send';
+    document.getElementById('btnTogglePanel').textContent = `Panel: ${S.panelOpen ? 'Open' : 'Closed'}`;
+
+    document.getElementById('effortStage').className = `game-stage${S.bg !== 'skywall' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('uplinkViewport').className = `uplink-viewport${S.bg !== 'skywall' ? ' bg-' + S.bg : ''}`;
+    document.getElementById('stageWatermark').textContent = `${S.surface === 'hud' ? 'Compact HUD (400×118)' : 'Companion Window'} · ${isBz ? 'blizzard' : 'daylight'} · 324×116 art`;
+
+    const lvlName = L > 0 ? pr.levels[L - 1] : 'Automatic';
+    const chipEl = document.getElementById('efChip');
+    chipEl.innerHTML = `<span>${lvlName}</span>`;
+    chipEl.style.color = m.s > 0 ? WarnHex(m.s) : (m.k === 'prime' ? '#a6dcff' : (isBz ? '#ffffff' : '#8ec8ff'));
+    if (!isBz) {
+      chipEl.style.borderColor = m.s > 0 ? WarnHex(m.s) : 'rgba(117,189,245,0.52)';
+      chipEl.style.background = m.s > 0 ? 'rgba(255,96,64,0.16)' : 'rgba(117,189,245,0.14)';
+    } else { chipEl.style.borderColor = 'transparent'; chipEl.style.background = 'transparent'; }
+
+    const resetBtn = document.getElementById('efReset');
+    if (d && L === d) { resetBtn.textContent = 'Default'; resetBtn.className = 'ef-reset static'; resetBtn.style.visibility = 'visible'; }
+    else if (d) { resetBtn.textContent = `Reset to ${pr.levels[d - 1]}`; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else if (L > 0) { resetBtn.textContent = 'Reset to Automatic'; resetBtn.className = 'ef-reset clickable'; resetBtn.style.visibility = 'visible'; }
+    else { resetBtn.style.visibility = 'hidden'; }
+
+    const sentEl = document.getElementById('efSentence'), helpEl = document.getElementById('efHelpList'), helpBtn = document.getElementById('efHelpToggle');
+    if (S.helpOpen) { sentEl.style.display = 'none'; helpEl.style.display = 'block'; helpEl.innerHTML = helpBullets(d).map((b) => `<li>${b}</li>`).join(''); helpBtn.textContent = '▾ Hide help'; }
+    else { sentEl.style.display = 'block'; helpEl.style.display = 'none'; sentEl.textContent = sentenceFor(L, n, d); helpBtn.textContent = '▸ How effort works'; }
+
+    document.getElementById('ttTitle').textContent = `Effort: ${lvlName}`;
+    document.getElementById('effortTooltip').className = `wow-tooltip${S.panelOpen ? '' : ' armed'}`;
+
+    const hitLayer = document.getElementById('effortHitLayer');
+    hitLayer.innerHTML = '';
+    ef.cols(n).forEach((col, idx) => {
+      const i = idx + 1;
+      const btn = document.createElement('button');
+      btn.className = 'ef-col-btn';
+      btn.style.left = `${Math.round(col.x - col.w / 2)}px`;
+      btn.style.width = `${Math.round(col.w)}px`;
+      const picked = i === L, isDef = d === i;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'ef-col-name'; nameSpan.textContent = pr.levels[idx];
+      nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#9bb6d2');
+      const defSpan = document.createElement('span');
+      defSpan.className = 'ef-col-def'; defSpan.textContent = isDef ? 'default' : '';
+      defSpan.style.color = isBz ? '#ffd100' : '#75bdf5';
+      btn.append(nameSpan, defSpan);
+      btn.onmouseenter = () => { S.hovered = i; nameSpan.style.color = '#ffffff'; };
+      btn.onmouseleave = () => { if (S.hovered === i) S.hovered = null; nameSpan.style.color = picked ? (isBz ? '#ffd100' : '#ffffff') : (isBz ? '#d1ccbf' : '#9bb6d2'); };
+      btn.onclick = () => pickLevel(i);
+      hitLayer.appendChild(btn);
+    });
+
+    document.getElementById('effortCardTitle').textContent = `Effort Look — Variant ${S.effortKey}: ${ef.name}`;
+    document.getElementById('effortCardSub').textContent = ef.sub;
+    document.getElementById('effortMoodPill').textContent = `${m.k} · p=${m.p.toFixed(2)} · s=${m.s.toFixed(2)}`;
+    const smMeta = STRAIN_META[S.strainMode];
+    document.getElementById('effortNotes').innerHTML = S.effortKey === 'A'
+      ? `<strong>Effort A · Active Strain — ${smMeta.label}:</strong> ${smMeta.desc}`
+      : ef.notes;
+    const effMetrics = S.effortKey === 'A'
+      ? [
+          { k: 'Game Textures', v: 'SkywallRaid, Clouds, Rays, Swirl, Star4' },
+          { k: 'Procedural TGAs', v: 'sky_prism, sky_prism_dormant, sky_prism_glow' },
+          { k: 'Active Strain (Zero Lightning)', v: smMeta.short },
+          { k: 'Rest Cost', v: '0 OnUpdate / 0 redraws' },
+        ]
+      : ef.metrics;
+    document.getElementById('effortMetrics').innerHTML = effMetrics.map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v">${x.v}</div></div>`).join('');
+    document.getElementById('strainGalleryWrap').style.display = S.effortKey === 'A' ? 'block' : 'none';
+    document.querySelectorAll('[data-strain]').forEach((x) => x.classList.toggle('active', x.dataset.strain === S.strainMode));
+    document.querySelectorAll('[data-strain-card]').forEach((x) => x.classList.toggle('active', x.dataset.strainCard === S.strainMode));
+
+    document.getElementById('uplinkCardTitle').textContent = `Uplink Style — Variant ${S.uplinkKey}: ${up.name}`;
+    document.getElementById('uplinkCardSub').textContent = up.sub;
+    document.getElementById('capstoneName').textContent = CUSTOM_CAP_SHAPES[S.capKey].name;
+    document.getElementById('uplinkNotes').innerHTML = up.notes;
+
+    document.getElementById('palHeading').textContent = `Unified 8-Swatch Palette — ${pal.name} (0..3 = 4c anchors · 4..7 = 8c ext)`;
+    document.getElementById('swatchRow').innerHTML = pal.swatches.map((sw, idx) => {
+      const dim = S.depth === 4 && idx >= 4;
+      return `<div class="swatch-chip${dim ? ' dimmed' : ''}" title="${sw.name} rgb(${sw.rgb.join(',')})">
+        <div class="swatch-color" style="background:${rgbHex(sw.rgb)}"></div>
+        <div class="swatch-idx">${idx}${idx === 3 ? ' W' : ''}</div>
+        <div class="swatch-hex">${rgbHex(sw.rgb)}</div>
+      </div>`;
+    }).join('');
+
+    const palOk = palEval.pass4 && palEval.pass8;
+    const palPill = document.getElementById('palCheckPill');
+    palPill.textContent = `${palOk ? 'PASS' : 'CHECK'} · 4c calD=${palEval.calD.toFixed(1)} · 8c minD=${palEval.min8.toFixed(1)} · ${palEval.hueSpan.toFixed(1)}° wedge`;
+    palPill.style.color = palOk ? 'var(--ok)' : 'var(--danger)';
+
+    const bPerBeat = S.depth === 8 ? ver.b8 : ver.b4;
+    const manBeats = Math.max(1, Math.ceil(1100 / Math.max(1, bPerBeat - 18)));
+    const ambBeats = Math.max(1, Math.ceil(4700 / Math.max(1, bPerBeat - 18)));
+    const manSec = ((TIMINGS.preMs + manBeats * TIMINGS.holdMs + (manBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+    const ambSec = ((TIMINGS.preMs + ambBeats * TIMINGS.holdMs + (ambBeats - 1) * TIMINGS.gapMs + TIMINGS.postMs) / 1000).toFixed(2);
+
+    document.getElementById('uplinkMetrics').innerHTML = [
+      { k: 'Data Cells (min–max)', v: `${ver.minC}–${ver.maxC}`, cls: ver.minC >= 1280 ? 'pass' : 'fail' },
+      { k: `Payload (${S.depth}c)`, v: `${bPerBeat} B/Beat`, cls: 'pass' },
+      { k: 'Manual 1.1KB / Amb 4.7KB', v: `${manBeats}B (${manSec}s) / ${ambBeats}B (${ambSec}s)` },
+      { k: 'Clips / Cap Touches', v: `${ver.badBounds} / ${ver.badCap}`, cls: (ver.badBounds === 0 && ver.badCap === 0) ? 'pass' : 'fail' },
+      { k: 'Footprint (≤160×140)', v: `${ver.w}×${ver.h} cells`, cls: (ver.w <= 160 && ver.h <= 140) ? 'pass' : 'fail' },
+      { k: 'Phase 1 Atlas Rig', v: up.atlasPlan.split(' · ')[0] },
+    ].map((x) => `<div class="metric-box"><div class="metric-k">${x.k}</div><div class="metric-v ${x.cls || ''}">${x.v}</div></div>`).join('');
+
+    const swLbl = document.getElementById('swLabel');
+    if (S.effortKey === S.uplinkKey) {
+      const meta = PAIR_META[S.variant];
+      swLbl.innerHTML = `${meta.title}<small>${meta.sub}</small>`;
+    } else {
+      swLbl.innerHTML = `Mixed · Effort ${S.effortKey} (${ef.short}) + Uplink ${S.uplinkKey} (${up.short})<small>Custom mix-and-match preview</small>`;
+    }
+    document.getElementById('mixEffort').value = S.effortKey;
+    document.getElementById('mixUplink').value = S.uplinkKey;
+    document.querySelectorAll('[data-palette]').forEach((x) => x.classList.toggle('active', x.dataset.palette === S.paletteKey));
+    document.querySelectorAll('[data-cap]').forEach((x) => x.classList.toggle('active', x.dataset.cap === S.capKey));
+
+    S.btnNeedsDraw = true;
+    syncUrl();
+  }
+
+  function pickLevel(i) { S.F = S.L; S.L = i; S.changedAt = performance.now() / 1000; refreshDOM(); }
+  function setVariant(v) {
+    S.variant = v; S.effortKey = v; S.uplinkKey = v;
+    S.capKey = DEFAULT_CAP_FOR_VAR[v];
+    S.burstStartMs = performance.now();
+    refreshDOM();
+  }
+  function requestFullRedraw() { S.btnNeedsDraw = true; }
+
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { S.theme = b.dataset.theme; document.querySelectorAll('[data-theme]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-surface]').forEach((b) => b.onclick = () => { S.surface = b.dataset.surface; document.querySelectorAll('[data-surface]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { S.preset = b.dataset.preset; const pr = PRESETS[S.preset]; S.F = pr.startL; S.L = pr.startL; S.changedAt = performance.now() / 1000; document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-think]').forEach((b) => b.onclick = () => { S.think = b.dataset.think === '1'; document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+  document.querySelectorAll('[data-palette]').forEach((b) => b.onclick = () => { S.paletteKey = b.dataset.palette; refreshDOM(); });
+  document.querySelectorAll('[data-cap]').forEach((b) => b.onclick = () => { S.capKey = b.dataset.cap; S.burstStartMs = performance.now(); refreshDOM(); });
+  const selectStrainMode = (mode) => {
+    S.strainMode = mode;
+    if (S.effortKey !== 'A') S.effortKey = 'A';
+    // If currently at or below default when user picks a strain option, jump to Xhigh so they immediately see it!
+    const pr = PRESETS[S.preset];
+    if (pr.d && S.L <= pr.d) { S.F = S.L; S.L = Math.min(pr.levels.length, pr.d + 2); S.changedAt = performance.now() / 1000; }
+    refreshDOM();
+  };
+  document.querySelectorAll('[data-strain]').forEach((b) => b.onclick = () => selectStrainMode(b.dataset.strain));
+  document.querySelectorAll('[data-strain-card]').forEach((b) => b.onclick = () => selectStrainMode(b.dataset.strainCard));
+  document.getElementById('btnBurst').onclick = () => { S.burstAt = performance.now() / 1000; S.btnNeedsDraw = true; };
+  document.getElementById('btnTogglePanel').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('effortBtnHost').onclick = () => { S.panelOpen = !S.panelOpen; refreshDOM(); };
+  document.getElementById('mockSendBtn').onclick = () => {
+    S.think = !S.think;
+    document.querySelectorAll('[data-think]').forEach((x) => x.classList.toggle('active', (x.dataset.think === '1') === S.think));
+    if (!S.think) S.burstAt = performance.now() / 1000;
+    refreshDOM();
+  };
+  document.getElementById('efReset').onclick = () => { const pr = PRESETS[S.preset]; if (pr.d && S.L !== pr.d) pickLevel(pr.d); else if (!pr.d && S.L !== 0) pickLevel(0); };
+  document.getElementById('efHelpToggle').onclick = () => { S.helpOpen = !S.helpOpen; refreshDOM(); };
+
+  document.querySelectorAll('[data-depth]').forEach((b) => b.onclick = () => { S.depth = Number(b.dataset.depth); document.querySelectorAll('[data-depth]').forEach((x) => x.classList.toggle('active', x === b)); S.burstStartMs = performance.now(); refreshDOM(); });
+  document.querySelectorAll('[data-cellpx]').forEach((b) => b.onclick = () => { S.cellPx = Number(b.dataset.cellpx); document.querySelectorAll('[data-cellpx]').forEach((x) => x.classList.toggle('active', x === b)); });
+  document.getElementById('btnPlayManual').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 2 : 3; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnPlayAmbient').onclick = () => { S.paused = false; S.moveMode = false; S.burstBeats = S.depth === 8 ? 6 : 9; S.burstStartMs = performance.now(); document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnStepBeat').onclick = () => { S.paused = true; S.moveMode = false; S.manualBeatIdx = (S.manualBeatIdx + 1) % 16; document.getElementById('btnMoveMode').classList.remove('active'); };
+  document.getElementById('btnMoveMode').onclick = (e) => { S.moveMode = !S.moveMode; e.target.classList.toggle('active', S.moveMode); };
+  document.getElementById('btnGateOverlay').onclick = (e) => { S.gateOverlay = !S.gateOverlay; e.target.classList.toggle('active', S.gateOverlay); };
+  document.querySelectorAll('[data-bg]').forEach((b) => b.onclick = () => { S.bg = b.dataset.bg; document.querySelectorAll('[data-bg]').forEach((x) => x.classList.toggle('active', x === b)); refreshDOM(); });
+
+  const cycleVar = (dir) => { const idx = (VALID_VARS.indexOf(S.variant) + dir + VALID_VARS.length) % VALID_VARS.length; setVariant(VALID_VARS[idx]); };
+  document.getElementById('swPrev').onclick = () => cycleVar(-1);
+  document.getElementById('swNext').onclick = () => cycleVar(1);
+  document.getElementById('mixEffort').onchange = (e) => { S.effortKey = e.target.value; refreshDOM(); };
+  document.getElementById('mixUplink').onchange = (e) => { S.uplinkKey = e.target.value; refreshDOM(); };
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVar(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cycleVar(1); }
+  });
+
+  // ============================================================================
+  // VISUAL UPLINK RENDERER (Opaque Core Gate + 8x Capstone Loupe)
+  // ============================================================================
+  const upCanvas = document.getElementById('uplinkCanvas');
+  const upCtx = upCanvas.getContext('2d');
+  const loupeCanvas = document.getElementById('capstoneLoupe');
+  const loupeCtx = loupeCanvas.getContext('2d');
+
+  function burstTimelineAt(nowMs) {
+    if (S.moveMode) return { phase: 'move', beat: 0, k: 1, local: 0, dur: 260, total: 1000, pct: 1 };
+    if (S.paused) return { phase: 'hold', beat: S.manualBeatIdx, k: 0.5, local: 130, dur: 260, total: 1000, pct: 0.5 };
+    const { preMs, holdMs, gapMs, postMs } = TIMINGS;
+    const idleMs = 280;
+    const total = preMs + S.burstBeats * holdMs + (S.burstBeats - 1) * gapMs + postMs + idleMs;
+    let t = ((nowMs - S.burstStartMs) % total + total) % total;
+    if (t < preMs) return { phase: 'pre', beat: 0, k: t / preMs, local: t, dur: preMs, pct: t / (total - idleMs) };
+    let cur = preMs;
+    for (let b = 0; b < S.burstBeats; b++) {
+      if (t < cur + holdMs) return { phase: 'hold', beat: b, k: (t - cur) / holdMs, local: t - cur, dur: holdMs, pct: t / (total - idleMs) };
+      cur += holdMs;
+      if (b < S.burstBeats - 1) {
+        if (t < cur + gapMs) return { phase: 'gap', beat: b + 1, k: (t - cur) / gapMs, local: t - cur, dur: gapMs, pct: t / (total - idleMs) };
+        cur += gapMs;
+      }
+    }
+    if (t < cur + postMs) return { phase: 'post', beat: S.burstBeats - 1, k: (t - cur) / postMs, local: t - cur, dur: postMs, pct: t / (total - idleMs) };
+    return { phase: 'idle', beat: S.burstBeats - 1, k: 1, local: t - cur - postMs, dur: idleMs, pct: 1 };
+  }
+
+  function renderUplink(nowMs) {
+    const t = nowMs / 1000;
+    const tl = burstTimelineAt(nowMs);
+    const uv = UPLINK_VARIANTS[S.uplinkKey];
+    const pal = VEYRA_PALETTES[S.paletteKey];
+    const s = S.cellPx;
+
+    const cw = Math.min(680, Math.max(380, 176 * s));
+    const ch = Math.min(580, Math.max(336, 156 * s));
+    if (upCanvas.width !== cw || upCanvas.height !== ch) { upCanvas.width = cw; upCanvas.height = ch; }
+    upCtx.clearRect(0, 0, cw, ch);
+    upCtx.imageSmoothingEnabled = false;
+
+    const ox = Math.floor(cw / 2 - 5.5 * s);
+    const oy = Math.floor(ch / 2 - 4 * s);
+
+    const beatIdx = tl.beat;
+    const phase = beatIdx % 64;
+    const seed = (11 + 7 * beatIdx) % 64;
+    const cells = uv.buildCells(phase, seed);
+    const atlas = getPrebakedAtlas(S.uplinkKey, S.paletteKey, phase, seed, cells);
+    const cap = buildV2CapstoneCells(S.depth, uv.styleId, phase, seed, S.moveMode, S.capKey);
+
+    const activeAlpha = tl.phase === 'pre' ? ease(tl.k)
+      : tl.phase === 'post' ? 1 - ease(tl.k)
+      : tl.phase === 'idle' ? 0.14
+      : 1;
+
+    // 1. BACKGROUND LAYER (strictly beneath Opaque Core Gate!)
+    if (activeAlpha > 0.01) {
+      drawGlow(upCtx, ox + 5.5 * s, oy + 2 * s, 148 * s, 128 * s, 0.25 * activeAlpha, pal.glow, true);
+      if (uv.drawBackdropRings) uv.drawBackdropRings(upCtx, ox, oy, s, t, activeAlpha, pal.glow);
+      if (uv.freeMotes) {
+        for (const [mx, my, ma] of uv.freeMotes(t)) {
+          const a = ma * 0.85 * activeAlpha;
+          drawGlow(upCtx, ox + (mx + 0.5) * s, oy + (my + 0.5) * s, 10 * s, 10 * s, a * 0.72, pal.moteHex, true);
+          upCtx.fillStyle = `rgba(226,244,255,${a})`;
+          upCtx.fillRect(ox + mx * s, oy + my * s, s, s);
+        }
+      }
+      drawGlow(upCtx, ox + 5.5 * s, oy + 1.5 * s, 32 * s, 32 * s, 0.48 * (0.6 + 0.35 * Math.sin(t * 3.4)), pal.glow, true);
+    }
+
+    // 2. BORDER LAYER (Single-quad baked 1-cell RUNE_DARK contour + transition ghost)
+    const atlasX = ox + (ENV_X0 - 1) * s, atlasY = oy + (ENV_Y0 - 1) * s;
+    const atlasW = atlas.W * s, atlasH = atlas.H * s;
+    const isHold = tl.phase === 'hold' || tl.phase === 'move';
+
+    if (isHold) {
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+      for (const [c, r] of cap.key) upCtx.fillRect(ox + (c - 1) * s, oy + (r - 1) * s, 3 * s, 3 * s);
+    } else if (activeAlpha > 0.02) {
+      upCtx.save();
+      upCtx.globalAlpha = 0.55 * activeAlpha;
+      upCtx.drawImage(atlas.outC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.globalAlpha = (tl.phase === 'gap' ? 0.52 : 0.78) * activeAlpha;
+      upCtx.drawImage(atlas.ghC, atlasX, atlasY, atlasW, atlasH);
+      upCtx.restore();
+    }
+
+    // 3. OVERLAY LAYER (OPAQUE CORE GATE: alpha === 1.0, HOLD ONLY!)
+    if (isHold) {
+      const sw = pal.swatches;
+      const whiteRgb = sw[3].rgb;
+      const keyColor = (v) => v === 'W' ? whiteRgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+      for (const [c, r, v] of cap.key) {
+        const rgb = keyColor(v);
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+      let rnd = ((beatIdx + 1) * 2654435761 ^ (seed * 97)) >>> 0 || 1;
+      for (let i = 0; i < cells.length; i++) {
+        rnd ^= rnd << 13; rnd ^= rnd >>> 17; rnd ^= rnd << 5;
+        const sym = (rnd >>> 0) % S.depth;
+        const rgb = sw[sym].rgb;
+        upCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        upCtx.fillRect(ox + cells[i][0] * s, oy + cells[i][1] * s, s, s);
+      }
+    }
+
+    if (S.gateOverlay) {
+      upCtx.save();
+      upCtx.strokeStyle = 'rgba(82, 226, 164, 0.72)'; upCtx.lineWidth = 1; upCtx.setLineDash([4, 3]);
+      upCtx.strokeRect(ox + ENV_X0 * s + 0.5, oy + ENV_Y0 * s + 0.5, 161 * s, 141 * s);
+      upCtx.strokeStyle = 'rgba(140, 178, 255, 0.95)'; upCtx.setLineDash([]);
+      upCtx.strokeRect(ox - 2 * s + 0.5, oy + (cap.yMin - 2) * s + 0.5, 15 * s, (cap.yMax - cap.yMin + 5) * s);
+      upCtx.restore();
+    }
+
+    // 8x Magnified Capstone Loupe
+    loupeCtx.clearRect(0, 0, 144, 112);
+    loupeCtx.imageSmoothingEnabled = false;
+    const capH = cap.yMax - cap.yMin + 1;
+    const ls = capH > 11 ? 6 : capH > 9 ? 7 : 8;
+    const lox = Math.floor((144 - 11 * ls) / 2);
+    const loy = Math.floor((112 - capH * ls) / 2 - cap.yMin * ls);
+    drawGlow(loupeCtx, lox + 5.5 * ls, loy + 1.5 * ls, 30 * ls, 30 * ls, 0.52, pal.glow, true);
+    loupeCtx.fillStyle = rgbCss(RUNE_DARK, 1);
+    for (const [c, r] of cap.key) loupeCtx.fillRect(lox + (c - 1) * ls, loy + (r - 1) * ls, 3 * ls, 3 * ls);
+    const sw = pal.swatches;
+    const keyColor = (v) => v === 'W' ? sw[3].rgb : v === 'D' ? RUNE_DARK : sw[v].rgb;
+    for (const [c, r, v] of cap.key) {
+      const rgb = keyColor(v);
+      loupeCtx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      loupeCtx.fillRect(lox + c * ls, loy + r * ls, ls, ls);
+    }
+
+    const gPill = document.getElementById('gatePill');
+    if (S.moveMode) { gPill.className = 'gate-pill move'; gPill.textContent = 'MOVE MODE: sig broken → D'; }
+    else if (isHold) { gPill.className = 'gate-pill hold'; gPill.textContent = 'OPAQUE CORE GATE: HOLD (α=1.0)'; }
+    else { gPill.className = 'gate-pill'; gPill.textContent = `OPAQUE CORE GATE: ${tl.phase.toUpperCase()} (GHOST ONLY)`; }
+
+    document.getElementById('uplinkBeatPill').textContent = S.moveMode ? 'Move Mode Preview' : `Beat ${beatIdx + 1}/${S.burstBeats} · ${tl.phase.toUpperCase()}`;
+    document.getElementById('timelinePhaseText').textContent = `${tl.phase.toUpperCase()} · ${Math.round(tl.local)}/${tl.dur}ms`;
+    document.getElementById('timelineFill').style.width = `${Math.round(clamp(tl.pct) * 100)}%`;
+    document.getElementById('headerReadout').innerHTML =
+      `v2 hdr: <code>d[0]=${S.depth === 8 ? 2 : 1} (${S.depth}c)</code> · <code>d[1]=3</code><br>` +
+      `<code>styleId=${uv.styleId}</code> · <code>ph=${phase}</code> · <code>sd=${seed}</code><br>` +
+      `swatches: <code>(1..${S.depth},1)</code> · equator belt (${cap.key.length} cells)`;
+  }
+
+  // ============================================================================
+  // MAIN ANIMATION LOOP (Proves 0 button redraws at rest!)
+  // ============================================================================
+  const artCanvas = document.getElementById('effortArtCanvas');
+  const artCtx = artCanvas.getContext('2d');
+  const btnCanvas = document.getElementById('effortBtnCanvas');
+  const btnCtx = btnCanvas.getContext('2d');
+
+  function frame(nowMs) {
+    const dtFrame = Math.min(0.05, Math.max(0, (nowMs - S.lastFrameMs) / 1000));
+    S.lastFrameMs = nowMs;
+    const t = nowMs / 1000;
+    const pr = PRESETS[S.preset];
+    const n = pr.levels.length, d = pr.d, L = S.L;
+    const burstU = (t - S.burstAt) / 0.65;
+    const burstActive = burstU > 0 && burstU < 1;
+    const ef = EFFORT_VARIANTS[S.effortKey];
+
+    // Smoothly integrate proportional Anemometer Rose spin (serene breeze -> supersonic cyclone!)
+    const lvlFrac = L < 1 ? 0.35 : (n > 1 ? (L - 1) / (n - 1) : 1);
+    const targetRpm = (0.28 + 6.4 * Math.pow(lvlFrac, 2.0)) * (S.think ? 1.45 : 1.0);
+    S.roseAngle = (S.roseAngle + dtFrame * targetRpm) % TAU;
+
+    if (S.panelOpen) {
+      artCtx.save();
+      artCtx.setTransform(2, 0, 0, 2, 0, 0);
+      artCtx.clearRect(0, 0, 324, 116);
+      ef.drawArt(artCtx, { n, L, d, F: S.F, dt: Math.max(0, t - S.changedAt), t, think: S.think, hv: S.hovered, roseAngle: S.roseAngle });
+      artCtx.restore();
+    }
+
+    // Live 4-up Zero-Lightning Strain Comparison Gallery for Effort A (rendered at Xhigh L=4 of 5 so unselected + strained both show!)
+    if (S.effortKey === 'A') {
+      for (const sm of VALID_STRAINS) {
+        const sc = document.getElementById(`strainCanvas_${sm}`);
+        if (!sc) continue;
+        const sctx = sc.getContext('2d');
+        sctx.save();
+        sctx.setTransform(1.5, 0, 0, 1.5, 0, 0);
+        sctx.clearRect(0, 0, 324, 116);
+        drawEffortAScene(sctx, { n: 5, L: 4, d: 2, F: 4, dt: 1, t, think: S.think, hv: null }, sm);
+        sctx.restore();
+      }
+    }
+
+    const btnActive = S.think || burstActive;
+    if (btnActive || S.btnNeedsDraw) {
+      btnCtx.save();
+      btnCtx.setTransform(2, 0, 0, 2, 24, 36);
+      btnCtx.clearRect(-12, -18, 48, 54);
+      ef.drawBtn(btnCtx, {
+        n, L, d, t, think: S.think, boom: burstActive ? burstU : 0,
+        light: S.panelOpen ? (S.theme === 'bz' ? '#ffd100' : '#75bdf5') : null,
+        isBlizzard: S.theme === 'bz',
+        roseAngle: S.roseAngle,
+      });
+      btnCtx.restore();
+      S.btnNeedsDraw = false;
+      S.btnDrawCountWindow++;
+    }
+
+    if (nowMs - S.btnDrawWindowStart >= 500) {
+      const rate = Math.round((S.btnDrawCountWindow * 1000) / (nowMs - S.btnDrawWindowStart));
+      const rb = document.getElementById('restBadge');
+      if (btnActive) { rb.className = 'rest-badge ticking'; rb.textContent = `Button Active: ${rate} redraws/s`; }
+      else { rb.className = 'rest-badge'; rb.textContent = `Button Rest: ${rate} redraws/s (0 OnUpdate)`; }
+      S.btnDrawWindowStart = nowMs;
+      S.btnDrawCountWindow = 0;
+    }
+
+    renderUplink(nowMs);
+    requestAnimationFrame(frame);
+  }
+
+  refreshDOM();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
