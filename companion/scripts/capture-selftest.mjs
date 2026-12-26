@@ -464,24 +464,25 @@ function main() {
       eq(r.cx, at({ x: 706, y: 304 }).x, 'C: nudged origin x'); eq(r.cy, at({ x: 706, y: 304 }).y, 'C: nudged origin y');
       eq(r.tseq, 1, 'C: same strip (signature unchanged, marker never lost)');
     });
-    // Moved far away (mover dragged): ROI misses, the full scan finds it.
+    // Moved far away (mover dragged): ROI misses, the full scan finds it once the cached full-scan
+    // interval (250 ms) elapses.
     fill(cv);
     script.push(`paste ${cv} ${g.id} 1200 150`);
-    poll(cv, 150, (r) => {
+    poll(cv, 260, (r) => {
       eq(r.full, 2, 'C: moved halo needs a full scan');
       eq(r.fullhits, 2, 'C: ...which finds it');
       eq(r.cx, at({ x: 1200, y: 150 }).x, 'C: moved origin x'); eq(r.cy, at({ x: 1200, y: 150 }).y, 'C: moved origin y');
       eq(r.tseq, 1, 'C: a move alone is not a new strip');
     });
-    poll(cv, 200, (r) => { eq(r.roi, 3, 'C: ROI follows the new place'); });
-    // Gone: no marker anywhere (ROI miss + full scan miss) -> visibility reset.
+    poll(cv, 310, (r) => { eq(r.roi, 3, 'C: ROI follows the new place'); });
+    // Gone: no marker anywhere (ROI miss + full scan miss once 250 ms elapses) -> visibility reset.
     fill(cv);
-    poll(cv, 250, (r) => { eq(r.emit, 0, 'C: empty canvas emits nothing'); eq(r.visible, 0, 'C: marker lost'); eq(r.full, 3, 'C: a full scan confirmed it'); });
-    // Reappears elsewhere 10 ms after that full scan: idle full scans are throttled (100 ms).
+    poll(cv, 520, (r) => { eq(r.emit, 0, 'C: empty canvas emits nothing'); eq(r.visible, 0, 'C: marker lost'); eq(r.full, 3, 'C: a full scan confirmed it'); });
+    // Reappears elsewhere 10 ms after that full scan: cached idle full scans are throttled (250 ms).
     script.push(`paste ${cv} ${g.id} 300 500`);
-    poll(cv, 260, (r) => { eq(r.emit, 0, 'C: full scan throttled within 100 ms'); eq(r.full, 3, 'C: ...no scan'); });
-    poll(cv, 340, (r) => { eq(r.emit, 0, 'C: still throttled 90 ms after the last scan'); eq(r.full, 3, 'C: ...still no scan'); });
-    poll(cv, 355, (r) => { eq(r.emit, 1, 'C: found by the next full scan'); eq(r.full, 4, 'C: scan ran'); eq(r.seq, 2, 'C: marker returned -> new strip'); });
+    poll(cv, 530, (r) => { eq(r.emit, 0, 'C: full scan throttled within 250 ms'); eq(r.full, 3, 'C: ...no scan'); });
+    poll(cv, 760, (r) => { eq(r.emit, 0, 'C: still throttled 240 ms after the last scan'); eq(r.full, 3, 'C: ...still no scan'); });
+    poll(cv, 775, (r) => { eq(r.emit, 1, 'C: found by the next full scan'); eq(r.full, 4, 'C: scan ran'); eq(r.seq, 2, 'C: marker returned -> new strip'); });
     // Negatives: flat bright world and a hostile busy world never look like a Capstone.
     for (const world of ['fill', 'busy']) {
       script.push('reset 160');

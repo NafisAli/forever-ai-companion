@@ -77,6 +77,9 @@ namespace {
 
 constexpr int kDefaultCaptureHeight = 160;
 constexpr auto kGeometryRefreshInterval = std::chrono::milliseconds(500);
+// Cap WGC GPU->CPU readbacks to ~30 Hz (still 6 samples per 200 ms Beat hold) while
+// draining TryGetNextFrame() immediately so the 2-buffer WGC pool never backs up DWM.
+constexpr auto kWgcMinProcessInterval = std::chrono::milliseconds(33);
 constexpr DWORD kDiscoveryPollMs = 2000;
 constexpr DWORD kPrintWindowPollMs = 50;
 constexpr DWORD kIconicSleepMs = 400;
@@ -427,6 +430,8 @@ struct WgcSessionState {
   winrt::com_ptr<ID3D11Texture2D> staging[kSlotCount];
   StripTracker* tracker = nullptr;
   CapturePipeline* pipeline = nullptr;
+  bool hasProcessedFrame = false;
+  Clock::time_point lastProcessedAt{};
 
   bool EnsureStaging(winrt::com_ptr<ID3D11Texture2D>& tex, int w, int h) {
     if (tex) {
@@ -673,6 +678,12 @@ WgcOutcome RunWgcSession(const Options& opt, HWND hwnd, D3D11Bundle& d3d, StripT
           }
 
           auto now = Clock::now();
+          if (state->hasProcessedFrame && (now - state->lastProcessedAt) < kWgcMinProcessInterval) {
+            return;
+          }
+          state->hasProcessedFrame = true;
+          state->lastProcessedAt = now;
+
           if (!state->wholeScreen &&
               (!state->geo.valid || (now - state->geo.refreshedAt) >= kGeometryRefreshInterval)) {
             RefreshWindowGeometry(state->hwnd, state->geo);

@@ -42,10 +42,12 @@ constexpr int kRoiSize = 64;             // cached ROI is ~64x64 px around the l
 constexpr int kRoiBefore = 24;           // ROI starts this far left of / above the cached origin
 constexpr int kFlipThreshold = 24 * 3;   // |dlum| >= 24
 constexpr int kMinFlips = 8;             // >= 8 evenly spaced luminance flips on the ruler row
-// Idle full scans are throttled: each is a whole-viewport GPU->CPU copy (about 33 MB at 4K). A hold
-// lasts >= 200 ms, so at 100 ms every hold still overlaps at least one full scan; the cached-ROI
-// check below still runs on every poll.
+// Idle full scans are throttled: each is a whole-viewport GPU->CPU copy (~20-33 MB at 1440p/4K).
+// Before a Capstone has ever been seen, scan every 100 ms so the very first 200 ms hold is caught
+// promptly. Once a Capstone origin is cached, the 64x64 ROI still runs on every poll, so idle
+// full-viewport fallbacks (only needed after the player drags the mover) relax to 250 ms.
 constexpr auto kFullScanInterval = std::chrono::milliseconds(100);
+constexpr auto kCachedFullScanInterval = std::chrono::milliseconds(250);
 
 // Tight crop around the Capstone origin (ox, oy) with cell size s:
 //   x in [ox - 60 s, ox + 70 s),  y in [oy - 62 s, oy + 70 s)   (clamped to the frame).
@@ -445,14 +447,35 @@ class CapturePipeline {
         }
       }
     }
-    if (!found && (!fullScanned_ || (now - lastFullScanAt_) >= kFullScanInterval)) {
+    const auto fullInterval = cacheValid_ ? kCachedFullScanInterval : kFullScanInterval;
+    bool cropReady = false;
+    Rect crop{};
+    if (!found && (!fullScanned_ || (now - lastFullScanAt_) >= fullInterval)) {
       fullScanned_ = true;
       lastFullScanAt_ = now;
       if (src.Map(kSlotFull, 0, 0, clientW, clientH, v)) {
         stats.fullScans++;
         found = LocateCapstone(v, kScanStride, hit);
+        if (found) {
+          stats.fullHits++;
+          cache_ = hit;
+          cacheValid_ = true;
+          if (ShouldEmitStrip(tracker, true, now, true, hit.signature)) {
+            crop = CropRect(hit, clientW, clientH);
+            if (crop.w > 0 && crop.h > 0) {
+              // Reuse the already-mapped full-viewport view directly (skip redundant kSlotCrop copy).
+              ViewRectToRgb(v, crop.x, crop.y, crop.w, crop.h, rgb_);
+              cropReady = true;
+            }
+          }
+          src.Unmap(kSlotFull);
+          if (cropReady) {
+            Emit(sink, tracker, crop.w, crop.h, now);
+            stats.cropEmits++;
+          }
+          return;
+        }
         src.Unmap(kSlotFull);
-        if (found) stats.fullHits++;
       }
     }
     if (!found) {
@@ -463,7 +486,7 @@ class CapturePipeline {
     cacheValid_ = true;
     if (!ShouldEmitStrip(tracker, true, now, true, hit.signature)) return;
 
-    const Rect crop = CropRect(hit, clientW, clientH);
+    crop = CropRect(hit, clientW, clientH);
     if (crop.w <= 0 || crop.h <= 0) return;
     if (!src.Map(kSlotCrop, crop.x, crop.y, crop.w, crop.h, v)) return;
     ViewRectToRgb(v, 0, 0, crop.w, crop.h, rgb_);

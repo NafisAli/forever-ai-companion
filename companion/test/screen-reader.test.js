@@ -426,15 +426,18 @@ test('Capture pipeline checks legacy strip, then cached ~64x64 ROI, then a strid
   assert.match(all, /hit\.x - kCropLeft \* hit\.cell/, 'crop is anchored on the Capstone origin');
 });
 
-test('idle full-viewport scans run at most every 100 ms (a 200 ms hold still overlaps one); the per-frame ROI check stays', () => {
-  const { all } = captureSource();
+test('idle full-viewport scans throttle (100 ms cold / 250 ms cached), WGC caps at ~30 Hz, and per-poll ROI check stays', () => {
+  const { all, cpp } = captureSource();
   assert.match(all, /kFullScanInterval = std::chrono::milliseconds\(100\)/);
-  // A hold lasts >= 200 ms and the helper polls at least every 50 ms: at 100 ms a full scan lands inside every hold.
+  assert.match(all, /kCachedFullScanInterval = std::chrono::milliseconds\(250\)/);
+  assert.match(cpp, /kWgcMinProcessInterval = std::chrono::milliseconds\(33\)/);
+  // A hold lasts >= 200 ms: at 100 ms cold a full scan lands inside the first hold, and at 33 ms WGC polling the ROI runs ~6x/hold.
   const hold = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'rune-halo', 'README.md'), 'utf8');
   assert.match(hold, /`hold` \| `gap`[\s\S]*0\.20/);
   const proc = functionBody(all, /void Process\(FrameSource& src[^)]*\)\s*/);
   assert.match(proc, /if \(cacheValid_\) \{[\s\S]*kSlotRoi/, 'the cached ROI is checked on every poll');
-  assert.match(proc, /!found && \(!fullScanned_ \|\| \(now - lastFullScanAt_\) >= kFullScanInterval\)/, 'only the idle full scan is throttled');
+  assert.match(proc, /fullInterval = cacheValid_ \? kCachedFullScanInterval : kFullScanInterval/);
+  assert.match(proc, /!found && \(!fullScanned_ \|\| \(now - lastFullScanAt_\) >= fullInterval\)/, 'only the idle full scan is throttled');
 });
 
 test('the whole-screen GDI fallback blits only the rectangles the pipeline asks for, not the whole screen each poll', () => {
