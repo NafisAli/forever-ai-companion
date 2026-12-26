@@ -148,14 +148,17 @@ The golden vectors were painted with two older palettes, kept in `golden-palette
 
 - **Viewport:** full viewport via WGC, falling back to `PrintWindow`, as today.
 - **Locator:**
-  - Check the cached ROI first: about 64×64 px around the last Capstone origin.
+  - Check the cached ROI first: 80×80 px, starting 24 px left of and above the last Capstone origin. That reaches the Capstone's last signature cell at every size, up to 4 px per cell.
   - Then a `stride = 2` full-viewport scan.
   - Swatch distinctness test: `dist >= white/6` (relaxed `GrayRgb`, so coloured swatches pass).
+  - A ruler counts only with the Capstone signature `(9,1) = 2`, `(10,1) = 3`, `(10,2) = 1`. Anything else is skipped and the scan goes on. The JS `locate` follows the same rule.
 - **Legacy Obsidian top-edge strip:** must still be detected and emitted exactly as today (top 160 px crop).
-- **Crop:** for a Capstone at `(ox, oy)` with cell `s`, emit `x ∈ [ox - 60s, ox + 70s)` and `y ∈ [oy - 62s, oy + 70s)`, clamped to the frame. That is about 260×264 px at `s = 2`.
+- **Crop:** for a Capstone at `(ox, oy)` with cell `s`, emit `x ∈ [ox - 90s, ox + 100s)` and `y ∈ [oy - 80s, oy + 88s)`, clamped to the frame. That is 380×336 px at `s = 2` and 760×672 px at `s = 4`. It holds the largest **Uplink Style**: `160 × 140` cells centred on the Capstone, `x ∈ [-75, 85)` and `y ∈ [-66, 74)`.
 - **Stdout:** unchanged `READY` / `FRAME` stdout framing.
 - **`StripTracker`:**
-  - Signature: FNV-1a 32-bit over the 26 `CAPSTONE_HDR` digit cells, each quantized to the nearest calibration swatch `(1..4, 1)` as 0..3, combined with `hasMarker`.
+  - Signature: FNV-1a 32-bit over the header digits that identify a Beat, each quantized to the nearest calibration swatch `(1..4, 1)` as 0..3 and hashed as one byte, combined with `hasMarker`. The digit at `(9,2)` decides which cells:
+    - `3` (the new **Uplink Style** header): only the nine row-2 cells `(1..9, 2)`, left to right. What the style draws around rows 0..2 doesn't count.
+    - Anything else (the **Rune Halo** header above has `1` there): the 26 `CAPSTONE_HDR` cells, in header order.
   - The header carries `phase` and `seed`, so the signature changes on every Beat.
   - Unpainted cells inside the 11×8 block show the socket or glow and are **not** hashed, because they can animate.
   - When the marker is present and the signature differs from the last emitted one, it's a new strip: `seq++`, `tries = 0`.

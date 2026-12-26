@@ -459,9 +459,9 @@ export function parseBeat(payload) {
 // -------------------------------------------------------------------- locator
 // Coarse pass: every `stride`-th row, look for >= 8 evenly spaced luminance
 // flips (only ruler row 0 has them). Fine pass: snap to the exact corner and
-// verify the marker (tinted rulers OK). Returns { x, y, cell } (the Capstone's
-// top-left pixel and cell size in pixels) or null. `roi` = { x, y, w, h }.
-// NOTE: a legacy Obsidian strip also satisfies the marker; use isCapstone().
+// verify the marker (tinted rulers OK) and the Capstone signature, so a legacy strip or
+// another ruler-like pattern is skipped and the scan goes on. Returns { x, y, cell } (the
+// Capstone's top-left pixel and cell size in pixels) or null. `roi` = { x, y, w, h }.
 
 export function locate(img, { stride = 2, roi = null } = {}) {
   const { width: w, height: h, channels: ch, data } = img;
@@ -512,7 +512,7 @@ function refine(img, lum, runStart, runEnd, y, s) {
     while (x > 0 && Math.abs(lum(x - 1, y) - ref) < 10) x--;
     let yy = y;
     while (yy > 0 && Math.abs(lum(x + 1, yy - 1) - ref) < 10) yy--;
-    if (markerAt(img, lum, x, yy, s)) return { x, y: yy, cell: s };
+    if (markerAt(img, lum, x, yy, s) && isCapstone(img, x, yy, s)) return { x, y: yy, cell: s };
   }
   return null;
 }
@@ -572,7 +572,12 @@ export function isCapstone(img, x0, y0, s) {
   } catch { return false; }
 }
 
-// FNV-1a 32-bit over the 26 CAPSTONE_HDR cells, in CAPSTONE_HDR order. Each cell
+// The nine header digits of the Capstone belt: all the signature needs once (9, 2) is 3.
+const BELT_DIGITS = Array.from({ length: 9 }, (_, i) => [i + 1, 2]);
+
+// FNV-1a 32-bit over the header digits that identify a Beat: the nine belt cells
+// (1..9, 2) when (9, 2) is 3 (the Uplink Style header, whatever the style draws around
+// the belt), else the 26 CAPSTONE_HDR cells, in CAPSTONE_HDR order. Each cell
 // is quantized to 0..3 against the calibration swatches (1..4, 1) and hashed as
 // ONE byte (the digit): h = 2166136261; per digit: h ^= digit; h = (h * 16777619) >>> 0.
 // The capture helper's StripTracker computes the same value (contract section 4);
@@ -582,22 +587,22 @@ export function capstoneSignature(img, x0, y0, s) {
   const at = cellReader(img, x0, y0, s);
   const cal = [1, 2, 3, 4].map((c) => at(c, 1));
   let hash = 2166136261;
-  for (const [c, r] of CAPSTONE_HDR) {
+  for (const [c, r] of nearest(cal, at(9, 2)) === 3 ? BELT_DIGITS : CAPSTONE_HDR) {
     hash ^= nearest(cal, at(c, r));
     hash = Math.imul(hash, 16777619) >>> 0;
   }
   return hash >>> 0;
 }
 
-// Reads the Rune Halo in `img`. Returns null when there is no Capstone (nothing
-// found, or the marker is something else such as a legacy strip). Otherwise
+// Reads the Rune Halo in `img`. Returns null when there is no Capstone
+// (a legacy strip is not one). Otherwise
 // { bytes, origin: {x, y}, cell, header } where `bytes` are the raw frame bytes
 // from every stroke cell (frame first, then filler; run parseFrame on it) and
 // `header` the layout read from the Capstone. Throws RuneHaloReadError when a
 // Capstone is present but unreadable.
 export function decodeRuneHalo(img, { stride = 2, roi = null } = {}) {
   const hit = locate(img, { stride, roi });
-  if (!hit || !isCapstone(img, hit.x, hit.y, hit.cell)) return null;
+  if (!hit) return null;
   const { x, y, cell } = hit;
   const at = cellReader(img, x, y, cell);
   const cal = [1, 2, 3, 4].map((c) => at(c, 1));

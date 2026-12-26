@@ -15,11 +15,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from '../src/config.js';
 import { findVcvars64 } from './build-capture.mjs';
 import { renderGrid } from '../test/helpers.js';
+import { beatLayout, paintBeat } from '../test/halo-image.js';
+import { beltCells, paintCells, styleDigits, SWATCHES } from '../test/style-image.js';
+import { capstoneSignature, locate } from '../src/uplink/rune-halo.js';
+import { startScreenReader } from '../src/uplink/screen-reader.js';
 
 const FIXTURES = path.join(ROOT, 'test', 'fixtures', 'rune-halo');
 const CAPTURE_DIR = path.join(ROOT, 'capture');
@@ -46,7 +50,10 @@ const HARNESS_CPP = String.raw`
 #include <sstream>
 #include <string>
 #include <vector>
-#include "rune_locator.h"
+// The helper itself, minus its entry point: the wire command below prints FRAME lines with its own encoder.
+#define wmain CaptureHelperMain
+#include "ForeverAICompanionCapture.cpp"
+#undef wmain
 
 using namespace capture;
 
@@ -74,9 +81,10 @@ static uint32_t Fnv(const uint8_t* p, size_t n) {
 }
 
 struct Sink final : FrameSink {
-  bool got = false; uint64_t seq = 0; int attempt = 0, w = 0, h = 0; uint32_t hash = 0;
+  bool wire = false; bool got = false; uint64_t seq = 0; int attempt = 0, w = 0, h = 0; uint32_t hash = 0;
   void Emit(uint64_t s, int a, int ww, int hh, const std::vector<uint8_t>& rgb) override {
     got = true; seq = s; attempt = a; w = ww; h = hh; hash = Fnv(rgb.data(), rgb.size());
+    if (wire) EmitFrame(s, a, ww, hh, rgb);
   }
 };
 
@@ -102,6 +110,7 @@ int main(int argc, char** argv) {
   const Clock::time_point epoch(std::chrono::seconds(100));
   std::string line;
   int pollNo = 0;
+  bool wire = false;
   volatile int sink_hits = 0;
   while (std::getline(script, line)) {
     std::istringstream in(line);
@@ -139,10 +148,12 @@ int main(int argc, char** argv) {
       int ch; in >> ch;
       pipeline = std::make_unique<CapturePipeline>(ch);
       tracker = StripTracker{};
+    } else if (cmd == "wire") {
+      wire = true;
     } else if (cmd == "poll") {
       std::string cid; int ms; in >> cid >> ms;
       Canvas& c = canvases[cid];
-      CanvasSource src(c); Sink sink;
+      CanvasSource src(c); Sink sink; sink.wire = wire;
       pipeline->Process(src, sink, c.W, c.H, tracker, epoch + std::chrono::milliseconds(ms));
       const PipelineStats& st = pipeline->stats;
       const CapstoneHit& hit = pipeline->Cached();
@@ -233,10 +244,10 @@ function capstoneDigits(halo, origin, s) {
 // FNV-1a32 of the crop the helper must emit for halos pasted (in order, later wins) onto a bright
 // canvas. Each layer is { halo, paste: {x, y} }.
 function expectedCrop({ W, H }, layers, hit) {
-  const x0 = Math.max(0, hit.x - 60 * hit.cell);
-  const y0 = Math.max(0, hit.y - 62 * hit.cell);
-  const x1 = Math.min(W, hit.x + 70 * hit.cell);
-  const y1 = Math.min(H, hit.y + 70 * hit.cell);
+  const x0 = Math.max(0, hit.x - 90 * hit.cell);
+  const y0 = Math.max(0, hit.y - 80 * hit.cell);
+  const x1 = Math.min(W, hit.x + 100 * hit.cell);
+  const y1 = Math.min(H, hit.y + 88 * hit.cell);
   const out = Buffer.alloc((x1 - x0) * (y1 - y0) * 3);
   let o = 0;
   for (let y = y0; y < y1; y++) {
@@ -267,14 +278,29 @@ function parseKv(line) {
 }
 const hex8 = (n) => (n >>> 0).toString(16).padStart(8, '0');
 
+// Runs a harness script in place of the capture helper, under the companion's own screen reader,
+// and resolves with the first frame that arrives in Node.
+function frameThroughScreenReader(exe, scriptPath) {
+  return new Promise((resolve, reject) => {
+    const logs = [];
+    const timer = setTimeout(() => { reader.stop(); reject(new Error(`no frame reached Node: ${logs.join('; ')}`)); }, 15000);
+    const reader = startScreenReader({
+      platform: 'win32', packaged: false, devExePath: exe, log: (m) => logs.push(m),
+      spawnImpl: (file, _args, opts) => spawn(file, [scriptPath], opts),
+      onFrame: (frame) => { clearTimeout(timer); reader.stop(); resolve(frame); },
+    });
+  });
+}
+
 function compileHarness(dir) {
   const src = path.join(dir, 'harness.cpp');
   const exe = path.join(dir, 'harness.exe');
   fs.writeFileSync(src, HARNESS_CPP);
   const vcvars = findVcvars64();
   const flags = [
-    '/nologo', '/std:c++20', '/O2', '/MT', '/W4', '/WX', '/EHsc', '/DNOMINMAX',
+    '/nologo', '/std:c++20', '/O2', '/MT', '/W4', '/WX', '/EHsc', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE',
     `/I"${CAPTURE_DIR}"`, `/Fo"${path.join(dir, 'harness.obj')}"`, `/Fe"${exe}"`, `"${src}"`,
+    '/link', 'windowsapp.lib', 'd3d11.lib', 'dxgi.lib', 'dwmapi.lib', 'user32.lib', 'gdi32.lib',
   ].join(' ');
   execFileSync('cmd.exe', ['/d', '/s', '/c', `"call "${vcvars}" >nul && cl.exe ${flags}"`], {
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -288,7 +314,7 @@ function compileHarness(dir) {
 // ------------------------------------------------------------------------------------------
 // Scenarios
 // ------------------------------------------------------------------------------------------
-function main() {
+async function main() {
   if (process.platform !== 'win32') {
     console.error('capture-selftest needs Windows + MSVC (same as build:capture).');
     process.exit(2);
@@ -314,6 +340,13 @@ function main() {
   }
   const fill = (id) => script.push(`fill ${id} ${SNOW.join(' ')}`);
   const poll = (id, ms, fn) => { script.push(`poll ${id} ${ms}`); checks.push(fn); };
+
+  // Saves a painted image ({ width, height, data }); returns the line that loads it as `id`.
+  const imageLine = (id, img) => {
+    const raw = path.join(tmp, `${id}.rgb`);
+    fs.writeFileSync(raw, img.data);
+    return `halo ${id} ${raw.replaceAll('\\', '/')} ${img.width} ${img.height}`;
+  };
 
   // Load the goldens once.
   const beats = []; // { caseName, caseIdx, beatIdx, id, halo, origin, cell, digits, sig, multi, count }
@@ -455,7 +488,7 @@ function main() {
     script.push(`paste ${cv} ${g.id} 700 300`);
     poll(cv, 0, (r) => { eq(r.full, 1, 'C: first find is a full scan'); eq(r.roi, 0, 'C: ...not ROI'); });
     poll(cv, 50, (r) => { eq(r.roi, 1, 'C: second poll hits the cached ROI'); eq(r.full, 1, 'C: ...without a full scan'); });
-    // Nudged by (+6,+4): still inside the ~64x64 ROI -> ROI finds it, no full scan.
+    // Nudged by (+6,+4): still inside the 80x80 ROI -> ROI finds it, no full scan.
     fill(cv);
     script.push(`paste ${cv} ${g.id} 706 304`);
     poll(cv, 100, (r) => {
@@ -528,7 +561,87 @@ function main() {
     poll('c1080rgb', 0, (r) => { eq(r.h, 100, 'D: --capture 100 -> 100 px strip'); eq(r.legacy, 1, 'D: legacy'); });
   }
 
-  // ---- E. timings --------------------------------------------------------------------------------
+  // ---- E. every size: the next Beat is found through the cached area -----------------------------
+  for (const cell of [2, 3, 4]) {
+    const cv = 'c1080bgra';
+    const anchor = { x: 900, y: 500 };
+    const paint = (j) => {
+      const img = paintBeat(Buffer.alloc(300, 0x5a), beatLayout(j), { cell });
+      const o = locate(img);
+      script.push(imageLine(`e${cell}_${j}`, img));
+      script.push(`paste ${cv} e${cell}_${j} ${anchor.x - o.x} ${anchor.y - o.y}`);
+    };
+    script.push('reset 160');
+    fill(cv);
+    paint(0);
+    poll(cv, 0, (r) => { eq(r.full, 1, `E: ${cell} px: first Beat needs the full scan`); eq(r.cc, cell, `E: ${cell} px: cell size`); });
+    fill(cv);
+    poll(cv, 40, (r) => { eq(r.visible, 0, `E: ${cell} px: gap between the Beats`); });
+    paint(1);
+    poll(cv, 80, (r) => {
+      eq(r.roi, 1, `E: ${cell} px: second Beat found through the cached area`);
+      eq(r.full, 1, `E: ${cell} px: ...without a full scan`);
+      eq(r.emit, 1, `E: ${cell} px: second Beat emits`);
+      eq(r.seq, 2, `E: ${cell} px: as a new strip`);
+      eq(r.cx, anchor.x, `E: ${cell} px: origin x`); eq(r.cy, anchor.y, `E: ${cell} px: origin y`);
+    });
+  }
+
+  // ---- F. the largest style allowed: 160 x 140 cells at 4 px per cell ----------------------------
+  // x -75..84, y -66..73 around the Capstone, every cell painted except the Capstone's own area.
+  const wide = { cell: 4, anchor: { x: 900, y: 500 }, canvas: 'c1080bgra', data: [] };
+  for (let y = -66; y < 74; y++) {
+    for (let x = -75; x < 85; x++) {
+      if (x < -1 || x > 11 || y < -6 || y > 8) wide.data.push([x, y, ((x + 75) * 7 + (y + 66) * 13) % 4]);
+    }
+  }
+  wide.img = paintCells([...wide.data, ...beltCells(styleDigits({ phase: 5, seed: 18 }))], { cell: wide.cell });
+  wide.paste = { x: wide.anchor.x - wide.img.origin.x, y: wide.anchor.y - wide.img.origin.y };
+  const wideCanvas = CANVASES[wide.canvas];
+  wide.script = [
+    `canvas ${wide.canvas} ${wideCanvas.W} ${wideCanvas.H} ${wideCanvas.bpp}`, imageLine('wide', wide.img),
+    `fill ${wide.canvas} ${SNOW.join(' ')}`, `paste ${wide.canvas} wide ${wide.paste.x} ${wide.paste.y}`,
+    'wire', `poll ${wide.canvas} 0`,
+  ];
+  const checkWide = (frame) => {
+    eq(frame.width, 190 * 4, 'F: crop width'); eq(frame.height, 168 * 4, 'F: crop height');
+    const at = locate(frame);
+    assert.deepEqual(at, { x: 90 * 4, y: 80 * 4, cell: 4 }, 'F: the Capstone sits at the crop anchor');
+    const bad = wide.data.filter(([c, r, v]) => {
+      const i = ((at.y + r * 4 + 2) * frame.width + at.x + c * 4 + 2) * 3;
+      return SWATCHES[v].some((ch, k) => frame.data[i + k] !== ch);
+    });
+    eq(bad.length, 0, `F: every data cell reaches Node unchanged (${wide.data.length} cells)`);
+    const crop = expectedCrop(wideCanvas, [{ halo: { w: wide.img.width, h: wide.img.height, rgb: wide.img.data }, paste: wide.paste }], { ...wide.anchor, cell: 4 });
+    eq(fnv1a32(frame.data), crop.hash, 'F: every pixel of the crop reaches Node unchanged');
+  };
+
+  // ---- G. new header: the belt alone identifies the Beat, and C++ and JS agree --------------------
+  {
+    const cv = 'c1080bgra';
+    // Old-layout header cells outside the belt; in the new layout they belong to the silhouette.
+    const silhouette = (v) => CAPSTONE_HDR.filter(([, y]) => y > 2).map(([x, y]) => [x, y, v]);
+    const frames = [
+      { d: styleDigits({ bitsCode: 2, wireId: 5, phase: 0, seed: 11 }), fill: 0, seq: 1, what: 'Beat 0' },
+      { d: styleDigits({ bitsCode: 2, wireId: 5, phase: 1, seed: 11 }), fill: 0, seq: 2, what: 'Beat 1 differs only in row 2' },
+      { d: styleDigits({ bitsCode: 2, wireId: 5, phase: 1, seed: 11 }), fill: 3, seq: 2, what: 'same row 2, other silhouette' },
+    ];
+    script.push('reset 160');
+    fill(cv);
+    frames.forEach((f, i) => {
+      const img = paintCells([...beltCells(f.d), ...silhouette(f.fill)], { cell: 3 });
+      // Row 2, columns 1..9, as the contract lists them.
+      const row2 = [f.d[0], f.d[2], f.d[3], f.d[4], f.d[6], f.d[7], f.d[8], f.d[9], f.d[1]];
+      script.push(imageLine(`g${i}`, img), `paste ${cv} g${i} ${900 - img.origin.x} ${500 - img.origin.y}`);
+      poll(cv, i * 10, (r) => {
+        eq(r.csig, fnv1a32(row2), `G: ${f.what}: C++ hashes the nine row-2 digits`);
+        eq(capstoneSignature(img, img.origin.x, img.origin.y, 3), r.csig, `G: ${f.what}: JS computes the same signature`);
+        eq(r.tseq, f.seq, `G: ${f.what}: strip number`);
+      });
+    });
+  }
+
+  // ---- H. timings --------------------------------------------------------------------------------
   {
     const g = beats.find((b) => b.caseName === 'ask-fizzi4-c2' && b.beatIdx === 0);
     for (const [cv, label, p] of [
@@ -559,6 +672,9 @@ function main() {
     const polls = lines.filter((l) => l.startsWith('POLL ')).map(parseKv);
     assert.equal(polls.length, checks.length, 'one result per poll');
     polls.forEach((r, i) => checks[i](r));
+    const widePath = path.join(tmp, 'wide.txt');
+    fs.writeFileSync(widePath, wide.script.join('\n') + '\n');
+    checkWide(await frameThroughScreenReader(exe, widePath));
     const bench = lines.filter((l) => l.startsWith('BENCH ')).map((l) => {
       const kv = Object.fromEntries(l.split(' ').slice(1).map((t) => t.split('=')));
       return kv;
@@ -581,5 +697,5 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  await main();
 }

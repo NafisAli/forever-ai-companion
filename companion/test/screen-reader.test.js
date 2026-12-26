@@ -408,14 +408,14 @@ test('Locator keeps the verified prototype thresholds and the relaxed swatch tes
   assert.match(legacy, /white \/ 6/);
 });
 
-test('Capture pipeline checks legacy strip, then cached ~64x64 ROI, then a stride=2 full scan; tight crop box', () => {
+test('Capture pipeline checks legacy strip, then cached 80x80 ROI, then a stride=2 full scan; tight crop box', () => {
   const { all } = captureSource();
   assert.match(all, /kScanStride = 2/);
-  assert.match(all, /kRoiSize = 64/);
-  assert.match(all, /kCropLeft = 60/);
-  assert.match(all, /kCropTop = 62/);
-  assert.match(all, /kCropRight = 70/);
-  assert.match(all, /kCropBottom = 70/);
+  assert.match(all, /kRoiSize = 80/);
+  assert.match(all, /kCropLeft = 90/);
+  assert.match(all, /kCropTop = 80/);
+  assert.match(all, /kCropRight = 100/);
+  assert.match(all, /kCropBottom = 88/);
   const proc = functionBody(all, /void Process\(FrameSource& src[^)]*\)\s*/);
   const iLegacy = proc.indexOf('DetectMarkerRgb');
   const iRoi = proc.indexOf('kSlotRoi');

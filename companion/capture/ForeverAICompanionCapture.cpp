@@ -6,8 +6,8 @@
 //
 // Per frame (see rune_locator.h, shared with scripts/capture-selftest.mjs):
 //   1. Legacy Obsidian top-edge strip at the top-left -> emit the top --capture height (160 px).
-//   2. Otherwise locate a Rune Halo Capstone: cached ~64x64 ROI first, then a stride-2
-//      full-viewport scan, and emit only the tight (~260x264 px) crop around it.
+//   2. Otherwise locate a Rune Halo Capstone: cached 80x80 ROI first, then a stride-2
+//      full-viewport scan, and emit only the tight (380x336 px at 2 px per cell) crop around it.
 //   StripTracker advances seq when the marker re-appears or the Capstone signature changes.
 //
 // CLI:

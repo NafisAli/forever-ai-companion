@@ -38,23 +38,24 @@ constexpr auto kAttemptSpacing = std::chrono::milliseconds(40);
 
 // Rune Halo locator.
 constexpr int kScanStride = 2;           // rows between coarse scan lines of the full-viewport scan
-constexpr int kRoiSize = 64;             // cached ROI is ~64x64 px around the last Capstone origin
+constexpr int kRoiSize = 80;             // cached ROI: must reach the Capstone corner at 4 px per cell (24 + 42)
 constexpr int kRoiBefore = 24;           // ROI starts this far left of / above the cached origin
 constexpr int kFlipThreshold = 24 * 3;   // |dlum| >= 24
 constexpr int kMinFlips = 8;             // >= 8 evenly spaced luminance flips on the ruler row
 // Idle full scans are throttled: each is a whole-viewport GPU->CPU copy (~20-33 MB at 1440p/4K).
 // Before a Capstone has ever been seen, scan every 100 ms so the very first 200 ms hold is caught
-// promptly. Once a Capstone origin is cached, the 64x64 ROI still runs on every poll, so idle
+// promptly. Once a Capstone origin is cached, the 80x80 ROI still runs on every poll, so idle
 // full-viewport fallbacks (only needed after the player drags the mover) relax to 250 ms.
 constexpr auto kFullScanInterval = std::chrono::milliseconds(100);
 constexpr auto kCachedFullScanInterval = std::chrono::milliseconds(250);
 
 // Tight crop around the Capstone origin (ox, oy) with cell size s:
-//   x in [ox - 60 s, ox + 70 s),  y in [oy - 62 s, oy + 70 s)   (clamped to the frame).
-constexpr int kCropLeft = 60;
-constexpr int kCropTop = 62;
-constexpr int kCropRight = 70;
-constexpr int kCropBottom = 70;
+//   x in [ox - 90 s, ox + 100 s),  y in [oy - 80 s, oy + 88 s)   (clamped to the frame).
+// Holds the largest Uplink Style: 160x140 cells centred on the Capstone.
+constexpr int kCropLeft = 90;
+constexpr int kCropTop = 80;
+constexpr int kCropRight = 100;
+constexpr int kCropBottom = 88;
 
 // FNV-1a 32.
 constexpr uint32_t kFnvOffsetBasis = 2166136261u;
@@ -240,14 +241,21 @@ inline bool CapstoneAt(const PixelView& v, int x0, int y0, int s) {
          CellDigit(v, x0, y0, s, cal, 10, 2) == 1;
 }
 
-// FNV-1a 32 over the 26 CAPSTONE_HDR digits (one byte each, 0..3), in header order.
+// FNV-1a 32 over the header digits that identify a Beat (one byte each, 0..3). When (9,2) is 3 (the
+// Uplink Style header) those are the nine belt cells (1..9, 2), whatever the style draws around
+// them. Otherwise all 26 CAPSTONE_HDR cells, in header order.
 inline uint32_t CapstoneSignature(const PixelView& v, int x0, int y0, int s) {
   const uint8_t* cal[4];
   for (int k = 0; k < 4; ++k) cal[k] = CellPtr(v, x0, y0, s, k + 1, 1);
   uint32_t h = kFnvOffsetBasis;
-  for (const auto& cell : kCapstoneHdr) {
-    h ^= static_cast<uint32_t>(CellDigit(v, x0, y0, s, cal, cell[0], cell[1]));
+  auto hashCell = [&](int cx, int cy) {
+    h ^= static_cast<uint32_t>(CellDigit(v, x0, y0, s, cal, cx, cy));
     h *= kFnvPrime;
+  };
+  if (CellDigit(v, x0, y0, s, cal, 9, 2) == 3) {
+    for (int cx = 1; cx <= 9; ++cx) hashCell(cx, 2);
+  } else {
+    for (const auto& cell : kCapstoneHdr) hashCell(cell[0], cell[1]);
   }
   return h;
 }
@@ -316,7 +324,7 @@ inline bool LocateCapstone(const PixelView& v, int stride, CapstoneHit& hit) {
   return false;
 }
 
-// ~64x64 ROI around the cached Capstone origin, clamped to the client area.
+// 80x80 ROI around the cached Capstone origin, clamped to the client area.
 inline Rect RoiRect(const CapstoneHit& cached, int clientW, int clientH) {
   Rect r;
   r.x = std::max(0, cached.x - kRoiBefore);
@@ -326,7 +334,7 @@ inline Rect RoiRect(const CapstoneHit& cached, int clientW, int clientH) {
   return r;
 }
 
-// Tight crop: x in [ox - 60 s, ox + 70 s), y in [oy - 62 s, oy + 70 s), clamped to the frame.
+// Tight crop: x in [ox - 90 s, ox + 100 s), y in [oy - 80 s, oy + 88 s), clamped to the frame.
 inline Rect CropRect(const CapstoneHit& hit, int clientW, int clientH) {
   const int x0 = std::max(0, hit.x - kCropLeft * hit.cell);
   const int y0 = std::max(0, hit.y - kCropTop * hit.cell);

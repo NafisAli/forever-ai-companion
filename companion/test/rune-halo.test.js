@@ -38,6 +38,7 @@ import {
   splitBeats,
 } from '../src/uplink/rune-halo.js';
 import { renderGrid, runLua } from './helpers.js';
+import { beltCells, paintCells, styleDigits } from './style-image.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'rune-halo');
 // The golden vectors were painted with these. No Persona uses them any more (ADR-0023).
@@ -294,6 +295,20 @@ test('capstoneSignature is FNV-1a over the 26 header digits', () => {
   assert.equal(capstoneSignature(img, b.origin.x, b.origin.y, 2), hash >>> 0);
 });
 
+test('capstoneSignature of the new header is FNV-1a over the nine row-2 digits', () => {
+  const signatureOf = (fields, extra = []) => {
+    const img = paintCells([...beltCells(styleDigits(fields)), ...extra], { cell: 3 });
+    return capstoneSignature(img, img.origin.x, img.origin.y, 3);
+  };
+  // Depth 2, wireId 5 = 0,1,1, phase 27 = 1,2,3, first seed digit 2, then the marker 3.
+  let hash = 2166136261;
+  for (const digit of [2, 0, 1, 1, 1, 2, 3, 2, 3]) hash = Math.imul(hash ^ digit, 16777619) >>> 0;
+  const beat = { bitsCode: 2, wireId: 5, phase: 27, seed: 32 };
+  assert.equal(signatureOf(beat), hash);
+  assert.notEqual(signatureOf({ ...beat, phase: 28 }), hash, 'the next Beat differs');
+  assert.equal(signatureOf(beat, [[5, 5, 3], [8, 7, 1]]), hash, 'the silhouette is not hashed');
+});
+
 test('parseBeat validation', () => {
   const ok = Buffer.from([0x1e, 0x42, 0xa5, 0xc3, 1, 3, 9, 8, 7]);
   const p = parseBeat(ok);
@@ -330,6 +345,17 @@ test('a legacy Obsidian strip is not mistaken for a Capstone', () => {
     const img = renderGrid(W, H, cells, { pitch: 6, noise: 2, levels, width: 2560, height: 160 });
     assert.ok(decodeGrid(img), 'sanity: the legacy decoder still reads this strip');
     assert.equal(decodeRuneHalo(img), null, 'strip misread as Rune Halo');
+  }
+});
+
+test('locate skips a ruler without the Capstone signature and finds the real one after it', () => {
+  // A Move Mode preview above the real Capstone: every marker cell is right, the signature is not.
+  const digits = styleDigits({ phase: 4, seed: 9 });
+  const decoy = beltCells(digits, { signed: false }).map(([c, r, v]) => [c, r - 20, v]);
+  for (const cell of [2, 3, 4]) {
+    const img = paintCells([...decoy, ...beltCells(digits)], { cell });
+    assert.deepEqual(locate(img), { ...img.origin, cell }, `${cell} px per cell`);
+    assert.equal(locate(paintCells(decoy, { cell })), null, `${cell} px per cell: the decoy alone is nothing`);
   }
 });
 
