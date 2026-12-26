@@ -4,11 +4,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { ROOT } from '../src/config.js';
 import { readDevBuildInfo } from '../src/identity.js';
 import { GUIDE_FILES, addonFiles, appIconIco, appIconPng, foreverGuide, knowledgeReadme, sampleContext, trayCsSource, ttsEngineSource, uiHtml } from '../src/assets.js';
 
+// Binary files are deflated: WoW needs its textures as plain TGA, and the large ones
+// shrink to about a sixth. The emitted code needs `inflateSync` in scope.
 export function serializeEmbeddedAddonFiles(files) {
   const text = {};
   const bin = {};
@@ -20,7 +23,7 @@ export function serializeEmbeddedAddonFiles(files) {
       continue;
     }
     if (Buffer.isBuffer(content) || content instanceof Uint8Array) {
-      bin[normalized] = Buffer.from(content).toString('base64');
+      bin[normalized] = deflateSync(content, { level: 9 }).toString('base64');
     } else {
       text[normalized] = String(content);
     }
@@ -30,7 +33,7 @@ export function serializeEmbeddedAddonFiles(files) {
     `const ADDON_BIN = ${JSON.stringify(bin)};`,
     `export const addonFiles = () => {`,
     `  const out = { ...ADDON_TEXT };`,
-    `  for (const [k, b64] of Object.entries(ADDON_BIN)) out[k] = Buffer.from(b64, 'base64');`,
+    `  for (const [k, b64] of Object.entries(ADDON_BIN)) out[k] = inflateSync(Buffer.from(b64, 'base64'));`,
     `  return out;`,
     `};`,
   ].join('\n');
@@ -54,6 +57,7 @@ export async function bundleApp(outfile) {
   }
   // Replace src/assets.js with a module that has every file embedded.
   const embedded = `
+import { inflateSync } from 'node:zlib';
 ${serializeEmbeddedAddonFiles(addonFiles())}
 const UI = ${JSON.stringify(uiHtml())};
 const SAMPLES = ${JSON.stringify({ es: sampleContext('es'), en: sampleContext('en') })};

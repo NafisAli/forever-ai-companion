@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { inflateSync } from 'node:zlib';
 import { ADDON_NAME, loadConfig, wowPaths } from '../src/config.js';
 import { addonFiles } from '../src/assets.js';
 import { ensureAddon, install, pruneStaleAddonFiles, writeAddonFiles } from '../src/install.js';
@@ -200,24 +201,28 @@ test('install() and the ensureAddon() update branch prune stale root files left 
   assert.equal(fs.existsSync(path.join(p.addonDir, 'Core.lua')), true, 'partial maps do not prune');
 });
 
-test('bundle.js serializeEmbeddedAddonFiles() round-trips binary Buffers via base64 and strips slots/', () => {
+test('bundle.js serializeEmbeddedAddonFiles() round-trips deflated binary Buffers and strips slots/', () => {
   const binaryTga = Buffer.from(Array.from({ length: 256 }, (_, i) => (i * 37) & 0xFF));
+  const flatTga = Buffer.alloc(64 * 1024, 7);
   const code = serializeEmbeddedAddonFiles({
     [`${ADDON_NAME}.toc`]: '## Interface: 16001\n',
     'transport/DownlinkCodec.lua': 'local x = "ñandú"\n',
     'assets/capstone.tga': binaryTga,
+    'assets/sheet.tga': flatTga,
     'slots/0/0001.ttf': Buffer.from([0xAA, 0xBB]),
     '../bad.lua': 'bad',
   });
 
   // Transform ESM `export const` to plain `const` and evaluate in a sandboxed VM context.
   const runnable = code.replace('export const addonFiles =', 'const addonFiles =') + '\naddonFiles();';
-  const result = vm.runInNewContext(runnable, { Buffer });
+  const result = vm.runInNewContext(runnable, { Buffer, inflateSync });
 
   assert.equal(result[`${ADDON_NAME}.toc`], '## Interface: 16001\n');
   assert.equal(result['transport/DownlinkCodec.lua'], 'local x = "ñandú"\n');
   assert.equal(Buffer.isBuffer(result['assets/capstone.tga']), true);
   assert.equal(result['assets/capstone.tga'].equals(binaryTga), true);
+  assert.equal(result['assets/sheet.tga'].equals(flatTga), true);
+  assert.ok(code.length < 4096, 'large flat textures are embedded compressed');
   assert.equal('slots/0/0001.ttf' in result, false);
   assert.equal('../bad.lua' in result, false);
 });

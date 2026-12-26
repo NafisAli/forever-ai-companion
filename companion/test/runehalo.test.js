@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { ADDON_NAME, ADDON_SRC } from '../src/config.js';
 import { addonFiles } from '../src/assets.js';
 import { writeAddonFiles } from '../src/install.js';
@@ -973,7 +974,7 @@ test('glow.tga is bundled as a Buffer (addonFiles, install, embedded bundle) and
 
   const code = serializeEmbeddedAddonFiles(files);
   const bin = JSON.parse(code.match(/const ADDON_BIN = (.*);/)[1]);
-  assert.ok(Buffer.from(bin['assets/glow.tga'], 'base64').equals(glow), 'embedded copy is byte-identical');
+  assert.ok(inflateSync(Buffer.from(bin['assets/glow.tga'], 'base64')).equals(glow), 'embedded copy is byte-identical');
 });
 
 test('toc loads RuneHalo.lua right before Uplink.lua and the texture path uses the installed folder name', () => {
