@@ -33,9 +33,10 @@ local TAU = math.pi * 2
 local ASSETS = "Interface\\AddOns\\" .. ADDON_FOLDER .. "\\assets\\"
 local GLOW_TEX = ASSETS .. "glow"
 RuneHalo.GLOW_TEX = GLOW_TEX
-local GLYPHS_TEX = ASSETS .. "glyphs"
 -- A glow with a flatter falloff than glow.tga; came later, with the Effort Looks.
 local SOFT_GLOW_TEX = ASSETS .. "effort\\glow"
+RuneHalo.SOFT_GLOW_TEX = SOFT_GLOW_TEX
+local GLYPHS_TEX = ASSETS .. "glyphs"
 -- The Rune Halo's two mote wheels (80 and 128 cells wide) and the rings under its glyphs (96).
 local WHEEL_IN_TEX, WHEEL_OUT_TEX = ASSETS .. "motes-inner", ASSETS .. "motes-outer"
 local RINGS_TEX = ASSETS .. "rings"

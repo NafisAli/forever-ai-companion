@@ -21,6 +21,7 @@ transport\DownlinkCodec.lua
 transport\Live.lua
 # Uplink Styles, transport\styles\<id>.lua, each under the number of its ticket.
 # #146
+transport\styles\azeroth.lua
 # #147
 # #148
 # #149

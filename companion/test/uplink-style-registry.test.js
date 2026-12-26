@@ -16,7 +16,6 @@ registerUplinkStyle(TEST_BEACON);
 // Personas whose Uplink Style is still to be built. A style ticket deletes its name.
 const NOT_BUILT_YET = [
   // #146
-  'torga',
   // #147
   'fizzi',
   // #148

@@ -121,6 +121,7 @@ export const PERSONAS = Object.freeze({
   torga: Object.freeze({
     id: 'torga',
     palette: 'beadwork',
+    uplinkStyle: 'azeroth',
     names: Object.freeze({
       en: 'Torga Earthspeaker',
     }),

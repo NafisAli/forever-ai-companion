@@ -1,0 +1,191 @@
+// What each Uplink Style's ticket promises beyond the rules every style keeps (#146 to #152):
+// the numbers of its table, the order of its poses, its ornaments, what it costs per frame and a
+// Move Mode preview that can't be read. A style adds one entry to EXPECTED; every check here
+// runs for every entry. Geometry, round trips and parity are in the other uplink-style tests.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { UPLINK_STYLES, beatCells, buildCapstoneCells, capacityBytes, decodeRuneHalo, uplinkStyle } from '../src/uplink/rune-halo.js';
+import { LuaSession, RUNE_HALO_FILES, compositeRects, parseRects, wowMock } from './rune-halo-harness.js';
+
+// From the ticket of each style:
+//   cells      fewest and most data cells of a Beat
+//   size       cells wide and high that hold every Beat
+//   bytes      frame bytes every Beat has room for, per colour depth
+//   capstone   Capstone cells, belt and silhouette
+//   poses      one per pose, in the order the prototype shows them from Beat 0 on: a data cell
+//              that only this pose has
+//   pictures   every picture behind the cells of a hold, and how often it is there
+//   moving     those of them that change during a cast
+const EXPECTED = {
+  // #146
+  azeroth: {
+    cells: [2999, 3000],
+    size: [113, 113],
+    bytes: { 8: 1124, 4: 749 },
+    capstone: 95,
+    // The sun: upper left, upper right, lower right, lower left.
+    poses: [[-41, -45], [51, -45], [51, 47], [-41, 47]],
+    // The wide glow, the globe's and the Capstone's; the arc that orbits it and the motes.
+    pictures: { glow: 3, azeroth_arc: 1, azeroth_mote: 14 },
+    moving: ['azeroth_arc', 'azeroth_mote'],
+  },
+  // #147
+  // #148
+  // #149
+  // #150
+  // #151
+  // #152
+};
+
+const CELL_PX = 2;
+
+// A session that casts in `style`. SHOWN lists every texture on screen, placed in cells from
+// the Capstone's (0, 0); CAST plays n Beats and calls each(p) after every frame.
+function session(style) {
+  const s = new LuaSession(RUNE_HALO_FILES, `${wowMock()}
+  function SHOWN()
+    local rh, out = ns.RuneHalo, {}
+    if not IS_VISIBLE(rh.root) then return "" end
+    local kx, ky
+    if rh.playing then kx, ky = rh.playing.opts.kx, rh.playing.opts.ky
+    else kx, ky = rh:ResolveOrigin(rh:Style(), ${CELL_PX}) end
+    local toPx = EFF_SCALE(rh.root)
+    WALK_HALO_TEXTURES(function(t, f)
+      if not (t._shown and IS_VISIBLE(f)) then return end
+      local x, y = REL_ROOT(t)
+      local c, uv = t._color or t._vertex, t._uv or { 0, 1, 0, 1 }
+      out[#out + 1] = table.concat({
+        f._level, LAYER_ORDER_MAP[t._layer] or 3, t._blend, t._path and t._path:match("([^\\\\]+)$") or "",
+        math.floor((x * toPx - kx) / ${CELL_PX} * 100 + 0.5) / 100, math.floor((-y * toPx - ky) / ${CELL_PX} * 100 + 0.5) / 100,
+        (c[1] + c[2] + c[3]) / 3, (c[4] or 1) * (t._alpha or 1) * FRAME_ALPHA(f),
+        t._rot or 0, uv[1], uv[3],
+      }, ",")
+    end)
+    return table.concat(out, ";")
+  end
+  function CAST(n, each)
+    local list, done = {}, nil
+    for j = 0, n - 1 do list[j + 1] = ns.RuneHalo:BuildBeat(string.rep("A", 300), j) end
+    assert(ns.RuneHalo:Play(list, { onDone = function(ok) done = ok end }))
+    while done == nil do
+      TICK(1 / 60)
+      each(ns.RuneHalo.playing)
+    end
+    assert(done == true)
+  end`);
+  s.run(`ns.db = { runeCellPx = ${CELL_PX} }; SET_PERSONA("test", "gold", "${style}")`);
+  return s;
+}
+
+const BACKGROUND = 1, OVERLAY = 4;
+const SIGNATURE = [[9, 1], [10, 1], [10, 2]];
+const parseShown = (text) => text.split(';').map((line) => {
+  const f = line.split(',');
+  const [level, layer] = f.slice(0, 2).map(Number);
+  const [x, y, light, alpha, rot, u, v] = f.slice(4).map(Number);
+  return { level, layer, blend: f[2], picture: f[3], x, y, light, alpha, rot, u, v };
+});
+const at = ([x, y]) => `${x},${y}`;
+
+// What is on screen in the second frame of each hold of an n-Beat cast.
+const holds = (s, n) => s.run(`
+  local out = {}
+  CAST(${n}, function(p) if p and p.phase == "hold" and p.holdFrames == 2 then out[#out + 1] = SHOWN() end end)
+  RESULT = table.concat(out, "\\n")`).split('\n').map(parseShown);
+
+const PHASES = Array.from({ length: 64 }, (_, phase) => phase);
+const range = (values) => [Math.min(...values), Math.max(...values)];
+
+test('every Uplink Style of fixed poses has its expectations here', () => {
+  assert.deepEqual(UPLINK_STYLES.map((x) => x.id).filter((id) => id !== 'titan_halo').sort(), Object.keys(EXPECTED).sort());
+});
+
+for (const [style, expected] of Object.entries(EXPECTED)) {
+  test(`${style}: data cells, size, bytes per Beat and Capstone are the ticket's`, () => {
+    const count = (phase) => beatCells({ style, phase, seed: 0 }).reduce((n, slot) => n + slot.mask.length, 0);
+    assert.deepEqual(range(PHASES.map(count)), expected.cells);
+    const { x0, y0, x1, y1 } = uplinkStyle(style).bounds;
+    assert.deepEqual([x1 - x0, y1 - y0], expected.size);
+    for (const [depth, bytes] of Object.entries(expected.bytes)) {
+      assert.equal(Math.min(...PHASES.map((j) => capacityBytes(j, { style, depth: Number(depth) }))), bytes, `${depth}c`);
+    }
+    assert.equal(buildCapstoneCells({ style, depth: 8, phase: 0, seed: 0 }).length, expected.capstone);
+  });
+}
+
+for (const [style, { poses }] of Object.entries(EXPECTED)) {
+  test(`${style}: every pose comes up, in the prototype's order, over one long cast`, () => {
+    const beats = 2 * poses.length + 1;
+    const seen = holds(session(style), beats).map((shown) => {
+      const read = new Set(shown.filter((t) => t.layer === OVERLAY).map((t) => at([t.x, t.y])));
+      return poses.flatMap((cell, pose) => (read.has(at(cell)) ? [pose] : []));
+    });
+    assert.deepEqual(seen, Array.from({ length: beats }, (_, j) => [j % poses.length]));
+  });
+}
+
+for (const [style, { pictures, moving }] of Object.entries(EXPECTED)) {
+  test(`${style}: its glows and motion are all there, and stay under the read cells`, () => {
+    // The first frame of every phase of a 3-Beat cast, and a later one of each.
+    const frames = session(style).run(`
+      local out, last, n = {}, nil, 0
+      CAST(3, function(p)
+        if not (p and p.ready) then return end
+        if p.phase ~= last then last, n = p.phase, 0 end
+        n = n + 1
+        if n == 1 or n == 4 then out[#out + 1] = p.phase .. ":" .. SHOWN() end
+      end)
+      RESULT = table.concat(out, "\\n")`).split('\n').map((line) => {
+      const [phase, shown] = line.split(':');
+      return { phase, shown: parseShown(shown) };
+    });
+    assert.deepEqual([...new Set(frames.map((f) => f.phase))], ['pre', 'hold', 'gap', 'post']);
+    const depth = (t) => t.level * 10 + t.layer;
+    for (const { phase, shown } of frames) {
+      const read = shown.filter((t) => t.layer === OVERLAY);
+      assert.equal(read.length > 0, phase === 'hold', `read cells during ${phase}`);
+      assert.ok(read.every((t) => !t.picture && t.alpha === 1 && t.blend !== 'ADD'), 'a read cell is a plain, opaque colour');
+      const lowest = Math.min(...read.map(depth));
+      for (const t of shown) if (t.picture || t.blend === 'ADD') assert.ok(depth(t) < lowest, `${t.picture} is over a read cell`);
+    }
+    const [first, second] = frames.filter((f) => f.phase === 'hold').map((f) => f.shown);
+    const of = (shown, picture) => shown.filter((t) => t.picture === picture && t.layer === BACKGROUND);
+    for (const [picture, count] of Object.entries(pictures)) assert.equal(of(first, picture).length, count, picture);
+    for (const picture of moving) {
+      const look = (shown) => of(shown, picture).map((t) => [t.rot, t.u, t.v, t.alpha].join());
+      assert.ok(look(second).every((v, i) => v !== look(first)[i]), `${picture} stands still`);
+    }
+  });
+}
+
+for (const style of Object.keys(EXPECTED)) {
+  test(`${style}: no frame of a cast makes over 600 drawing calls, and only the Capstone is moved, once`, () => {
+    const s = session(style);
+    const peak = () => Math.max(...s.run(`
+      local out = {}
+      DRAW_CALLS, LAYOUT_CALLS = 0, {}
+      CAST(6, function() out[#out + 1] = DRAW_CALLS; DRAW_CALLS = 0 end)
+      RESULT = table.concat(out, ",")`).split(',').map(Number));
+    // Not built yet, as right after a switch: the cast waits and builds before `pre`.
+    const cold = peak();
+    assert.ok(cold <= 600, `cold: ${cold}`);
+    for (const cellPx of [4, 2]) {
+      s.run(`ns.RuneHalo:SetSize(${cellPx}); ns.RuneHalo:Warmup(); while ns.RuneHalo.warming do TICK(1 / 60) end`);
+      const warm = peak();
+      assert.ok(warm <= 600, `${cellPx} px: ${warm}`);
+      assert.equal(s.run('RESULT = #LAYOUT_CALLS .. "," .. tostring(LAYOUT_CALLS[1] == ns.RuneHalo.rig.cap)'), '1,true', `${cellPx} px`);
+    }
+  });
+}
+
+for (const style of Object.keys(EXPECTED)) {
+  test(`${style}: the Move Mode preview shows the Capstone without its signature, so no reader takes it for a Beat`, () => {
+    const s = session(style);
+    const signatureLight = (shown) => SIGNATURE.map(([x, y]) => shown.find((t) => t.layer === OVERLAY && t.x === x && t.y === y).light > 0.2);
+    const [cast] = holds(s, 1);
+    assert.deepEqual(signatureLight(cast), [true, true, true], 'a cast has it');
+    const [shown, dump] = s.run('ns.RuneHalo:SetMoveMode(true); RESULT = SHOWN() .. "\\n" .. DUMP_HALO()').split('\n');
+    assert.deepEqual(signatureLight(parseShown(shown)), [false, false, false]);
+    assert.equal(decodeRuneHalo(compositeRects(parseRects(dump), 1920, 1080)), null);
+  });
+}
