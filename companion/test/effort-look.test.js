@@ -24,7 +24,6 @@ const WITH_TEST_LOOK = SHELL_FILES.flatMap((f) => (f === 'ui/Effort.lua' ? [f, T
 const NOT_BUILT_YET = [
   // #116
   // #153
-  'rizzik',
   // #118
   // #154
   'sylvara',

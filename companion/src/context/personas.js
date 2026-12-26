@@ -40,6 +40,7 @@ export const PERSONAS = Object.freeze({
   rizzik: Object.freeze({
     id: 'rizzik',
     palette: 'crimson',
+    effortLook: 'cartel_poker_hand',
     uplinkStyle: 'royal_hand',
     names: Object.freeze({
       en: 'Rizzik Fastfuse',
