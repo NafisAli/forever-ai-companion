@@ -9,5 +9,6 @@ export { default as royal_hand } from './royal_hand.js';
 // #149
 export { default as moonglaive_star } from './moonglaive_star.js';
 // #150
+export { default as skywall_shards } from './skywall_shards.js';
 // #151
 // #152

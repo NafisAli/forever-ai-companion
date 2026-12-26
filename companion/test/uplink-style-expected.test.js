@@ -66,6 +66,18 @@ const EXPECTED = {
     moving: ['moonglaive_star_arcs', 'moonglaive_star_mote'],
   },
   // #150
+  skywall_shards: {
+    cells: [2544, 2545],
+    size: [152, 132],
+    bytes: { 8: 954, 4: 636 },
+    capstone: 71,
+    // The top of the wing that has moved in Beats 0 to 3: the inner, middle and outer one out,
+    // then the middle one back.
+    poses: [[30, -38], [49, -29], [67, -18], [44, -29]],
+    // The wide glow and the Capstone's; the two diamond waves and the motes that orbit them.
+    pictures: { glow: 2, skywall_shards_wave: 2, skywall_shards_mote: 8 },
+    moving: ['skywall_shards_wave', 'skywall_shards_mote'],
+  },
   // #151
   // #152
 };
@@ -222,3 +234,22 @@ for (const style of Object.keys(EXPECTED)) {
     assert.equal(decodeRuneHalo(compositeRects(parseRects(dump), 1920, 1080)), null);
   });
 }
+
+// #150: on the row of the belt, away from the Capstone, lie only the tips of Veyra's six wings.
+// A tip is 36, 56 or 72 cells from x = 5 (and two cells thick). Each Beat one wing is 3 cells
+// further out, inner to outer, then the middle one is 2 cells further in (#132 section 2.1).
+test('skywall_shards: the wings ripple outwards, one step per Beat', () => {
+  const tips = holds(session('skywall_shards'), 12).map((shown) => {
+    const xs = new Set(shown.filter((t) => t.layer === OVERLAY && t.y === 2 && Math.abs(t.x - 5) > 12).map((t) => t.x));
+    // The outer ends of the runs of cells on one side (-1 left, 1 right), inner wing first.
+    const ends = (side) => [...xs].filter((x) => side * (x - 5) > 0 && !xs.has(x + side)).sort((a, b) => side * (a - b));
+    return { left: ends(-1), right: ends(1) };
+  });
+  const steps = [
+    { left: [-34, -51, -67], right: [45, 62, 78] },
+    { left: [-31, -54, -67], right: [42, 65, 78] },
+    { left: [-31, -51, -70], right: [42, 62, 81] },
+    { left: [-31, -49, -67], right: [42, 60, 78] },
+  ];
+  assert.deepEqual(tips, [...steps, ...steps, ...steps]);
+});

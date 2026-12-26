@@ -29,6 +29,7 @@ transport\styles\royal_hand.lua
 # #149
 transport\styles\moonglaive_star.lua
 # #150
+transport\styles\skywall_shards.lua
 # #151
 # #152
 core\CharKey.lua

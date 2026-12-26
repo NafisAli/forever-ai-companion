@@ -337,6 +337,7 @@ local BUILTINS = {
     fullName = L.VEYRA_FULLNAME,
     role = L.VEYRA_ROLE,
     palette = "sapphire",
+    uplinkStyle = "skywall_shards",
     portraits = {
       { atlas = "raceicon128-skyborne-female" },
       { atlas = "raceicon-skyborne-female" },

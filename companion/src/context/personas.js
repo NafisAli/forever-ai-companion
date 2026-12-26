@@ -84,6 +84,7 @@ export const PERSONAS = Object.freeze({
   veyra: Object.freeze({
     id: 'veyra',
     palette: 'sapphire',
+    uplinkStyle: 'skywall_shards',
     names: Object.freeze({
       en: 'Veyra Windcaller',
     }),
